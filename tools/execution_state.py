@@ -12,13 +12,14 @@ import sys
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 from uuid import uuid4
 
 from run_unit_tests import fingerprint
 
 ROOT = Path(__file__).resolve().parents[1]
-STATE_PATH = ROOT / ".plaineda/ops-execution-state.json"
+LEGACY_STATE_PATH = ROOT / ".plaineda/ops-execution-state.json"
+CONTROL_STATE_ENV = "PLAINEDA_OPS_STATE"
 TASK_STATES = {"READY", "ACTIVE", "WAIT_NATIVE", "BLOCKED", "REVIEW", "DONE"}
 TASK_KINDS = {
     "DEFECT",
@@ -435,18 +436,183 @@ def _load_state(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def main() -> int:
+def _absolute_path(path: Path) -> Path:
+    """Return a normalized absolute path without resolving links used by write guards."""
+    return Path(os.path.abspath(os.fspath(path.expanduser())))
+
+
+def resolve_state_path(
+    explicit: Path | None,
+    *,
+    environ: Mapping[str, str] | None = None,
+    legacy_path: Path | None = None,
+) -> tuple[Path, str]:
+    """Resolve OPS state in explicit, external-Control, then legacy order."""
+    if explicit is not None:
+        return _absolute_path(explicit), "explicit"
+    values = os.environ if environ is None else environ
+    if CONTROL_STATE_ENV in values:
+        configured = values[CONTROL_STATE_ENV]
+        if not configured.strip():
+            raise ValueError(f"{CONTROL_STATE_ENV} is configured but empty.")
+        configured_path = Path(configured).expanduser()
+        if not configured_path.is_absolute():
+            raise ValueError(f"{CONTROL_STATE_ENV} must be an absolute path to the state file.")
+        return _absolute_path(configured_path), "control"
+    return _absolute_path(legacy_path or LEGACY_STATE_PATH), "legacy"
+
+
+def _state_report(
+    state: dict[str, Any], *, verify_evidence_hashes: bool
+) -> tuple[list[str], str | None]:
+    """Validate queue and authority state without changing the source document."""
+    errors: list[str] = []
+    authority = state.get("authority")
+    if not isinstance(authority, dict):
+        return ["State must contain an authority object."], None
+
+    required_authority = (
+        "spec_index_path",
+        "operations_matrix_path",
+        "spec_index_sha256",
+        "operations_matrix_sha256",
+        "product_spec_sha256",
+        "operations_spec_sha256",
+    )
+    missing = [key for key in required_authority if not authority.get(key)]
+    if missing:
+        return [f"Authority is missing required fields: {missing}."], None
+
+    index_path = Path(str(authority["spec_index_path"]))
+    operations_path = Path(str(authority["operations_matrix_path"]))
+    if not _ordinary_file(index_path):
+        errors.append("Specification index is missing or linked.")
+    if not _ordinary_file(operations_path):
+        errors.append("Operations matrix is missing or linked.")
+    if errors:
+        return errors, None
+
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        product_ids, operations_ids, valid_wps = load_authorities(index_path, operations_path)
+    except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, csv.Error) as exc:
+        return [f"Authority files cannot be read or parsed: {exc}"], None
+
+    errors.extend(
+        validate_state(
+            state,
+            product_ids=product_ids,
+            operations_ids=operations_ids,
+            valid_wps=valid_wps,
+        )
+    )
+    try:
+        if sha256_file(index_path) != authority["spec_index_sha256"]:
+            errors.append("Specification index fingerprint changed.")
+        if sha256_file(operations_path) != authority["operations_matrix_sha256"]:
+            errors.append("Operations matrix fingerprint changed.")
+    except OSError as exc:
+        return [*errors, f"Authority files cannot be fingerprinted: {exc}"], None
+    try:
+        specifications = index["specifications"]
+        product_spec_hash = specifications["product"]["sha256"]
+        operations_spec_hash = specifications["operations"]["sha256"]
+    except (KeyError, TypeError) as exc:
+        return [*errors, f"Specification index is missing authority metadata: {exc}"], None
+    if (
+        authority["product_spec_sha256"] != product_spec_hash
+        or authority["operations_spec_sha256"] != operations_spec_hash
+    ):
+        errors.append("The local state does not match the indexed specification authorities.")
+    for name, archive_hash in (
+        ("product", authority["product_spec_sha256"]),
+        ("operations", authority["operations_spec_sha256"]),
+    ):
+        try:
+            archive = Path(str(specifications[name]["archive"]))
+        except (KeyError, TypeError) as exc:
+            errors.append(f"{name.title()} specification archive is not indexed: {exc}")
+            continue
+        try:
+            archive_matches = _ordinary_file(archive) and sha256_file(archive) == archive_hash
+        except OSError:
+            archive_matches = False
+        if not archive_matches:
+            errors.append(f"{name.title()} specification archive is missing or changed.")
+    try:
+        indexed_operations_ids = {str(row["id"]) for row in index["operations_acceptance"]}
+    except (KeyError, TypeError) as exc:
+        errors.append(f"Specification index is missing operations acceptance rows: {exc}")
+    else:
+        if operations_ids != indexed_operations_ids:
+            errors.append("Operations acceptance IDs differ from the extracted matrix.")
+    if verify_evidence_hashes:
+        errors.extend(evidence_errors(state))
+
+    try:
+        current = revision_fingerprints(
+            ROOT, str(authority["product_spec_sha256"]), str(authority["operations_spec_sha256"])
+        )
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        errors.append(f"Current implementation revision cannot be fingerprinted: {exc}")
+        return errors, None
+    return errors, current["revision"]
+
+
+def _load_and_validate_state(
+    path: Path, *, verify_evidence_hashes: bool
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Return a read-only validation report for the selected state destination."""
+    report: dict[str, Any] = {
+        "state_path": str(path),
+        "queue": "INVALID",
+        "checkpoint": "UNKNOWN",
+        "active_work_id": None,
+        "revision_id": None,
+        "errors": [],
+        "acceptance_statuses_changed": False,
+    }
+    if not _ordinary_file(path):
+        report["errors"] = ["Execution state is missing or linked; no fallback was attempted."]
+        return None, report
+    try:
+        state = _load_state(path)
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        report["errors"] = [f"Execution state cannot be read or parsed: {exc}"]
+        return None, report
+    if not isinstance(state, dict):
+        report["errors"] = ["Execution state must contain a JSON object."]
+        return None, report
+
+    errors, current_revision = _state_report(
+        state, verify_evidence_hashes=verify_evidence_hashes
+    )
+    checkpoint = state.get("checkpoint")
+    if isinstance(checkpoint, dict):
+        report["active_work_id"] = checkpoint.get("active_work_id")
+    report["queue"] = "INVALID" if errors else "VALID"
+    report["revision_id"] = current_revision
+    report["checkpoint"] = (
+        checkpoint_status(checkpoint, current_revision)
+        if current_revision is not None and isinstance(checkpoint, dict)
+        else "UNKNOWN"
+    )
+    report["errors"] = errors
+    return state, report
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser(
         "validate", help="Validate queue, authority, evidence, and checkpoint"
     )
-    validate.add_argument("--state", type=Path, default=STATE_PATH)
+    validate.add_argument("--state", type=Path)
     validate.add_argument("--skip-evidence-hashes", action="store_true")
     checkpoint = commands.add_parser(
         "checkpoint", help="Atomically update the resumable checkpoint"
     )
-    checkpoint.add_argument("--state", type=Path, default=STATE_PATH)
+    checkpoint.add_argument("--state", type=Path)
     checkpoint.add_argument("--active-work-id", required=True)
     checkpoint.add_argument("--next-command", required=True)
     checkpoint.add_argument("--reason", required=True)
@@ -455,8 +621,8 @@ def main() -> int:
     gates.add_argument("--impact", required=True, choices=sorted(IMPACT_GATES))
     gates.add_argument("--release-candidate", action="store_true")
     next_task = commands.add_parser("next", help="Select the highest-priority ready task")
-    next_task.add_argument("--state", type=Path, default=STATE_PATH)
-    args = parser.parse_args()
+    next_task.add_argument("--state", type=Path)
+    args = parser.parse_args(argv)
 
     if args.command == "gates":
         print(
@@ -465,15 +631,38 @@ def main() -> int:
             )
         )
         return 0
-    state = _load_state(args.state)
+    try:
+        state_path, state_source = resolve_state_path(args.state)
+    except ValueError as exc:
+        print(
+            json.dumps(
+                {
+                    "queue": "INVALID",
+                    "state_path": None,
+                    "errors": [str(exc)],
+                    "acceptance_statuses_changed": False,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 1
+    state, report = _load_and_validate_state(
+        state_path,
+        verify_evidence_hashes=(
+            not (args.command == "validate" and args.skip_evidence_hashes)
+        ),
+    )
+    report["state_source"] = state_source
+    if state is None or report["queue"] != "VALID":
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 1
     if args.command == "next":
         selected = next_ready_task(state["tasks"])
-        output = (
-            json.dumps(selected, indent=2)
-            if selected
-            else "No ready task fits the active lanes."
-        )
-        print(output)
+        report["task"] = selected
+        if selected is None:
+            report["message"] = "No ready task fits the active lanes."
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if selected else 1
     if args.command == "checkpoint":
         active_task = next(
@@ -484,7 +673,11 @@ def main() -> int:
             "WAIT_NATIVE",
             "REVIEW",
         }:
-            parser.error("--active-work-id must name an ACTIVE, WAIT_NATIVE, or REVIEW task")
+            report["errors"] = [
+                "--active-work-id must name an ACTIVE, WAIT_NATIVE, or REVIEW task"
+            ]
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 1
         authority = state["authority"]
         current = revision_fingerprints(
             ROOT, authority["product_spec_sha256"], authority["operations_spec_sha256"]
@@ -503,58 +696,21 @@ def main() -> int:
             "next_command": args.next_command,
             "next_step_reason": args.reason,
         }
-        atomic_write_state(args.state, state)
-        print(json.dumps({"checkpoint": "CURRENT", "revision_id": current["revision"]}, indent=2))
+        atomic_write_state(state_path, state)
+        print(
+            json.dumps(
+                {
+                    "state_path": str(state_path),
+                    "state_source": state_source,
+                    "checkpoint": "CURRENT",
+                    "revision_id": current["revision"],
+                },
+                indent=2,
+            )
+        )
         return 0
-
-    authority = state["authority"]
-    index_path = Path(authority["spec_index_path"])
-    operations_path = Path(authority["operations_matrix_path"])
-    index = json.loads(index_path.read_text(encoding="utf-8"))
-    product_ids, operations_ids, valid_wps = load_authorities(index_path, operations_path)
-    errors = validate_state(
-        state,
-        product_ids=product_ids,
-        operations_ids=operations_ids,
-        valid_wps=valid_wps,
-    )
-    if sha256_file(index_path) != authority["spec_index_sha256"]:
-        errors.append("Specification index fingerprint changed.")
-    if sha256_file(operations_path) != authority["operations_matrix_sha256"]:
-        errors.append("Operations matrix fingerprint changed.")
-    if (
-        authority["product_spec_sha256"] != index["specifications"]["product"]["sha256"]
-        or authority["operations_spec_sha256"] != index["specifications"]["operations"]["sha256"]
-    ):
-        errors.append("The local state does not match the indexed specification authorities.")
-    for name, archive_hash in (
-        ("product", authority["product_spec_sha256"]),
-        ("operations", authority["operations_spec_sha256"]),
-    ):
-        archive = Path(index["specifications"][name]["archive"])
-        if not _ordinary_file(archive) or sha256_file(archive) != archive_hash:
-            errors.append(f"{name.title()} specification archive is missing or changed.")
-    indexed_operations_ids = {str(row["id"]) for row in index["operations_acceptance"]}
-    if operations_ids != indexed_operations_ids:
-        errors.append("Operations acceptance IDs differ from the extracted matrix.")
-    if not args.skip_evidence_hashes:
-        errors.extend(evidence_errors(state))
-    current = revision_fingerprints(
-        ROOT, authority["product_spec_sha256"], authority["operations_spec_sha256"]
-    )
-    status = checkpoint_status(state.get("checkpoint", {}), current["revision"])
-    report = {
-        "queue": "INVALID" if errors else "VALID",
-        "checkpoint": status,
-        "active_work_id": state.get("checkpoint", {}).get("active_work_id"),
-        "revision_id": current["revision"],
-        "errors": errors,
-        "acceptance_statuses_changed": False,
-    }
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    if errors:
-        return 1
-    return 0 if status == "CURRENT" else 2
+    return 0 if report["checkpoint"] == "CURRENT" else 2
 
 
 if __name__ == "__main__":
