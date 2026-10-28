@@ -1,0 +1,87 @@
+= Geometry and topology
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Canonical geometric vocabulary
+
+Canonical geometry uses the shared exact typed vocabulary: points, lines, arcs, circles, ellipses, rectangles, ordered polylines, cubic Beziers and mixed paths.
+Footprint artwork adds explicit primitive kind, semantic class/subclass, width, fill and compound/void relationships.
+The Allegro 25.1 adapter compiles authored cubic segments to native line primitives under a certified geometric error budget. It preserves the exact controls in canonical source; the native source reader describes saved line segments and does not infer an authored Bezier. Publishing a full extraction remains subject to the separate native-preservation audit.
+
+The default build budget is four native grid quanta, and `--curve-tolerance` can select another budget in source units. A curve that collapses on the grid, exceeds the compiler's resource limits, or cannot meet the selected bound is refused. The optional Max projection edits canonical source through a guarded geometry session; neither its viewport nor Allegro's line proxy redefines authored geometry.
+
+The canonical Footprint model must distinguish:
+
+* simple line/arc paths;
+* filled/unfilled closed geometry;
+* native rectangle identity versus a true shape that happens to be rectangular;
+* circles/arcs where native identity matters;
+* compound paths;
+* shape void hierarchy;
+* electrical cline/path state versus non-electrical drawing lines;
+* native geometry from authoring/proxy provenance when the round-trip artwork contract requires it.
+
+== Rectangle versus shape
+
+A geometrically rectangular contour is insufficient to determine native primitive semantics.
+
+In Allegro, both a rectangle and a true shape are observed through shape-like database objects, but rectangle identity is distinguishable through native state.
+The builder therefore preserves explicit primitive identity.
+
+For Allegro materialization:
+
+* a semantic rectangle uses the rectangle construction path;
+* a semantic true shape uses open-shape construction followed by forced shape close when needed to prevent rectangle canonicalization;
+* properties attach to the final object returned after close, because close can replace the native handle.
+
+The builder must not depend on Allegro heuristics to recover a primitive distinction that extraction discarded.
+
+== Paths
+
+Most paths use one `width` value.
+A path with different strokes stores `segment_widths`, one value for each ordered segment, including explicit zero widths.
+Uniform lists reduce to the ordinary width field.
+In Max, use Segment widths to edit those values, or Common width to apply one width to the whole path.
+Changing the number of segments requires a coherent width list; the tool refuses to guess which stroke belongs to a new segment.
+
+A semantic path is ordered geometry.
+The comparator compares the full ordered segment state required by the capability contract, not only bounding box or segment count.
+
+Analytic arc centres retain their exact representable native values rather than snapping to the drawing grid.
+Construction coordinate frames are internal to the adapter.
+When a native constructor recalculates an arc centre, the adapter can select bounded numerical inputs by measuring their actual result against the exact source geometry.
+These inputs do not replace the authored centres or introduce a comparison tolerance.
+Saved and independently reopened geometry must match canonical values before publication.
+
+A native save may split or merge native members under some topology operations.
+When the domain defines split/merge equivalence, comparison is performed over the complete member set under the documented equivalence, never by selecting the first reacquired member.
+
+== Width
+
+Width is an exact authored value distinct from display thickness and evaluated native geometry.
+A path can carry one common width or explicit per-segment widths.
+An unchanged Max projection preserves the exact source; an edited value is quantized only at the declared authoring/native boundary.
+A native proxy must preserve the documented stroke semantics and cannot substitute a visually similar outline.
+
+== Voids
+
+Void parentage is explicit semantic state.
+Geometric containment alone is not a reliable parent selector because a void can lie inside more than one candidate shape.
+
+Ambiguous parent reconstruction is a hard failure unless an explicit relation resolves it.
+
+== Electrical topology
+
+ETCH geometry can participate in nets, branches, and connectivity.
+Canonical artwork TOML owns selectable geometry semantics, including net references and document registries.
+Native branch IDs remain derived observations rather than canonical identity.
+Non-geometric cross-resource intent belongs in the structured electrical domain without duplicating per-object assignments.
+See xref:footprint/ownership.adoc[semantic ownership] and xref:footprint/topology.adoc[topology].
+
+== Allegro curve boundary
+
+Canonical TOML retains exact cubic Beziers and mixed paths. Allegro does not expose a characterized public Bezier, Spline or NURBS creation route, so the builder emits a bounded line approximation using the declared curve tolerance (four native grid quanta by default). The certified bound includes native-grid rounding; the original controls stay in source, while extraction returns the line primitives actually saved by Allegro.
+
+Build preflight refuses when the curve cannot be certified within the selected error budget, the proxy collapses on the native grid, or a variable-width cubic lacks a certified stroke route. It also refuses a terminal retrace that Allegro removes and a single-arc `LINE` whose native object would be indistinguishable from an `ARC`; author the latter as an `ARC` when that is its intended native meaning.
+
+Legacy exact-curve attachments remain a read-compatibility path. New builds do not write them or persist a curve-only identity marker. The native readback is intentionally the segmented proxy; source control points remain available from the canonical file. Public extraction can still refuse the containing DRA when an unrelated native attachment lacks a characterized owner or default proof.

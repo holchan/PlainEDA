@@ -1,0 +1,76 @@
+= Allegro process and database lifecycle
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Select one known runtime
+
+The adapter resolves the installation and product through supported discovery or explicit local overrides.
+It must not launch every executable in a vendor `bin` directory to discover a Symbol Editor.
+The production target is the characterized Allegro 25.1-2025 S010 profile.
+Broader family naming does not establish compatibility with every ISR.
+
+Validate the full runtime identity and required callable surface before mutation.
+Unexpected version or capability changes require an explicitly compatible profile or re-characterization.
+
+== Isolated environment
+
+Each operation owns a working directory, temporary runtime home, search paths, logs, output records, and child-process lifecycle.
+Resolve canonical paths before creating absolute native paths.
+Keep machine-specific values in local runtime configuration.
+
+Do not modify system environment variables, the user's normal pcbenv, or global Cadence preferences as a hidden prerequisite.
+Concurrent workers must not share mutable native staging or output names.
+
+== Fresh design
+
+Create the requested native symbol type on demand rather than copying an arbitrary blank seed.
+For a Footprint Package Symbol, assert the actual SYMBOL/PACKAGE context.
+Creation of a file with `.dra` extension alone does not establish the correct native design type.
+
+Set units/accuracy and extents before coordinates that require them.
+Use coordinates derived from the intended bbox and margin, not an assumption that all designs include negative positions.
+
+== Result normalization
+
+Each API wrapper produces a typed result.
+It distinguishes one dbid, a collection of dbids, a result/status pair, legitimate empty result, and failure.
+Do not recursively take `car` until the value looks convenient.
+The wrapper must know the function's expected return contract.
+
+Exception handling such as `errset` adds its own envelope and cannot establish mutation success.
+Warnings, hard aborts, process return code, and semantic readback are separate signals.
+
+== Structured observation output
+
+Use framed records with explicit record identity and length/escaping so delimiters in names or text cannot corrupt parsing.
+Reject incomplete records, unexpected column counts, and truncated output.
+Never use `min(actual_columns, expected_columns)` to silently discard fields.
+
+Capture stdout, stderr, journal, and relevant native logs.
+Scan documented error families and observed hard-abort forms.
+A process exit code of zero is necessary in many contexts but never sufficient semantic evidence.
+
+== Save, close, reopen
+
+Persisted behavior requires saving the output, closing the session, and reopening independently.
+Reacquire handles from persistent semantics.
+Do not reuse handles across sessions or treat marker disappearance as proof that an object disappeared.
+
+Layer appearance requires separate visibility, color and pattern writes under the Allegro profile.
+Combining these changes in one setter can silently retain an earlier color.
+The adapter reacquires the layer between writes and checks the complete palette and appearance after reopening.
+
+Observe complete required state before publication.
+If state was present during build and absent on first reopen, report loss even when a second reopen is also absent.
+
+== Cancellation
+
+Bound execution time, preserve diagnostics, and terminate only owned child processes.
+Never respond to a timeout by killing every Cadence process on the machine.
+An interrupted native operation leaves the canonical destination unchanged and records a recoverable/aborted transaction state.
+
+== Cleanup
+
+`.pad`, `.psm`, `.ssm`, `.fsm`, exported `.prm`/`.tcfx`, temporary STEP, generated SKILL, and runtime observation files stay in owned staging.
+Publish only requested validated outputs.
+After a successful clean-room reopen, temporary named masters and STEP staging can be removed.

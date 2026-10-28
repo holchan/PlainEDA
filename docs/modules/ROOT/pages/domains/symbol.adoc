@@ -1,0 +1,75 @@
+= Symbol
+:page-category: Domains
+:page-doc-type: Specification
+
+A Symbol is a reusable schematic definition.
+It owns logical Units, their render views, pins, graphics, text, property definitions and package mappings.
+The public artifact is Symbol; Capture Package, Device, Cell and LibPart are internal native structures.
+An OLB is a native collection or materialization of Symbols.
+
+== Units and views
+
+A Unit has a stable logical key such as `amplifier-a`.
+It is not identified by a native cell name, device handle or file location.
+The owner lists its Units explicitly, as inline sources, references or compositions.
+A standalone Unit does not require a Symbol backreference.
+
+Normal and Convert are render views of a Unit.
+In source, each representation has its own scene: `33.toml` for Normal and optional `33.convert.toml` for Convert.
+The Symbol explicitly declares both locators. The alternate source carries `convert = true`; the filename is only a convenience.
+Pins and drawing fields sit directly in that source, without a `views` wrapper.
+A single Normal-only Unit can stay inline in a small Symbol.
+Numeric Unit names and device designators retain their native spelling, including `1` through `37`.
+Each view declares its own pins by logical position; the usual case shares those positions across both views.
+An alternate view can explicitly use a different position without creating a hidden pin in the other view.
+Physical mappings connect the positions declared by either view to package pin numbers and device designators.
+An instance uses the pins and overrides of its selected view.
+Each mapping's `excluded` list removes terminal positions from that device's electrical interface while retaining their definition in the reusable view.
+Multiple physical devices can reuse one native cell without collapsing their distinct logical Units.
+Homogeneous and heterogeneous packaging, pin swaps and naming aliases retain their authored distinctions.
+Naming aliases form an unordered set; source serialization uses a deterministic order.
+An alias preserves its owner without merging another Symbol whose primary name differs only in case.
+
+== Pins, geometry and presentation
+
+Pins retain position, orientation, length, electrical type, visible name/number controls, shape and applicable properties.
+Logical pin keys and physical pin numbers remain distinct.
+An explicitly empty physical number preserves an unnumbered terminal, including scalar pins.
+It does not remove the logical pin or its mapping.
+Graphics use the shared exact geometry vocabulary with explicit stroke and fill semantics.
+Named drawing groups retain their local origin and member geometry, so a reusable glyph stays a group rather than becoming unrelated strokes.
+Rectangles retain their primitive identity even when a native drawing has zero width or height.
+An independent drawing line can retain coincident endpoints; path segments keep their nonzero-length requirement.
+Drawing arcs retain the ellipse frame and their radial direction points, including full revolutions, inverted frames and degenerate extents.
+Polylines and polygons retain their ordered vertices, including empty collections and repeated points.
+Text and property displays preserve placement, font and visibility as authored presentation.
+Definition-level properties remain distinct from view-local properties.
+Pin names, physical pin numbers, property values and view values retain authored spaces and literal quotation marks.
+Each pin owns its property displays, including placement, orientation, color and explicit or default fonts.
+Normal and Convert views can present those properties differently.
+A drawing that resembles a pin does not acquire electrical behavior.
+
+Fonts, display settings and view defaults belong to their typed owners.
+A built-in native default can be derived from the selected profile; an authored override remains explicit.
+No native handle or pointer becomes canonical identity.
+External images are declared assets with their placement and integrity requirements.
+
+== Special roles
+
+Normal Symbols, power symbols, off-page connectors, hierarchical ports, title blocks and applicable bus-connector roles are explicit semantic categories.
+Their meaning does not come from the outline's appearance.
+Each role must use a characterized native construction and comparison route.
+Required role state that cannot be reconstructed causes extraction or build to fail.
+
+== Native boundary
+
+The engine receives resolved typed Symbol state and its immutable input snapshot.
+It constructs an OLB through an isolated headless Capture adapter, then observes the saved library independently.
+Vendor XML exists only in adapter staging.
+Canonical sources contain no raw XML backup, original OLB path or parallel native payload.
+
+Extraction decomposes a library into explicit Symbol sources and a collection manifest.
+The collection's selected Symbols and native defaults are declared; membership is not inferred by scanning a directory.
+Names do not authorize replacing one Symbol with another.
+
+See xref:user/capture-workflow.adoc[Symbol and Schematic workflows], xref:reference/capture-sources.adoc[Capture source relationships] and xref:developer/support.adoc[execution coverage].

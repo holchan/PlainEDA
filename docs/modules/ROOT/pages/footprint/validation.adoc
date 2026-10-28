@@ -1,0 +1,54 @@
+= Footprint validation layers
+:page-category: Footprint
+:page-doc-type: Specification
+
+Validation answers several different questions.
+A parser check cannot answer whether Allegro preserves a native field.
+A successful native save cannot answer whether the canonical package was complete.
+
+== Source syntax
+
+Check encoding, TOML/STEP syntax, schema identity, required fields, and unsupported schema major versions.
+Reject duplicate semantic keys, malformed locators, invalid variants, non-finite numbers and unknown required fields.
+
+== Package integrity
+
+Resolve every explicitly declared source at its declaration origin. Absolute and external references are valid.
+Verify assets and content hashes where the contract requires them.
+Reject escaped packed/staged assets, publication path collisions, dangling references, duplicate authoritative assignments and missing required declared padstacks.
+
+A portable closure works after relocation. Nonportable absolute references remain valid but fail an explicitly requested portability check.
+Native staging paths are derived only after source resolution and validation.
+
+== Semantic invariants
+
+Validate path continuity, ring closure, arc geometry, primitive identity, void parentage, legal net/layer context, pad recipe variants, pin presentation, property types/targets, constraint assignment integrity, and STEP mapping references.
+
+Invalid combinations fail even if individual field types are legal.
+For example, a CLINE's layer must be conductive in the selected technology; a string field containing an arbitrary valid layer name is not sufficient.
+
+== Backend capability
+
+Map the resolved semantic state to required features.
+Reject unsupported non-default hardfields before mutation.
+Validate runtime fingerprint, native size limits, constructor-only fields, type-scoped options, and interaction rules.
+
+Capability data cannot turn an unimplemented serializer into working support.
+The implementation inventory and the runtime behavior profile remain separate.
+
+== Persistence and comparison
+
+Observe complete required state after independent reopen.
+Compare through the independent semantic comparator.
+An unobservable required surface is a failure to judge, not an equality result.
+
+The comparator must have negative tests for missing state, changed one-byte payloads, changed path members, wrong defaults, duplicate IDs, and metadata corruption.
+Otherwise the output can agree only because both production and judge share the same missing observation.
+
+== Convergence
+
+Run a second extract/build generation and require canonical fixed-point behavior.
+This detects growing attachment sentinels, repeated default expansion, unstable IDs, changing order, and source dependence.
+
+Reports identify which layers ran.
+No report may label syntax-only or example-schema checks as a complete native conformance gate.

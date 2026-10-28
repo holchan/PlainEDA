@@ -1,0 +1,555 @@
+"""Layer keys replace ordinary document IDs without weakening ownership or legacy assertions."""
+
+import json
+import shutil
+import sys
+import unittest
+from copy import deepcopy
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, dumps, freeze, load, sequence, table
+from plaineda.core.source_graph import Ref, SourceGraph
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint import artwork_io
+from plaineda.footprint.artwork import (
+    Artwork,
+    Circle,
+    Entity,
+    Kind,
+    Line,
+    Path,
+    Point,
+    artwork_from_data,
+)
+from plaineda.footprint.package import blank, read
+from plaineda.footprint.sources import Sources
+from plaineda.native.allegro import foreign_attachments, layer_state, metadata
+from plaineda.native.allegro.observation import Fields, Observation
+from plaineda.native.allegro.source_reader import Decoded
+from plaineda.native.max.edit_session import open_session, save, write_session
+from plaineda.symbol.model import graphic_from_data
+from plaineda.symbol.source import presentation
+from tests.fixtures.pad_masters import sources as master_sources
+from tests.support import temporary_directory
+
+
+class ArtworkLayerKeyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = temporary_directory()
+        self.root = temporary.__enter__()
+        self.addCleanup(temporary.__exit__, None, None, None)
+        self.layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+        self.units = Units("mm", 4)
+        self.entity = Entity(
+            EntityId("body"), Kind.CIRCLE, self.layer, Circle(Point(1, 2), Decimal(1))
+        )
+        self.art = Artwork("legacy:document", self.units, (self.entity,))
+        self.source = replace(master_sources(), artworks=(self.art,))
+
+    def test_canonical_layer_keys_relocate_and_keep_masters_independent(self):
+        first = self.source.write(self.root / "first", self.root / "state")
+        rows = tuple(table(row) for row in sequence(first.section("artwork").require("documents")))
+        ordinary = next(row for row in rows if row.get("role", "ARTWORK") == "ARTWORK")
+        self.assertEqual(set(dict(ordinary.entries)), {"layer", "file"})
+        self.assertEqual(ordinary.require("layer"), self.layer)
+        leaf, artwork = first.artworks[0]
+        self.assertIsNone(load(leaf).get("id"))
+        self.assertEqual(artwork.id, self.layer)
+        self.assertEqual(
+            {master.id.value for master in first.masters}, {"master:shape", "master:flash"}
+        )
+        second = Sources.resolved(first).write(self.root / "second", self.root / "state")
+
+        def tree(root):
+            return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+        self.assertEqual(tree(first.root), tree(second.root))
+        shutil.copytree(second.root, self.root / "relocated")
+        self.assertEqual(first.semantic_digest, read(self.root / "relocated").semantic_digest)
+        catalog = metadata.Catalog.from_footprint(first)
+        record = table(sequence(catalog.document().require("artworks"))[0])
+        self.assertEqual(record.require("layer"), self.layer)
+        self.assertIsNone(record.get("id"))
+        self.assertEqual(metadata.Catalog.read(catalog.document()), catalog)
+
+    def test_native_catalog_normalizes_legacy_mixed_document_keys(self):
+        first = self.source.write(self.root / "first", self.root / "state")
+        other_layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        mixed = replace(
+            self.art,
+            entities=(self.entity, replace(self.entity, id=EntityId("other"), layer=other_layer)),
+        )
+        legacy = replace(first, artworks=((self.root / "legacy.toml", mixed),))
+        rows = tuple(
+            table(row)
+            for row in sequence(
+                metadata.Catalog.from_footprint(legacy).document().require("artworks")
+            )
+        )
+        self.assertEqual({row.require("layer") for row in rows}, {self.layer, other_layer})
+        self.assertTrue(all(row.get("id") is None for row in rows))
+
+    def test_legacy_assertions_are_checked_before_canonical_export(self):
+        legacy = self.root / "legacy.toml"
+        artwork_io.write(legacy, self.art, preserve_id=True)
+        self.assertEqual(
+            SourceGraph().resolve(Ref(str(legacy), "legacy:document"), artwork_from_data).value.id,
+            "legacy:document",
+        )
+        with self.assertRaises(PlainEDAError) as failure:
+            SourceGraph().resolve(Ref(str(legacy), "wrong"), artwork_from_data)
+        self.assertEqual(failure.exception.diagnostic.code, "REFERENCE_ID_MISMATCH")
+        first = Sources.empty(EntityId("test:legacy"), "Legacy", self.units).write(
+            self.root / "package", self.root / "state"
+        )
+        manifest = first.manifest.with_field(
+            "domains",
+            table(first.manifest.require("domains")).with_field(
+                "artwork",
+                Table(
+                    (
+                        (
+                            "inline",
+                            blank("artwork").with_field(
+                                "documents",
+                                (Table((("file", "../legacy.toml"), ("id", "legacy:document"))),),
+                            ),
+                        ),
+                    )
+                ),
+            ),
+        )
+        first.manifest_path.write_text(dumps(manifest), encoding="utf-8")
+        restored = read(first.root)
+        self.assertEqual(restored.artworks[0][1].id, self.layer)
+        exported = Sources.resolved(restored).write(self.root / "export", self.root / "state")
+        self.assertNotIn(
+            "legacy:document", "".join(p.read_text() for p in exported.root.rglob("*.toml"))
+        )
+        self.assertIn('id = "legacy:document"', legacy.read_text())
+
+    def test_duplicate_and_wrong_layer_assertions_fail_instead_of_guessing(self):
+        first = self.source.write(self.root / "package", self.root / "state")
+        index = first.root / "footprint.sources/artwork.toml"
+        original = load(index)
+        rows = sequence(original.require("documents"))
+        ordinary = next(table(row) for row in rows if table(row).get("layer") == self.layer)
+        index.write_text(
+            dumps(original.with_field("documents", (*rows, ordinary))), encoding="utf-8"
+        )
+        with self.assertRaises(PlainEDAError) as failure:
+            read(first.root)
+        self.assertEqual(failure.exception.diagnostic.code, "DUPLICATE_ARTWORK_LAYER")
+        changed = tuple(
+            table(row).with_field("layer", "PACKAGE GEOMETRY/ASSEMBLY_TOP")
+            if table(row) == ordinary
+            else row
+            for row in rows
+        )
+        index.write_text(dumps(original.with_field("documents", changed)), encoding="utf-8")
+        with self.assertRaises(PlainEDAError) as failure:
+            read(first.root)
+        self.assertEqual(failure.exception.diagnostic.code, "ARTWORK_LAYER_MISMATCH")
+
+    def test_empty_layer_save_and_stale_session_remain_guarded(self):
+        first = self.source.write(self.root / "package", self.root / "state")
+        leaf, _ = first.artworks[0]
+        session = open_session(leaf, owner=first.root)
+        transport = self.root / "session.json"
+        write_session(transport, session)
+        empty = replace(session.baseline, entities=())
+        refreshed = save(transport, empty, self.root / "state")
+        self.assertEqual(refreshed.baseline.layer, self.layer)
+        self.assertIsNone(load(leaf).get("id"))
+        self.assertEqual(read(first.root).artworks[0][1].entities, ())
+        leaf.write_text(leaf.read_text() + "\n# Concurrent text edit\n")
+        with self.assertRaises(PlainEDAError) as failure:
+            save(transport, empty, self.root / "state")
+        self.assertEqual(failure.exception.diagnostic.code, "SOURCE_CHANGED_DURING_EDIT")
+
+    def test_symbol_graphic_defaults_are_sparse_without_changing_semantics(self):
+        value = table(
+            freeze(
+                {
+                    "arc_bounds": [],
+                    "fill": "hollow",
+                    "hatch": 0,
+                    "style": "solid",
+                    "width": 0,
+                    "geometry": {"type": "circle", "center": [1, 2], "radius": 1},
+                }
+            )
+        )
+        compact = presentation(value)
+        self.assertEqual(set(dict(compact.entries)), {"geometry"})
+        self.assertEqual(graphic_from_data(value), graphic_from_data(compact))
+        self.assertEqual(presentation(value.with_field("width", 2)).require("width"), 2)
+
+    def test_legacy_unscoped_edits_keep_the_scope_when_reduced_to_one_entity(self):
+        other = replace(self.entity, id=EntityId("other"), layer="PACKAGE GEOMETRY/ASSEMBLY_TOP")
+        for name, entities in (("empty", ()), ("mixed", (self.entity, other))):
+            with self.subTest(name=name):
+                path = self.root / (name + ".toml")
+                legacy = replace(self.art, entities=entities)
+                artwork_io.write(path, legacy, preserve_id=True)
+                session = open_session(path)
+                self.assertEqual(session.baseline.id, legacy.id)
+                self.assertEqual(session.baseline.layer, "")
+                transport = self.root / (name + "-session.json")
+                write_session(transport, session)
+                candidate = replace(session.baseline, entities=(self.entity,))
+                refreshed = save(transport, candidate, self.root / "state")
+                self.assertEqual(refreshed.baseline, candidate)
+                self.assertIsNone(load(path).get("layer"))
+                before = path.read_bytes()
+                save(transport, candidate, self.root / "state")
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_circle_preview_checks_geometry_palette_multiplicity_and_closed_grammar(self):
+        palette = layer_state.profile().palette
+        etch_color = layer_state.profile().style("ETCH/TOP").color
+        self.assertIsInstance(etch_color, int)
+        etch_rgb = palette.colors[etch_color - 1]
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (),
+            (
+                ("paramDesign", Fields(())),
+                (
+                    "paramLayerGroup:PACKAGE GEOMETRY/paramLayer:SILKSCREEN_TOP",
+                    Fields(
+                        (
+                            ("color", 24),
+                            ("name", "SILKSCREEN_TOP"),
+                            ("objType", "paramLayer"),
+                            ("parentName", "PACKAGE GEOMETRY"),
+                        )
+                    ),
+                ),
+                (
+                    "paramLayerGroup:ETCH/paramLayer:TOP",
+                    Fields(
+                        (
+                            ("color", etch_color),
+                            ("name", "TOP"),
+                            ("objType", "paramLayer"),
+                            ("parentName", "ETCH"),
+                        )
+                    ),
+                ),
+            ),
+            (),
+            (
+                (
+                    "layer_palette",
+                    (
+                        palette.background,
+                        palette.colors,
+                        len(palette.colors),
+                        layer_state.profile().patterns,
+                    ),
+                ),
+            ),
+        )
+        # Use acquired-style preview coordinates independently of the verifier.
+        value = {
+            "design": {
+                "comps": [
+                    {
+                        "points": [{"x": 0, "y": 10000}, {"x": 20000, "y": 30000}],
+                        "type": 3,
+                        "text": "",
+                        "orientation": 3,
+                        "radius": 10000,
+                        "width": 0,
+                        "color": [{"r": 99, "g": 139, "b": 58, "a": 255}],
+                        "class": "PACKAGE GEOMETRY",
+                        "subclass": "SILKSCREEN_TOP",
+                    },
+                    {},
+                ]
+            },
+            "text": {
+                "comps": [
+                    {
+                        "name": "plaineda_build",
+                        "type": "Package",
+                        "units": "Millimeters",
+                        "accuracy": 4,
+                        "pins": 0,
+                    }
+                ]
+            },
+        }
+        decoded = Decoded(replace(self.source, masters=(), padstacks=()), (), ())
+
+        def accepts(candidate, source=decoded, native=observed):
+            return foreign_attachments.generated_preview(
+                "_QuickViewJson", json.dumps(candidate).encode(), native, source
+            )
+
+        self.assertTrue(accepts(value))
+        changed_name = deepcopy(value)
+        changed_name["text"]["comps"][0]["name"] = "uncharacterized"
+        self.assertFalse(accepts(changed_name))
+        body = Entity(
+            EntityId("shape:body"),
+            Kind.SHAPE,
+            "ETCH/TOP",
+            Circle(Point(0, 0), Decimal(2)),
+            filled=True,
+        )
+        hole = Entity(
+            EntityId("void:body"),
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(0, 0), Decimal("0.5")),
+            parent=body.id.value,
+        )
+        etch = Artwork("ETCH/TOP", self.units, (body, hole), "ETCH/TOP")
+        etch_source = replace(
+            decoded,
+            sources=replace(decoded.sources, artworks=(*decoded.sources.artworks, etch)),
+        )
+        self.assertFalse(accepts(value, source=etch_source))
+
+        def etch_circle(center, radius, *, filled):
+            x, y, size = center[0] * 10000, center[1] * 10000, radius * 10000
+            red, green, blue = etch_rgb
+            row = {
+                "points": [
+                    {"x": x - size, "y": y - size},
+                    {"x": x + size, "y": y + size},
+                ],
+                "type": 3,
+                "text": "",
+                "orientation": 3,
+                "radius": size,
+                "width": 0,
+                "color": [{"r": red, "g": green, "b": blue, "a": 255}],
+                "class": "ETCH",
+                "subclass": "TOP",
+            }
+            if filled:
+                row["bgcolor"] = [{"r": red, "g": green, "b": blue, "a": 127}]
+            return row
+
+        etch_value = deepcopy(value)
+        etch_value["design"]["comps"][-1:-1] = [
+            etch_circle((0, 0), 2, filled=True),
+            etch_circle((0, 0), 0.5, filled=False),
+        ]
+        self.assertTrue(accepts(etch_value, source=etch_source))
+        changed_etch = deepcopy(etch_value)
+        changed_etch["design"]["comps"][1]["bgcolor"][0]["a"] = 128
+        self.assertFalse(accepts(changed_etch, source=etch_source))
+        missing_void = deepcopy(etch_value)
+        del missing_void["design"]["comps"][2]
+        self.assertFalse(accepts(missing_void, source=etch_source))
+        unsupported_etch = replace(
+            etch,
+            entities=(replace(body, filled=False), hole),
+        )
+        self.assertFalse(
+            accepts(
+                etch_value,
+                source=replace(
+                    decoded,
+                    sources=replace(
+                        decoded.sources,
+                        artworks=(*decoded.sources.artworks, unsupported_etch),
+                    ),
+                ),
+            )
+        )
+        for field, changed in (
+            ("radius", 10001),
+            ("width", 1),
+            ("width", False),
+            ("type", 2),
+            ("orientation", 0),
+            ("text", "authored"),
+            ("class", "BOARD GEOMETRY"),
+            ("subclass", "ASSEMBLY_TOP"),
+            ("unknown", True),
+            ("points", [{"x": 1, "y": 10000}, {"x": 20000, "y": 30000}]),
+            ("color", [{"r": 99, "g": 139, "b": 58, "a": 254}]),
+        ):
+            with self.subTest(field=field):
+                changed_value = deepcopy(value)
+                changed_value["design"]["comps"][0][field] = changed
+                self.assertFalse(accepts(changed_value))
+        duplicate = deepcopy(value)
+        duplicate["design"]["comps"].insert(0, deepcopy(value["design"]["comps"][0]))
+        self.assertFalse(accepts(duplicate))
+        missing_sentinel = deepcopy(value)
+        missing_sentinel["design"]["comps"].pop()
+        self.assertFalse(accepts(missing_sentinel))
+        self.assertFalse(
+            accepts(
+                value,
+                source=replace(
+                    decoded,
+                    sources=replace(
+                        decoded.sources,
+                        artworks=(
+                            replace(
+                                self.art,
+                                entities=(
+                                    replace(self.entity, geometry=Circle(Point(2, 2), Decimal(1))),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        )
+
+    def test_line_preview_matches_only_grid_exact_horizontal_and_sloped_segments(self):
+        palette = layer_state.profile().palette
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (),
+            (
+                ("paramDesign", Fields(())),
+                (
+                    "paramLayerGroup:PACKAGE GEOMETRY/paramLayer:SILKSCREEN_TOP",
+                    Fields(
+                        (
+                            ("color", 24),
+                            ("name", "SILKSCREEN_TOP"),
+                            ("objType", "paramLayer"),
+                            ("parentName", "PACKAGE GEOMETRY"),
+                        )
+                    ),
+                ),
+            ),
+            (),
+            (
+                (
+                    "layer_palette",
+                    (
+                        palette.background,
+                        palette.colors,
+                        len(palette.colors),
+                        layer_state.profile().patterns,
+                    ),
+                ),
+            ),
+        )
+        entities = (
+            Entity(
+                EntityId("line:horizontal"),
+                Kind.LINE,
+                self.layer,
+                Path((Line(Point(-2, 0), Point(2, 0)),)),
+                Decimal("0.1"),
+            ),
+            Entity(
+                EntityId("line:sloped"),
+                Kind.LINE,
+                self.layer,
+                Path((Line(Point(2, 0), Point(3, 1)),)),
+                Decimal("0.1"),
+            ),
+        )
+        artwork = Artwork(self.layer, self.units, entities, self.layer)
+        decoded = Decoded(
+            replace(self.source, masters=(), padstacks=(), artworks=(artwork,)), (), ()
+        )
+        red, green, blue = palette.colors[23]
+
+        def row(start, end, orientation):
+            return {
+                "points": [
+                    {"x": start[0], "y": start[1]},
+                    {"x": end[0], "y": end[1]},
+                ],
+                "type": 2,
+                "text": "",
+                "orientation": orientation,
+                "radius": 0,
+                "width": 0,
+                "color": [{"r": red, "g": green, "b": blue, "a": 255}],
+                "class": "PACKAGE GEOMETRY",
+                "subclass": "SILKSCREEN_TOP",
+            }
+
+        value = {
+            "design": {
+                "comps": [
+                    row((-20000, 0), (20000, 0), 2),
+                    row((20000, 0), (30000, 10000), 3),
+                    {},
+                ]
+            },
+            "text": {
+                "comps": [
+                    {
+                        "name": "plaineda_build",
+                        "type": "Package",
+                        "units": "Millimeters",
+                        "accuracy": 4,
+                        "pins": 0,
+                    }
+                ]
+            },
+        }
+
+        def accepts(candidate, source=decoded):
+            return foreign_attachments.generated_preview(
+                "_QuickViewJson", json.dumps(candidate).encode(), observed, source
+            )
+
+        self.assertTrue(accepts(value))
+        quickview_text = (
+            "MINX=-1|MINY=-1|MAXX=-1|MAXY=-1|BK_RED=0|BK_GRN=0|BK_BLU=0|"
+            f"STRING=Name: {decoded.sources.name}\nType: Package\n\nUnits:         Millimeters\n"
+            "Accuracy:   4\n\nPins: 0\n"
+        )
+        self.assertTrue(
+            foreign_attachments.generated_preview(
+                "_QuickViewText", quickview_text.encode(), observed, decoded
+            )
+        )
+        self.assertFalse(
+            foreign_attachments.generated_preview(
+                "_QuickViewText",
+                quickview_text.replace(decoded.sources.name, "uncharacterized").encode(),
+                observed,
+                decoded,
+            )
+        )
+        reversed_lines = deepcopy(value)
+        for item in reversed_lines["design"]["comps"][:2]:
+            item["points"].reverse()
+        self.assertTrue(accepts(reversed_lines))
+        changed = deepcopy(value)
+        changed["design"]["comps"][0]["points"][0]["x"] += 1
+        self.assertFalse(accepts(changed))
+        changed = deepcopy(value)
+        changed["design"]["comps"][1]["orientation"] = 2
+        self.assertFalse(accepts(changed))
+        changed = deepcopy(value)
+        changed["design"]["comps"].insert(0, deepcopy(value["design"]["comps"][0]))
+        self.assertFalse(accepts(changed))
+
+        vertical = replace(
+            artwork,
+            entities=(
+                replace(
+                    entities[0],
+                    geometry=Path((Line(Point(1, 0), Point(1, 1)),)),
+                ),
+            ),
+        )
+        vertical_source = replace(decoded.sources, artworks=(vertical,))
+        self.assertFalse(accepts(value, replace(decoded, sources=vertical_source)))

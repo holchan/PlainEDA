@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Footprint authored material library",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "materials"],
+  "properties": {
+    "schema": {"const": "plaineda/footprint-materials/1"},
+    "source": {"type": "string"},
+    "removed": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "flags", "models"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "flags": {"type": "array", "uniqueItems": true, "items": {"const": "Used"}},
+          "thickness": {"type": "number", "minimum": 0},
+          "thickness_unit": {"enum": ["mm", "mil", "in", "um"]},
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "rows"],
+              "properties": {
+                "type": {"enum": ["dielectric", "metal", "thermal", "elasticity", "cte", "anand", "modified_anand", "darveaux", "solomon", "tension", "compression", "max_pressure", "effective_strain", "max_strain"]},
+                "rows": {"type": "array", "minItems": 1, "items": {"type": "array", "minItems": 1, "items": {"type": "number"}}},
+                "enabled": {"type": "boolean"},
+                "reference_temperature": {"type": "number"}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

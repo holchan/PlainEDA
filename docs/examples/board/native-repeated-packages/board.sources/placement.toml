@@ -1,0 +1,77 @@
+schema = "plaineda/board-placement/1"
+
+[[components]]
+at = [20, 20]
+footprint = "R0402"
+refdes = "R1"
+
+[[components]]
+at = [20, 32]
+footprint = "R0402"
+refdes = "R2"
+rotation = 90
+side = "bottom"
+
+[[components]]
+at = [20, 44]
+footprint = "R0402"
+refdes = "R3"
+rotation = 180
+
+[[components]]
+at = [35, 20]
+footprint = "C0402"
+refdes = "C1"
+rotation = 90
+side = "bottom"
+
+[[components]]
+at = [35, 32]
+footprint = "C0402"
+refdes = "C2"
+rotation = 180
+
+[[components]]
+at = [35, 44]
+footprint = "C0402"
+refdes = "C3"
+rotation = 270
+side = "bottom"
+
+[[components]]
+at = [50, 20]
+footprint = "U0402"
+refdes = "U1"
+rotation = 180
+
+[[components]]
+at = [50, 32]
+footprint = "U0402"
+refdes = "U2"
+rotation = 270
+side = "bottom"
+
+[[components]]
+at = [50, 44]
+footprint = "U0402"
+refdes = "U3"
+
+[[components]]
+at = [65, 20]
+footprint = "J0402"
+refdes = "J1"
+rotation = 270
+side = "bottom"
+
+[[components]]
+at = [65, 32]
+footprint = "J0402"
+refdes = "J2"
+
+[[components]]
+at = [65, 44]
+fixed = true
+footprint = "J0402"
+refdes = "J3"
+rotation = 90
+side = "bottom"

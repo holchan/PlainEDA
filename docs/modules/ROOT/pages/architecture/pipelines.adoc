@@ -1,0 +1,140 @@
+= Extraction, composition, and build pipelines
+:page-category: Architecture
+:page-doc-type: Specification
+
+PlainEDA pipelines are staged so that observation, semantic interpretation, policy, native mutation, and validation cannot silently collapse into one step.
+
+The stage names in this document are conceptual contracts. Implementations MAY split a stage internally, but MUST preserve the boundaries described here.
+
+== Extraction
+
+=== Inspect
+
+The native adapter identifies the native artifact type, runtime profile, required toolchain, and acquisition capabilities.
+
+Unsupported runtime or schema contracts fail before canonical output is published.
+
+=== Observe
+
+The adapter obtains native state through documented or characterized acquisition routes.
+
+Observation data can contain runtime handles, derived values, defaults, temporary paths, and host-specific structures. Observation data is not canonical IR.
+
+=== Decode
+
+The domain decoder maps observations into typed semantic candidates.
+
+It separates authored state from effective, derived, cache, administrative, and runtime-only state.
+
+=== Validate
+
+The decoder validates referential integrity and capability boundaries before publication.
+
+A required semantic value that cannot be represented or reconstructed is fatal.
+
+=== Canonicalize
+
+The canonicalizer applies only documented domain canonicalization: units, ordering, normalized enums, numeric quantization, and equivalent native representations.
+
+Canonicalization MUST NOT invent missing semantics.
+
+=== Stage
+
+The complete candidate package is written into a transaction staging area.
+
+Partial canonical artifacts MUST NOT replace a previously valid artifact.
+
+=== Commit
+
+The package is committed only after all files, digests, references and validation gates succeed through guarded, recoverable publication.
+
+== Resolve declared sources
+
+Inline owns content in its declaring source. File owns a split child; Ref deliberately shares another source.
+Resolve those declared relationships at their owners, validate their types and keys, and capture one immutable content-digest snapshot.
+The snapshot covers every consumed source and asset; a persistent dependency lock is optional.
+
+Explicit Compose is available only at supported reusable scopes, such as a Page, Unit or Footprint section.
+At that scope, its ordered sources and edits may use filters, deletion and default reset.
+Complete artifact roots use owned template copies for independent designs; Board has no whole-root inheritance.
+
+Source resolution produces one validated immutable build input before native mutation.
+The builder does not make ad hoc composition decisions while mutating the native database.
+
+== Build
+
+=== Load
+
+The builder loads a committed canonical artifact and its resolved dependencies.
+
+The original native source is not an input and MUST be physically unavailable in conformance tests.
+
+=== Resolve
+
+All references are resolved before native mutation begins.
+
+=== Capability validation
+
+The resolved semantic state is checked against the selected native capability profile.
+
+Unknown or unsupported required state fails before destructive/native work.
+
+=== Plan
+
+The domain engine creates a typed build plan. The plan describes semantic operations, not raw host-script strings.
+
+=== Stage native inputs
+
+Derived interchange files and temporary native dependencies are created in isolated staging.
+
+=== Materialize
+
+The native adapter executes the plan using public or otherwise explicitly supported native routes.
+
+Return values alone never establish success for persistent state.
+
+=== Save and reopen
+
+Persistent state is saved, the native session is closed, and the output is reopened in an independent session when the capability requires persistence proof.
+
+=== Observe output
+
+The comparator obtains semantic observations independently from the builder's assumptions.
+
+=== Compare
+
+The requested semantic state and reopened semantic state are compared under the domain equivalence contract.
+
+`present during build -> absent on first reopen` is always a mismatch unless the field is explicitly classified as transient.
+
+=== Publish
+
+Only a validated output is moved to its requested materialization destination.
+
+== Second-generation convergence
+
+Conformance includes a second-generation cycle:
+
+[source,text]
+----
+native_0 -> canonical_0 -> native_1 -> canonical_1 -> native_2
+----
+
+PlainEDA requires canonical convergence:
+
+[source,text]
+----
+canonical(canonical_0) == canonical(canonical_1)
+----
+
+and semantic equivalence of the rebuilt native generations.
+
+This gate detects accumulating sentinels, materialized defaults, unstable ordering, representation churn, and hidden dependence on the original native source.
+
+== Board dependency order
+
+Board planning resolves all sections and local/shared Footprints before native work.
+Materialization orders technology and definitions before placement, pin/net assignment, constraints, routing and copper.
+Manufacturing setup and drawings follow their prerequisites. Derived fill/backdrill generation follows its authored inputs.
+Transient PAD, PSM, TCFX, DCFX, PRM or MDD resources stay in isolated native staging.
+The independent observer reacquires the saved BRD; it cannot echo the build plan as evidence.

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/electrical.schema.json",
+  "title": "PlainEDA electrical candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "nets",
+    "relations"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-electrical/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "nets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "NET_MEMBERS"
+          },
+          "net": {
+            "type": "string",
+            "minLength": 1
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "net",
+          "members"
+        ]
+      }
+    }
+  }
+}

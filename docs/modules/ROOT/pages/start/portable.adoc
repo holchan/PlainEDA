@@ -1,0 +1,60 @@
+= Portable use
+:page-category: Getting started
+:page-doc-type: Guide
+
+A portable checkout supports ordinary product use and development of the tool.
+Your default workspace lives in `workspace/`; other workspaces remain selectable explicitly.
+
+== Platform entries
+
+[cols="1,2,3",options="header"]
+|===
+|Platform |Entry |Example
+|Source checkout |`python plaineda.py` |`python plaineda.py --workspace my-workspace status`
+|Installed package |`plaineda` on PATH |`plaineda --workspace my-workspace status`
+|===
+
+The checkout entry invokes `tools/launch.py`, which runs this checkout's package.
+
+Native host support is a separate compatibility axis.
+A portable Python entry does not imply that a particular Cadence or Autodesk integration is available on every platform.
+
+== Workspace selection
+
+. An explicit `--workspace PATH` selects that location and reports an invalid manifest immediately.
+. Otherwise, commands search the current directory and its ancestors for the nearest manifest.
+. If no workspace is found, a checkout entry selects its own `workspace/`.
+
+Relative command arguments are interpreted from the terminal's working directory.
+The launcher locates its code using its own path.
+
+For `init`, an explicit destination takes priority.
+Without a destination, the checkout entry initializes its default `workspace/`; an installed command initializes the current directory.
+
+== Runtime ownership
+
+The checkout prepares a local environment using the available Python 3.13-or-later interpreter.
+Workspace commands currently use the standard library, so preparation needs no network access.
+The environment is not committed to Git.
+
+Moving the checkout or changing its base interpreter selects a fresh environment.
+An old environment is not moved or treated as a portable dependency.
+Runtime preparation uses an exclusive lock; an interrupted preparation is recoverable without deleting workspace files.
+
+The checkout runtime belongs to the tool.
+Each workspace's `.plaineda/` belongs to that workspace's operations.
+
+== Source checkout and self-contained distribution
+
+A source checkout requires an available Python interpreter.
+A self-contained portable release includes a relocatable runtime and its matching native extensions.
+These are distinct packaging profiles; their acceptance rules are defined in xref:developer/release.adoc[Release gates].
+
+The supplied source layout supports the first profile.
+Package availability is listed in xref:developer/support.adoc[Implementation support].
+
+== Documentation
+
+The delivery archive includes `docs/site/` for local reading.
+A Git clone contains the documentation source; its generated site is excluded from version control.
+See xref:developer/documentation.adoc[Documentation development] to build the local site.

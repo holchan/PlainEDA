@@ -1,0 +1,99 @@
+= Editing artwork in 3ds Max
+:page-category: Footprint
+:page-doc-type: Specification
+
+Use Max for geometry that is easier to draw than to describe.
+The Footprint's artwork remains ordinary, exact TOML source.
+Names, pad recipes, pin mappings, electrical intent, constraints and reusable definitions belong to their typed sources.
+The Max scene is a working view of that information.
+
+== Open, edit, save
+
+Install the user extension once:
+
+[source,shell]
+----
+python plaineda.py max install
+----
+
+Open *PlainEDA* from Max's Customize menu, under the *PlainEDA* category.
+The compact toolbar can be pinned above other Max windows.
+Choose *Open* and select a Footprint manifest or an artwork TOML file.
+If the Footprint declares several drawings or pad masters, choose the one to edit.
+The document picker lets several independent drawings share a scene, including sources that use the same CLASS/SUBCLASS. Scene document tokens are transient; they are not written into canonical source.
+
+Draw and transform shapes using Max's ordinary tools.
+Use *Add selected* to include new shapes in the current layer scope.
+When starting in an empty scene, choose the target CAD layer; it supplies the artwork scope without a generated document identity.
+Use *Properties* for an object's type, stroke width, fill and parent shape.
+The source's explicit native `layer` applies to the entire leaf; Max display layers organize the view.
+
+* *Save* commits the current document to its canonical source and updates the session baseline.
+* *Reload* discards that document's uncommitted editor changes and rereads its source. It asks before discarding changes.
+* *Validate* checks evaluated geometry and typed artwork without writing source. Saving with an explicit owner also validates the complete candidate Footprint, including cross-source properties and references, before publishing.
+* *Save as* creates another complete artwork source. Its destination is explicit.
+
+An empty drawing is valid, and deleting all editable objects saves an empty document.
+Other scene documents and unrelated Max objects remain independent.
+
+== Context and ownership
+
+Opening a Footprint provides its declared layers, nets and pad-master role.
+Origin, bounds, pin and via centers, available pad extents and drill extents appear as frozen context helpers.
+Their display layer is *PlainEDA context*.
+They cannot be adopted or saved as artwork.
+Named-master outlines without a simple authored dimension do not receive an invented bounding extent.
+
+Opening an artwork file by itself creates a standalone geometry session.
+Its directory name and neighboring files do not establish a parent Footprint.
+An explicit owner can be supplied through the CLI or host API when context is required.
+
+Editing shared geometry through an explicit owning Footprint creates a local scoped replacement.
+Save replaces the selected entity collection in a local geometry source and updates its routing as one transaction.
+Shared definitions retain their bytes; unrelated Footprint resources keep their declared relationships.
+
+== Source and evaluated geometry
+
+Save uses the visible evaluated geometry and the document's declared authoring grid.
+Projection can change decimal precision or analytic representation even without a manual edit.
+The engine does not restore hidden original geometry to make Max a lossless transport.
+Max renderability and preview thickness do not determine semantic width.
+LINE paths can retain a separate stroke width for each segment.
+
+Circle, arc, straight paths, mixed paths and cubic curves use shared geometry types.
+Circular geometry requires a compatible planar transform.
+A non-uniform scale or shear requires an explicit spline conversion rather than silently remaining a circle or arc.
+The evaluated result of a supported modifier stack is read from a disposable copy; the user's stack remains intact.
+Disconnected splines, unsupported evaluations and nonplanar results fail validation.
+The offending object is selected when its evaluated geometry cannot be read.
+
+Cubic artwork stays cubic source.
+The Allegro adapter owns its bounded, independently verified LINE/ARC compilation.
+Freeform electrical CLINE editing is refused until its additional electrical invariants have a characterized contract.
+
+Visible object names define transient keys in one exported replacement. Copies receive distinct visible names; duplicate encoded keys fail when local relationships would be ambiguous. The canonical Artwork source omits these keys.
+Instances can share geometry and property controls while remaining separate exported objects.
+An unselected ordinary instance is never adopted automatically.
+Copies of voids preserve an explicit parent relationship.
+
+== Concurrent text edits
+
+The engine captures the complete declared input snapshot when the session opens.
+Save checks both source bytes and semantic baseline before publishing atomically.
+An AI, text editor or Git change made during a Max session produces `SOURCE_CHANGED_DURING_EDIT`.
+The source and editor changes are preserved; reload or reconcile the changes before retrying.
+A previously saved `.max` scene cannot replace a newer committed source through an older baseline.
+
+== Working scene and transport
+
+No `.max` file is required to reopen committed artwork.
+Saving a Max scene is optional and can preserve uncommitted work, modifier stacks and viewport preferences.
+Keep that scene when it contains work that has not been committed with PlainEDA's *Save*.
+
+The engine and extension exchange small, versioned session and geometry-witness files in local state.
+These transient JSON files are editor transport.
+Canonical serialization, source resolution, composition, capability checks and atomic publication belong to the engine.
+The host extension constructs objects, reads supported evaluated geometry and presents editing controls.
+
+Opening, adopting and changing properties support Max Undo/Redo.
+Canonical Save is an explicit publication; undoing a scene edit does not silently rewrite canonical source.

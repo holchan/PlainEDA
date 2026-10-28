@@ -1,0 +1,12 @@
+schema = "plaineda/board-logical/1"
+
+[[nets]]
+name = "VCORE"
+
+[nets.classes]
+physical = "POWER_RAILS"
+
+[nets.csets]
+physical = "POWER"
+same_net = "LOCAL"
+spacing = "CLEARANCE"

@@ -1,0 +1,52 @@
+= Security, isolation, and concurrency
+:page-category: Architecture
+:page-doc-type: Specification
+
+PlainEDA treats native CAD runtimes as external execution boundaries.
+
+== Path safety
+
+Relative source references use portable separators where applicable; absolute source locators are also valid.
+An artifact reference can deliberately point outside its source folder. This differs from archive and staging confinement.
+
+Materialization code MUST reject path traversal outside the transaction root or explicitly configured mount.
+
+Archive extraction MUST reject absolute paths and parent traversal.
+
+== Script generation
+
+Values inserted into SKILL, MAXScript, shell commands, or other host languages MUST pass through typed escaping/serialization functions.
+
+String concatenation is not an acceptable general-purpose quoting strategy.
+
+== Native process isolation
+
+Each native operation receives an isolated working directory and runtime home/state where practical.
+
+Transient native configuration MUST NOT modify the user's global environment as an implicit requirement of a normal build.
+
+== Source isolation
+
+A native rebuild conformance test MUST run where the original DRA, OLB or DSN is unavailable to the builder.
+
+Passing a source path in metadata, environment variables, inherited search paths, or hidden staging violates this contract.
+
+== Atomic publication
+
+Extraction and build results are published only after validation succeeds.
+
+A failed operation can leave diagnostics in transient transaction storage, but MUST NOT replace the last committed canonical artifact or requested validated native output.
+
+== Locks
+
+Locks protect mutable PlainEDA resources and publication destinations, not semantic meaning.
+
+A stale lock requires explicit stale-lock recovery rules. Implementations MUST NOT infer that a resource is safe to overwrite merely because a process is absent without validating lock ownership metadata.
+
+== Parallelism
+
+Parallel workers MUST use isolated native workspaces.
+
+Cases or artifacts MUST NOT share mutable native state unless sharing is part of the semantic contract being tested.
+
+Shared synthetic designs can introduce cross-object interactions. Tests use isolated cases unless that interaction is the subject of the test.

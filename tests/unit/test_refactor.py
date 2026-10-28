@@ -1,0 +1,778 @@
+"""Semantic rename changes only declared references and publishes complete valid closures."""
+
+import io
+import shutil
+import unittest
+from contextlib import redirect_stdout
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+
+from plaineda.cli import main
+from plaineda.commands.refactor import prepare
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, dumps, freeze, load, table
+from plaineda.core.geometry import Circle, Point
+from plaineda.core.library import Entry
+from plaineda.core.library import Index as LibraryIndex
+from plaineda.core.resolution import EMPTY_RESOLVER, Provider, Resolver
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.artwork import Artwork, Entity, Kind
+from plaineda.footprint.constraints import (
+    Assignment as ConstraintAssignment,
+)
+from plaineda.footprint.constraints import (
+    Constraints as FootprintConstraints,
+)
+from plaineda.footprint.constraints import (
+    Definition as ConstraintDefinition,
+)
+from plaineda.footprint.contacts import Pin as FootprintPin
+from plaineda.footprint.contacts import PinText
+from plaineda.footprint.electrical import Electrical, Net, Relation
+from plaineda.footprint.package import read
+from plaineda.footprint.parameters import Settings, TextBlock
+from plaineda.footprint.properties import Assignment, Definition
+from plaineda.footprint.sources import Sources
+from plaineda.footprint.sources import Sources as FootprintSources
+from plaineda.footprint.technology import DrawingLayer, Technology
+from plaineda.footprint.text import Text
+from plaineda.schematic.engine import load as load_schematic
+from plaineda.schematic.engine import write_sources
+from plaineda.schematic.model import (
+    Instance,
+    OccurrenceOverride,
+    Page,
+    Scene,
+    Schematic,
+)
+from plaineda.symbol.engine import load as load_symbol
+from plaineda.symbol.engine import write_source
+from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View
+from tests.support import temporary_directory
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "docs/examples"
+ZERO = Point(Decimal(0), Decimal(0))
+
+
+def write(path, document):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dumps(table(freeze(document))), encoding="utf-8")
+
+
+def authored_tree(root):
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and ".plaineda" not in path.parts
+    }
+
+
+def simple_symbol():
+    return Symbol(
+        "part",
+        "Part",
+        (Unit("A", (View("normal", (Pin("input", "IN", 1, ZERO, ZERO),)),)),),
+        mappings=(PhysicalMapping("A", ((1, "1"),)),),
+    )
+
+
+def apply(source, kind, old, new, root, **options):
+    plan, validate = prepare(
+        source, kind, old, new, options.pop("resolver", EMPTY_RESOLVER), **options
+    )
+    plan.apply(root / "state", validate)
+    return plan
+
+
+class RefactorTests(unittest.TestCase):
+    def test_machine_home_lists_refactor_as_a_public_operation(self):
+        import json
+
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["--json"]), 0)
+        self.assertIn("refactor", json.loads(output.getvalue())["commands"])
+
+    def test_inline_unit_updates_mapping_but_preserves_native_numbers_and_properties(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            value = replace(simple_symbol(), properties=table(freeze({"Unit": "A"})))
+            write_source(value, source, root / "assets")
+            before = source.read_bytes()
+            plan, validate = prepare(source, "unit", "A", "B", EMPTY_RESOLVER)
+            self.assertEqual(source.read_bytes(), before)
+            self.assertEqual(len(plan.changes), 2)
+            plan.apply(root / "state", validate)
+            changed = load_symbol(source).value
+            self.assertEqual(changed.units[0].id, "B")
+            self.assertEqual(changed.mappings[0].unit, "B")
+            self.assertEqual(changed.mappings[0].numbers, ((1, "1"),))
+            self.assertEqual(changed.properties, value.properties)
+
+    def test_split_unit_expected_identity_and_alias_chain_change_together(self):
+        with temporary_directory() as root:
+            unit_path, alias, source = (
+                root / "units/A.toml",
+                root / "alias.toml",
+                root / "symbol.toml",
+            )
+            from plaineda.symbol.source import source_data, unit_source_data
+
+            write(unit_path, unit_source_data(simple_symbol().units[0]))
+            write(alias, {"file": "units/A.toml", "id": "A"})
+            write(
+                source,
+                source_data(simple_symbol()).with_field(
+                    "units", (table(freeze({"file": "alias.toml", "id": "A"})),)
+                ),
+            )
+            apply(source, "unit", "A", "B", root)
+            self.assertEqual(load(alias).require("id"), "B")
+            self.assertEqual(load(unit_path).require("id"), "B")
+            self.assertEqual(load(source).require("units")[0].require("file"), "alias.toml")
+            self.assertTrue(unit_path.is_file())
+
+    def test_shared_source_requires_explicit_selection_even_in_same_directory(self):
+        with temporary_directory() as root:
+            from plaineda.symbol.source import source_data, unit_source_data
+
+            source, shared = root / "symbol.toml", root / "unit.toml"
+            write(shared, unit_source_data(simple_symbol().units[0]))
+            write(
+                source,
+                source_data(simple_symbol()).with_field(
+                    "units", (table(freeze({"ref": "unit.toml", "id": "A"})),)
+                ),
+            )
+            before = authored_tree(root)
+            with self.assertRaises(PlainEDAError) as error:
+                prepare(source, "unit", "A", "B", EMPTY_RESOLVER)
+            self.assertEqual(error.exception.diagnostic.code, "REFACTOR_SHARED_SOURCE")
+            self.assertEqual(authored_tree(root), before)
+            apply(source, "unit", "A", "B", root, within=(shared,))
+            self.assertEqual(load_symbol(source).value.units[0].id, "B")
+
+    def _consumer(self, root):
+        source = root / "symbol.toml"
+        write_source(simple_symbol(), source, root / "assets")
+        design = root / "design.toml"
+        write(
+            design,
+            {
+                "schema": "plaineda/schematic/1",
+                "id": "design",
+                "name": "Design",
+                "symbols": [{"ref": "symbol.toml", "id": "part"}],
+                "pages": [
+                    {
+                        "schema": "plaineda/schematic-page/1",
+                        "id": "main",
+                        "name": "Main",
+                        "instances": [
+                            {
+                                "reference": "U1",
+                                "definition": "part",
+                                "unit": "A",
+                                "at": [0, 0],
+                                "pins": [{"pin": "input", "name": "input"}],
+                            }
+                        ],
+                    }
+                ],
+                "occurrence_overrides": [
+                    {
+                        "path": ["main", "U1"],
+                        "properties": {},
+                        "pins": [{"pin": "input", "number": "2"}],
+                    }
+                ],
+            },
+        )
+        return source, design
+
+    def test_selected_schematic_consumers_follow_unit_changes(self):
+        with temporary_directory() as root:
+            source, design = self._consumer(root)
+            apply(source, "unit", "A", "B", root, within=(design,))
+            value = load_schematic(design).value
+            self.assertEqual(value.pages[0].instances[0].unit, "B")
+
+    def test_pin_key_updates_instance_and_occurrence_overrides_not_pin_name_or_position(self):
+        with temporary_directory() as root:
+            source, design = self._consumer(root)
+            apply(source, "pin", "input", "signal", root, within=(design,))
+            pin = load_symbol(source).value.units[0].views[0].pins[0]
+            value = load_schematic(design).value
+            self.assertEqual((pin.id, pin.name, pin.position), ("signal", "IN", 1))
+            self.assertEqual(load_symbol(source).value.mappings[0].numbers, ((1, "1"),))
+            self.assertEqual(value.pages[0].instances[0].pins[0].pin, "signal")
+            self.assertEqual(value.pages[0].instances[0].pins[0].name, "input")
+            self.assertEqual(value.occurrence_overrides[0].pins[0].pin, "signal")
+
+    def test_symbol_definition_updates_assertions_and_typed_consumers(self):
+        with temporary_directory() as root:
+            source, design = self._consumer(root)
+            apply(source, "symbol", "part", "other", root, within=(design,))
+            value = load_schematic(design).value
+            self.assertEqual(value.pages[0].instances[0].definition, "other")
+            self.assertEqual(value.definitions[0].name, "Part")
+
+    def test_unselected_sibling_is_not_discovered_or_changed(self):
+        with temporary_directory() as root:
+            source, design = self._consumer(root)
+            before = design.read_bytes()
+            apply(source, "unit", "A", "B", root)
+            self.assertEqual(design.read_bytes(), before)
+
+    def test_ambiguous_pins_require_scope_and_other_view_remains_unchanged(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            original = simple_symbol()
+            view = original.units[0].views[0]
+            value = replace(original, units=(Unit("A", (view, replace(view, name="convert"))),))
+            write_source(value, source, root / "assets")
+            with self.assertRaises(PlainEDAError) as error:
+                prepare(source, "pin", "input", "signal", EMPTY_RESOLVER)
+            self.assertEqual(error.exception.diagnostic.code, "REFACTOR_KEY_AMBIGUOUS")
+            apply(source, "pin", "input", "signal", root, scope="symbol/part/A/normal")
+            views = load_symbol(source).value.units[0].views
+            self.assertEqual([view.pins[0].id for view in views], ["signal", "input"])
+
+    def test_page_updates_membership_and_occurrence_page_segments_not_names_or_scenes(self):
+        with temporary_directory() as root:
+            value = Schematic(
+                "design",
+                "Design",
+                (Page("main", "main", (Instance("U1", "part", "A", ZERO),)),),
+                (simple_symbol(),),
+                occurrence_overrides=(OccurrenceOverride(("main", "U1"), Table()),),
+            )
+            source = write_sources(value, root / "design")
+            apply(source, "page", "main", "overview", root)
+            value = load_schematic(source).value
+            self.assertEqual((value.pages[0].id, value.pages[0].name), ("overview", "main"))
+            self.assertEqual(value.memberships[0], Scene("main", ("overview",)))
+            self.assertEqual(value.occurrence_overrides[0].path, ("overview", "U1"))
+
+    def test_instance_package_reference_updates_device_occurrences(self):
+        with temporary_directory() as root:
+            value = Schematic(
+                "design",
+                "Design",
+                (
+                    Page(
+                        "main",
+                        "Main",
+                        (
+                            Instance("U1", "part", "A", ZERO, device="A"),
+                            Instance("U1", "part", "A", ZERO, device="B"),
+                        ),
+                    ),
+                ),
+                (simple_symbol(),),
+                occurrence_overrides=(
+                    OccurrenceOverride(("main", "U1.A"), Table()),
+                    OccurrenceOverride(("main", "U1.B"), Table()),
+                ),
+            )
+            source = write_sources(value, root / "design")
+            apply(source, "instance", "U1", "U2", root)
+            value = load_schematic(source).value
+            self.assertEqual(
+                [instance.key for instance in value.pages[0].instances], ["U2.A", "U2.B"]
+            )
+            self.assertEqual([row.path[-1] for row in value.occurrence_overrides], ["U2.A", "U2.B"])
+
+    def test_scene_rename_makes_implicit_root_explicit(self):
+        with temporary_directory() as root:
+            source = write_sources(
+                Schematic("design", "Design", (Page("p", "Page"),)), root / "design"
+            )
+            self.assertIsNone(load(source).get("root"))
+            apply(source, "scene", "main", "root", root)
+            self.assertEqual(load_schematic(source).value.root, "root")
+            self.assertEqual(load(source).require("root"), "root")
+
+    def test_footprint_padstack_updates_pins_without_changing_pin_numbers(self):
+        with temporary_directory() as root:
+            shutil.copytree(EXAMPLES / "footprint/contacts-basics", root / "package")
+            source = root / "package/footprint.toml"
+            before = read(source)
+            apply(source, "padstack", "SMD_CIRCLE", "SMD_ROUND", root)
+            after = read(source)
+            old_pins, new_pins = (
+                FootprintPin.read_all(before.section("pins")),
+                FootprintPin.read_all(after.section("pins")),
+            )
+            self.assertEqual([pin.number for pin in new_pins], [pin.number for pin in old_pins])
+            self.assertTrue(any(pin.padstack.value == "SMD_ROUND" for pin in new_pins))
+
+    def test_footprint_pin_key_updates_typed_references_not_order_or_native_labels(self):
+        from tests.fixtures.pad_masters import sources as pad_master_sources
+
+        with temporary_directory() as root:
+            base = pad_master_sources(Units("mm", 4))
+            recipe = base.padstacks[0]
+            numbered = FootprintPin(
+                EntityId("pin:sense"),
+                0,
+                "NUMBERED",
+                "A1",
+                "SENSE",
+                recipe.id,
+                ZERO,
+                Decimal(0),
+                False,
+                PinText(1, ZERO, Decimal(0), False, "CENTER"),
+            )
+            mechanical = FootprintPin(
+                EntityId("pin:mount"),
+                1,
+                "MECHANICAL",
+                "",
+                "",
+                recipe.id,
+                Point(Decimal(5), Decimal(0)),
+                Decimal(0),
+                False,
+                PinText(1, ZERO, Decimal(0), False, "CENTER"),
+            )
+            net = Net(EntityId("net:sense"), "SENSE")
+            relation = Relation(
+                EntityId("relation:sense"), "NET_MEMBERS", (numbered.id,), net.id
+            )
+            constraint = ConstraintDefinition(EntityId("constraint:sense"), "Physical", "SENSE")
+            authored = replace(
+                base,
+                pins=(numbered, mechanical),
+                definitions=(Definition("PIN_NOTE", "STRING", ("pins",), False, "", None, None),),
+                assignments=(Assignment(numbered.id.value, "PIN_NOTE", "input"),),
+                constraints=FootprintConstraints(
+                    (constraint,), (ConstraintAssignment(numbered.id.value, constraint.id),)
+                ),
+                electrical=Electrical((net,), (relation,)),
+            )
+            package = authored.write(root / "original", root / "original-state")
+
+            apply(package.root / "footprint.toml", "pin", "pin:sense", "pin:data", root)
+            renamed = FootprintSources.resolved(read(package.root))
+            renamed_pins = {pin.id.value: pin for pin in renamed.pins}
+            signal = renamed_pins["pin:data"]
+            mount = renamed_pins["pin:mount"]
+            self.assertEqual((signal.index, signal.number, signal.name), (0, "A1", "SENSE"))
+            self.assertEqual((mount.index, mount.number, mount.name), (1, "", ""))
+            self.assertEqual(renamed.electrical.relations[0].members, (EntityId("pin:data"),))
+            self.assertEqual(renamed.assignments[0].target, "pin:data")
+            self.assertEqual(renamed.constraints.assignments[0].target, "pin:data")
+
+            renumbered = replace(
+                renamed,
+                pins=tuple(
+                    replace(pin, number="B7") if pin.id == EntityId("pin:data") else pin
+                    for pin in renamed.pins
+                ),
+            )
+            numbered_package = renumbered.write(root / "renumbered", root / "renumbered-state")
+            numbered_source = FootprintSources.resolved(read(numbered_package.root))
+            numbered_pin = next(
+                pin for pin in numbered_source.pins if pin.id == EntityId("pin:data")
+            )
+            self.assertEqual((numbered_pin.index, numbered_pin.number), (0, "B7"))
+
+            reordered = replace(
+                numbered_source,
+                pins=tuple(
+                    replace(pin, index=1 - pin.index) for pin in numbered_source.pins
+                ),
+            )
+            reordered_package = reordered.write(root / "reordered", root / "reordered-state")
+            reordered_source = FootprintSources.resolved(read(reordered_package.root))
+            reordered_pins = {pin.id.value: pin for pin in reordered_source.pins}
+            self.assertEqual(
+                (reordered_pins["pin:data"].index, reordered_pins["pin:data"].number),
+                (1, "B7"),
+            )
+            self.assertEqual(
+                (reordered_pins["pin:mount"].index, reordered_pins["pin:mount"].number),
+                (0, ""),
+            )
+
+    def test_artwork_writes_owned_properties_without_entity_keys(self):
+        from tests.fixtures.pad_masters import sources as pad_master_sources
+
+        with temporary_directory() as root:
+            value = pad_master_sources(Units("mm", 4))
+            artwork = Artwork(
+                "art",
+                value.units,
+                (
+                    Entity(
+                        EntityId("body"),
+                        Kind.SHAPE,
+                        "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+                        Circle(ZERO, Decimal(2)),
+                        filled=True,
+                    ),
+                    Entity(
+                        EntityId("hole"),
+                        Kind.VOID,
+                        "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+                        Circle(ZERO, Decimal(1)),
+                        parent="body",
+                    ),
+                ),
+            )
+            value = replace(
+                value,
+                artworks=(artwork,),
+                definitions=(Definition("BODY", "STRING", ("shapes",), False, "", None, None),),
+                assignments=(Assignment("body", "BODY", "body"),),
+            )
+            with self.assertRaises(PlainEDAError) as failure:
+                replace(
+                    value,
+                    constraints=FootprintConstraints(
+                        (ConstraintDefinition(EntityId("constraint:body"), "Physical", "BODY"),),
+                        (ConstraintAssignment("body", EntityId("constraint:body")),),
+                    ),
+                )
+            self.assertEqual(
+                failure.exception.diagnostic.code, "ARTWORK_CONSTRAINT_TARGET_UNSUPPORTED"
+            )
+            package = value.write(root / "package", root / "state")
+            artwork_path = package.artworks[0][0]
+            document = load(artwork_path)
+            owner = table(document.require("entities")[0])
+            self.assertIsNone(owner.get("id"))
+            self.assertEqual(len(owner.require("voids")), 1)
+            self.assertIsNone(table(owner.require("voids")[0]).get("parent"))
+            self.assertEqual(owner.require("properties").require("BODY"), "body")
+            with self.assertRaises(PlainEDAError) as failure:
+                prepare(
+                    package.root / "footprint.toml",
+                    "entity",
+                    "body",
+                    "outline",
+                    EMPTY_RESOLVER,
+                )
+            self.assertEqual(failure.exception.diagnostic.code, "REFACTOR_KEY_NOT_FOUND")
+
+    def test_electrical_relation_key_updates_targets_not_net_or_pin_membership(self):
+        from tests.fixtures.pad_masters import sources as pad_master_sources
+
+        with temporary_directory() as root:
+            base = pad_master_sources(Units("mm", 4))
+            recipe = base.padstacks[0]
+            pin = FootprintPin(
+                EntityId("pin:sense"),
+                0,
+                "NUMBERED",
+                "A1",
+                "",
+                recipe.id,
+                ZERO,
+                Decimal(0),
+                False,
+                PinText(1, ZERO, Decimal(0), False, "CENTER"),
+            )
+            net = Net(EntityId("net:sense"), "SENSE")
+            relation = Relation(
+                EntityId("relation:sense"), "NET_MEMBERS", (pin.id,), net.id
+            )
+            cset = ConstraintDefinition(EntityId("constraint:sense"), "Physical", "SENSE")
+            authored = replace(
+                base,
+                pins=(pin,),
+                electrical=Electrical((net,), (relation,)),
+                definitions=(
+                    Definition("RELATION_NOTE", "STRING", ("relations",), False, "", None, None),
+                ),
+                assignments=(Assignment(relation.id.value, "RELATION_NOTE", "explicit"),),
+                constraints=FootprintConstraints(
+                    (cset,), (ConstraintAssignment(relation.id.value, cset.id),)
+                ),
+            )
+            package = authored.write(root / "package", root / "state")
+            apply(
+                package.root / "footprint.toml",
+                "relation",
+                relation.id.value,
+                "relation:signal",
+                root,
+            )
+            changed = FootprintSources.resolved(read(package.root))
+            self.assertEqual(changed.electrical.nets, (net,))
+            self.assertEqual(
+                changed.electrical.relations,
+                (replace(relation, id=EntityId("relation:signal")),),
+            )
+            self.assertEqual(changed.electrical.relations[0].members, (pin.id,))
+            self.assertEqual(changed.assignments[0].target, "relation:signal")
+            self.assertEqual(changed.constraints.assignments[0].target, "relation:signal")
+
+    def test_library_alias_updates_qualified_refs_and_preserves_root_identity(self):
+        with temporary_directory() as root:
+            provider, consumer = root / "provider", root / "consumer.toml"
+            provider.mkdir()
+            write_source(simple_symbol(), provider / "symbol.toml", provider / "assets")
+            library = provider / "plaineda-library.toml"
+            write(library, LibraryIndex((Entry("symbol:old", "symbol.toml"),)).document())
+            write(
+                consumer,
+                {
+                    "schema": "plaineda/collection/1",
+                    "domain": "symbol",
+                    "symbols": [{"ref": "symbol@parts:old", "id": "part"}],
+                },
+            )
+            resolver = Resolver((Provider("parts", provider),))
+            apply(
+                library,
+                "library-artifact",
+                "symbol:old",
+                "symbol:new",
+                root,
+                within=(consumer,),
+                resolver=resolver,
+            )
+            self.assertEqual(
+                load(consumer).require("symbols")[0].require("ref"), "symbol@parts:new"
+            )
+            self.assertEqual(load_symbol(provider / "symbol.toml").value.id, "part")
+
+    def test_layer_name_updates_geometry_and_style_without_synthetic_source_identity(self):
+        with temporary_directory() as root:
+            old, new = "PACKAGE GEOMETRY/ASSEMBLY_TOP", "PACKAGE GEOMETRY/OUTLINE_TOP"
+            value = Sources.empty(EntityId("package"), "Package", Units("mm", 4))
+            settings = Settings.read(
+                table(
+                    freeze(
+                        {
+                            "schema": "plaineda/footprint-parameters/1",
+                            "text_blocks": [],
+                            "display": {"active_layer": old, "layers": {old: {"visible": True}}},
+                        }
+                    )
+                )
+            )
+            value = replace(
+                value,
+                technology=Technology((DrawingLayer(EntityId("layer"), 0, old),), ()),
+                settings=settings,
+                artworks=(
+                    Artwork(
+                        "art",
+                        value.units,
+                        (Entity(EntityId("body"), Kind.CIRCLE, old, Circle(ZERO, Decimal(2))),),
+                    ),
+                ),
+            )
+            package = value.write(root / "package", root / "state")
+            apply(package.root / "footprint.toml", "layer", old, new, root)
+            changed = read(package.root)
+            layer = Technology.read(changed.section("technology")).layers[0]
+            self.assertEqual(layer.name, new)
+            canonical = Technology.read(changed.section("technology")).document()
+            self.assertEqual(set(dict(canonical.require("layers")[0].entries)), {"name", "kind"})
+            display = Settings.read(changed.section("parameters")).display
+            self.assertEqual(display.active_layer, new)
+            self.assertEqual(display.layers[0][0], new)
+            self.assertEqual(changed.artworks[0][1].entities[0].layer, new)
+
+    def test_text_block_source_uses_native_number_without_an_identity_key(self):
+        with temporary_directory() as root:
+            value = Sources.empty(EntityId("package"), "Package", Units("mm", 4))
+            block = TextBlock(
+                EntityId("block"),
+                0,
+                Decimal(1),
+                Decimal(1),
+                Decimal("0.1"),
+                Decimal("0.1"),
+                Decimal(1),
+                "block",
+            )
+            value = replace(
+                value,
+                text_blocks=(block,),
+                texts=(
+                    Text(
+                        EntityId("text"),
+                        0,
+                        "block",
+                        ZERO,
+                        Decimal(0),
+                        False,
+                        "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+                        block.id,
+                    ),
+                ),
+            )
+            package = value.write(root / "package", root / "state")
+            changed = read(package.root)
+            authored_block = changed.section("parameters").require("text_blocks")[0]
+            authored_text = changed.section("text").require("texts")[0]
+            self.assertEqual(authored_block.get("number"), 1)
+            self.assertIsNone(authored_block.get("id"))
+            self.assertIsNone(authored_block.get("index"))
+            self.assertEqual(authored_text.get("text_block"), 1)
+            self.assertIsNone(authored_text.get("id"))
+            self.assertIsNone(authored_text.get("index"))
+            block = TextBlock.read_all(changed.section("parameters"))[0]
+            text = Text.read_all(changed.section("text"))[0]
+            self.assertEqual(
+                (block.id.value, block.index, block.name), ("text-block:1", 0, "block")
+            )
+            self.assertEqual(
+                (text.block.value, text.block_number, text.value), ("text-block:1", 1, "block")
+            )
+
+    def test_collision_and_invalid_new_key_leave_all_source_bytes_unchanged(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            write_source(
+                replace(
+                    simple_symbol(),
+                    units=(Unit("A"), Unit("B")),
+                    mappings=(
+                        PhysicalMapping("A", designator="A"),
+                        PhysicalMapping("B", designator="B"),
+                    ),
+                ),
+                source,
+                root / "assets",
+            )
+            before = authored_tree(root)
+            for new in ("B", ""):
+                with self.subTest(new=new), self.assertRaises(PlainEDAError):
+                    prepare(source, "unit", "A", new, EMPTY_RESOLVER)
+                self.assertEqual(authored_tree(root), before)
+
+    def test_racing_input_is_preserved_without_publication(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            write_source(simple_symbol(), source, root / "assets")
+            plan, validate = prepare(source, "unit", "A", "B", EMPTY_RESOLVER)
+            source.write_text(
+                source.read_text(encoding="utf-8") + "\n# user edit\n", encoding="utf-8"
+            )
+            edited = source.read_bytes()
+            with self.assertRaises(PlainEDAError) as error:
+                plan.apply(root / "state", validate)
+            self.assertEqual(error.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertEqual(source.read_bytes(), edited)
+
+    def test_final_validation_failure_rolls_back_all_files(self):
+        with temporary_directory() as root:
+            source, design = self._consumer(root)
+            before = authored_tree(root)
+            plan, validate = prepare(source, "unit", "A", "B", EMPTY_RESOLVER, within=(design,))
+
+            def fail_after_publish(locations):
+                validate(locations)
+                if not locations:
+                    raise PlainEDAError("TEST_FAILURE", "Injected final validation failure.")
+
+            with self.assertRaises(PlainEDAError):
+                plan.apply(root / "state", fail_after_publish)
+            self.assertEqual(authored_tree(root), before)
+
+    def test_candidate_tampering_fails_without_publishing_unreviewed_content(self):
+        with temporary_directory() as root:
+            source, design = self._consumer(root)
+            before = authored_tree(root)
+            plan, validate = prepare(source, "unit", "A", "B", EMPTY_RESOLVER, within=(design,))
+
+            def tamper(locations):
+                validate(locations)
+                if locations:
+                    candidate = locations[0][0]
+                    candidate.write_text(
+                        candidate.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8"
+                    )
+
+            with self.assertRaises(PlainEDAError) as error:
+                plan.apply(root / "state", tamper)
+            self.assertEqual(error.exception.diagnostic.code, "CANDIDATE_CHANGED")
+            self.assertEqual(authored_tree(root), before)
+
+    def test_owned_file_outside_containing_folder_is_writable_through_its_owner(self):
+        with temporary_directory() as root:
+            from plaineda.symbol.source import source_data, unit_source_data
+
+            source, owned = root / "package/symbol.toml", root / "unit.toml"
+            write(owned, unit_source_data(simple_symbol().units[0]))
+            write(
+                source,
+                source_data(simple_symbol()).with_field(
+                    "units", (table(freeze({"file": "../unit.toml", "id": "A"})),)
+                ),
+            )
+            apply(source, "unit", "A", "B", root)
+            self.assertEqual(load(owned).require("id"), "B")
+            self.assertEqual(load_symbol(source).value.units[0].id, "B")
+
+    def test_explicit_composition_is_refused_before_source_publication(self):
+        with temporary_directory() as root:
+            from plaineda.symbol.source import source_data, unit_source_data
+
+            source, base = root / "symbol.toml", root / "base.toml"
+            write(base, unit_source_data(simple_symbol().units[0]))
+            write(
+                source,
+                source_data(simple_symbol()).with_field(
+                    "units", (table(freeze({"compose": [{"source": "base.toml"}]})),)
+                ),
+            )
+            before = authored_tree(root)
+            with self.assertRaises(PlainEDAError) as error:
+                prepare(source, "unit", "A", "B", EMPTY_RESOLVER)
+            self.assertEqual(error.exception.diagnostic.code, "REFACTOR_COMPOSITION_UNSUPPORTED")
+            self.assertEqual(authored_tree(root), before)
+
+    def test_native_material_name_and_stackup_references_change_together(self):
+        with temporary_directory() as root:
+            from plaineda.footprint.materials import Library, Material
+            from plaineda.native.allegro.observation import read as read_observation
+            from plaineda.native.allegro.technology import read as read_technology
+
+            value = Sources.empty(EntityId("package"), "Package", Units("mm", 4))
+            technology = read_technology(
+                read_observation(EXAMPLES.parents[1] / "tests/fixtures/native/technology.sexp"),
+                value.units,
+                value.id,
+            )
+            old = next(layer.material for layer in technology.stackup if layer.material)
+            value = replace(
+                value, technology=technology, materials=Library((Material(old, (), ()),))
+            )
+            package = value.write(root / "package", root / "state")
+            apply(package.root / "footprint.toml", "material", old, "Replacement", root)
+            changed = read(package.root)
+            self.assertEqual(
+                Library.read(changed.section("materials")).materials[0].name, "Replacement"
+            )
+            self.assertFalse(
+                any(
+                    layer.material == old
+                    for layer in Technology.read(changed.section("technology")).stackup
+                )
+            )
+
+    def test_cli_keys_and_preview_are_machine_readable_and_do_not_publish(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            write_source(simple_symbol(), source, root / "assets")
+            before = source.read_bytes()
+            for arguments in (
+                ["refactor", "keys", str(source), "--json"],
+                ["refactor", "rename", str(source), "unit", "A", "B", "--json"],
+            ):
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main(arguments), 0)
+                self.assertIn('"scope"', output.getvalue())
+            self.assertEqual(source.read_bytes(), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

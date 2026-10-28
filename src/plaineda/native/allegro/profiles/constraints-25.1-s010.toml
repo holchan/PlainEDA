@@ -1,0 +1,1585 @@
+profile = "25.1-2025-s010"
+schema = "plaineda/allegro-constraint-defaults/1"
+unit = "mm"
+
+[[families]]
+family = "Physical"
+top_only = ["vias"]
+
+[[families.values]]
+name = "allow_etch"
+value = true
+
+[[families.values]]
+name = "allow_padconnect"
+value = "ALL_ALLOWED"
+
+[[families.values]]
+name = "allow_ts"
+value = "ANYWHERE"
+
+[[families.values]]
+name = "bbvia_stagger_max"
+value = 0.0
+
+[[families.values]]
+name = "bbvia_stagger_min"
+value = 0.127
+
+[[families.values]]
+name = "dp_coupled_minus"
+value = 0.0
+
+[[families.values]]
+name = "dp_coupled_plus"
+value = 0.0
+
+[[families.values]]
+name = "dp_min_gap"
+value = 0.0
+
+[[families.values]]
+name = "dp_neck_gap"
+value = 0.0
+
+[[families.values]]
+name = "dp_primary_gap"
+value = 0.0
+
+[[families.values]]
+name = "necklength_max"
+value = 0.0
+
+[[families.values]]
+name = "neckwidth_min"
+value = 0.127
+
+[[families.values]]
+name = "vias"
+value = "VIA:"
+
+[[families.values]]
+name = "width_max"
+value = 0.0
+
+[[families.values]]
+name = "width_min"
+value = 0.127
+
+[[families]]
+family = "Spacing"
+top_only = ["bbvia_gap"]
+
+[[families.values]]
+name = "bbvia_bbvia"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_gap"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_hole_bbvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_pin"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_pin_hole"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_uvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_line"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_shape"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_testpin"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_testvia"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_via"
+value = 0.127
+
+[[families.values]]
+name = "bondpad_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "bondpad_line"
+value = 0.127
+
+[[families.values]]
+name = "bondpad_shape"
+value = 0.127
+
+[[families.values]]
+name = "hole_hole"
+value = 0.2032
+
+[[families.values]]
+name = "hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "hole_thrupin"
+value = 0.2032
+
+[[families.values]]
+name = "hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "line_line"
+value = 0.127
+
+[[families.values]]
+name = "line_shape"
+value = 0.127
+
+[[families.values]]
+name = "pin_hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "pin_hole_pin"
+value = 0.2032
+
+[[families.values]]
+name = "pin_hole_pin_hole"
+value = 0.2032
+
+[[families.values]]
+name = "pin_hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "pin_hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "shape_shape"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_line"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_shape"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_via"
+value = 0.127
+
+[[families.values]]
+name = "testpin_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "testpin_line"
+value = 0.127
+
+[[families.values]]
+name = "testpin_shape"
+value = 0.127
+
+[[families.values]]
+name = "testpin_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "testpin_testpin"
+value = 0.127
+
+[[families.values]]
+name = "testpin_testvia"
+value = 0.127
+
+[[families.values]]
+name = "testpin_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "testpin_via"
+value = 0.127
+
+[[families.values]]
+name = "testvia_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "testvia_line"
+value = 0.127
+
+[[families.values]]
+name = "testvia_shape"
+value = 0.127
+
+[[families.values]]
+name = "testvia_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "testvia_testvia"
+value = 0.127
+
+[[families.values]]
+name = "testvia_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "testvia_via"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_line"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_shape"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_via"
+value = 0.127
+
+[[families.values]]
+name = "thvia_hole_bbvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_pin"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_pin_hole"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_thvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_uvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_bbvia"
+value = 0.127
+
+[[families.values]]
+name = "uvia_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "uvia_hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_pin"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_pin_hole"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_uvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_line"
+value = 0.127
+
+[[families.values]]
+name = "uvia_shape"
+value = 0.127
+
+[[families.values]]
+name = "uvia_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "uvia_testpin"
+value = 0.127
+
+[[families.values]]
+name = "uvia_testvia"
+value = 0.127
+
+[[families.values]]
+name = "uvia_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "uvia_uvia"
+value = 0.127
+
+[[families.values]]
+name = "uvia_via"
+value = 0.127
+
+[[families.values]]
+name = "via_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "via_line"
+value = 0.127
+
+[[families.values]]
+name = "via_shape"
+value = 0.127
+
+[[families.values]]
+name = "via_via"
+value = 0.127
+
+[[families]]
+family = "SameNet"
+top_only = []
+
+[[families.values]]
+name = "bbvia_bbvia"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_hole_bbvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_pin"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_pin_hole"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_uvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "bbvia_line"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_shape"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_testpin"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_testvia"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "bbvia_via"
+value = 0.127
+
+[[families.values]]
+name = "bondpad_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "bondpad_line"
+value = 0.127
+
+[[families.values]]
+name = "bondpad_shape"
+value = 0.127
+
+[[families.values]]
+name = "hole_hole"
+value = 0.2032
+
+[[families.values]]
+name = "hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "hole_thrupin"
+value = 0.2032
+
+[[families.values]]
+name = "hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "line_line"
+value = 0.127
+
+[[families.values]]
+name = "line_shape"
+value = 0.127
+
+[[families.values]]
+name = "pin_hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "pin_hole_pin"
+value = 0.2032
+
+[[families.values]]
+name = "pin_hole_pin_hole"
+value = 0.2032
+
+[[families.values]]
+name = "pin_hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "pin_hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "same_net"
+value = true
+
+[[families.values]]
+name = "shape_shape"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_line"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_shape"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "smdpin_via"
+value = 0.127
+
+[[families.values]]
+name = "testpin_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "testpin_line"
+value = 0.127
+
+[[families.values]]
+name = "testpin_shape"
+value = 0.127
+
+[[families.values]]
+name = "testpin_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "testpin_testpin"
+value = 0.127
+
+[[families.values]]
+name = "testpin_testvia"
+value = 0.127
+
+[[families.values]]
+name = "testpin_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "testpin_via"
+value = 0.127
+
+[[families.values]]
+name = "testvia_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "testvia_line"
+value = 0.127
+
+[[families.values]]
+name = "testvia_shape"
+value = 0.127
+
+[[families.values]]
+name = "testvia_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "testvia_testvia"
+value = 0.127
+
+[[families.values]]
+name = "testvia_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "testvia_via"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_line"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_shape"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "thrupin_via"
+value = 0.127
+
+[[families.values]]
+name = "thvia_hole_bbvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_pin"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_pin_hole"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_thvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_uvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "thvia_hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_bbvia"
+value = 0.127
+
+[[families.values]]
+name = "uvia_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "uvia_hole_line"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_pin"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_pin_hole"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_shape"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_uvia_hole"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_hole_via"
+value = 0.2032
+
+[[families.values]]
+name = "uvia_line"
+value = 0.127
+
+[[families.values]]
+name = "uvia_shape"
+value = 0.127
+
+[[families.values]]
+name = "uvia_smdpin"
+value = 0.127
+
+[[families.values]]
+name = "uvia_testpin"
+value = 0.127
+
+[[families.values]]
+name = "uvia_testvia"
+value = 0.127
+
+[[families.values]]
+name = "uvia_thrupin"
+value = 0.127
+
+[[families.values]]
+name = "uvia_uvia"
+value = 0.127
+
+[[families.values]]
+name = "uvia_via"
+value = 0.127
+
+[[families.values]]
+name = "via_bondpad"
+value = 0.127
+
+[[families.values]]
+name = "via_line"
+value = 0.127
+
+[[families.values]]
+name = "via_shape"
+value = 0.127
+
+[[families.values]]
+name = "via_via"
+value = 0.127
+
+[[modes]]
+family = "Physical"
+name = "allow_padconnect"
+value = "off"
+
+[[modes]]
+family = "Physical"
+name = "allow_ts"
+value = "on"
+
+[[modes]]
+family = "Physical"
+name = "allow_etch"
+value = "on"
+
+[[modes]]
+family = "Physical"
+name = "bbvia_stagger_max"
+value = "off"
+
+[[modes]]
+family = "Physical"
+name = "bbvia_stagger_min"
+value = "on"
+
+[[modes]]
+family = "Physical"
+name = "vias"
+value = "off"
+
+[[modes]]
+family = "Physical"
+name = "width_max"
+value = "on"
+
+[[modes]]
+family = "Physical"
+name = "width_min"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_gap"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "shape_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bondpad_bondpad"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bondpad_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bondpad_line"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "hole_via"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "hole_thrupin"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "hole_hole"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "hole_shape"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "hole_line"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_bondpad"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_testvia"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_uvia"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_bbvia"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_via"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_testpin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_smdpin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_thrupin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_line"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_bondpad"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_testvia"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_bbvia"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_via"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_testpin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_smdpin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_thrupin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "bbvia_line"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "via_bondpad"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "via_via"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "via_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "via_line"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testvia_bondpad"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testvia_testvia"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testvia_via"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testvia_smdpin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testvia_thrupin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testvia_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testvia_line"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testpin_bondpad"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testpin_testvia"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testpin_via"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testpin_testpin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testpin_smdpin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testpin_thrupin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testpin_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "testpin_line"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "smdpin_bondpad"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "smdpin_via"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "smdpin_smdpin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "smdpin_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "smdpin_line"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "thrupin_bondpad"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "thrupin_via"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "thrupin_smdpin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "thrupin_thrupin"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "thrupin_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "thrupin_line"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "line_shape"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "line_line"
+value = "on"
+
+[[modes]]
+family = "SameNet"
+name = "shape_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bondpad_bondpad"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bondpad_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bondpad_line"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "hole_via"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "hole_thrupin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "hole_hole"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "hole_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "hole_line"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_bondpad"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_testvia"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_uvia"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_bbvia"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_via"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_testpin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_smdpin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_thrupin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "uvia_line"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bbvia_bondpad"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bbvia_testvia"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bbvia_bbvia"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bbvia_via"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bbvia_testpin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bbvia_smdpin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bbvia_thrupin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bbvia_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "bbvia_line"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "via_bondpad"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "via_via"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "via_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "via_line"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testvia_bondpad"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testvia_testvia"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testvia_via"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testvia_smdpin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testvia_thrupin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testvia_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testvia_line"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testpin_bondpad"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testpin_testvia"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testpin_via"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testpin_testpin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testpin_smdpin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testpin_thrupin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testpin_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "testpin_line"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "smdpin_bondpad"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "smdpin_via"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "smdpin_smdpin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "smdpin_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "smdpin_line"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "thrupin_bondpad"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "thrupin_via"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "thrupin_smdpin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "thrupin_thrupin"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "thrupin_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "thrupin_line"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "line_shape"
+value = "off"
+
+[[modes]]
+family = "SameNet"
+name = "line_line"
+value = "off"
+
+[[rules]]
+family = "physical"
+name = "vias"
+scope = "global_cset"
+type = "ordered_padstack_list"
+unit = "none"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "vias"
+native_family = "physical"
+query_api = "axlCNSGetPhysical"
+setter_api = "axlCNSSetPhysical"
+api_layer = "TOP"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = ["empty_ordered_list"]
+special_values_status = "characterized"
+side_effects_status = "uncharacterized"
+profile_default = "Physical.vias"
+empty_list_strategy = "delete_members_then_verify"
+member_list_api = "axlCnsGetViaList"
+member_delete_api = "axlCnsDeleteVia"
+
+[[rules]]
+family = "physical"
+name = "width_min"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "width_min"
+native_family = "physical"
+query_api = "axlCNSGetPhysical"
+setter_api = "axlCNSSetPhysical"
+api_layer = "layer_argument"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = []
+special_values_status = "uncharacterized"
+side_effects_status = "uncharacterized"
+profile_default = "Physical.width_min"
+
+[[rules]]
+family = "physical"
+name = "width_max"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "width_max"
+native_family = "physical"
+query_api = "axlCNSGetPhysical"
+setter_api = "axlCNSSetPhysical"
+api_layer = "layer_argument"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = []
+special_values_status = "uncharacterized"
+side_effects_status = "uncharacterized"
+profile_default = "Physical.width_max"
+
+[[rules]]
+family = "physical"
+name = "neckwidth_min"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "neckwidth_min"
+native_family = "physical"
+query_api = "axlCNSGetPhysical"
+setter_api = "axlCNSSetPhysical"
+api_layer = "layer_argument"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = []
+special_values_status = "uncharacterized"
+side_effects_status = "uncharacterized"
+profile_default = "Physical.neckwidth_min"
+
+[[rules]]
+family = "physical"
+name = "necklength_max"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "necklength_max"
+native_family = "physical"
+query_api = "axlCNSGetPhysical"
+setter_api = "axlCNSSetPhysical"
+api_layer = "layer_argument"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = []
+special_values_status = "uncharacterized"
+side_effects_status = "uncharacterized"
+profile_default = "Physical.necklength_max"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_gap"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "bbvia_gap"
+native_family = "spacing"
+query_api = "axlCNSGetSpacing"
+setter_api = "axlCNSSetSpacing"
+api_layer = "TOP"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = []
+special_values_status = "uncharacterized"
+side_effects_status = "uncharacterized"
+profile_default = "Spacing.bbvia_gap"
+
+[[rules]]
+family = "spacing"
+name = "shape_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "shape_shape"
+native_family = "spacing"
+query_api = "axlCNSGetSpacing"
+setter_api = "axlCNSSetSpacing"
+api_layer = "layer_argument"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = []
+special_values_status = "uncharacterized"
+side_effects_status = "uncharacterized"
+profile_default = "Spacing.shape_shape"
+
+[[rules]]
+family = "same_net"
+name = "shape_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "shape_shape"
+native_family = "sameNet"
+query_api = "axlCNSGetSameNet"
+setter_api = "axlCNSSetSameNet"
+api_layer = "layer_argument"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = []
+special_values_status = "uncharacterized"
+side_effects_status = "uncharacterized"
+profile_default = "SameNet.shape_shape"

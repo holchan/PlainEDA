@@ -1,0 +1,28 @@
+# Checkout-local runtimes and build state.
+/.plaineda/
+/.venv/
+/docs/site/
+/tools/node_modules/
+/dist/
+/build/
+
+# Optional machine-local environment files.
+.env
+.env.*
+!.env.example
+
+# Python and editor caches.
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+Thumbs.db
+.DS_Store
+
+# Local user workspaces, generated transaction journals, and source archive.
+/workspace/
+/unused/state/transactions/
+/PlainEDA.zip

@@ -1,0 +1,43 @@
+= Artwork editing
+:page-category: Footprint
+:page-doc-type: Workflow contract
+
+Edit geometry in text when that is convenient. Use Max when spatial editing is easier.
+The same engine validates both paths.
+
+[source,shell]
+----
+plaineda edit my-footprint/footprint.toml
+plaineda edit my-footprint/footprint.sources/artwork/layers/package_geometry/assembly_top.toml --owner my-footprint/footprint.toml
+----
+
+Choose the exact CLASS/SUBCLASS when a Footprint declares several ordinary drawings. Select a named master by its declared key.
+The session carries the source closure, semantic baseline, available native layers, geometry and read-only helpers.
+Pins, pad outlines, origin and bounds are context; deleting a helper does not delete authored electrical data.
+
+== Save, Reload and Validate
+
+Save reads supported evaluated geometry, validates native kinds and relations, and commits an atomic canonical text update.
+Reload rereads the source and establishes a new projection baseline.
+Validate checks the current candidate without writing the source.
+The compact Max toolbar exposes those actions, the current scope, status and target native layer.
+
+Each ordinary geometry session edits one declared layer leaf. Its `layer` field applies to every entity, including newly added geometry.
+Moving an object to another Max display layer does not change that source scope.
+Legacy unscoped sources retain their explicit entity-layer fields and compatibility key during editing, including a change from several entities to one or none. Canonical package export writes ordinary layer sources without the old document key.
+Newly adopted geometry uses the selected CLASS/SUBCLASS as its document key; canonical source does not add a generated artwork ID when the layer already identifies the scope.
+Save records the supported evaluated result, including any projection approximation, at the declared authoring grid. It replaces the selected geometry collection.
+Unsupported electrical freeform conversion or a stale input stops the operation with a concrete diagnostic.
+
+== Shared geometry
+
+With an owning Footprint, editing an external inherited document creates a local geometry replacement and a local routing source.
+The manifest, index and geometry are published together after complete package validation.
+Shared sources retain their bytes. Directly opening a shared source without an explicit owner edits that source.
+The session detects changes to any resolved input; reload before applying a stale viewport to newer work.
+
+== Automation
+
+The Max extension uses internal JSON transport operations for opening, validating, saving and reloading sessions.
+Use `edit SOURCE` to start the user workflow and `artwork scopes SOURCE` to list the available geometry scopes.
+The transport is transient and versioned. Canonical sources are sufficient for a rebuild without Max or the original native drawing.

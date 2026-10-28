@@ -1,0 +1,198 @@
+"""Derived native wire subdivisions preserve authored topology and bus member order."""
+
+import sys
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import Point
+from plaineda.native.capture.semantics import schematic_state
+from plaineda.native.capture.topology import NativeMember, NativeWire, Observation, verify
+from plaineda.schematic.connectivity import compile, split_wires
+from plaineda.schematic.model import Alias, Bus, Page, Schematic, Wire
+from plaineda.schematic.spans import merged, overlap
+
+
+def point(x, y):
+    return Point(D(x), D(y))
+
+
+def scene(wires):
+    return Schematic("test", "Test", (Page("p", "Page", wires=wires),))
+
+
+class WireRulesTests(unittest.TestCase):
+    def test_alias_text_position_does_not_change_explicit_wire_ownership(self):
+        alias = Alias("SIGNAL", point(25, -10))
+        authored = Wire((point(0, 0), point(100, 0)), aliases=(alias,))
+        branch = Wire((point(50, 0), point(50, 50)))
+        value = scene((authored, branch))
+        net = compile(value).nets[0]
+        self.assertEqual(net.names, ("SIGNAL",))
+        divided = split_wires(value.pages[0], ())
+        self.assertEqual(sum(len(wire.aliases) for wire in divided), 1)
+        self.assertEqual(next(wire.aliases[0] for wire in divided if wire.aliases), alias)
+        self.assertEqual(schematic_state(value), schematic_state(scene(divided)))
+
+    def test_branch_endpoint_connects_to_interior_and_native_split_is_equivalent(self):
+        original = scene(
+            (
+                Wire((point(100, 100), point(300, 100))),
+                Wire((point(200, 100), point(200, 200))),
+            )
+        )
+        divided = scene(
+            (
+                Wire((point(100, 100), point(200, 100))),
+                Wire((point(200, 100), point(300, 100))),
+                Wire((point(200, 100), point(200, 200)), junctions=(point(200, 100),)),
+            )
+        )
+        self.assertEqual(len(compile(original).nets), 1)
+        self.assertEqual(schematic_state(original), schematic_state(divided))
+
+    def test_interior_crossing_needs_junction_and_redundant_authored_dot_is_retained(self):
+        first = Wire((point(0, 10), point(20, 10)))
+        second = Wire((point(10, 0), point(10, 20)))
+        crossing = scene((first, second))
+        joined = scene((replace(first, junctions=(point(10, 10),)), second))
+        self.assertEqual(len(compile(crossing).nets), 2)
+        self.assertEqual(len(compile(joined).nets), 1)
+        self.assertNotEqual(schematic_state(crossing), schematic_state(joined))
+        dot = scene((replace(first, junctions=(first.points[0],)),))
+        self.assertNotEqual(schematic_state(scene((first,))), schematic_state(dot))
+
+    def test_bus_lexeme_is_preserved_and_range_order_is_explicit(self):
+        for name in ("DATA[3:0]", "DATA[3..0]"):
+            bus = Bus.parse(name)
+            self.assertEqual(bus.name, name)
+            self.assertEqual(bus.members, ("DATA3", "DATA2", "DATA1", "DATA0"))
+        self.assertEqual(Bus.parse("D[0..2]").members, ("D0", "D1", "D2"))
+        for name in ("D[1]", "D[0,1]", "D[0..65536]", "D[0:1]trailing"):
+            with self.assertRaises(PlainEDAError):
+                Bus.parse(name)
+
+    def test_contained_disjoint_and_overlapping_bus_sources(self):
+        def members(*names):
+            wire = Wire(
+                (point(0, 0), point(100, 0)),
+                True,
+                aliases=tuple(Alias(name, point(0, 0)) for name in names),
+            )
+            return next(n for n in compile(scene((wire,))).nets if n.bus_members).bus_members
+
+        self.assertEqual(members("A[0..1]", "A[0..2]"), ("A0", "A1", "A2"))
+        self.assertEqual(members("A[0..1]", "A[3..5]"), ("A0", "A1", "A5"))
+        self.assertEqual(members("A[0..2]", "A[1..3]"), ("A0", "A0", "A0"))
+        self.assertEqual(
+            members("A[0..1]", "B[2..3]", "B[0..7]"),
+            ("A0", "A1", "B2", "B3", "B4", "B5", "B6", "B7"),
+        )
+
+
+class NativeBusComparisonTests(unittest.TestCase):
+    def setUp(self):
+        self.value = scene(
+            (
+                Wire(
+                    (point(0, 0), point(100, 0)),
+                    True,
+                    aliases=(Alias("D[1..0]", point(0, 0)),),
+                ),
+                Wire((point(200, 0), point(250, 0)), aliases=(Alias("D0", point(200, 0)),)),
+            )
+        )
+        self.bus = NativeWire(
+            "main", "Page", point(0, 0), point(100, 0), 1, "D[1..0]", "", "D[1..0]", False, True
+        )
+        scalar = NativeWire("main", "Page", point(200, 0), point(250, 0), 3, "D0", "", "D0", False)
+        self.members = tuple(
+            NativeMember(
+                "main", "Page", point(0, 0), point(100, 0), index, index + 2, name, "", name, False
+            )
+            for index, name in enumerate(("D1", "D0"))
+        )
+        self.observation = Observation((), (self.bus, scalar), self.members)
+
+    def test_independent_member_order_and_scalar_association_pass(self):
+        verify(self.value, self.observation)
+
+    def test_missing_swapped_named_and_disconnected_members_fail(self):
+        for members in (
+            self.members[:1],
+            tuple(replace(m, index=1 - m.index) for m in self.members),
+            (replace(self.members[0], effective_name="OTHER"), self.members[1]),
+            (self.members[0], replace(self.members[1], group=99)),
+            (replace(self.members[0], authored_name="OTHER"), self.members[1]),
+        ):
+            with self.assertRaises(PlainEDAError):
+                verify(self.value, replace(self.observation, members=members))
+        with self.assertRaises(PlainEDAError):
+            verify(
+                self.value,
+                replace(
+                    self.observation,
+                    wires=(
+                        replace(self.bus, bus=False),
+                        self.observation.wires[1],
+                    ),
+                ),
+            )
+
+
+class NativeMergedSpanTests(unittest.TestCase):
+    def setUp(self):
+        self.value = scene(
+            (
+                Wire((point(0, 0), point(50, 0))),
+                Wire((point(50, 0), point(100, 0))),
+            )
+        )
+        self.fact = NativeWire("main", "Page", point(0, 0), point(100, 0), 1, "N1", "", "N1", False)
+
+    def test_native_merged_span_preserves_exact_geometry_and_field_payloads(self):
+        verify(self.value, Observation((), (self.fact,)))
+        combined = scene((Wire((point(0, 0), point(100, 0))),))
+        self.assertEqual(schematic_state(self.value), schematic_state(combined))
+        changed = replace(self.value.pages[0].wires[1], width=2)
+        self.assertNotEqual(
+            schematic_state(self.value),
+            schematic_state(
+                scene(
+                    (
+                        self.value.pages[0].wires[0],
+                        changed,
+                    )
+                )
+            ),
+        )
+
+    def test_merged_observation_cannot_hide_gap_short_extra_extent_or_wrong_class(self):
+        gap = scene((Wire((point(0, 0), point(40, 0))), Wire((point(60, 0), point(100, 0)))))
+        with self.assertRaises(PlainEDAError):
+            verify(gap, Observation((), (self.fact,)))
+        for fact in (
+            replace(self.fact, end=point(110, 0)),
+            replace(self.fact, end=point(90, 0)),
+            replace(self.fact, end=point(0, 0)),
+            replace(self.fact, bus=True),
+        ):
+            with self.assertRaises(PlainEDAError):
+                verify(self.value, Observation((), (fact,)))
+
+    def test_span_union_uses_exact_decimal_lines(self):
+        first = (point("0", "0"), point("0.3", "0.1"))
+        second = (first[1], point("0.9", "0.3"))
+        self.assertEqual(merged((first, second)), ((first[0], second[1]),))
+        changed = (second[0], point("0.9", "0.30000000000000000001"))
+        self.assertEqual(len(merged((first, changed))), 2)
+        self.assertIsNone(overlap(first, changed))
+
+
+if __name__ == "__main__":
+    unittest.main()

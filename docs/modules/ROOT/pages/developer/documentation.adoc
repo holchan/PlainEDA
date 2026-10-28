@@ -1,0 +1,45 @@
+= Develop the documentation
+:page-category: Development
+:page-doc-type: Developer guide
+
+The product manual is English AsciiDoc composed with Antora.
+Its organization follows user tasks, concepts, exact reference, and implementation contracts.
+
+== Build and preview
+
+From the repository root:
+
+[source,shell]
+----
+python -m pip install -r tools/requirements-dev.txt
+npm ci --prefix tools
+python tools/repo.py check
+python tools/repo.py docs
+python tools/repo.py serve --open
+----
+
+The generated site lives under `docs/site/` and is excluded from Git.
+Intermediate composition state lives under the checkout's `.plaineda/docs/`.
+The isolated content repository used by Antora does not commit the user's checkout.
+
+== Maintain reference
+
+* CLI reference is generated from `src/plaineda/cli.py`.
+* Footprint source reference is generated from its domain schemas.
+* Field reference is generated from its domain catalog.
+* Backend rules are generated from the owning adapter's profile.
+* Conformance obligations are maintained with contract tests.
+* Implementation support is generated into the Development section.
+
+Run `python tools/repo.py generate` after changing an authoritative source.
+The check command rejects stale generated pages.
+
+== Editorial contract
+
+Describe stable product behavior in the product manual.
+Keep current execution coverage and actionable dependency advisories in Development. Date and recheck any time-sensitive report before release.
+Use relative example paths and explicit platform labels where commands differ.
+Document speculative or incomplete schema surfaces with their actual technical scope.
+
+The manual has no dependency on chat history, delivery notes, or private probe archives.
+See xref:standards/documentation.adoc[Documentation standard] for language and reference rules.

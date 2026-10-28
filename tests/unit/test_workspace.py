@@ -1,0 +1,288 @@
+"""Protect portable identities, discovery precedence, and existing user files."""
+
+import contextlib
+import io
+import json
+import shutil
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.cli import main
+from plaineda.core.workspace import (
+    Mount,
+    WorkspaceError,
+    discover_workspace,
+    initialize_workspace,
+    load_workspace,
+    portable_path,
+)
+from plaineda.documentation import manual_path
+from tests.support import temporary_directory
+
+
+class WorkspaceTests(unittest.TestCase):
+    """Exercise behavior that could lose work or bind source to one installation."""
+
+    def setUp(self):
+        self.temporary = temporary_directory()
+        self.base = self.temporary.__enter__()
+        self.addCleanup(self.temporary.__exit__, None, None, None)
+        self.root = self.base / "Workspace com espaços 日本語"
+
+    def initialize(self):
+        return initialize_workspace(self.root, "Example workspace")[0]
+
+    def change(self, old, new):
+        path = self.root / "plaineda.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
+    def add_mount(self, name, path, read_only):
+        manifest = self.root / "plaineda.toml"
+        with manifest.open("a", encoding="utf-8") as stream:
+            stream.write(
+                f'\n[[mounts]]\nname = "{name}"\npath = "{path}"\n'
+                f"read_only = {str(read_only).lower()}\n"
+            )
+
+    def test_initialization_is_stable_and_does_not_fabricate_a_lock(self):
+        first = self.initialize()
+        manifest = (self.root / "plaineda.toml").read_bytes()
+        second, created = initialize_workspace(self.root, "Different name")
+        self.assertFalse(created)
+        self.assertEqual(first, second)
+        self.assertEqual(manifest, (self.root / "plaineda.toml").read_bytes())
+        self.assertNotIn(b"id =", manifest)
+        self.assertNotIn(b"[[mounts]]", manifest)
+        self.assertEqual(first.mounts[0].name, "local")
+        self.assertFalse((self.root / "plaineda.lock.toml").exists())
+
+    def test_relocation_preserves_configuration_without_workspace_identity(self):
+        first = self.initialize()
+        destination = self.base / "Other checkout" / "workspace"
+        shutil.copytree(self.root, destination)
+        second = load_workspace(destination)
+        self.assertIsNone(first.id)
+        self.assertIsNone(second.id)
+        self.assertEqual(first.paths, second.paths)
+        self.assertEqual(first.mounts, second.mounts)
+        self.assertNotEqual(first.root, second.root)
+
+    def test_legacy_manifest_with_id_and_local_mount_remains_readable(self):
+        self.root.mkdir()
+        manifest = self.root / "plaineda.toml"
+        manifest.write_text(
+            'schema = "plaineda/workspace/1"\n'
+            'id = "workspace:ae5481d7-14f4-47f5-8ab2-ea724d037c50"\n'
+            'name = "Legacy workspace"\n\n'
+            '[paths]\nlibrary = "library"\ndesign = "design"\nproject = "project"\n'
+            'analysis = "analysis"\nnative = "native"\nstate = ".plaineda"\n\n'
+            '[[mounts]]\nname = "local"\npath = "library"\nread_only = false\n',
+            encoding="utf-8",
+        )
+        workspace = load_workspace(self.root)
+        self.assertEqual(workspace.id, "workspace:ae5481d7-14f4-47f5-8ab2-ea724d037c50")
+        self.assertEqual(workspace.mounts, (Mount("local", "library", False),))
+        before = manifest.read_bytes()
+        same, created = initialize_workspace(self.root, "Do not rewrite")
+        self.assertFalse(created)
+        self.assertEqual(same, workspace)
+        self.assertEqual(manifest.read_bytes(), before)
+
+    def test_implicit_local_provider_coexists_with_named_mounts(self):
+        self.initialize()
+        self.add_mount("parts", "library/parts", True)
+        loaded = load_workspace(self.root)
+        self.assertEqual(
+            loaded.mounts,
+            (Mount("local", "library", False), Mount("parts", "library/parts", True)),
+        )
+
+    def test_new_manifest_cannot_redeclare_its_implicit_local_provider(self):
+        self.initialize()
+        self.add_mount("local", "library", False)
+        with self.assertRaisesRegex(WorkspaceError, "local library provider is implicit"):
+            load_workspace(self.root)
+
+    def test_existing_files_are_preserved(self):
+        self.root.mkdir()
+        source = self.root / "work.brd"
+        source.write_bytes(b"unextracted work")
+        with self.assertRaises(WorkspaceError):
+            initialize_workspace(self.root)
+        self.assertEqual(source.read_bytes(), b"unextracted work")
+        self.assertEqual(list(self.root.iterdir()), [source])
+
+    def test_noop_initialization_preserves_native_edits(self):
+        first = self.initialize()
+        native = self.root / "native" / "work.brd"
+        native.parent.mkdir()
+        native.write_bytes(b"unextracted work")
+        self.assertEqual(initialize_workspace(self.root)[0], first)
+        self.assertEqual(native.read_bytes(), b"unextracted work")
+
+    def test_unknown_schema_is_rejected_without_rewriting(self):
+        self.initialize()
+        self.change("plaineda/workspace/1", "plaineda/workspace/99")
+        before = (self.root / "plaineda.toml").read_bytes()
+        with self.assertRaises(WorkspaceError):
+            initialize_workspace(self.root)
+        self.assertEqual(before, (self.root / "plaineda.toml").read_bytes())
+
+    def test_unknown_fields_are_rejected(self):
+        self.initialize()
+        self.change("[paths]", "unexpected = true\n\n[paths]")
+        with self.assertRaises(WorkspaceError):
+            load_workspace(self.root)
+
+    def test_nonportable_paths_are_rejected(self):
+        for value in (
+            "",
+            "../outside",
+            "/absolute",
+            "C:/outside",
+            "a\\b",
+            "a//b",
+            "a/./b",
+            "NUL",
+            "COM1.txt",
+            "folder.",
+            "folder ",
+            "a:stream",
+            "a\x00b",
+        ):
+            with self.subTest(value=value), self.assertRaises(WorkspaceError):
+                portable_path(self.base, value)
+
+    def test_role_overlap_is_rejected_case_insensitively(self):
+        for value in ("LIBRARY", "library/private"):
+            with self.subTest(value=value):
+                self.initialize()
+                self.change('design = "design"', f'design = "{value}"')
+                with self.assertRaises(WorkspaceError):
+                    load_workspace(self.root)
+                self.change(f'design = "{value}"', 'design = "design"')
+
+    def test_mounts_cannot_escape_the_declared_library(self):
+        self.initialize()
+        self.add_mount("parts", "native", True)
+        with self.assertRaises(WorkspaceError):
+            load_workspace(self.root)
+
+    def test_malformed_mount_boolean_is_rejected(self):
+        self.initialize()
+        self.add_mount("parts", "library/parts", True)
+        self.change("read_only = true", 'read_only = "false"')
+        with self.assertRaises(WorkspaceError):
+            load_workspace(self.root)
+
+    def test_explicit_selection_takes_precedence(self):
+        self.initialize()
+        other, _ = initialize_workspace(self.base / "Other")
+        self.assertEqual(discover_workspace(self.root, other.root), other)
+
+    def test_invalid_explicit_selection_does_not_fall_back(self):
+        self.initialize()
+        with self.assertRaises(WorkspaceError):
+            discover_workspace(self.root, self.base / "Missing")
+
+    def test_nearest_manifest_takes_precedence_over_checkout_default(self):
+        self.initialize()
+        checkout = self.base / "Tool"
+        initialize_workspace(checkout / "workspace")
+        self.assertEqual(
+            discover_workspace(self.root / "design/board", checkout=checkout),
+            load_workspace(self.root),
+        )
+
+    def test_checkout_default_is_independent_of_current_directory(self):
+        self.initialize()
+        checkout = self.base / "Tool"
+        default, _ = initialize_workspace(checkout / "workspace")
+        self.assertEqual(discover_workspace(self.base, checkout=checkout), default)
+
+    def test_manifest_inspection_does_not_recreate_empty_directories(self):
+        self.initialize()
+        for path in sorted(self.root.rglob("*"), key=lambda item: len(item.parts), reverse=True):
+            if path.is_dir():
+                path.rmdir()
+        before = list(self.root.iterdir())
+        load_workspace(self.root)
+        self.assertEqual(before, list(self.root.iterdir()))
+
+    def test_valid_symlink_cannot_escape_workspace(self):
+        self.initialize()
+        outside = self.base / "outside"
+        outside.mkdir()
+        link = self.root / "escape"
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest("Creating symlinks requires a platform permission.")
+        with self.assertRaises(WorkspaceError):
+            portable_path(self.root, "escape")
+
+    def test_cli_reports_manifest_errors_with_nonzero_exit(self):
+        self.initialize()
+        self.change('schema = "plaineda/workspace/1"', 'schema = "unsupported"')
+        with contextlib.redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(main(["--workspace", str(self.root), "status"]), 1)
+        self.assertIn("Unsupported workspace schema", error.getvalue())
+
+    def test_cli_home_does_not_wait_for_piped_input(self):
+        self.initialize()
+        with patch("sys.stdin", io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(["--workspace", str(self.root)]), 0)
+        self.assertIn("Example workspace", out.getvalue())
+
+    def test_machine_workspace_status_omits_workspace_uuid(self):
+        self.initialize()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(["--workspace", str(self.root), "--json", "status"]), 0)
+        document = json.loads(out.getvalue())
+        self.assertNotIn("id", document)
+        self.assertNotIn("identity", document)
+
+    def test_terminal_menu_can_inspect_workspace_and_exit(self):
+        self.initialize()
+        with (
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            patch("sys.stdin.isatty", return_value=True),
+            patch.object(out, "isatty", return_value=True),
+            patch("builtins.input", side_effect=["1", "0"]),
+        ):
+            self.assertEqual(main(["--workspace", str(self.root)]), 0)
+        self.assertIn("Manifest:  valid", out.getvalue())
+
+    def test_terminal_menu_creates_each_source_without_requiring_a_workspace(self):
+        for choice, name in (("4", "footprint"), ("5", "symbol"), ("6", "schematic")):
+            destination = self.base / (name if name == "footprint" else name + ".toml")
+            with (
+                self.subTest(domain=name),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+                patch("plaineda.cli.discover_workspace", return_value=None),
+                patch("sys.stdin.isatty", return_value=True),
+                patch.object(out, "isatty", return_value=True),
+                patch("builtins.input", side_effect=[choice, "Example", str(destination), "0"]),
+            ):
+                self.assertEqual(main([]), 0)
+            self.assertTrue(
+                (destination / "footprint.toml").is_file()
+                if name == "footprint"
+                else destination.is_file()
+            )
+
+    def test_documentation_path_does_not_depend_on_cwd(self):
+        checkout = self.base / "Tool"
+        site = checkout / "docs/site"
+        site.mkdir(parents=True)
+        (site / "index.html").write_text("<h1>PlainEDA</h1>", encoding="utf-8")
+        self.assertEqual(manual_path(checkout), site)
+
+
+if __name__ == "__main__":
+    unittest.main()

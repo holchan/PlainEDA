@@ -1,0 +1,25 @@
+{
+  "name": "plaineda-repository",
+  "version": "0.1.0-dev.0",
+  "private": true,
+  "description": "PlainEDA documentation and repository quality toolchain",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "docs": "python repo.py docs",
+    "check": "python repo.py check",
+    "serve": "python repo.py serve --open",
+    "lint": "ruff check ../src . ../tests",
+    "format": "ruff format ../src . ../tests",
+    "lint:ui": "prettier --check ../docs/ui/css/site.css ../docs/ui/js/site.js",
+    "format:ui": "prettier --write ../docs/ui/css/site.css ../docs/ui/js/site.js",
+    "types": "pyright --project ../pyproject.toml"
+  },
+  "devDependencies": {
+    "@antora/cli": "3.2.1",
+    "@antora/site-generator": "3.2.1",
+    "prettier": "3.9.9",
+    "pyright": "1.1.414"
+  }
+}

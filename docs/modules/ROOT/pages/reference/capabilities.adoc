@@ -1,0 +1,72 @@
+= Capability model
+:page-category: Reference
+:page-doc-type: Guide
+
+== Purpose
+
+A capability profile describes what a concrete runtime/backend can observe, represent, mutate, persist, and reproduce.
+It prevents backend limitations from leaking into the universal semantic model as accidental schema omissions.
+
+== Capability identity
+
+A capability entry should identify:
+
+* domain;
+* semantic surface;
+* operation or state class;
+* backend;
+* runtime fingerprint constraints;
+* support classification;
+* canonicalization rule when applicable;
+* required validation/reopen behavior;
+* failure code for unsupported requests.
+
+
+== Capability layers
+
+Capability characterization separates at least these questions:
+
+`DISCOVERABLE`:: Does the runtime expose the API/surface?
+`OPERABLE`:: Can the operation be invoked legally in this native design/editor context?
+`STATEFUL`:: Does the requested state become observable immediately?
+`PERSISTENT`:: Does the state survive save and first independent reopen?
+`REPRODUCIBLE`:: Can PlainEDA reconstruct the same semantic state from canonical input under the comparator?
+
+An API census proves only discoverability. It does not promote a state to production support.
+
+== Support classes
+
+`SUPPORTED_EXACT`:: Requested semantic state can be reproduced without semantic change.
+
+`SUPPORTED_CANONICALIZED`:: The backend deterministically rewrites representation while preserving a documented semantic equivalence.
+
+`SUPPORTED_DERIVED`:: The state is not authored independently but can be derived deterministically from other canonical state.
+
+`SUPPORTED_OPAQUE`:: PlainEDA preserves an owned/allowed opaque payload under an explicit integrity contract without interpreting its internal semantics.
+
+`STABLE_REJECT`:: The runtime rejects the state predictably. PlainEDA can diagnose it before or during build, but cannot materialize it.
+
+`UNSUPPORTED_PUBLIC_API`:: Persistent state is observable but cannot be reproduced through the supported public backend boundary.
+
+`UNKNOWN`:: Capability has not been characterized sufficiently. Production extraction/build must not pretend this means supported.
+
+== Observed return is not outcome
+
+A native API returning non-null does not by itself establish `SUPPORTED_EXACT`.
+Capability evidence for persistent state requires the applicable combination of:
+
+* request validity;
+* native return;
+* immediate state;
+* save;
+* first reopen;
+* subsequent reopen when idempotence or lazy materialization is relevant;
+* semantic comparison.
+
+== Profile matching
+
+Backends may require an exact or bounded runtime fingerprint.
+A profile mismatch is checked before destructive work.
+
+A user can explicitly choose a different compatible profile only when the profile itself declares compatibility.
+There is no silent "probably close enough" mode for unsupported major runtime differences.

@@ -1,0 +1,10 @@
+schema = "plaineda/board-copper/1"
+
+[[shapes]]
+layer = "TOP"
+net = "NET_A"
+
+[shapes.boundary]
+center = [15, 20]
+radius = 1
+type = "circle"

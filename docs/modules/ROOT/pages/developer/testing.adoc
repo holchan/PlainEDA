@@ -1,0 +1,283 @@
+= Testing guide
+:page-category: Development
+:page-doc-type: Guide
+
+== Run source regression
+
+[source,shell]
+----
+python -m pip install -r tools/requirements-dev.txt
+python -m pytest
+python tools/repo.py check
+python tools/repo.py test
+----
+
+`pytest` discovers only `tests/`, imports `src/plaineda` ahead of the portable launcher and uses importlib mode so duplicate test basenames remain independent.
+Native suites remain opt-in. The default run exercises source, contract and tooling tests without launching licensed hosts.
+
+For a source review archive, run `python tools/repo.py snapshot --output PlainEDA-review.zip`.
+The archive includes source, tests, documentation sources and authored examples/assets.
+It excludes the rendered manual, workspaces, local runtime state, dependency installations, caches and native outputs.
+Choose a new output filename when one already exists.
+
+The unit gate runs the complete non-native suite in separate normal and `python -O` processes.
+Each process must report its results and exit within the deadline; printing a passing summary alone does not complete the gate.
+The same gate runs on Windows and Linux in CI.
+For a focused diagnostic run, use `python tools/run_unit_tests.py --mode normal` or `--mode optimized`.
+
+`tools/run_unit_tests.py` retains complete stdout and stderr for each mode in a unique
+`.plaineda/unit-tests/<run-id>/` directory and writes `result.json` with per-mode counts,
+exit status, source/test/harness fingerprints, the supplied spec fingerprint, an environment
+fingerprint, and log hashes. Bind a run with `--spec-fingerprint <sha256>` (or
+`PLAINEDA_SPEC_FINGERPRINT`).
+The `--timeout` value remains a process-exit deadline per mode. A missing spec fingerprint leaves
+the run unbound to a product specification. A passing runner result does not promote any
+product acceptance criterion; the acceptance status remains unchanged.
+
+== Resume the OPS execution queue
+
+The local `.plaineda/ops-execution-state.json` records the active operational task, its product and OPS acceptance links, owner groups, evidence references, and next command. It is development state; it does not replace either acceptance matrix or the audited specification.
+
+Validate task references, lane conflicts, checkpoint freshness, authority hashes, and retained evidence with:
+
+[source,shell]
+----
+python tools/execution_state.py validate
+python tools/execution_state.py next
+----
+
+A stale checkpoint must be reviewed and rebound to the current revision:
+
+[source,shell]
+----
+python tools/execution_state.py checkpoint --active-work-id OPS-TASK-0004 --next-command "python tools/execution_state.py validate" --reason "Finish the current OPS queue and impact-gate review."
+----
+
+Select test levels from the change impact. Unknown categories fail closed; a release candidate adds its release gates:
+
+[source,shell]
+----
+python tools/execution_state.py gates --impact identity-ownership-comparator
+python tools/execution_state.py gates --impact identity-ownership-comparator --release-candidate
+----
+
+Task lifecycle is separate from product acceptance. A task can complete its local exit oracle while the linked product criterion remains `FAIL`, `BLOCKED`, or `NOT_RUN` until its own required evidence is accepted.
+
+== Review production assertions
+
+`tools/catalog/assertions.toml` records each retained production assertion and its runtime-independent rationale.
+Type A narrows a value after an explicit runtime check; type D documents a state established by typed construction or control flow.
+Source/native input checks and publication invariants use explicit diagnostics instead.
+
+`tools/repo.py check` rejects unreviewed assertions, stale reviews and changes to an audited function until its proof is reviewed again.
+The function fingerprint excludes formatting and source line numbers.
+
+This review gate supplements the normal/optimized behavioral tests; it does not prove native conformance.
+
+== Test the judge
+
+A conformance harness is software and can be wrong.
+Every non-trivial comparator/classifier needs negative synthetic tests proving that it rejects known bad states.
+
+Examples:
+
+* created entity missing on first reopen;
+* one path member modified between observations;
+* reordered member set where order is irrelevant;
+* changed member count;
+* binary attachment with one payload byte changed but same length;
+* missing exactly-one sentinel;
+* wrong source schema, malformed geometry and stale editor baselines;
+* duplicated entity identity;
+* stale canonical baseline after runtime geometry edit.
+
+== Isolate cases when interaction is possible
+
+Board residual comparisons derive temporary comparison slots from complete observed records and their relation contexts.
+DBIDs and object acquisition order never break ties.
+Only explicitly classified memberships are multisets: design net/component/group/definition collections, net branches, branch children, group membership, shape voids and selected geometry, with the corresponding characterized inventories.
+Multiplicity survives sorting; unknown collections retain order. Path segments, physical stackup layers and authored schedules remain ordered.
+Indistinguishable contexts refuse with `BOARD_NATIVE_ORDER_AMBIGUOUS`; the audit does not collapse objects or search arbitrary graph permutations.
+Adversarial fixtures change ordering, addresses, properties, ownership, multiplicity and unknown sequences independently. A real Allegro fixture deletes and recreates an empty net, verifies changed enumeration after reopen and requires an equal residual state.
+
+A bulk native test can produce false failures or false behavior if cases mutate shared design state.
+Use one case per native design when the capability can affect shared XSection, naming, global dictionaries, attachment names, or topology in a way that contaminates neighbors.
+
+Batching is an optimization after independence is proven.
+
+== Reacquisition
+
+Never use session handles across reopen.
+Persistent marker-based reacquisition is valid only after the marker mechanism is itself proven for that target class.
+
+Tests should distinguish:
+
+* object truly absent;
+* marker absent;
+* finder incorrect;
+* object split/merged;
+* harness process failure.
+
+== Process faults
+
+A process timeout or crash is `HARNESS_FAULT`/native-process fault unless the individual input is isolated and repeatably demonstrated to trigger the backend fault under a correct oracle.
+Do not mark every case in a crashed batch as semantically rejected.
+
+== Keep regression fixtures small
+
+Once an edge case is understood, preserve the smallest deterministic fixture and assertion that captures the contract.
+Do not preserve multi-gigabyte exploratory logs as a production dependency.
+
+== Run the native regression
+
+The ordinary unit and tooling suites do not launch licensed applications.
+On a configured Allegro 25.1 S010 installation, opt into the persistence regression:
+
+[source,powershell]
+----
+$env:PLAINEDA_NATIVE_TESTS = "1"
+python -m unittest discover -s tests/native -v
+----
+
+Each unit profile creates a fresh Package Symbol, saves it, and starts another isolated process with only that output.
+The public fixture exercises line, arc, circle, shape, and rectangle in millimeters, mils, inches, and microns.
+The contact fixture exercises top/bottom SMD pads, masks, offsets, odd-grid dimensions, equal-sided RECTANGLE identity, numbered/mechanical pins, independent pin-number presentation, and additional shared text blocks in the same four unit profiles.
+Evidence stays under `.plaineda/native-tests/` for inspection.
+Private customer libraries and vendor documentation are not test dependencies.
+
+Capture regression uses `PLAINEDA_CAPTURE_TESTS=1` with `tests.native.test_capture_symbols`, `tests.native.test_capture_scenes` and `tests.native.test_capture_reference_assignment`.
+The reference-assignment test preserves visible and invisible fixed references through two generations, then clears an invisible reference's flag through Dbo and checks extraction and rebuild.
+Set `PLAINEDA_NATIVE_TEST_ROOT` to a short writable evidence location.
+Capture can materialize a file yet fail to reopen it through Dbo when native transaction paths are deeply nested.
+A native-process/open failure is a harness/runtime fault; it does not establish semantic rejection or preservation.
+
+== Test a private corpus
+
+Keep private libraries outside the repository.
+The inventory stage opens isolated copies, records per-file native inventories, and compares every original file's SHA-256 before and after the run:
+
+[source,shell]
+----
+python tools/corpus.py /path/to/library --output /path/to/new-evidence
+----
+
+Use `--resume` with the same evidence directory after interruption.
+Resume verifies the complete original fingerprint and recorded prefix before opening another case.
+Small batches bound native session state; batch faults remain inventory failures, never semantic rejection verdicts.
+A successful census establishes readability and feature inventory. It does not establish canonical extraction or reconstruction fidelity.
+
+== Prove Footprint reconstruction
+
+Use the extraction stage for the complete public workflow:
+
+[source,shell]
+----
+python tools/corpus.py /path/to/library --stage extraction --output /path/to/new-evidence --jobs 4 --timeout 360
+----
+
+Each selected DRA is copied, extracted, audited and rebuilt independently through the public engine, including source isolation, relocation and a second native generation.
+The complete input tree is hash-guarded.
+PAD and compiled companions are recorded as resources; their inventory does not establish standalone roundtrip preservation.
+
+Repeat the same command with `--resume` after an interruption.
+Resume requires matching source, schema, adapter resources, runtime capabilities, contract and input fingerprints, then verifies the retained per-case evidence.
+Passed cases are reused; native-process and acquisition errors are retried.
+Use `--retry-failed` to retry protective refusals as well.
+After changing implementation, use a new evidence directory; `--failed-from /path/to/previous/cases.json` selects a prior failure subset without reusing results from the old code.
+Repeat `--file relative/name.dra` to choose an explicit small regression set.
+
+Reports distinguish reconstructed, refused and failed cases.
+A refusal preserves work and identifies an unsupported obligation; it is not a successful roundtrip.
+Only a complete selection with every DRA reconstructed establishes the DRA corpus gate.
+
+== Prove Symbol and Schematic reconstruction
+
+Keep an explicit private selection of native inputs.
+For example, `selection.json` uses this QA format, with absolute paths replaced by the actual input locations:
+
+[source,json]
+----
+{
+  "schema": "plaineda/capture-corpus-selection/1",
+  "cases": [
+    {"file": "D:/designs/library.olb", "category": "maintained-library", "required": true},
+    {"file": "D:/designs/design.dsn", "category": "maintained-design", "required": true}
+  ]
+}
+----
+
+Prepare an immutable manifest and run a serial smoke on the selected case IDs from that manifest:
+
+[source,shell]
+----
+python tools/capture_corpus.py prepare selection.json --output manifest.json
+python tools/capture_corpus.py run manifest.json --output /path/to/evidence --only OLB_CASE_ID --only DSN_CASE_ID
+----
+
+An OLB and a DSN smoke under the same bindings authorize the corresponding parallel worker limits:
+
+[source,shell]
+----
+python tools/capture_corpus.py run manifest.json --output /path/to/evidence --resume --olb-workers 8 --dsn-workers 4
+----
+
+The domains execute separately.
+Every case uses the canonical engines, independent native gates, relocated sources and two rebuilt generations.
+Resume verifies retained canonical sources, assets and native evidence before accepting a previous result.
+Errors retry automatically; `--retry-refused` also retries unsupported cases.
+Missing required inputs remain unavailable and prevent a complete-corpus success claim.
+
+== Contact projection checks
+
+`tests/native/corpus_contacts.py` accepts an explicit list of DRA filenames and tests effective basic contact geometry and pin-number presentation through a fresh build and independent reopen.
+Its test projection includes the five dimensions of text blocks used by pin numbers.
+The fixture is checked against the original native observation, including effective pad queries, before reconstruction; the saved result is observed independently again after the builder's own reopen gate.
+It excludes artwork, authored NULL/default provenance, unused/named text-block metadata, TrueType styles, properties, technology, constraints, electrical state, and STEP.
+Results retain that scope and `full_roundtrip = false`, including successful cases.
+Use the complete domain conformance gate before declaring a library faithfully reconstructed.
+
+[[board-component-characterization]]
+== Characterize real Board component facts
+
+Use an explicit small selection of placed components in a privately supplied BRD:
+
+[source,powershell]
+----
+python tools/characterize_board_components.py sample.brd `
+  --refdes R1 U1 J1 `
+  --output .plaineda/characterization/components
+----
+
+The output directory must be new.
+The tool records the scoped component/device/function/terminal/package graph, then independently reopens disposable native move, rotation and mirror results.
+It checks physical terminal motion and refuses a change to acquired logical records, package definitions or named-net membership.
+Raw observations, runtime manifests and the machine-readable `report.json` remain in the selected evidence directory.
+The original BRD is guarded by its framed snapshot digest; its regular file SHA-256 is reported separately.
+
+Fixed selected components require `--unfix-copy`.
+This records the original fixed state, then removes FIXED only from a disposable causal baseline.
+The source BRD is never saved.
+The report includes all acquired fields and properties and explicitly lists relations outside acquisition scope.
+Ambiguous object ownership refuses instead of overwriting evidence.
+This is a characterization tool, not canonical extraction or certification of arbitrary logical devices, multifunction completeness or the complete original Board.
+
+The B-LG02 fact inventory for the retained one-function fixture and its exact limits are recorded in xref:developer/board-native-evidence.adoc#logical-device-ownership[Logical device ownership]. Its move/rotate/mirror interventions prove persistence, not independent mutability of function names, slots, terminal mapping, usage or logical-scope properties.
+
+The maintained native transform tests use asymmetric pins and hand-calculated expectations for all eight TOP/BOTTOM quarter-turn poses. A separate Decimal probe measures 15°, 37.5°, 123° and 225.5° on both sides, the native 0.001° angle increment, and the 0.0001 mm pin grid for the tested mm/4 Board.
+Integrated TOP 90, BOTTOM 270, TOP 37.5 and BOTTOM 123 routing tests additionally require the actual pin/path/via/copper branch, full native residual comparison and source-only generation two. A causal non-quarter rotation edit is independently extracted and rebuilt after retiring the original BRD and working sources. Source angles finer than 0.001° and pin projections that land on a half-grid tie refuse.
+
+[[relocatable-evidence]]
+== Verify a retained evidence bundle
+
+An evidence bundle contains `manifest.json`, `hashes.json`, `report.adoc` and a
+self-contained `verify.py`. Extract it anywhere and run `python verify.py` from
+that directory, or run `python tools/evidence.py /path/to/extracted-evidence`
+from the source checkout. Licensed CAD is not required for this retained-data check.
+
+The verifier checks every retained member, strict bundle-relative paths, source
+fixed-point trees and machine-classified outcomes. A failed JUnit suite cannot
+be classified as a passing gate. When declared, Board judges rerun the bound
+residual comparator over retained observations using the included source;
+the original repository and native working directories are unnecessary.
+This verifies evidence integrity and replayable comparisons, not a fresh native run.
+The bundle's externally reported SHA-256 binds its manifest and complete content.

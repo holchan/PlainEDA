@@ -1,0 +1,18 @@
+id = "port"
+name = "Port"
+role = "port"
+schema = "plaineda/symbol/1"
+
+[[units]]
+id = "main"
+schema = "plaineda/symbol-unit/1"
+
+[[units.views]]
+name = "normal"
+
+[[units.views.pins]]
+hotspot = [0, 0]
+id = "port"
+name = "port"
+position = 0
+start = [0, 0]

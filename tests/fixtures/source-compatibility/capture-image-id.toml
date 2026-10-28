@@ -1,0 +1,17 @@
+id = "legacy-image-symbol"
+name = "LegacyImage"
+schema = "plaineda/symbol/1"
+
+[[units]]
+id = "main"
+schema = "plaineda/symbol-unit/1"
+
+[[units.views]]
+name = "normal"
+bounds = [[0, 0], [100, 100]]
+
+[[units.views.images]]
+id = "legacy-image"
+at = [10, 20]
+bounds = [[10, 20], [30, 40]]
+asset = { ref = "capture-identity.bmp", sha256 = "c7aebb289b46c7df9ad1fe259df777c879f89a3cbae741d146c2fe786e000796", media_type = "image/bmp" }

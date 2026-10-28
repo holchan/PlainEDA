@@ -1,0 +1,15 @@
+id = "legacy-graphic"
+name = "LegacyGraphic"
+schema = "plaineda/symbol/1"
+
+[[units]]
+id = "main"
+schema = "plaineda/symbol-unit/1"
+
+[[units.views]]
+name = "normal"
+bounds = [[0, 0], [40, 20]]
+
+[[units.views.graphics]]
+id = "legacy-body"
+geometry = { type = "rectangle", minimum = [0, 0], maximum = [40, 20] }

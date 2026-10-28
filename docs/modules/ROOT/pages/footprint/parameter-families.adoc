@@ -1,0 +1,355 @@
+= Parameter-family contracts
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Typed family boundaries
+
+Parameters are not a bag of arbitrary strings and are not a `.prm` file copied through the pipeline.
+Each family has a typed field set, legal update route, state classification, and persistence expectation.
+The adapter must not feed a raw runtime parameter object back into a setter without sanitization.
+
+[cols="2,3,3",options="header"]
+|===
+|Family |Semantic owner |Important boundary
+|Design |Units, accuracy, extents, and design-root settings |Unit/accuracy use their dedicated database route.
+|Display |Characterized persistent colors/visibility/editor settings |Immediate readback does not prove save/reopen persistence.
+|Text block/group |Shared text presentation definitions |Block identity and effective fields are separate from session handles.
+|Layer/group/set |Layer-related settings and grouping |Registry names and technology legality remain explicit.
+|Artwork film |Film layer membership, order, rotation, and output state |Ordering and negative-artwork interactions are semantic.
+|Test preparation |Characterized test-prep state |Do not infer from pin test-point fields.
+|Fillet |Characterized fillet controls |Documented fields can still be ignored in a particular editor context.
+|Static shape |Static-shape parameters |Separate authored parameters from derived geometry.
+|Dynamic shape/layer |Dynamic-shape defaults and layer overrides |Parameter presence does not replace actual shape semantics.
+|Custom smoothing |Typed smoothing controls |No global arbitrary epsilon replaces the curve verifier.
+|===
+
+== Setter syntax and object lifecycle
+
+Generated SKILL uses the native field-assignment syntax for a parameter object before the relevant setter.
+A record accessor is not a symbol that can be passed to `setq` arbitrarily.
+The runtime generator must have small syntax regressions, but balanced parentheses alone do not prove the mutation works.
+
+Where a family requires creation rather than generic setting, the build plan selects that route explicitly.
+The observer reacquires parameter objects after mutation/save as required.
+
+== Display state classification
+
+Some settings are persistent editor state; others are session-only.
+The profile records the difference.
+A color changed in the current session and reset after reopen is not a supported persistent authored field.
+
+Persistent editor state can be in scope without being electrical or manufacturing enforcement.
+For example, a locked editor flag does not establish that every public setter will refuse mutation.
+Do not interpret it as security or immutable-state enforcement.
+
+== Layer appearance
+
+Define a layer in Technology; configure its appearance in Parameters.
+The layer's name connects these two responsibilities.
+
+[source,toml]
+----
+[display.layers."BOARD GEOMETRY/OUTLINE"]
+color = 27
+pattern = 3
+visible = false
+----
+
+Each field is optional. Omitted fields inherit the selected profile's defaults.
+Display layer names accept case aliases and use the native uppercase spelling.
+
+Extraction writes the differences, keeping an explicitly authored default when its presence matters.
+Native edits supply the actual values; a presence witness never overrides a changed native value.
+
+The Allegro 25.1 profile has 192 RGB palette entries and 16 patterns, indexed from 0 through 15.
+Layer color indices range from 0 through 192 under this profile.
+
+`display.palette` owns a complete `background = [r, g, b]` and `colors = [[r, g, b], ...]` table when the palette is customized.
+Channels are integers from 0 through 255. The table order identifies colors 1 through 192.
+The default palette does not need to be repeated in a small source.
+
+Layer-group color, pattern and visibility summarize their children.
+Physical layer views derive their material, polarity, thickness and order from the stackup.
+These native views do not create duplicate authored settings.
+
+== Defaults and sparse serialization
+
+A domain file can store a sparse delta against a named semantic blank.
+The FULL reference lists legal fields and alternatives separately.
+Absence in a sparse patch inherits; explicit default and explicit values remain distinguishable where the family supports them.
+
+== Shape editing
+
+Shape settings configure subsequent native editing and voiding operations.
+Existing static shape geometry retains its authored boundaries.
+
+[source,toml]
+----
+[shapes]
+partial_hatch_fill = "HIGH"
+
+[shapes.static]
+minimum_aperture = 0.1
+suppress_below_length = 0.5
+splitting = "CONFIRM"
+combine_pin_voids = true
+acute_corners = "CHAMFERED"
+pin_clearance = "DEFAULT"
+pin_default_clearance = 0.15
+pin_thermal = "ORTHOGONAL"
+via_thermal = "DIAGONAL"
+thermal_connections = 4
+thermal_width = 0
+----
+
+Lengths use the Footprint's unit.
+`suppress_below_length` is a length: its square gives the minimum island area.
+`minimum_aperture` must be at least three database units at the selected accuracy.
+An explicit zero thermal width selects the native DRC line width.
+Omitted fields retain the native preset; extraction writes the observed values explicitly.
+
+Clearance modes choose a source: `DRC`, `DEFAULT` or `NONE`; pins also support `THERMAL_ANTIPAD`.
+Provide a nonnegative amount only for `DEFAULT`, using the corresponding `*_default_clearance` field.
+The adapter interprets the native mode markers, so negative implementation values do not appear as authored clearance amounts.
+Line artwork, routed traces, text, shapes and filled rectangles have separate clearance controls.
+
+Partial cross-hatch fill is shared by static and dynamic shapes and therefore appears once, in `[shapes]`.
+The Allegro profile writes it through the dynamic parameter setter and compares both families after reopen.
+Static hatch-void snapping needs a working native write route when enabled; see xref:developer/support.adoc[Implementation support] for profile coverage.
+
+== Dynamic fill and thermal connections
+
+Keep related controls together: hatch geometry, through pins, SMD pins, vias and thermal widths.
+Each contact family has its own clearance source and thermal pattern.
+
+[source,toml]
+----
+[shapes.dynamic]
+minimum_aperture = 0.1
+suppress_below_length = 0.5
+acute_corners = "CHAMFERED"
+pad_void_corners = "SQUARE"
+
+[shapes.dynamic.hatch]
+border_width = 0.2
+line_width_1 = 0.1
+line_spacing_1 = 0.3
+line_angle_1 = 45
+
+[shapes.dynamic.pins]
+clearance = "THERMAL_ANTIPAD"
+extra_clearance = 0.05
+thermal = "ORTHOGONAL"
+best_fit = true
+minimum_connections = 2
+maximum_connections = 4
+
+[shapes.dynamic.thermal_width]
+use_fixed_width = true
+fixed_width = 0.15
+----
+
+Lengths use the design unit; hatch angles use degrees.
+The Allegro profile preserves hatch angles in steps of 0.001 degree and rejects finer values before building.
+A hatch border must be at least as wide as either hatch pattern line.
+Automatic antenna deletion requires isolated-shape deletion.
+
+`pins`, `smd` and `vias` accept `DRC` or `THERMAL_ANTIPAD` clearance.
+Their thermal patterns are `DIAGONAL`, `ORTHOGONAL`, `FULL_CONTACT`, `EIGHT_WAY` or `NONE`.
+Connection counts run from one to four, or one to eight for `EIGHT_WAY`; the minimum cannot exceed the maximum.
+
+`use_hatch_width` selects hatch line widths on hatched shapes.
+`use_fixed_width` chooses between `fixed_width` and the DRC line width plus `extra_width`.
+The two stored width amounts remain explicit, including when a control is inactive.
+Profile coverage determines which observed states have a faithful native write route.
+
+Explicit zero disables inline-pin void combining; an omitted distance inherits the preset.
+Explicit `false` remains a requested state.
+The adapter skips native calls when the requested values already match and verifies all requested controls after reopening.
+These preferences do not replace the artwork's actual fill boundaries or hatch semantics.
+The global pad-corner and suppression preferences have one owner in these typed settings.
+The adapter checks their native backing properties against the corresponding parameter values.
+An override attached to an individual shape remains an explicit property of that shape.
+
+== Layer and group defaults
+
+Use the same dynamic controls for a specific conductor without copying unrelated settings:
+
+[source,toml]
+----
+[shapes.overrides.OUTER]
+minimum_aperture = 0.15
+
+[shapes.overrides."ETCH/TOP"]
+minimum_aperture = 0.1
+partial_hatch_fill = "HIGH"
+
+[shapes.overrides."ETCH/TOP".thermal_width]
+use_fixed_width = false
+extra_width = 0.05
+----
+
+The scope is a declared conductor layer, or a shared `OUTER`, `INNER_PLANE` or `INNER_SIGNAL` group.
+Each scope has one owner; its fields remain sparse.
+Omission inherits, while `false`, zero and inactive stored amounts express explicit requests.
+The engine checks inherited companion values before applying a sparse edit, including hatch borders and thermal connection counts.
+Lengths use the design unit and hatch angles use degrees.
+
+The physical stackup determines each conductor's group: the first and last conductors use `OUTER`, internal planes use `INNER_PLANE`, and other internal conductors use `INNER_SIGNAL`.
+A layer's explicit fields override its group; omitted group fields inherit the global defaults.
+An explicit local field keeps its owner even when its value matches the group.
+
+For a layer or group hatch pattern, set its width, spacing and angle together.
+The two patterns remain independent; omitting a whole pattern inherits it.
+
+Native consultation can combine inherited group values with local overrides.
+Extraction must establish the owner of each field before serializing it as a local override.
+The native gate checks field presence and values after reopening; matching effective amounts alone cannot establish matching ownership.
+See xref:developer/support.adoc[Implementation support] for the available layer and group write routes.
+
+== Fillets and tapers
+
+Fillet preferences control how the native editor widens a connection at a pad or junction.
+Taper preferences control transitions between routed lines.
+Keep the preferences in `parameters.toml`; the resulting artwork remains separately editable geometry.
+
+[source,toml]
+----
+[fillets]
+dynamic = true
+curved = true
+allow_drcs = false
+
+[fillets.pins]
+enabled = true
+desired_angle = 60
+maximum_angle = 85
+minimum_line_width = 0.1
+maximum_line_width = 0.5
+maximum_offset = 0.4
+minimum_arc_offset = 0.05
+maximum_arc_offset = 0.3
+
+[fillets.pads.round]
+enabled = true
+minimum_size = 0.6
+
+[fillets.taper]
+enabled = true
+angle = 55
+maximum_offset = 0.4
+----
+
+`pins`, `vias` and `junctions` have independent enable, angle, offset and line-width controls.
+Curved connections at pins and vias also have minimum and maximum arc offsets.
+Fillet angles are integer degrees from 0 to 99; all lengths use the design unit and accuracy.
+Minimum line width and arc offset cannot exceed their corresponding maximum.
+For a partial edit, this check includes the inherited companion value before any native field assignment.
+Provide both bounds when changing the range as a whole.
+
+The pad groups are `round`, `square`, `rectangular`, `oblong` and `octagonal`.
+Each has an `enabled` flag and a `minimum_size`.
+`pads.custom_shape` controls shape-defined pads.
+`unused_nets`, `bond_fingers` and `undrilled_pads` select additional contact categories.
+`allow_drcs` permits the native operation to generate rule violations; enabling it does not certify the resulting design.
+
+Omit a preference to inherit it; write `false` or zero to request that value explicitly.
+Amounts remain present when their associated control is disabled, so switching the control later does not lose the stored setting.
+The builder writes only requested fields, skips unchanged records and checks the saved result in another native process.
+Native license and editor availability are covered by the selected backend profile.
+
+== Editing grids
+
+Use a non-etch grid for general artwork and a separate grid for each conductor layer.
+Ordinary grids need only one spacing for each axis:
+
+[source,toml]
+----
+[grids.non_etch]
+x_spacing = 0.1
+y_spacing = 0.1
+
+[[grids.layers]]
+layer = "ETCH/TOP"
+x_spacing = 0.05
+y_spacing = 0.05
+----
+
+Lengths use the design unit and accuracy.
+Omitted values inherit the preset.
+Set `origin_x` and `origin_y` when the grid starts somewhere other than the inherited origin.
+An origin must lie inside the design extents; an explicit zero is also allowed.
+Each layer must exist in the physical stackup, and each layer has at most one grid entry.
+
+A conductor grid can use an ordered repeating pattern, such as `x_spacing = [0.1, 0.2]`.
+The order is preserved independently on each axis.
+The major spacing is the sum of that pattern and is therefore derived, rather than a second authored amount.
+Non-etch grids accept one spacing per axis.
+Every spacing must be positive and every origin and spacing must be representable at the selected accuracy.
+The builder checks the saved origins and spacing sequences after reopening in another native process.
+Grid color and visibility are display preferences, separate from these geometric editing grids.
+
+== Test preparation
+
+Test-preparation preferences describe how a native test run selects contacts and places probes.
+Keep these preferences in `parameters.toml`; actual test points and their electrical relationships have their own semantic owners.
+Building a Footprint with these preferences does not run a test-point generation operation.
+
+[source,toml]
+----
+[test_preparation]
+side = "BOTTOM"
+method = "NODE"
+pin_type = "PIN"
+direct_test = true
+auto_insert = false
+minimum_spacing = 0.5
+
+[test_preparation.displacement]
+minimum = 0
+maximum = 1
+
+[test_preparation.grid]
+x_spacing = 0.1
+y_spacing = 0.1
+
+[test_preparation.probes]
+pad_type = "SMD"
+padstack = "TEST_PROBE"
+minimum_size = 0.6
+
+[test_preparation.labels]
+visible = true
+alphabetical = false
+offset_x = 0.2
+offset_y = 0.2
+rotation = 90
+----
+
+`side` chooses `TOP`, `BOTTOM` or `EITHER`.
+`method` chooses `SINGLE`, `NODE` or `FLOOD`; `pin_type` chooses `INPUT`, `OUTPUT`, `PIN`, `VIA` or `POINT`.
+The complete field reference describes the independent contact, replacement and incremental-run controls.
+
+Lengths use the design unit and accuracy.
+The minimum displacement cannot exceed the maximum; a zero minimum asks the native operation to use DRC distance.
+Label offsets can be negative, and label rotations are exactly 0, 90, 180 or 270 degrees.
+The engine rejects other angles rather than letting a native setter truncate them.
+
+Probe selections refer to canonical padstack identities in the same resolved Footprint.
+Those recipes are reconstructed before the preferences are assigned.
+`probes.pad_type` selects `SMD`, `THROUGH` or `EITHER`.
+The SMD selection uses `probes.padstack`; the through-hole selection uses `probes.via`.
+`EITHER` permits both selections.
+Native profiles define any additional eligibility requirements for these selections.
+An omitted selection inherits; an empty string explicitly clears it.
+Clearing a selection keeps the padstack recipe available for reuse elsewhere in the design.
+
+Omitted preferences inherit, while false flags, zero lengths and inactive stored amounts remain explicit requests.
+The native gate checks saved preferences and the database recipes actually selected after independent reopen.
+See xref:developer/support.adoc[Implementation support] for the selected profile's write routes.
+
+== Validation
+
+The implementation must provide a field-level registry rather than promoting every enumerated runtime attribute.
+Each entry needs type, state policy, legal domain context, setter/creator route where relevant, normalization, and persistence gate.
+Unknown required persistent state fails before publication.

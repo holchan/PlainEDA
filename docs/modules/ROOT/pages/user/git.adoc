@@ -1,0 +1,68 @@
+= Work with Git
+:page-category: Using PlainEDA
+:page-doc-type: How-to
+
+Version the source state needed to reconstruct your designs.
+Git can cover the tool and workspace together, or the workspace alone.
+
+== Keep a workspace in a checkout
+
+Use the repository at the checkout root.
+`workspace/` does not need a nested Git repository.
+Create a branch for a line of work, commit the sources, and push to your own repository or fork.
+
+This arrangement records the tool source and design source in the same commit.
+An independent workspace repository instead allows tool releases and design revisions to advance separately.
+
+== What to track
+
+[cols="2,3",options="header"]
+|===
+|Track |Keep local by default
+|Workspace manifest and any deliberately saved dependency locks |Machine-specific configuration
+|Canonical Symbol, Schematic, Footprint, and Board sources |Generated native CAD working files
+|Artwork TOML, STEP and required authored assets |Runtime environments and compiled tool binaries
+|Project definitions and analysis inputs |Caches, staging, logs, and generated reports
+|===
+
+Required assets remain part of the dependency closure even when their encoding is binary.
+The checkout preserves STEP/STP asset bytes without automatic line-ending conversion.
+A declared external source must identify recoverable exact content.
+A cache is never the only source of a committed design dependency.
+
+The default workspace ignore file excludes `/native/` and `/.plaineda/` by role.
+It does not globally exclude every file with a CAD or binary extension.
+If you change these locations in the manifest, update the ignore policy to match.
+
+== Save native edits before committing
+
+Saving in the CAD application updates its native working file.
+Extract and review that state before committing PlainEDA sources.
+Keep the working file until extraction succeeds and the resulting sources have been reviewed.
+
+The xref:user/native-editing.adoc[native editing workflow] describes change states and reconciliation.
+Git exclusion is not a backup: external cleanup commands can remove ignored files.
+
+== Branches and concurrent work
+
+Projects coexist in the workspace; branches select versions of that workspace.
+Before switching a branch, account for open CAD sessions and unextracted edits.
+An operation publishing from a session opened against an earlier source generation must detect the changed base.
+
+Separate checkouts or Git worktrees provide separate native working files and operational state.
+An output from another checkout is reusable only when its exact content and toolchain keys match.
+
+== Merge and review
+
+Deterministic serialization preserves IDs, exact values, and stable ordering where order has no meaning.
+This keeps diffs focused on design changes.
+An accepted text merge still requires semantic validation of references, identities, topology, and dependency closure.
+
+Geometry assets can require manual or domain-aware conflict resolution.
+Do not resolve a structured artifact by concatenating conflicting records.
+
+== Update the tool
+
+In a combined repository, tool source and workspace content have separate ownership paths.
+Review upstream tool changes independently from project changes.
+Schema migrations and dependency-lock updates are explicit operations, with a reviewable result and recovery path.

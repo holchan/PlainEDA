@@ -1,0 +1,66 @@
+= Schematic
+:page-category: Domains
+:page-doc-type: Specification
+
+A Schematic owns an ordered authored scene of Pages and references the Symbols used on them.
+A Page is a standalone typed authored scene.
+Capture DSN is the native design container; its cache and generated occurrence/net structures are materializations.
+
+== Pages and definitions
+
+The root explicitly declares Pages, scene membership, root hierarchy, referenced or local Symbol definitions, design defaults and authored properties.
+The default layout places Pages and private Symbols beside the root, but no engine discovers them through folder containment.
+Pages do not point upward to a parent Schematic.
+A Page can own its local Symbol snapshots without requiring a full design.
+
+Instances preserve their Symbol definition reference, logical Unit, placement, orientation, mirror, naming and authored overrides.
+Set `reference_fixed = true` on an instance to preserve its reference during Capture annotation (the User Assigned Flag).
+This assignment intent is independent of the reference's text display; a fixed reference can be invisible.
+Omitting the field leaves the reference unfixed. The source writer omits this default.
+A library dependency is a reference; it does not compose a Symbol into the Schematic root.
+A Page may use explicit composition at its supported reusable scope. Create an independent Schematic variant through an owned template copy; complete Schematic roots do not compose.
+
+== Authored scene
+
+A Page distinguishes drawing graphics and text from electrical wires, buses, entries, junctions, aliases, no-connects and special connection objects.
+Hierarchy blocks and ports carry typed relationships to child scenes and terminals.
+Geometrically similar objects can have different electrical classes.
+The class is explicit and is never inferred from appearance.
+
+Text placement, font/style, pin presentation, page settings and explicit defaults retain their owning scope.
+Independent text labels form an unordered collection; their multiplicity and complete presentation remain meaningful.
+For Page text, declare `bounds` when its rectangle is part of the design; otherwise the rectangle is unspecified.
+Explicit bounds remain authored and exact; extraction records the independently observed rectangle, which can be degenerate.
+Raster images are naturally external assets; their source references and placements are authored state.
+Page images retain their BMP bytes and bounding rectangle through native reconstruction.
+The Capture profile places their anchor at the first bounding corner; a different anchor is refused rather than moved automatically.
+If native image conversion changes the declared asset bytes, independent comparison refuses publication.
+Unknown native state cannot be hidden in a generic metadata or XML field.
+
+== Connectivity
+
+Connectivity is compiled from authored endpoints, junctions, pin placements, names, bus syntax, hierarchy and applicable global connection rules.
+A crossing without a junction follows the domain's crossing rule; matching coordinates alone do not authorize joining every wire.
+Bus order and lexical member meaning remain explicit.
+Named-net intent is distinct from a generated native net name.
+
+The compiled graph is derived.
+Canonical source does not contain a redundant authoritative pin-to-net membership database.
+An independent native observation must check the materialized topology and names; running the same compiler on both sides is insufficient native conformance evidence.
+
+== Hierarchy and occurrence state
+
+Hierarchy determines the occurrence tree.
+Only sparse authored occurrence overrides are canonical.
+Generated occurrence records, native handles and cache membership are not copied into source merely to ease reconstruction.
+A missing required override or unresolved hierarchy target is a hard failure.
+
+== Native boundary
+
+The headless Capture adapter creates a fresh DSN from resolved semantic sources and defaults.
+Vendor XML is a private staging format.
+Build cannot consult the original DSN or use its cache as a hidden template.
+Save/reopen and independent semantic comparison gate publication.
+Extraction writes explicit Page and private Symbol sources while preserving required authored state.
+
+See xref:user/capture-workflow.adoc[Symbol and Schematic workflows], xref:reference/capture-sources.adoc[Capture source relationships] and xref:developer/support.adoc[execution coverage].

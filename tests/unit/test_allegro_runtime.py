@@ -1,0 +1,168 @@
+"""Native batch jobs isolate IPC as well as files, and never ignore native errors."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.transactions import content_digest
+from plaineda.native.allegro import runtime
+from plaineda.native.allegro.profile import BASE_FUNCTIONS, release
+from plaineda.native.allegro.skill import literal
+from tests.support import temporary_directory
+
+
+class CompletedProcess:
+    def wait(self, timeout):
+        return 0
+
+
+class RuntimeIsolationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = temporary_directory()
+        self.root = temporary.__enter__()
+        self.addCleanup(temporary.__exit__, None, None, None)
+        self.launches = []
+
+    def launcher(self, error=""):
+        def launch(command, **options):
+            self.launches.append((command, options["env"]))
+            directory = options["cwd"]
+            attestation = literal(
+                (
+                    "plaineda/allegro-runtime/1",
+                    release(),
+                    tuple((name, True) for name in BASE_FUNCTIONS),
+                )
+            ).replace("(list ", "(")
+            (directory / "runtime.sexp").write_text(attestation, encoding="utf-8")
+            (directory / "operation.complete").write_text(
+                "plaineda/operation-complete/1\n", encoding="utf-8"
+            )
+            options["stdout"].write(error.encode("utf-8"))
+            return CompletedProcess()
+
+        return launch
+
+    def test_batch_jobs_have_separate_ipc_and_filesystem_namespaces(self):
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
+        with patch.object(runtime.subprocess, "Popen", side_effect=self.launcher()):
+            for index in range(2):
+                result = native._run(self.root / f"case-{index}", "t")
+                self.assertFalse(result.errors)
+                record = json.loads((result.directory / "execution.json").read_text())
+                command, environment = self.launches[index]
+                self.assertEqual(record["mps_session"], command[command.index("-mpssession") + 1])
+                self.assertEqual(environment["TEMP"], environment["TMP"])
+        commands, environments = zip(*self.launches, strict=True)
+        sessions = [command[command.index("-mpssession") + 1] for command in commands]
+        self.assertEqual(len(set(sessions)), 2)
+        for name in ("HOME", "ALLEGRO_PCBENV", "TEMP", "PADPATH", "PSMPATH", "STEPPATH"):
+            self.assertNotEqual(environments[0][name], environments[1][name], name)
+
+    def test_run_scratch_inherits_temp_permissions_and_retains_evidence(self):
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
+        destination = self.root / "retained"
+        observed = {}
+
+        def run_once(_native, directory, *_args, **_kwargs):
+            observed["scratch"] = directory.parent
+            directory.mkdir()
+            (directory / "result.log").write_text("complete", encoding="utf-8")
+            return runtime.RunResult(0, 0.0, (), directory)
+
+        with (
+            patch.object(runtime.tempfile, "gettempdir", return_value=str(self.root)),
+            patch.object(
+                runtime.tempfile,
+                "TemporaryDirectory",
+                side_effect=AssertionError("restricted scratch ACL"),
+            ),
+            patch.object(runtime.Runtime, "_run", autospec=True, side_effect=run_once),
+        ):
+            result = native.run(destination, "program")
+
+        self.assertEqual(result.directory, destination)
+        self.assertEqual((destination / "result.log").read_text(encoding="utf-8"), "complete")
+        self.assertFalse(observed["scratch"].exists())
+
+    def test_mps_error_fails_even_with_zero_exit_attestation_and_completion(self):
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
+        message = "MPS ERROR: MPSC mpsCall: failed to initiate remote function call (psGetProducts)"
+        evidence = self.root / "failed"
+        with (
+            patch.object(runtime.subprocess, "Popen", side_effect=self.launcher(message)),
+            self.assertRaises(PlainEDAError) as caught,
+        ):
+            native._run(evidence, "t")
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_EXECUTION_FAILED")
+        self.assertTrue((evidence / "operation.complete").is_file())
+        record = json.loads((evidence / "execution.json").read_text())
+        self.assertEqual(record["returncode"], 0)
+        self.assertEqual(record["errors"], [message])
+        self.assertIn(str(evidence), caught.exception.diagnostic.location)
+
+    def test_large_generated_program_is_loaded_as_guarded_top_level_forms(self):
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
+        code = "(setq generated 1)\n" * 70_000
+        with patch.object(runtime.subprocess, "Popen", side_effect=self.launcher()):
+            result = native._run(self.root / "large", code)
+        self.assertEqual((result.directory / "payload.il").read_text(), code + "\n")
+        wrapper = (result.directory / "operation.il").read_text()
+        self.assertNotIn("(setq generated", wrapper)
+        self.assertIn('(unless (load "payload.il") (error "OPERATION_LOAD_FAILED"))', wrapper)
+        self.assertLess(wrapper.index("pedaRuntimeVersion"), wrapper.index('load "payload.il"'))
+
+    def test_board_and_symbol_sources_keep_their_native_type_in_isolated_copies(self):
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
+        for suffix in (".dra", ".BRD"):
+            with self.subTest(suffix=suffix):
+                source = self.root / ("authored" + suffix)
+                source.write_bytes(b"native authored bytes")
+                guard = content_digest(source)
+                with patch.object(runtime.subprocess, "Popen", side_effect=self.launcher()):
+                    result = native._run(self.root / suffix[1:], "t", source=source)
+                isolated = "input" + suffix.lower()
+                self.assertIn(isolated, self.launches[-1][0])
+                self.assertEqual((result.directory / isolated).read_bytes(), source.read_bytes())
+                self.assertEqual(content_digest(source), guard)
+                record = json.loads((result.directory / "execution.json").read_text())
+                self.assertEqual(record["source_digest"], guard)
+
+    def test_board_source_mutation_still_fails_the_post_execution_hash_guard(self):
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
+        source = self.root / "authored.brd"
+        source.write_bytes(b"before")
+        launcher = self.launcher()
+
+        def mutate(command, **options):
+            source.write_bytes(b"changed during execution")
+            return launcher(command, **options)
+
+        with (
+            patch.object(runtime.subprocess, "Popen", side_effect=mutate),
+            self.assertRaises(PlainEDAError) as caught,
+        ):
+            native._run(self.root / "changed", "t", source=source)
+        self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+
+    def test_unrecognized_native_suffix_is_refused_without_launching(self):
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
+        source = self.root / "authored.xml"
+        source.write_bytes(b"not an Allegro design")
+        with (
+            patch.object(runtime.subprocess, "Popen") as launch,
+            self.assertRaises(PlainEDAError) as caught,
+        ):
+            native._run(self.root / "unsupported", "t", source=source)
+        launch.assert_not_called()
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_SOURCE_NOT_FOUND")
+
+
+if __name__ == "__main__":
+    unittest.main()

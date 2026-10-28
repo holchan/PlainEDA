@@ -1,0 +1,16 @@
+attrs==26.1.0
+rpds-py==2026.9.1
+typing-extensions==4.16.0
+referencing==0.37.0
+jsonschema-specifications==2025.9.1
+jsonschema==4.26.0
+ruff==0.16.10
+hatchling==1.32.4
+packaging==26.3
+pathspec==1.1.1
+trove-classifiers==2026.9.21.13
+pluggy==1.6.0
+pytest==9.1.1
+colorama==0.4.6
+iniconfig==2.3.1
+pygments==2.21.0

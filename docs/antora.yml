@@ -1,0 +1,11 @@
+name: plaineda
+title: PlainEDA
+version: ~
+start_page: ROOT:index.adoc
+nav:
+  - modules/ROOT/nav.adoc
+asciidoc:
+  attributes:
+    page-pagination: ''
+    sectanchors: ''
+    source-highlighter: highlight.js

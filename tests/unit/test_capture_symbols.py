@@ -1,0 +1,300 @@
+"""Logical multipart semantics and independent native-plan correspondence."""
+
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, dumps
+from plaineda.core.geometry import Point
+from plaineda.native.capture.mapping import cells, unit_for_device
+from plaineda.native.capture.schematics import read_instance, write_instance
+from plaineda.native.capture.semantics import symbol_state
+from plaineda.native.capture.symbols import read_symbol, write_symbol
+from plaineda.native.capture.xml import Reader, element, read_font
+from plaineda.schematic.connectivity import resolve_pins
+from plaineda.schematic.model import (
+    Instance,
+    Page,
+    PinOverride,
+    Schematic,
+    instance_data,
+    instance_from_data,
+)
+from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View, data, from_data
+
+
+class LogicalPartTests(unittest.TestCase):
+    def test_native_italic_truth_encoding_does_not_relax_other_boolean_fields(self):
+        for value in (0, 1, 255):
+            root = ET.Element("Root")
+            node = element(root, "PropFont", name="Arial", italic=value)
+            self.assertEqual(read_font(node).italic, value != 0)
+        for value in (-1, 2, 256):
+            root = ET.Element("Root")
+            with self.subTest(value=value), self.assertRaises(PlainEDAError):
+                read_font(element(root, "PropFont", name="Arial", italic=value))
+        root = ET.Element("Root")
+        with self.assertRaises(PlainEDAError):
+            Reader(element(root, "Pin", visible=255)).boolean("visible")
+
+    def setUp(self):
+        self.pin = Pin("input", "IN", 0, Point(D(10), D(0)), Point(D(0), D(0)))
+        self.view = View("normal", (self.pin,))
+        self.symbol = Symbol(
+            "quad",
+            "Quad",
+            tuple(Unit(part, (self.view,)) for part in "ABCD"),
+            mappings=tuple(
+                PhysicalMapping(part, ((0, str(i + 1)),), part, ((0, 1),))
+                for i, part in enumerate("ABCD")
+            ),
+            numbering=1,
+        )
+
+    def test_homogeneous_parts_share_one_cell(self):
+        self.assertEqual(len(cells(self.symbol)), 1)
+        root = ET.Element("Lib")
+        write_symbol(root, self.symbol)
+        node = root.find("Package")
+        self.assertIsNotNone(node)
+        self.assertEqual(len(node.findall("LibPart")), 1)
+        self.assertEqual(len(node.findall("./LibPart/PhysicalPart")), 4)
+        self.assertEqual(symbol_state(read_symbol(node)), symbol_state(self.symbol))
+
+    def test_alias_order_is_derived_but_membership_and_spelling_are_authored(self):
+        first = replace(self.symbol, aliases=("Zeta", "alpha", "Beta"))
+        second = replace(self.symbol, aliases=("Beta", "Zeta", "alpha"))
+        self.assertEqual(first.aliases, ("Beta", "Zeta", "alpha"))
+        self.assertEqual(dumps(data(first)), dumps(data(second)))
+        root = ET.Element("Lib")
+        write_symbol(root, first)
+        node = root[0]
+        aliases = node.findall("PackageAlias")
+        for alias in aliases:
+            node.remove(alias)
+        node.extend(reversed(aliases))
+        self.assertEqual(symbol_state(read_symbol(node)), symbol_state(first))
+        self.assertNotEqual(symbol_state(first), symbol_state(replace(first, aliases=("Beta",))))
+        self.assertNotEqual(symbol_state(first), symbol_state(replace(first, aliases=("beta",))))
+        with self.assertRaises(PlainEDAError):
+            replace(first, aliases=("Beta", "Beta"))
+
+    def test_native_cell_name_is_not_a_logical_identity(self):
+        root = ET.Element("Lib")
+        write_symbol(root, self.symbol)
+        node = root.find("Package")
+        node.find("./LibPart/Defn").set("CellName", "arbitrary-native-name")
+        self.assertEqual(tuple(unit.id for unit in read_symbol(node).units), tuple("ABCD"))
+
+    def test_absent_native_designators_follow_package_numbering(self):
+        root = ET.Element("Lib")
+        write_symbol(root, self.symbol)
+        node = root.find("Package")
+        for definition in node.findall("./LibPart/PhysicalPart/Defn"):
+            definition.attrib.pop("designator")
+        self.assertEqual(symbol_state(read_symbol(node)), symbol_state(self.symbol))
+
+    def test_changed_part_rendering_separates_cells(self):
+        changed = replace(self.view, pins=(replace(self.pin, name="OTHER"),))
+        symbol = replace(self.symbol, units=(*self.symbol.units[:3], Unit("D", (changed,))))
+        self.assertEqual(len(cells(symbol)), 2)
+        self.assertEqual(unit_for_device(symbol, "D").views, (changed,))
+
+    def test_convert_interface_and_overrides_use_the_selected_view(self):
+        convert_pin = replace(self.pin, id="alternate", name="ALT", position=2)
+        unit = Unit("main", (self.view, View("convert", (convert_pin,))))
+        mapping = PhysicalMapping("main", ((0, "1"), (2, "3")))
+        symbol = Symbol("s", "S", (unit,), mappings=(mapping,))
+        self.assertEqual(unit.positions, frozenset({0, 2}))
+        self.assertEqual(from_data(data(symbol)), symbol)
+        root = ET.Element("Lib")
+        write_symbol(root, symbol)
+        self.assertEqual(symbol_state(read_symbol(root[0])), symbol_state(symbol))
+        instance = Instance(
+            "U1",
+            "s",
+            "main",
+            Point(0, 0),
+            view="convert",
+            pins=(PinOverride("alternate", number="9"),),
+        )
+        schematic = Schematic("s", "S", (Page("p", "P", (instance,)),), (symbol,))
+        self.assertEqual(resolve_pins(schematic.pages[0], instance, symbol)[0].number, "9")
+        page = ET.Element("Page")
+        write_instance(page, instance, (symbol,), 1)
+        self.assertEqual(page[0].find("Defn").get("UseConvert"), "1")
+        observed, _ = read_instance(page[0], (symbol,))
+        self.assertEqual(observed.view, "convert")
+        page[0].find("Defn").set("UseConvert", "0")
+        with self.assertRaises(PlainEDAError) as conflict:
+            read_instance(page[0], (symbol,))
+        self.assertEqual(conflict.exception.diagnostic.code, "CAPTURE_VIEW_CONFLICT")
+        with self.assertRaises(PlainEDAError):
+            replace(
+                schematic,
+                pages=(replace(schematic.pages[0], instances=(replace(instance, view="normal"),)),),
+            )
+        with self.assertRaises(PlainEDAError):
+            replace(symbol, mappings=(replace(mapping, numbers=((99, "9"),)),))
+
+    def test_duplicate_pin_labels_keep_source_keys_and_physical_positions_distinct(self):
+        first = replace(self.pin, id="left", name="SIG", position=0)
+        second = replace(
+            self.pin,
+            id="right",
+            name="SIG",
+            position=1,
+            start=Point(D(20), D(0)),
+            hotspot=Point(D(20), D(0)),
+        )
+        symbol = Symbol(
+            "duplicate-labels",
+            "Duplicate labels",
+            (Unit("main", (View("normal", (first, second)),)),),
+            mappings=(PhysicalMapping("main", ((0, "1"), (1, "2")), "main"),),
+        )
+        root = ET.Element("Lib")
+        write_symbol(root, symbol)
+        observed = read_symbol(root[0])
+        observed_pins = observed.units[0].views[0].pins
+
+        self.assertEqual(len({pin.id for pin in observed_pins}), 2)
+        self.assertEqual(
+            tuple((pin.name, pin.position) for pin in observed_pins),
+            (("SIG", 0), ("SIG", 1)),
+        )
+        self.assertEqual(symbol_state(observed), symbol_state(symbol))
+
+        instance = Instance(
+            "U1",
+            "duplicate-labels",
+            "main",
+            Point(0, 0),
+            pins=(PinOverride("right", number="99"),),
+        )
+        resolved = resolve_pins(Page("p", "Page"), instance, symbol)
+        self.assertEqual(
+            tuple((pin.pin, pin.number) for pin in resolved), (("left", "1"), ("right", "99"))
+        )
+
+    def test_schematic_device_selects_logical_part(self):
+        root = ET.Element("Page")
+        instance = Instance("U1C", "quad", "C", Point(D(100), D(200)), device="C")
+        write_instance(root, instance, (self.symbol,), 1)
+        node = root.find("PartInst")
+        # Native rendering names are private and may be renamed independently.
+        node.find("GraphicName/Defn").set("name", "native-shared-cell.Normal")
+        observed, _ = read_instance(node, (self.symbol,))
+        self.assertEqual(observed.unit, "C")
+        self.assertEqual(observed.reference, "U1C")
+
+    def test_shared_pin_membership_retains_typed_targets_and_native_default(self):
+        baseline = self.symbol
+        mapped = replace(baseline.mappings[0], excluded=(0,))
+        symbol = replace(baseline, mappings=(mapped, *baseline.mappings[1:]))
+        self.assertEqual(from_data(data(symbol)), symbol)
+        root = ET.Element("Lib")
+        write_symbol(root, symbol)
+        self.assertEqual(symbol_state(read_symbol(root[0])), symbol_state(symbol))
+        self.assertNotEqual(symbol_state(symbol), symbol_state(baseline))
+        root = ET.Element("Lib")
+        write_symbol(root, baseline)
+        element(root[0].find("./LibPart/PhysicalPart"), "PinShared", position=0, shared=False)
+        self.assertEqual(symbol_state(read_symbol(root[0])), symbol_state(baseline))
+        element(root[0].find("./LibPart/PhysicalPart"), "PinShared", position=99, shared=False)
+        with self.assertRaises(PlainEDAError):
+            read_symbol(root[0])
+        for shared in ((99,), (False,), (0, 0), (-1,)):
+            with self.subTest(shared=shared), self.assertRaises(PlainEDAError):
+                replace(
+                    baseline,
+                    mappings=(
+                        replace(baseline.mappings[0], excluded=shared),
+                        *baseline.mappings[1:],
+                    ),
+                )
+
+    def test_definition_properties_are_distinct_from_view_properties(self):
+        symbol = replace(self.symbol, properties=Table((("Manufacturer", "PlainEDA"),)))
+        root = ET.Element("Lib")
+        write_symbol(root, symbol)
+        self.assertEqual(symbol_state(read_symbol(root[0])), symbol_state(symbol))
+        self.assertEqual(from_data(data(symbol)), symbol)
+        self.assertEqual(symbol.units[0].views[0].properties, Table())
+        changed = replace(symbol, properties=Table((("Manufacturer", "Other"),)))
+        self.assertNotEqual(symbol_state(symbol), symbol_state(changed))
+
+    def test_swap_targets_must_belong_to_the_interface(self):
+        with self.assertRaises(PlainEDAError):
+            replace(
+                self.symbol,
+                mappings=(
+                    replace(self.symbol.mappings[0], swaps=((99, 1),)),
+                    *self.symbol.mappings[1:],
+                ),
+            )
+        with self.assertRaises(PlainEDAError):
+            PhysicalMapping("A", swaps=((0, -1),))
+
+    def test_comparator_detects_pin_numbers_swaps_and_view_changes(self):
+        baseline = symbol_state(self.symbol)
+        for changed in (
+            replace(self.symbol.mappings[0], numbers=((0, "99"),)),
+            replace(self.symbol.mappings[0], swaps=((0, 2),)),
+        ):
+            self.assertNotEqual(
+                baseline,
+                symbol_state(replace(self.symbol, mappings=(changed, *self.symbol.mappings[1:]))),
+            )
+        changed_view = replace(self.view, pins=(replace(self.pin, hotspot=Point(D(1), D(0))),))
+        self.assertNotEqual(
+            baseline,
+            symbol_state(
+                replace(self.symbol, units=(Unit("A", (changed_view,)), *self.symbol.units[1:]))
+            ),
+        )
+
+    def test_instance_number_override_preserves_definition_mapping_and_sparse_nc(self):
+        instance = Instance(
+            "U1",
+            "quad",
+            "A",
+            Point(D(0), D(0)),
+            device="A",
+            pins=(PinOverride("input", number="99"),),
+        )
+        root = ET.Element("Page")
+        write_instance(root, instance, (self.symbol,), 1)
+        observed, _ = read_instance(root[0], (self.symbol,))
+        self.assertEqual(observed.pins, instance.pins)
+        self.assertEqual(instance_from_data(instance_data(instance)), instance)
+        self.assertEqual(dict(self.symbol.mappings[0].numbers)[0], "1")
+        self.assertEqual(resolve_pins(Page("p", "Page"), instance, self.symbol)[0].number, "99")
+        pin = replace(self.pin, no_connect=True)
+        symbol = Symbol("single", "Single", (Unit("main", (View("normal", (pin,)),)),))
+        selected = Instance(
+            "U1",
+            "single",
+            "main",
+            Point(D(0), D(0)),
+            pins=(PinOverride("input", properties=Table((("BiasValue", "0A"),))),),
+        )
+        self.assertTrue(resolve_pins(Page("p", "Page"), selected, symbol)[0].no_connect)
+        self.assertFalse(
+            resolve_pins(
+                Page("p", "Page"),
+                replace(selected, pins=(replace(selected.pins[0], no_connect=False),)),
+                symbol,
+            )[0].no_connect
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

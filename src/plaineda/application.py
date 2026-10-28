@@ -1,0 +1,593 @@
+"""Typed product operations and explicit source capabilities, independent of CLI parsing."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from decimal import Decimal
+from functools import lru_cache
+from pathlib import Path
+
+from plaineda.core.comparison import Change, compare
+from plaineda.core.composition import Origin
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, dumps, freeze, table
+from plaineda.core.package_layout import PackageLayout
+from plaineda.core.provenance import Provenance, explain
+from plaineda.core.resolution import Resolver
+from plaineda.core.source_clone import DocumentRewriter
+from plaineda.core.source_graph import Snapshot, SourceGraph
+from plaineda.core.source_reference import ReferenceProvider, ReferenceRequest
+from plaineda.core.values import CanonicalPath, EntityId
+from plaineda.core.workspace import Workspace
+
+
+@dataclass(frozen=True)
+class Context:
+    resolver: Resolver
+    workspace: Workspace | None = None
+
+    def state(self, destination: Path) -> Path:
+        return state_directory(self.workspace, destination)
+
+    def writable(self, destination: Path) -> None:
+        if self.workspace is None:
+            return
+        for mount in self.workspace.mounts:
+            if mount.read_only and destination.resolve().is_relative_to(
+                (self.workspace.root / mount.path).resolve()
+            ):
+                raise PlainEDAError(
+                    "READ_ONLY_LIBRARY",
+                    "The destination belongs to a read-only library mount.",
+                    str(destination),
+                    "Select writable --output storage or change the explicit mount configuration.",
+                )
+
+
+def state_directory(workspace: Workspace | None, destination: Path) -> Path:
+    if (
+        workspace is not None
+        and workspace.root.anchor.lower() == destination.absolute().anchor.lower()
+    ):
+        return workspace.root / workspace.paths.state
+    return destination.absolute().parent / ".plaineda"
+
+
+@dataclass(frozen=True)
+class BuildControls:
+    """Currently exposed native build controls; each descriptor declares supported names."""
+
+    product: str | None = None
+    curve_tolerance: Decimal | None = None
+    native_name: str | None = None
+    jobs: int = 1
+
+    def __post_init__(self) -> None:
+        if type(self.jobs) is not int or not 1 <= self.jobs <= 8:
+            raise PlainEDAError(
+                "INVALID_WORKER_COUNT",
+                "Select between one and eight isolated native workers.",
+                "jobs",
+            )
+
+    @property
+    def selected(self) -> frozenset[str]:
+        return frozenset(
+            name
+            for name, value, default in (
+                ("product", self.product, None),
+                ("curve_tolerance", self.curve_tolerance, None),
+                ("native_name", self.native_name, None),
+                ("jobs", self.jobs, 1),
+            )
+            if value != default
+        )
+
+
+@dataclass(frozen=True)
+class BuildRequest:
+    source: Path
+    output: Path | None = None
+    replace: bool = False
+    cadence_root: Path | None = None
+    timeout: int = 120
+    controls: BuildControls = BuildControls()
+
+
+@dataclass(frozen=True)
+class ExtractRequest:
+    native: Path
+    output: Path
+    replace: bool = False
+    cadence_root: Path | None = None
+    timeout: int = 120
+    product: str | None = None
+    unit: str | None = None
+    accuracy: int | None = None
+
+
+@dataclass(frozen=True)
+class EditRequest:
+    source: Path
+    owner: Path | None = None
+    artwork: str | None = None
+    transport: Path | None = None
+
+
+@dataclass(frozen=True)
+class CreateRequest:
+    name: str
+    output: Path | None = None
+    identity: str | None = None
+    template: Path | None = None
+    unit: str = "mm"
+    accuracy: int = 4
+
+    def __post_init__(self) -> None:
+        if not self.name.strip() or any(ord(char) < 32 or ord(char) == 127 for char in self.name):
+            raise PlainEDAError("INVALID_NAME", "Choose a nonempty readable source name.", "name")
+
+
+def creation_destination(
+    request: CreateRequest, context: Context, domain: str, *, library: bool, package: bool = False
+) -> Path:
+    if request.output is not None:
+        destination = request.output
+    else:
+        workspace = context.workspace
+        if workspace is None:
+            raise PlainEDAError(
+                "DESTINATION_REQUIRED",
+                "Select --output PATH or initialize a workspace.",
+                remedy="Use plaineda init to choose a workspace, or pass an explicit destination.",
+            )
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", request.name).strip(".-").lower()
+        slug = slug or hashlib.sha256(request.name.encode("utf-8")).hexdigest()[:16]
+        try:
+            CanonicalPath(slug)
+        except PlainEDAError:
+            slug = "source-" + hashlib.sha256(request.name.encode("utf-8")).hexdigest()[:16]
+        directory = (
+            workspace.root
+            / (workspace.paths.library if library else workspace.paths.design)
+            / domain
+            / slug
+        )
+        destination = directory if package else directory / (domain + ".toml")
+    context.writable(destination)
+    return destination
+
+
+@dataclass(frozen=True)
+class Loaded:
+    domain: str
+    document: Table
+    semantic: Table
+    snapshot: Snapshot
+    origins: tuple[Origin, ...] = ()
+    source_type: str = ""
+    path: Path | None = None
+    graph: SourceGraph | None = field(default=None, compare=False, repr=False)
+    inspection: Table | None = None
+
+    @property
+    def display(self) -> Table:
+        return self.inspection if self.inspection is not None else self.document
+
+
+@dataclass(frozen=True)
+class Result:
+    path: Path
+    document: Table
+
+
+@dataclass(frozen=True)
+class SourceType:
+    schema: str
+    domain: str = ""
+
+    def matches(self, document: Table) -> bool:
+        return document.get("schema") == self.schema and (
+            not self.domain or document.get("domain") == self.domain
+        )
+
+
+type Loader = Callable[[Path, Context, SourceGraph], Loaded]
+type Builder = Callable[[BuildRequest, Context, Loaded], Result]
+type Extractor = Callable[[ExtractRequest, Context], Result]
+type Editor = Callable[[EditRequest, Context, Loaded], Result]
+type Creator = Callable[[CreateRequest, Context], Result]
+type Summarizer = Callable[[Loaded], tuple[tuple[str, str], ...]]
+type Explainer = Callable[[Loaded, tuple[str, ...]], tuple[Provenance, ...]]
+
+
+@dataclass(frozen=True)
+class Descriptor:
+    id: str
+    domain: str
+    sources: tuple[SourceType, ...]
+    load: Loader
+    build: Builder | None = None
+    extract: Extractor | None = None
+    edit: Editor | None = None
+    create: Creator | None = None
+    native_inputs: tuple[str, ...] = ()
+    native_outputs: tuple[str, ...] = ()
+    directory_output: bool = False
+    manifests: tuple[str, ...] = ()
+    build_controls: frozenset[str] = frozenset()
+    container: str = ""
+    summary: Summarizer | None = None
+    provenance: Explainer | None = None
+    reference: ReferenceProvider | None = None
+
+    @property
+    def operations(self) -> tuple[str, ...]:
+        return (
+            "validate",
+            "inspect",
+            "graph",
+            "refs",
+            "why",
+            "diff",
+            *(
+                name
+                for name, operation in (
+                    ("new", self.create),
+                    ("build", self.build),
+                    ("extract", self.extract),
+                    ("edit", self.edit),
+                )
+                if operation is not None
+            ),
+        )
+
+    def require(self, operation: str) -> None:
+        if getattr(self, operation, None) is None:
+            remedy = (
+                f"Select the containing {self.container} source."
+                if self.container
+                else "Consult reference and choose an operation supported by this source type."
+            )
+            raise PlainEDAError(
+                "OPERATION_UNSUPPORTED",
+                f"{self.id.title()} does not support {operation}.",
+                self.id,
+                remedy,
+            )
+
+
+class Registry:
+    """A small immutable registry of the existing product's explicit capabilities."""
+
+    def __init__(self, descriptors: tuple[Descriptor, ...]):
+        names: set[str] = set()
+        schemas: list[SourceType] = []
+        natives: set[str] = set()
+        for descriptor in descriptors:
+            if descriptor.id in names:
+                raise PlainEDAError(
+                    "DUPLICATE_DOMAIN_DESCRIPTOR",
+                    "Source descriptor IDs must be unique.",
+                    descriptor.id,
+                )
+            names.add(descriptor.id)
+            for source_type in descriptor.sources:
+                if any(
+                    previous.schema == source_type.schema
+                    and (
+                        not previous.domain
+                        or not source_type.domain
+                        or previous.domain == source_type.domain
+                    )
+                    for previous in schemas
+                ):
+                    raise PlainEDAError(
+                        "DUPLICATE_SOURCE_DESCRIPTOR",
+                        "Source schema selectors overlap.",
+                        source_type.schema,
+                    )
+                schemas.append(source_type)
+            for suffix in descriptor.native_inputs:
+                if suffix != suffix.lower() or not suffix.startswith(".") or suffix in natives:
+                    raise PlainEDAError(
+                        "DUPLICATE_NATIVE_DESCRIPTOR",
+                        "Native suffixes must be unique lower-case extensions.",
+                        suffix,
+                    )
+                natives.add(suffix)
+            if descriptor.native_inputs and descriptor.extract is None:
+                raise PlainEDAError(
+                    "INVALID_DOMAIN_DESCRIPTOR",
+                    "Native inputs require an extraction operation.",
+                    descriptor.id,
+                )
+        self.descriptors = descriptors
+
+    def explain(self, loaded: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
+        if loaded.graph is None or loaded.path is None:
+            raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Provenance requires a source closure.")
+        descriptor = self.descriptor(loaded.source_type)
+        if descriptor.provenance is not None:
+            return descriptor.provenance(loaded, path)
+        return explain(loaded.graph, loaded.graph.document(loaded.path), path, loaded.path)
+
+    def descriptor(self, identity: str) -> Descriptor:
+        for descriptor in self.descriptors:
+            if descriptor.id == identity:
+                return descriptor
+        raise PlainEDAError("UNKNOWN_SOURCE_TYPE", "Unknown source descriptor.", identity)
+
+    @property
+    def domains(self) -> tuple[str, ...]:
+        return tuple(sorted({descriptor.domain for descriptor in self.descriptors}))
+
+    def describe(self, domain: str) -> Table:
+        from plaineda.core.document import freeze, table
+
+        return table(
+            freeze(
+                {
+                    "domain": domain,
+                    "sources": [
+                        {
+                            "type": item.id,
+                            "schemas": [source.schema for source in item.sources],
+                            "operations": item.operations,
+                            "native_inputs": item.native_inputs,
+                            "native_outputs": item.native_outputs,
+                            "container": item.container,
+                        }
+                        for item in self.descriptors
+                        if item.domain == domain
+                    ],
+                }
+            )
+        )
+
+    def reference(self, domain: str, request: ReferenceRequest) -> Table:
+        descriptor = self.descriptor(domain)
+        provider = descriptor.reference
+        if provider is None:
+            raise PlainEDAError(
+                "REFERENCE_UNAVAILABLE", "The domain has no source reference provider.", domain
+            )
+        return provider(request)
+
+    def detect(self, document: Table) -> Descriptor:
+        for descriptor in self.descriptors:
+            if any(source_type.matches(document) for source_type in descriptor.sources):
+                return descriptor
+        raise PlainEDAError(
+            "UNKNOWN_SCHEMA",
+            "Select a supported canonical source.",
+            str(document.get("schema", "")),
+            "Use reference to inspect available source types.",
+        )
+
+    def create(self, domain: str, request: CreateRequest, context: Context) -> Result:
+        descriptor = self.descriptor(domain)
+        operation = descriptor.create
+        descriptor.require("create")
+        if operation is None:
+            raise PlainEDAError(
+                "INVALID_DOMAIN_DESCRIPTOR", "Creation operation is missing.", domain
+            )
+        return operation(request, context)
+
+    def load(self, source: Path, context: Context, *, portable: bool = False) -> Loaded:
+        graph = context.resolver.source_graph(portable=portable)
+        path = context.resolver.select(source, graph)
+        if path.is_dir():
+            manifests = {
+                path / name for descriptor in self.descriptors for name in descriptor.manifests
+            }
+            candidates: set[Path] = set()
+            for manifest in manifests:
+                if graph.observe(manifest, allow_absent=True) != "absent":
+                    candidates.add(manifest)
+            if len(candidates) != 1:
+                raise PlainEDAError(
+                    "SOURCE_MANIFEST_REQUIRED",
+                    "Select one explicit source manifest.",
+                    str(path),
+                    "Pass the artifact's TOML file instead of its directory.",
+                )
+            path = next(iter(candidates))
+        path = path.resolve()
+        descriptor = self.detect(graph.resolve_table(path))
+        result = descriptor.load(path, context, graph)
+        # Capability identity is owned by the registry, not by a loader's spelling.
+        return Loaded(
+            result.domain,
+            result.document,
+            result.semantic,
+            result.snapshot,
+            result.origins,
+            descriptor.id,
+            path,
+            graph,
+            result.inspection,
+        )
+
+    def _expected(self, descriptor: Descriptor, domain: str | None) -> None:
+        if domain is not None and descriptor.domain != domain:
+            raise PlainEDAError(
+                "SOURCE_DOMAIN_MISMATCH",
+                "Select a source in the requested domain.",
+                domain,
+                "Use the common operation to detect the source type automatically.",
+            )
+
+    def build(
+        self, request: BuildRequest, context: Context, *, domain: str | None = None
+    ) -> Result:
+        value = self.load(request.source, context)
+        descriptor = self.descriptor(value.source_type)
+        self._expected(descriptor, domain)
+        operation = descriptor.build
+        descriptor.require("build")
+        if operation is None:
+            raise PlainEDAError(
+                "INVALID_DOMAIN_DESCRIPTOR", "Build operation is missing.", descriptor.id
+            )
+        unsupported = request.controls.selected - descriptor.build_controls
+        if unsupported:
+            raise PlainEDAError(
+                "BUILD_CONTROL_UNSUPPORTED",
+                "This source type does not support the selected build controls.",
+                ", ".join(sorted(unsupported)),
+                "Remove these controls or select the matching native target.",
+            )
+        if (
+            request.output is not None
+            and request.output.suffix
+            and descriptor.native_outputs
+            and request.output.suffix.lower() not in descriptor.native_outputs
+            and not descriptor.directory_output
+        ):
+            raise PlainEDAError(
+                "NATIVE_OUTPUT_REQUIRED",
+                "Select a supported native output type.",
+                str(request.output),
+            )
+        return operation(request, context, value)
+
+    def extract(
+        self, request: ExtractRequest, context: Context, *, domain: str | None = None
+    ) -> Result:
+        descriptor = next(
+            (
+                item
+                for item in self.descriptors
+                if request.native.suffix.lower() in item.native_inputs
+            ),
+            None,
+        )
+        if descriptor is None:
+            raise PlainEDAError(
+                "NATIVE_INPUT_REQUIRED",
+                "Select a supported native input.",
+                str(request.native),
+                "Supported extensions: "
+                + ", ".join(
+                    sorted(suffix for item in self.descriptors for suffix in item.native_inputs)
+                ),
+            )
+        self._expected(descriptor, domain)
+        if (request.unit is not None or request.accuracy is not None) and (
+            descriptor.domain not in {"footprint", "board"}
+        ):
+            raise PlainEDAError(
+                "EXTRACTION_UNIT_UNSUPPORTED",
+                "Unit and accuracy overrides are supported for Footprint and Board extraction.",
+                descriptor.domain,
+            )
+        operation = descriptor.extract
+        if operation is None:
+            descriptor.require("extract")
+            raise PlainEDAError("INVALID_DOMAIN_DESCRIPTOR", "Extraction operation is missing.")
+        if request.product is not None and "product" not in descriptor.build_controls:
+            raise PlainEDAError(
+                "BUILD_CONTROL_UNSUPPORTED",
+                "This native target does not accept a product selection.",
+                descriptor.id,
+            )
+        return operation(request, context)
+
+    def edit(self, request: EditRequest, context: Context) -> Result:
+        value = self.load(request.source, context)
+        descriptor = self.descriptor(value.source_type)
+        operation = descriptor.edit
+        descriptor.require("edit")
+        if operation is None:
+            raise PlainEDAError("INVALID_DOMAIN_DESCRIPTOR", "Editing operation is missing.")
+        return operation(request, context, value)
+
+    def diff(
+        self, left: Path, right: Path, context: Context
+    ) -> tuple[Loaded, Loaded, tuple[Change, ...]]:
+        before, after = self.load(left, context), self.load(right, context)
+        if before.domain != after.domain:
+            raise PlainEDAError(
+                "SOURCE_DOMAIN_MISMATCH",
+                "Compare sources of the same type.",
+                f"{before.source_type}, {after.source_type}",
+            )
+        return before, after, compare(before.semantic, after.semantic)
+
+
+@lru_cache(maxsize=1)
+def registry() -> Registry:
+    from plaineda.board.application import descriptors as boards
+    from plaineda.footprint.application import descriptors as footprints
+    from plaineda.schematic.application import descriptors as schematics
+    from plaineda.symbol.application import descriptors as symbols
+
+    return Registry((*footprints(), *symbols(), *schematics(), *boards()))
+
+
+def create_source(
+    request: CreateRequest,
+    context: Context,
+    *,
+    domain: str,
+    schema: str,
+    blank: Callable[[str, str], Table],
+    loader: Callable[[Path, SourceGraph], object],
+    rewrite_document: DocumentRewriter,
+    layout: Callable[[Path], PackageLayout],
+    library: bool,
+) -> Result:
+    """Share publication mechanics for the existing file-root authoring services."""
+    from plaineda.core.library import registration
+    from plaineda.core.source_clone import Clone, clone
+    from plaineda.core.source_publication import publish
+
+    destination = creation_destination(request, context, domain, library=library)
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", request.name).strip(".-").lower()
+    identity = request.identity or domain + ":" + (
+        slug or hashlib.sha256(request.name.encode("utf-8")).hexdigest()[:16]
+    )
+    EntityId(identity)
+    resolver = context.resolver
+    if request.template is not None:
+        graph = resolver.source_graph()
+        template = resolver.select(request.template, graph)
+        if graph.resolve_table(template).get("schema") != schema:
+            raise PlainEDAError(
+                "SOURCE_DOMAIN_MISMATCH", "Choose a template of this source type.", schema
+            )
+        loader(template, graph)
+        graph.snapshot().verify()
+        candidate = clone(
+            graph,
+            template,
+            destination,
+            identity=identity,
+            name=request.name,
+            owned_directory=layout(destination).bundle,
+            rewrite_document=rewrite_document,
+        )
+    else:
+        document = blank(identity, request.name)
+        candidate = Clone(
+            destination.name,
+            ((destination.name, dumps(document).encode("utf-8")),),
+            SourceGraph().snapshot(),
+        )
+    update = None
+    for relative, _ in candidate.files:
+        context.writable(destination.parent / relative)
+    if library and request.output is None and context.workspace is not None:
+        logical = identity if identity.startswith(domain + ":") else domain + ":" + identity
+        update = registration(
+            context.workspace.root / context.workspace.paths.library, logical, destination
+        )
+    publish(
+        candidate, destination, context.state(destination), resolver, loader, registration=update
+    )
+    return Result(destination, table(freeze({"path": str(destination.resolve()), "created": True})))

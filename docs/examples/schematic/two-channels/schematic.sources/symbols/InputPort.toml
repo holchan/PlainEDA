@@ -1,0 +1,16 @@
+schema = "plaineda/symbol/1"
+
+id = "input-port"
+name = "InputPort"
+role = "port"
+
+[[units]]
+id = "main"
+schema = "plaineda/symbol-unit/1"
+
+[[units.pins]]
+hotspot = [0, 0]
+id = "port"
+name = "port"
+position = 0
+start = [0, 0]

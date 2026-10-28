@@ -1,0 +1,694 @@
+schema = "plaineda/implementation-support/1"
+
+[[areas]]
+description = "Extraction preserves this PSpice pin-name display, but the characterized Capture writer does not always persist it. Independent comparison rejects an output that omits it."
+id = "capture-pin-name-default-display"
+path = "tests/native/test_capture_symbols.py"
+status = "partial"
+
+[[areas]]
+description = "Preview-and-apply renames update supported typed references with explicit closure, digest guards, grouped rollback, and final validation. Composition selectors and selected-subresource relationships remain unsupported."
+id = "semantic-refactor"
+path = "src/plaineda/core/refactor.py"
+status = "partial"
+
+[[areas]]
+description = "Checks repository sources and examples, generates references, builds and serves the manual, and exports source-only review snapshots."
+id = "repository-tooling"
+path = "tools/repo.py"
+status = "available"
+
+[[areas]]
+description = "Ordinary drawings use exact CLASS/SUBCLASS keys without document IDs. Layer assertions, duplicate refusal, legacy input, relocation, guarded Max editing and bounded native source-only rebuilds are verified; named masters retain separate keys."
+id = "artwork-document-identity-audit"
+path = "src/plaineda/footprint/artwork_io.py"
+status = "available"
+
+[[areas]]
+description = "English AsciiDoc manual with generated references, checked examples, local search, loopback preview, and HTML link and asset validation."
+id = "documentation"
+path = "docs/"
+status = "available"
+
+[[areas]]
+description = "Maintained examples exercise canonical source layouts, ownership, template copying, and stable regeneration across the supported domains."
+id = "canonical-examples"
+path = "docs/examples/"
+status = "available"
+
+[[areas]]
+description = "Provides exact values and geometry, typed source relationships, dependency resolution, semantic comparison, and guarded publication. Automatic workflow resumption and persistent dependency-lock publication are not available."
+id = "core"
+path = "src/plaineda/core/"
+status = "partial"
+
+[[areas]]
+description = "Typed application services route create, build, extract, and edit operations through shared domain capabilities. Source descriptors also drive field and structure references."
+id = "application-services"
+path = "src/plaineda/application.py"
+status = "partial"
+
+[[areas]]
+description = "Supports Footprint source authoring, templates, scoped geometry, pad recipes, validation, inspection, edits, and profile-gated Allegro extraction and build. Native coverage remains bounded by the documented profile and corpus gates."
+id = "footprint"
+path = "src/plaineda/footprint/"
+status = "partial"
+
+[[areas]]
+description = "Supports typed Symbol, Unit, and collection sources, templates, validation, inspection, and profile-gated OLB extraction and build. Required native semantics outside characterized routes refuse publication."
+id = "symbol"
+path = "src/plaineda/symbol/"
+status = "partial"
+
+[[areas]]
+description = "Supports typed Page and Schematic sources, hierarchy, connectivity, templates, validation, inspection, and profile-gated DSN extraction and build. Original-corpus coverage remains a separate gate."
+id = "schematic"
+path = "src/plaineda/schematic/"
+status = "partial"
+
+[[areas]]
+description = "Supports typed Board sources for technology, components, nets, routing, copper, ownership, and sparse Physical/Spacing/SameNet CSet definitions. Allegro gates cover TOP/BOTTOM thickness, width, conductivity, SI-ignore and etch-factor overrides; one named rigid-flex Zone with a simple closed straight-edge polygon boundary; design-owned visible STRING/INTEGER dictionaries and assignments on named nets, components and physical pins; direct CSet definition APIs with native-profile default canonicalization and Net-owned assignment to uniquely named nets; direct Net-owned membership in single-domain Physical and Spacing NetClasses with class-owned Physical/Spacing/SameNet CSet properties; directed DiffPairs with inherited gap; NetGroups; ordered Buses; unordered direct-net PinPairs retained by membership-only MatchGroups; complete ordered physical-pin Schedules; occurrence-local rectangular TOP SMD padstack recipe bindings; fixed components; millidegree TOP/BOTTOM component rotations with characterized physical-pin grid projection; and a four-definition, twelve-occurrence integration fixture with routed pin/via/copper connectivity. Electrical NetClasses, non-Net class members, empty or multi-domain classes, non-net CSet assignment targets, locks, checker modes, Electrical CSets and typed target overrides remain gated. The transport matrices record field-level evidence and refusals; see xref:developer/board-native-evidence.adoc[Board native evidence] for exact limits."
+id = "board"
+path = "src/plaineda/board/"
+status = "partial"
+
+[[areas]]
+description = "Field-by-field Board Technology transport inventory covering Layer, Material, Stackup, Zone, and policy fields. It distinguishes verified bounded writes from conditional, derived, and readable-only state; completeness is checked against the typed model."
+id = "board-technology-transport-matrix"
+path = "docs/modules/ROOT/attachments/developer/board-technology-transport.tsv"
+status = "available"
+
+[[areas]]
+description = "Complete cross-family inventory for Board ConstraintValues, direct CSet associations, Net-owned class membership and every directly declared constraints structure field. BoardConstraints.csets has bounded direct API transport for sparse Physical/Spacing/SameNet definitions. Direct CSet assignments and direct Physical/Spacing NetClass membership belong to logical.nets[*]; Physical/Spacing/SameNet class CSet properties are independently transported on the native class. Generic BoardConstraints.assignments, overrides, design values, checker modes, Electrical classes and CSets, Regions, tables, and typed ConstraintValues remain gated. Matrix completeness and each promoted field are unit-checked."
+id = "board-constraints-transport-matrix"
+path = "docs/modules/ROOT/attachments/developer/board-constraints-transport.tsv"
+status = "available"
+
+[[areas]]
+description = "Provides exact rational length conversion, independent unit and accuracy resolution, explicit rounding policies, and exact physical delta rows. Footprint and bounded Board extraction use Policy A half-even quantization and publish a separate report; project preferences, embedded Footprint extent reconstruction, broad Board native proof and cross-grid STEP/Via preservation remain incomplete."
+id = "dimension-conversion-foundation"
+path = "src/plaineda/core/values.py"
+status = "partial"
+
+[[areas]]
+description = "Traverses classified typed Board lengths including contact recipes, routes, copper, drawings, manufacturing and unit-declared properties, applies Policy A, and emits external physical-loss rows. Allegro 25.1 evidence proves only a no-embedded-Footprint Board converting mil/3 to mm/4 with a TOP width loss row, fresh reopen and two source-only generations. Embedded Footprint design extents, shared Footprint mutation, nested Module/ViaStructure definitions and area-valued policies refuse; broad Board native families remain unproven."
+id = "board-unit-conversion"
+path = "src/plaineda/board/unit_conversion.py"
+status = "partial"
+
+[[areas]]
+description = "Converts every typed Footprint Artwork and named pad-master coordinate, radius, entity width, and segment width with exact physical-delta rows. The aggregate Footprint extractor applies Policy A and publishes the quantization report separately from canonical TOML. Board owners remain unsupported."
+id = "artwork-unit-conversion"
+path = "src/plaineda/footprint/artwork.py"
+status = "partial"
+
+[[areas]]
+description = "Converts Footprint pad recipes, drill and manufacturing dimensions, pin locations and presentation offsets, and via positions with exact physical-delta rows. CLI extraction uses the explicit Policy A half-even rule; cross-grid preservation proof for placed vias and Board owners remain incomplete."
+id = "footprint-contact-unit-conversion"
+path = "src/plaineda/footprint/contacts.py"
+status = "partial"
+
+[[areas]]
+description = "Converts Footprint text anchors with exact physical-delta rows; text-block metrics are handled by the parameter owner converter. The DRA probe supplies bounded reopened positive/negative half-even observations; Board owner conversion remains incomplete."
+id = "footprint-text-unit-conversion"
+path = "src/plaineda/footprint/text.py"
+status = "partial"
+
+[[areas]]
+description = "Aggregates conversion across the typed Footprint design extents, stackup, contacts, Artwork and masters, text and text blocks, dimensional Settings, CSet rules, typed dimensional properties, declared material thicknesses and STEP offsets. It generates an external loss report and is integrated into the Footprint extraction's independent two-generation proof. A targeted Allegro 25.1 fixture verifies safe refusal for changed-unit STEP mappings after the reopened solid changed physical scale. Cross-grid preservation for placed vias, STEP mappings and Board owners remains gated."
+id = "footprint-unit-extraction"
+path = "src/plaineda/footprint/unit_conversion.py"
+status = "partial"
+
+[[areas]]
+description = "New Footprint manifests omit the root kind marker; legacy sources remain readable and are normalized by the next canonical write."
+id = "footprint-root-kind-migration"
+path = "src/plaineda/footprint/sources.py"
+status = "available"
+
+[[areas]]
+description = "Footprint design, Board, and Artwork source writers emit the authoritative units and accuracy pair; legacy singular unit is normalized during reads. Cadence documents native design accuracy 0..4. The mil/5 setter persisted its setting, but no geometric build is certified: Footprint preflight refuses before publication with the observed grid retained in a diagnostic, and original mil/5 extraction does not downgrade or publish unless a supported target is explicitly requested. Quantization remains extraction-only under an explicit target and produces a Policy A loss report. Accuracy limits are specific to design units and do not classify dimensional properties, thicknesses, or other owners; project-preference resolution and broad Board conversion proof remain incomplete."
+id = "design-units-source-migration"
+path = "src/plaineda/footprint/package.py"
+status = "partial"
+
+[[areas]]
+description = "A shared immutable CSet source model validates Footprint and Board definitions, open common rules, closed layer groups, typed profile rules, layer eligibility, explicit-cell conflicts and Board target assignments. Catalog-classified dimensional values can be converted across common and layer scopes with exact physical-delta rows; uncharacterized quantization is refused. Eight Allegro 25.1 S010 Footprint rules record native keys, query/set APIs, API-layer behavior, default references, and verified versus unverified drawing contexts. Footprint and Board share the immutable AnalysisMode type. Allegro Footprint builds independently save and reopen the eight classified Physical/Spacing/SameNet rules, including ordered/empty via lists and per-layer expansion. Electrical, broader rules, native extraction compaction, Board mode serialization/construction, consumers and precedence remain gated."
+id = "shared-cset-source-model"
+path = "src/plaineda/core/constraints.py"
+status = "partial"
+
+[[areas]]
+description = "Project optionally binds designs and shared dependencies. Independent artifacts do not require a Project."
+id = "project"
+path = "docs/modules/ROOT/pages/domains/project.adoc"
+status = "boundary"
+
+[[areas]]
+description = "Existing study and solver integrations remain separate. This implementation adds no new Analysis semantics."
+id = "analysis"
+path = "docs/modules/ROOT/pages/domains/analysis.adoc"
+status = "outside-scope"
+
+[[areas]]
+description = "Isolated Allegro 25.1 S010 adapters construct, reopen, and audit characterized Footprint and Board routes. A direct attachment probe verifies the exact 512000-byte binary input boundary and refusal at 512001 bytes; the owned PlainEDA state frame remains on the string route. The fixtures do not claim complete vendor-corpus coverage."
+id = "allegro-adapter"
+path = "src/plaineda/native/allegro/"
+status = "partial"
+
+[[areas]]
+description = "Optional 3ds Max 2026 editing covers Footprint artwork and named-pad geometry with guarded source replacement. Whole-Footprint, Symbol, and Schematic editing are outside the current scope."
+id = "max-extension"
+path = "src/extensions/3dsmax/"
+status = "partial"
+
+[[areas]]
+description = "Defines the optional interactive Allegro boundary. Canonical design semantics remain owned by the PlainEDA engine."
+id = "allegro-extension"
+path = "docs/modules/ROOT/pages/architecture/native-boundary.adoc"
+status = "boundary"
+
+[[areas]]
+description = "The common CLI supports source workflows, optional workspaces and providers, domain-aware commands, references, JSON output, and native build and extraction routes. New workspace manifests omit UUID identity and the redundant local mount; readers preserve compatibility with legacy manifests."
+id = "workspace-cli"
+path = "src/plaineda/cli.py"
+status = "available"
+
+[[areas]]
+description = "`python plaineda.py` starts the checkout with a private standard-library runtime, independent of the shell's current directory. Installed distributions expose `plaineda`."
+id = "portable-launcher"
+path = "tools/launch.py"
+status = "available"
+
+[execution]
+
+[execution.allegro]
+build_artwork_kinds = ["LINE", "CLINE", "ARC", "CIRCLE", "SHAPE", "RECTANGLE", "VOID"]
+build_domains = ["design", "technology", "custom-drawing-layers", "registered-pad-masks", "artwork", "primitive-padstacks", "internal-pad-defaults", "special-pad-selectors", "padstack-flags", "drilling", "manufacturing", "pins", "placed-through-vias", "pin-number-presentation", "text", "text-block-dimensions", "properties", "editing-controls", "persistent-layer-appearance", "rgb-palettes", "bounded-planar-step-recovery", "custom-smoothing", "static-shape-controls", "dynamic-shape-controls", "shared-hatch-fill", "fillet-and-taper-controls", "editing-grids", "dynamic-shape-layer-controls", "dynamic-shape-group-controls", "test-preparation-controls", "internal-null-pads", "named-pad-masters", "null-pad-offsets", "indexed-pin-properties", "mechanical-empty-text", "drill-symbol-palette", "path-segment-widths", "text-block-names", "bounded-native-workers", "unassigned-etch-paths", "attachment-observation", "pad-derived-keepouts", "legacy-oblong-aliases", "legacy-zero-drills", "empty-text-objects", "unassigned-pin-connections", "empty-padstacks", "native-byte-text", "no-hole-bbvia", "symbol-family-kinds", "material-tables", "sparse-electrical-constraints", "sparse-physical-constraints", "sparse-spacing-constraints", "sparse-samenet-constraints", "logical-net-groups", "logical-buses", "logical-pin-pairs", "logical-match-groups", "logical-schedules"]
+canonical_extraction = false
+limitations = ["Derived/reference padstacks and arbitrary compiled named-pad offsets need additional routes", "Internal NULL staging and legacy zero-drill staging have separate characterized circular through-pin scopes", "No mirrored physical pins or explicit logical pin names", "PACKAGE vias require THROUGH, THROUGH_VIA or THROUGH_PIN recipes; Allegro rejects layer-only mirrors in library drawings; generic CSet definitions and Net-owned assignment need an additional route", "No multiline/named/TrueType text styles", "No full STEP, frequency-table assets, fill material or cut-layer construction", "No zero scoped hatch borders or thermal-width amounts", "No enabled unused-pin test preference or blind test-pad selection", "Single-layer padstack construction requires one regular conductor pad", "Corpus classification does not establish universal native support or standalone PAD/compiled-resource roundtrip proof", "Standalone Footprint pin net membership and merged electrical-path identity need additional routes", "No variable-width cubic stroke proxy; adjacent/backdrill automatic keepouts need additional routes"]
+max_host_verified = true
+native_regression_units = ["mm", "mil", "in", "um"]
+profile = "25.1-2025-s010"
+
+[[areas]]
+description = "Every retained production assertion has a rationale and a function fingerprint. Repository checks reject unreviewed changes; source tests run in normal and optimized Python."
+id = "assertion-audit"
+path = "tools/catalog/assertions.toml"
+status = "available"
+
+[[areas]]
+description = "Symbol and Schematic engines use the typed CapturePort. Fake-port tests cover publication guards and refusals without CAD; native corpus and full-source gates remain separate."
+id = "capture-port"
+path = "src/plaineda/native/capture/port.py"
+status = "available"
+
+[[areas]]
+description = "The audit retains `Pin.id` as an explicit view-local source selector because instance pin overrides and terminal occurrence overrides reference it. Native names can repeat, physical mapping/swap/exclusion use `Pin.position`, and Capture extraction resolves instances by position rather than source IDs or native handles. Source rename, duplicate-label, and source-isolated two-generation Capture gates pass; selector spelling is authoring state and is not a native field."
+id = "symbol-pin-identity-audit"
+path = "docs/modules/ROOT/pages/developer/semantic-keys.adoc"
+status = "available"
+
+[[areas]]
+description = "The Footprint pin audit retains Pin.id because electrical members, property targets and constraint targets select it, including mechanical contacts without labels. Pin.index independently controls native order; changing index and number preserves Pin.id and a property target through source-isolated Allegro generations. New Footprint builds use source IDs as temporary aliases and do not persist PLAINEDA_ENTITY_ID; reopened pins are matched by public physical facts, and equivalent pins with different external targets are refused when ambiguous. Duplicate native numbers, nonempty logical Pin.name, and native electrical/constraint assignments remain outside the proved route."
+id = "footprint-pin-identity-audit"
+path = "docs/modules/ROOT/pages/developer/semantic-keys.adoc"
+status = "available"
+
+[[areas]]
+description = "Footprint PhysicalLayer.id is accepted only as a legacy source key; canonical source uses names and ordered stackup position. Allegro no longer persists PLAINEDA_ENTITY_ID on xsection objects. After full stackup verification, property and constraint owner references are rebound to live layers by unique name and order. Unit coverage checks the marker-free plan and binding, while Allegro 25.1 gates cover a legacy layer constraint through independent reopen and source-only generation two, plus marker-free named-layer companions. Broader technology and cross-domain identity migration remain partial."
+id = "footprint-stackup-natural-identity"
+path = "docs/modules/ROOT/pages/developer/semantic-keys.adoc"
+status = "partial"
+
+[[areas]]
+description = "The semantic comparator matches Artwork occurrence multisets independently of IDs/order while preserving multiplicity and void ownership, with bounded normalized matching. Ordinary source documents use CLASS/SUBCLASS layer keys; canonical writers omit per-entity IDs and nest voids. New Allegro Footprint builds emit no PLAINEDA_ENTITY_ID, PLAINEDA_STATE_V1/state parts, or exact-curve attachment for unowned occurrences. Temporary source aliases bind selected property and relation owners through layer, typed public semantic fields, geometry and containment; independent reopen and source-only generation two cover a layer-keyed move, two geometrically identical filled shapes with distinct direct owner properties and nested voids, and authored cubic curves compiled to native line proxies without curve-only identity. The native source reader decodes saved curve proxies as line primitives while canonical cubic controls remain in source. The native curve and duplicate-outline void-owner gates pass public extraction and a second source-only build/extraction cycle; the swapped-void-owner adversary is rejected. QuickView is DERIVED only for characterized Package Geometry circles and grid-exact horizontal/sloped lines, plus filled ETCH circles and circular void boundaries with exact palette, fill alpha, multiplicity, generated JSON label, file-derived text label, units, accuracy, family, and pin count. Vertical preview strokes and unsupported primitives remain fail-closed. Terminal retraces that would be reduced, ambiguous one-arc LINE paths, variable-width cubics, and unproven topology-sensitive fitting remain gated. Legacy identity and curve payloads remain read-only compatibility inputs. Per-entity constraint targets, ambiguous duplicate owners beyond characterized property/void signatures, split/merge and native entity-targeted edits remain gated."
+id = "artwork-identity-void-audit"
+path = "docs/modules/ROOT/pages/developer/semantic-keys.adoc"
+status = "partial"
+
+[[areas]]
+description = "Canonical standalone text source omits id/index unless a property or constraint assignment selects the text key; legacy fields remain readable. Semantic comparison uses exact content bytes, numeric text block, layer, alignment, mirror, rotation, position and multiplicity independently of source IDs and native handles. The Allegro 25.1 gate builds and independently reopens two and three identical texts without source id/index, native identity properties or catalog Text IDs. New builds use selected text IDs only as in-memory aliases and do not persist PLAINEDA_ENTITY_ID; equivalent texts with distinct external targets are refused when their presentation is ambiguous. Native property-owner coverage remains incomplete."
+id = "standalone-text-identity-free-match"
+path = "docs/modules/ROOT/pages/developer/semantic-keys.adoc"
+status = "partial"
+
+[[areas]]
+description = "Allegro 25.1 S010 creates and independently reopens native text blocks through 128; canonical source declares one-based numbers and standalone text references them numerically. Legacy ID/index sources remain readable and are rewritten numerically. Standalone text source omits its key and index unless a property or constraint assignment requires the key. A source declaring all 128 definitions retains tested standalone and pin selections through two source-only generations; the native API refuses block 129. A source declaring only block 128 still extracts 128 block records and does not compare equal to its original source. Compact sparse extraction, native property-owner roundtrip, and broader Font Style, direct-font and No Style surfaces remain incomplete."
+id = "text-block-boundaries-128"
+path = "docs/modules/ROOT/pages/footprint/pins-text.adoc"
+status = "partial"
+
+[[areas]]
+description = "Source refactor updates an electrical Relation.id and its property/constraint targets without changing the selected net or pin members. The Allegro reader synthesizes one pin relation from each observed net. In Allegro 25.1 S010, axlDBAssignNet returned success for a standalone DRA pin, but save and independent reopen retained pin.net=nil and an empty named net; the native writer still refuses membership. Whether net.id can replace the relation key, relation-target property/constraint ownership and merged paths remain unresolved."
+id = "footprint-electrical-relation-identity-audit"
+path = "docs/modules/ROOT/pages/developer/semantic-keys.adoc"
+status = "partial"
+
+[[areas]]
+id = "relocatable-evidence"
+path = "tools/evidence.py"
+status = "available"
+description = "Verifies relocated evidence bundles with hashes, strict schemas and paths, classified outcomes, and optional Board comparator replay. It does not replace a fresh licensed native run."
+
+[[verification]]
+id = "board-component-fixed"
+area = "board"
+scope = "Occurrence-local FIXED, native toggle, unchanged definition and explicit pin membership; source-only generation two."
+tests = ["tests.native.test_board_occurrences.NativeBoardOccurrenceTests.test_fixed_occurrence_native_toggle_and_source_only_generation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-unit-conversion"
+area = "board-unit-conversion"
+scope = "One no-embedded-Footprint Board converts from mil/3 to mm/4 with a quantized TOP width loss row, fresh independent observation and two source-only generations. No causal native edit or Board corpus claim."
+tests = ["tests.native.test_board_unit_extraction.NativeBoardUnitExtractionTests.test_mil_board_converts_to_mm_with_loss_report_and_two_source_only_generations"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "not-applicable"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-placement-scale"
+area = "board"
+scope = "Four package definitions, twelve mixed-pose occurrences, shared/distinct recipes and explicit nets; no whole-Board corpus claim."
+tests = ["tests.native.test_board_scale.NativeBoardScaleTests.test_four_definitions_twelve_occurrences_source_only_generation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "not-run"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-nonquarter-rotation"
+area = "board"
+scope = "Allegro 25.1 component rotations use 0.001-degree increments. Asymmetric off-axis pins characterize 15, 37.5, 123 and 225.5 degrees on TOP and BOTTOM; high-precision inputs quantify native angle canonicalization. Physical pin origins project to the 0.0001 mm grid in the tested mm/4 Board, with exact half-grid ties refused. TOP 37.5 and BOTTOM 123 connected pin/via/copper routes pass full source-isolated generation two, and a native rotation edit is extracted and rebuilt after original inputs are retired. Other native mirror modes and unmeasured Board unit grids remain gated."
+tests = ["tests.unit.test_board_placement.BoardPlacementTests.test_exact_transform_converts_units_and_projects_nonquarter_angles_to_native_grid", "tests.unit.test_board_placement.BoardPlacementTests.test_nonquarter_pin_projection_mirrors_before_rotation_and_refuses_grid_ties", "tests.unit.test_board_placement.BoardPlacementTests.test_native_component_writer_limits_angles_to_characterized_millidegrees", "tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_rotation_persistence_and_exact_pin_projection_probe", "tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_transformed_pin_route_source_only_generations", "tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_native_rotation_edit_extract_and_source_only_generation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-property-dictionary"
+area = "board"
+scope = "Three visible symbol dictionaries (STRING, INTEGER, and unused) survive assignment removal, occurrence deletion, independent reopen, extraction, and source-only generation two. useCount is derived."
+tests = ["tests.native.test_board_property_dictionary.NativeBoardPropertyDictionaryTests.test_typed_declarations_survive_assignment_and_occurrence_removal", "tests.unit.test_board_source.BoardSourceTests.test_property_dictionary_declarations_have_a_design_owner", "tests.unit.test_board_native.BoardNativeAuditTests.test_native_nil_property_lists_are_empty_but_missing_inventory_stays_unclassified"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-component-properties"
+area = "board"
+scope = "Visible STRING/INTEGER assignments belong to one placed symbol selected by component refdes; a two-occurrence shared Footprint fixture preserves a fixed R1 and unassigned R2 through a native value edit, extraction and source-only generation two."
+tests = ["tests.unit.test_board_components.BoardComponentTests.test_typed_occurrence_assignments_follow_dictionary_and_symbol_creation", "tests.unit.test_board_components.BoardComponentTests.test_occurrence_assignment_requires_a_matching_typed_symbol_dictionary", "tests.unit.test_board_source.BoardSourceTests.test_component_occurrence_assignments_roundtrip_with_dictionary_requirements", "tests.native.test_board_component_properties.NativeBoardComponentPropertyTests.test_occurrence_assignments_build_edit_extract_and_rebuild_in_isolation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-pin-properties"
+area = "board"
+scope = "Visible Board-owned STRING/INTEGER dictionaries assign by refdes and declared physical pin number; two pins on R1 retain distinct values while R2 remains untouched through native value edit, extraction and source-only generation two."
+tests = ["tests.unit.test_board_components.BoardComponentTests.test_pin_assignments_resolve_numbered_occurrence_owner_after_component_creation", "tests.unit.test_board_components.BoardComponentTests.test_pin_property_scope_must_match_the_physical_pin_owner", "tests.unit.test_board_source.BoardSourceTests.test_pin_occurrence_assignments_roundtrip_with_dictionary_requirements", "tests.native.test_board_pin_properties.NativeBoardPinPropertyTests.test_pin_properties_build_edit_extract_and_rebuild_in_isolation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-net-properties"
+area = "board"
+scope = "Visible Board-owned STRING net dictionary declaration targets nets; NET_A property edit, empty NET_EMPTY retention and native R1.1 reassignment NET_A to NET_C preserve a NET_C pin/path/via/shape branch through independent observation, extraction and source-isolated generation two."
+tests = ["tests.unit.test_board_source.BoardSourceTests.test_native_property_dictionary_slice_refuses_uncharacterized_targets", "tests.unit.test_board_source.BoardSourceTests.test_net_property_source_roundtrip_keeps_definition_assignment_and_membership_owners", "tests.unit.test_board_native.BoardNativeAuditTests.test_extra_copper_semantics_refuse_before_mutation_but_net_property_plan_targets_its_named_owner", "tests.native.test_board_net_properties.NativeBoardNetPropertyTests.test_net_property_native_edit_and_source_only_second_generation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-diff-pairs"
+area = "board"
+scope = "User-defined DIFF_PAIR groups retain their ordered positive/negative named-net members through independent observation, native polarity reversal, extraction and source-only generation two. Authored gap, generated Signoise ownership, XNet members and pair properties remain unsupported."
+tests = ["tests.unit.test_board_connections.BoardConnectionTests.test_diff_pair_members_preserve_polarity_and_refuse_unknown_owners", "tests.unit.test_board_connections.BoardConnectionTests.test_diff_pair_plan_keeps_native_polarity_and_refuses_authored_gap_preflight", "tests.native.test_board_diff_pairs.NativeBoardDiffPairTests.test_directed_pair_native_edit_extract_and_source_only_second_generation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-net-groups"
+area = "board"
+scope = "Top-level user NET_GROUP records retain unordered directly named net membership through independent observation, causal native rename and member replacement, extraction and source-only generation two. Empty groups, overlapping memberships, unsupported member types and names colliding with DiffPairs remain refused."
+tests = ["tests.unit.test_board_application.BoardApplicationTests.test_exact_native_preflight_accepts_the_characterized_logical_group_slice", "tests.unit.test_board_connections.BoardConnectionTests.test_net_group_membership_is_unordered_and_exactly_named", "tests.unit.test_board_connections.BoardConnectionTests.test_net_group_plan_refuses_empty_overlap_and_name_collision_before_native_work", "tests.native.test_board_net_groups.NativeBoardNetGroupTests.test_named_group_edit_extract_and_source_only_second_generation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-buses"
+area = "board"
+scope = "Top-level BUS objects retain their exact authored name and ordered direct named-net membership through independent observation, causal native member reordering and rename, extraction and source-only generation two. Lexical range names do not infer membership; empty/overlapping Buses, unsupported members/properties and native group-name collisions remain outside the gate."
+tests = ["tests.unit.test_board_application.BoardApplicationTests.test_exact_native_preflight_accepts_the_characterized_logical_group_slice", "tests.unit.test_board_connections.BoardConnectionTests.test_bus_members_preserve_native_order_and_require_design_index", "tests.unit.test_board_connections.BoardConnectionTests.test_bus_plan_preserves_lexical_name_and_member_order_and_refuses_unproved_shapes", "tests.native.test_board_buses.NativeBoardBusTests.test_ordered_bus_edit_extract_and_source_only_second_generation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-xnets"
+area = "board"
+scope = "Typed XNet source retains ordered net and bridge-pin sequences; native materialization is refused. Cadence documents XNET as indirectly defined by SigNoise model assignment, and no fixture proves native owner, decomposition or bridge semantics."
+tests = ["tests.unit.test_board_connections.BoardConnectionTests.test_xnet_source_order_is_retained_but_native_materialization_stays_refused"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "refused"
+native_read = "refused"
+native_build = "refused"
+fresh_reopen = "not-run"
+causal_edit = "not-run"
+gen2 = "not-run"
+source_isolation = "not-run"
+corpus = "not-run"
+
+[[verification]]
+id = "board-schedules"
+area = "board"
+scope = "A complete ordered user Schedule on a directly named net's physical pins survives independent observation, causal native order edit, extraction and source-only generation two. Partial schedules, rat-T tokens, algorithm-derived sequences and XNet-owned schedules remain refused."
+tests = ["tests.unit.test_board_connections.BoardConnectionTests.test_schedule_readback_retains_order_and_refuses_derived_or_partial_sequences", "tests.unit.test_board_connections.BoardConnectionTests.test_schedule_plan_reverses_native_input_and_requires_a_complete_net_order", "tests.unit.test_board_native.BoardNativeAuditTests.test_board_observer_acquires_named_order_and_zone_boundaries_before_completion", "tests.native.test_board_schedules.NativeBoardScheduleTests.test_ordered_schedule_edit_extract_and_source_only_second_generation"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-pin-pairs"
+area = "board"
+scope = "Two unordered physical terminals on the same directly named net form a natural-key PinPair. The pair is retained by a top-level MatchGroup, survives reversed native argument order, native group membership edit, extraction and source-only generation two. XNet-owned or otherwise unowned PinPairs remain refused."
+tests = ["tests.unit.test_board_source.BoardSourceTests.test_pin_pair_source_uses_unordered_terminal_identity", "tests.unit.test_board_connections.BoardConnectionTests.test_pin_pairs_are_unordered_and_match_group_members_are_typed", "tests.unit.test_board_connections.BoardConnectionTests.test_pin_pair_and_match_group_plan_refuses_unowned_or_unmapped_state", "tests.native.test_board_pin_pairs_match_groups.NativeBoardPinPairMatchGroupTests.test_unordered_pin_pair_and_match_group_membership_edit_roundtrip"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-match-groups"
+area = "board"
+scope = "A named top-level MatchGroup retains unordered direct named-net and direct-net PinPair membership through native member removal, extraction and source-only generation two. Relative-delay/tolerance, XNet/nested members and cross-family name collisions remain refused."
+tests = ["tests.unit.test_board_connections.BoardConnectionTests.test_pin_pairs_are_unordered_and_match_group_members_are_typed", "tests.unit.test_board_connections.BoardConnectionTests.test_pin_pair_and_match_group_plan_refuses_unowned_or_unmapped_state", "tests.native.test_board_pin_pairs_match_groups.NativeBoardPinPairMatchGroupTests.test_unordered_pin_pair_and_match_group_membership_edit_roundtrip"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-layer-conductivity"
+area = "board"
+scope = "Integral TOP signal conductivity is acquired in mho/cm, edited natively, restored to the independently observed fresh-bootstrap value, and rebuilt from extracted source in isolation at mm/4 and mil/3. Fractional values are refused before native mutation."
+tests = ["tests.unit.test_board_source.BoardSourceTests.test_layer_conductivity_roundtrips_as_an_exact_board_owned_value", "tests.unit.test_board_native.BoardNativeAuditTests.test_layer_plan_mutates_values_without_private_attachment_functions", "tests.unit.test_board_native.BoardNativeAuditTests.test_fractional_conductivity_is_refused_before_native_mutation", "tests.unit.test_board_values.BoardValueTests.test_equal_defaults_and_absence_compare_equal_but_changed_values_and_other_fields_do_not", "tests.native.test_board_technology.NativeBoardTechnologyTests.test_conductivity_mho_per_cm_native_edit_and_two_unit_source_only_generations"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-layer-etch-factor"
+area = "board"
+scope = "TOP etch_factor builds as an integer degree value, changes natively from 120 to 270, survives save/reopen, extracts exactly, and reconstructs in a source-only second generation. Values outside the native integer ranges 45-135 and 225-315 refuse before native mutation; a value equal to the independently observed fresh-bootstrap default canonicalizes to absence."
+tests = ["tests.unit.test_board_source.BoardSourceTests.test_layer_etch_factor_roundtrips_as_a_unitless_board_owned_value", "tests.unit.test_board_native.BoardNativeAuditTests.test_layer_plan_mutates_values_without_private_attachment_functions", "tests.unit.test_board_native.BoardNativeAuditTests.test_etch_factor_requires_a_native_integer_in_one_of_the_supported_ranges", "tests.unit.test_board_values.BoardValueTests.test_equal_defaults_and_absence_compare_equal_but_changed_values_and_other_fields_do_not", "tests.unit.test_board_values.BoardValueTests.test_defaults_are_explicit_comparison_context_not_hardcoded_host_values", "tests.native.test_board_technology.NativeBoardTechnologyTests.test_etch_factor_build_edit_reopen_and_source_only_generation_two", "tests.native.test_board_technology.NativeBoardTechnologyTests.test_explicit_native_defaults_and_absence_build_and_extract_identically"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-rigid-flex-zone"
+area = "board"
+scope = "One named TOP-only secondary stackup owns a single Zone with a simple closed straight-edge polygon boundary of at most 512 segments. The triangular boundary builds, survives save/reopen, native name/stackup edits, extraction, and source-only generation two. Curves, self-intersections, zero-area, repeated-vertex, and larger boundaries remain refused."
+tests = ["tests.unit.test_board_native.BoardNativeAuditTests.test_named_stackup_zone_plan_uses_authored_names_and_an_unfilled_outline", "tests.unit.test_board_native.BoardNativeAuditTests.test_zone_accepts_simple_line_polygons_and_rejects_invalid_boundary_geometry", "tests.native.test_board.NativeBoardTests.test_named_stackup_zone_and_live_native_edits_survive_two_generations"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-generic-cset-definitions"
+area = "board"
+scope = "Sparse Physical, Spacing and SameNet CSet definitions use Allegro's direct CSet APIs, survive independent reopen, and extract after a causal native TOP width edit. Each named Net owns one direct association per generic family. Direct Physical/Spacing NetClass membership belongs to logical.nets[*].classes, and class-owned Physical/Spacing/SameNet CSet properties remain separate from direct Net assignments. The integration fixture proves all three class CSet property families, a live edit, reopen and source-only generation two after the original Board and source package are retired. Expanded values compare across common/layer spelling; profile defaults canonicalize to absence. Generic BoardConstraints.assignments, Electrical classes and CSets, non-Net class members, empty or multi-domain classes, other target owners, locks, checker modes and typed Board ConstraintValues remain gated."
+tests = ["tests.unit.test_board_source.BoardSourceTests.test_board_cset_comparison_expands_layer_groups_and_drops_native_default", "tests.unit.test_board_source.BoardSourceTests.test_board_csets_use_shared_model_and_canonical_source_shape", "tests.unit.test_board_source.BoardSourceTests.test_net_cset_assignment_is_family_scoped_when_name_is_shared", "tests.unit.test_board_source.BoardSourceTests.test_net_cset_assignment_must_reference_its_declared_family", "tests.unit.test_board_source.BoardSourceTests.test_generic_cset_assignment_cannot_use_the_generic_constraint_target_record", "tests.unit.test_board_source.BoardSourceTests.test_cset_rename_updates_owner_local_net_reference", "tests.unit.test_board_source.BoardSourceTests.test_net_class_rename_updates_net_owned_membership", "tests.unit.test_board_constraints_matrix.BoardConstraintsMatrixTests.test_promoted_board_constraint_fields_have_native_evidence", "tests.unit.test_board_native.BoardNativeAuditTests.test_board_cset_preflight_is_bounded_to_supported_generic_families", "tests.unit.test_board_native.BoardNativeAuditTests.test_net_owned_cset_assignments_are_limited_to_supported_families", "tests.unit.test_board_net_classes.BoardNetClassTests.test_native_read_uses_direct_members_and_class_owned_cset", "tests.unit.test_board_net_classes.BoardNetClassTests.test_native_read_refuses_non_net_class_members", "tests.unit.test_board_net_classes.BoardNetClassTests.test_native_plan_refuses_empty_and_electrical_classes", "tests.native.test_board_constraints.NativeBoardConstraintsTests.test_generic_csets_native_edit_reopen_and_source_only_generation_two"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-occurrence-closure"
+area = "board"
+scope = "One combined four-definition/twelve-occurrence fixture reopens and source-isolated rebuilds fixed state, design-owned component and pin dictionaries, one occurrence-local rectangular TOP SMD pin recipe, shared package recipes, three named nets, and a pin-to-via/static-copper route. A native R1 property edit extracts without changing the route or local sibling state. Occurrence deletion/recreation, NC toggles and runtime enumeration reordering are outside this fixture."
+tests = ["test_board_occurrences.py::test_integrated_occurrence_closure_on_four_definitions_and_twelve_placements"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-no-connect"
+area = "board"
+scope = "A device NC record persists explicit terminal intent without a function pin. Occurrence setters did not persist it; source mapping remains gated."
+tests = ["occurrence-probe.nc-device-record"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "characterized"
+native_build = "refused"
+fresh_reopen = "characterized"
+causal_edit = "characterized"
+gen2 = "not-run"
+source_isolation = "not-run"
+corpus = "not-run"
+
+[[verification]]
+id = "board-local-pin-padstack"
+area = "board"
+scope = "A Board-owned rectangular TOP SMD recipe binds to one physical pin of a package occurrence. Native replacement persists and reopens as an exploded pin; same-package siblings and other occurrences retain their package recipes. Two source-only generations preserve the binding. Other recipe families and pad topologies are not certified."
+tests = ["test_board_components.py::test_local_pin_padstack_native_edit_reopens_and_source_only_generation_two"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "board-unused-package"
+area = "board"
+scope = "Saving after removing the last package occurrences deletes the unused symdef; this native profile deliberately refuses unplaced definitions."
+tests = ["occurrence-probe.unused-definition"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "characterized"
+native_build = "refused"
+fresh_reopen = "characterized"
+causal_edit = "characterized"
+gen2 = "not-applicable"
+source_isolation = "not-applicable"
+corpus = "not-run"
+
+[[verification]]
+id = "ordinary-artwork-layer-key"
+area = "footprint"
+scope = "Three layer scopes with circles and an empty drawing; native move, guarded Max Save/Reload and independent same-layer sources. The native preview grammar checks Package Geometry circles, grid-exact lines, filled ETCH circles and circular void boundaries against live geometry, exact layer palette and fill alpha; other preview geometry remains gated."
+tests = ["tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_layer_keys_native_move_and_source_isolated_second_generation", "tests.native.test_max_edit_session.MaxGeometryEditSessionTests.test_text_commit_inherited_override_explicit_reload_and_source_change_guard"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "verified"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "artwork-duplicate-void-owner-gen2"
+area = "footprint"
+scope = "Two geometrically identical filled ETCH circles carry distinct direct owner properties and one distinct circular void each. Independent public extraction preserves each nested void, source-only generation two repeats the result, and a full owner swap is rejected; no per-entity identity marker is present."
+tests = ["tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_duplicate_equal_shape_void_ownership_without_identity", "tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_duplicate_shape_void_sets_follow_properties_and_reject_a_full_swap", "tests.unit.test_artwork_layer_keys.ArtworkLayerKeyTests.test_circle_preview_checks_geometry_palette_multiplicity_and_closed_grammar"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "not-applicable"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"
+
+[[verification]]
+id = "footprint-pin-net-assignment-refusal"
+area = "footprint"
+scope = "Allegro 25.1 S010 axlDBAssignNet returns success on one standalone DRA pin, but save and independent reopen retain pin.net=nil and an empty named net; extracted source and source-only generation two remain unassigned. This is evidence for the protective writer refusal, not native assignment support."
+tests = ["tests.native.test_electrical_assignments.NativeElectricalAssignmentTests.test_assignnet_success_does_not_persist_on_a_standalone_package_pin", "tests.unit.test_electrical.ElectricalTests.test_pin_relations_roundtrip_as_authored_intent_but_unproved_native_write_is_refused"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "refused"
+fresh_reopen = "verified"
+causal_edit = "characterized"
+gen2 = "verified"
+source_isolation = "verified"
+corpus = "not-run"

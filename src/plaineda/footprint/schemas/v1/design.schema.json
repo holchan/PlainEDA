@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/design.schema.json",
+  "title": "PlainEDA design candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "accuracy", "design_type", "extents"],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-design/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "unit": {
+      "enum": [
+        "mm",
+        "mil",
+        "in",
+        "um"
+      ]
+    },
+    "units": {
+      "enum": [
+        "mm",
+        "mil",
+        "in",
+        "um"
+      ]
+    },
+    "accuracy": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "design_type": {
+      "enum": [
+        "PACKAGE",
+        "SHAPE",
+        "FLASH",
+        "MECHANICAL",
+        "FORMAT"
+      ]
+    },
+    "extents": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_x": {
+          "type": "number"
+        },
+        "min_y": {
+          "type": "number"
+        },
+        "max_x": {
+          "type": "number"
+        },
+        "max_y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "min_x",
+        "min_y",
+        "max_x",
+        "max_y"
+      ]
+    }
+  },
+  "oneOf": [
+    {"required": ["units"], "not": {"required": ["unit"]}},
+    {"required": ["unit"], "not": {"required": ["units"]}}
+  ]
+}

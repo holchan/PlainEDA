@@ -1,0 +1,5 @@
+schema = "plaineda/footprint-parameters/1"
+
+text_blocks = []
+
+[display]

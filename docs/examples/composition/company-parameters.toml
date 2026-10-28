@@ -1,0 +1,11 @@
+schema = "plaineda/footprint-parameters/1"
+
+[display]
+
+[[text_blocks]]
+character_spacing = 0
+height = 1
+id = "text-block:reference"
+index = 0
+line_width = 0.12
+width = 0.8

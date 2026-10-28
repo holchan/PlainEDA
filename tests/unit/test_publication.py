@@ -1,0 +1,251 @@
+"""Exercise failures and concurrent changes around publication, not just the happy path."""
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.publication_group import PublicationGroup
+from plaineda.core.transactions import Publication, atomic_json, content_digest, copy_package
+from tests.support import temporary_directory
+
+
+class PublicationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = temporary_directory()
+        self.root = temporary.__enter__()
+        self.addCleanup(temporary.__exit__, None, None, None)
+        self.target = self.root / "design"
+        self.state = self.root / ".plaineda"
+
+    def original(self):
+        self.target.mkdir()
+        (self.target / "authored.brd").write_bytes(b"unextracted user edits")
+        return content_digest(self.target)
+
+    def candidate(self, transaction):
+        transaction.staged.mkdir()
+        (transaction.staged / "new.toml").write_text('name = "new"\n', encoding="utf-8")
+
+    def test_existing_destination_requires_explicit_update(self):
+        before = self.original()
+        with self.assertRaises(PlainEDAError), Publication(self.target, self.state):
+            self.fail("must not enter")
+        self.assertEqual(content_digest(self.target), before)
+        self.assertEqual(list(self.target.parent.glob(".plaineda-*.lock")), [])
+
+    def test_group_post_publish_failure_restores_all_existing_and_new_members(self):
+        existing = self.root / "existing.toml"
+        created = self.root / "created.toml"
+        existing.write_bytes(b"previous")
+        publications = (
+            Publication(existing, self.state, replace=True),
+            Publication(created, self.state),
+        )
+
+        def verify_published():
+            self.assertEqual(existing.read_bytes(), b"candidate")
+            self.assertEqual(created.read_bytes(), b"new")
+            raise ValueError("semantic mismatch")
+
+        with self.assertRaises(ValueError), PublicationGroup(publications) as group:
+            publications[0].staged.write_bytes(b"candidate")
+            publications[1].staged.write_bytes(b"new")
+            group.commit(verify_published)
+        self.assertEqual(existing.read_bytes(), b"previous")
+        self.assertFalse(created.exists())
+        self.assertTrue(all(member.staged.exists() for member in publications))
+        self.assertTrue(all(not member.lock.exists() for member in publications))
+
+    def test_failed_validation_preserves_authored_work(self):
+        before = self.original()
+        with (
+            self.assertRaises(ValueError),
+            Publication(self.target, self.state, replace=True) as transaction,
+        ):
+            self.candidate(transaction)
+            transaction.commit(lambda _: (_ for _ in ()).throw(ValueError("invalid")))
+        self.assertEqual(content_digest(self.target), before)
+        self.assertTrue(transaction.staged.exists())
+        self.assertFalse(transaction.lock.exists())
+
+    def test_input_change_refuses_publication(self):
+        source = self.root / "source.toml"
+        source.write_bytes(b"original")
+        with (
+            self.assertRaises(PlainEDAError),
+            Publication(
+                self.target, self.state, inputs=((source, content_digest(source)),)
+            ) as transaction,
+        ):
+            self.candidate(transaction)
+            source.write_bytes(b"concurrent change")
+            transaction.commit(lambda _: None)
+        self.assertFalse(self.target.exists())
+
+    def test_input_change_during_rename_restores_previous_output_and_keeps_candidate(self):
+        source = self.root / "source.toml"
+        source.write_bytes(b"original")
+        before = self.original()
+
+        def editor(phase):
+            if phase == "publishing":
+                source.write_bytes(b"concurrent edit")
+
+        with (
+            self.assertRaises(PlainEDAError) as caught,
+            Publication(
+                self.target,
+                self.state,
+                replace=True,
+                inputs=((source, content_digest(source)),),
+                checkpoint=editor,
+            ) as transaction,
+        ):
+            self.candidate(transaction)
+            transaction.commit(lambda _: None)
+        self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+        self.assertEqual(content_digest(self.target), before)
+        self.assertTrue(transaction.staged.exists())
+        self.assertEqual(source.read_bytes(), b"concurrent edit")
+
+    def test_group_can_replace_multiple_inputs_and_checks_late_external_edits(self):
+        for late_edit in (False, True):
+            with self.subTest(late_edit=late_edit), temporary_directory() as root:
+                first, second, external = (
+                    root / name for name in ("a.toml", "b.toml", "base.toml")
+                )
+                for path in (first, second, external):
+                    path.write_bytes(b"old")
+                guarded = tuple((path, content_digest(path)) for path in (first, second, external))
+                members = tuple(
+                    Publication(path, root / "state", replace=True, inputs=guarded)
+                    for path in (first, second)
+                )
+
+                def committed(late_edit=late_edit, external=external):
+                    if late_edit:
+                        external.write_bytes(b"new external")
+
+                try:
+                    with PublicationGroup(members) as group:
+                        for member in members:
+                            member.staged.write_bytes(b"new")
+                        group.commit(committed)
+                except PlainEDAError as exc:
+                    self.assertTrue(late_edit)
+                    self.assertEqual(exc.diagnostic.code, "INPUT_CHANGED")
+                else:
+                    self.assertFalse(late_edit)
+                self.assertEqual(first.read_bytes(), b"old" if late_edit else b"new")
+                self.assertEqual(second.read_bytes(), b"old" if late_edit else b"new")
+
+    def test_destination_change_is_preserved(self):
+        self.original()
+        with (
+            self.assertRaises(PlainEDAError),
+            Publication(self.target, self.state, replace=True) as transaction,
+        ):
+            self.candidate(transaction)
+            (self.target / "authored.brd").write_bytes(b"new user edits")
+            transaction.commit(lambda _: None)
+        self.assertEqual((self.target / "authored.brd").read_bytes(), b"new user edits")
+
+    def test_only_one_writer_can_own_a_destination(self):
+        with Publication(self.target, self.state) as first:
+            with self.assertRaises(PlainEDAError), Publication(self.target, self.state):
+                self.fail("second writer must not enter")
+            self.assertTrue(first.lock.exists())
+
+    def test_exception_after_retaining_previous_restores_original(self):
+        before = self.original()
+
+        def fail(phase):
+            if phase == "previous_retained":
+                raise RuntimeError("injected failure")
+
+        with (
+            self.assertRaises(RuntimeError),
+            Publication(self.target, self.state, replace=True, checkpoint=fail) as transaction,
+        ):
+            self.candidate(transaction)
+            transaction.commit(lambda _: None)
+        self.assertEqual(content_digest(self.target), before)
+        self.assertFalse(transaction.lock.exists())
+
+    def test_success_retains_previous_generation_for_recovery(self):
+        before = self.original()
+        with Publication(self.target, self.state, replace=True) as transaction:
+            self.candidate(transaction)
+            expected = content_digest(transaction.staged)
+            transaction.commit(lambda _: None)
+        self.assertEqual(content_digest(self.target), expected)
+        self.assertEqual(content_digest(transaction.backup), before)
+        self.assertFalse(transaction.lock.exists())
+
+    def test_commit_journal_failure_restores_previous_and_retains_candidate(self):
+        before = self.original()
+
+        def fail(path, value):
+            if value["phase"] == "committed":
+                raise OSError("Cannot persist commit outcome")
+            return atomic_json(path, value)
+
+        with (
+            patch("plaineda.core.transactions.atomic_json", fail),
+            self.assertRaises(OSError),
+            Publication(self.target, self.state, replace=True) as transaction,
+        ):
+            self.candidate(transaction)
+            transaction.commit(lambda _: None)
+        self.assertEqual(content_digest(self.target), before)
+        self.assertTrue(transaction.staged.exists())
+        self.assertEqual(transaction.phase, "aborted")
+
+    def test_failed_abort_journal_retains_recoverable_ownership(self):
+        before = self.original()
+
+        def fail(path, value):
+            if value["phase"] in {"committed", "aborted", "rolled_back"}:
+                raise OSError("Journal write unavailable")
+            return atomic_json(path, value)
+
+        with (
+            patch("plaineda.core.transactions.atomic_json", fail),
+            self.assertRaises(OSError),
+            Publication(self.target, self.state, replace=True) as transaction,
+        ):
+            self.candidate(transaction)
+            transaction.commit(lambda _: None)
+        self.assertEqual(content_digest(self.target), before)
+        self.assertTrue(transaction.lock.exists())
+        from plaineda.core.recovery import recover
+
+        recover(self.state, transaction.identity, apply=True)
+        self.assertFalse(transaction.lock.exists())
+
+    def test_state_cannot_live_inside_published_directory(self):
+        self.original()
+        with (
+            self.assertRaises(PlainEDAError),
+            Publication(self.target, self.target / ".plaineda", replace=True),
+        ):
+            self.fail("overlap must fail")
+
+    def test_copy_refuses_symlinks_without_reading_the_target(self):
+        self.original()
+        link = self.target / "link"
+        try:
+            link.symlink_to(self.root / "outside")
+        except OSError:
+            self.skipTest("Creating symlinks requires Windows Developer Mode or elevation.")
+        with self.assertRaises(PlainEDAError):
+            copy_package(self.target, self.root / "candidate")
+
+
+if __name__ == "__main__":
+    unittest.main()

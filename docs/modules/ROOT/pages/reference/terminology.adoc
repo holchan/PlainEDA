@@ -1,0 +1,89 @@
+= Controlled terminology
+:page-category: Reference
+:page-doc-type: Guide
+
+[cols="1,3,3"]
+|===
+|Term |Meaning |Do not use as synonym
+
+|Artifact
+|A versionable semantic unit managed by PlainEDA.
+|Native file
+
+|Canonical state
+|The complete supported semantic state required for deterministic rebuild.
+|Serialization bytes
+
+|Materialization
+|A derived or exchange representation generated from semantic state.
+|Canonical source
+
+|Native source
+|A vendor-format input being imported or observed.
+|Artifact
+
+|Symbol
+|Public PlainEDA reusable schematic-library domain.
+|Component, part, device
+
+|Schematic
+|Public PlainEDA schematic design domain.
+|DSN
+
+|Footprint
+|Public PlainEDA physical-library domain.
+|DRA, package symbol
+
+|Board
+|Public PlainEDA PCB design domain.
+|BRD
+
+|Analysis
+|Public PlainEDA solver/analysis domain family.
+|Report
+
+|Part / Package / Symbol view
+|Native/internal concepts used where the source domain distinguishes them.
+|Public Symbol artifact
+
+|Entity ID
+|Stable PlainEDA identity within the relevant semantic scope.
+|dbid, handle, pointer
+
+|Native handle
+|Session/runtime identifier returned by a vendor API.
+|Entity ID
+
+|Reference
+|Semantic link from one artifact or entity to another.
+|Path
+
+|Resolver
+|Service that maps references to concrete canonical artifacts.
+|Filesystem search
+
+|Lock
+|Recorded deterministic resolution result for a dependency graph.
+|Mutex
+
+|Overlay
+|Ordered semantic patch/composition source.
+|Merge by dictionary update
+
+|Blank
+|Domain semantic zero used as an implicit composition base.
+|Template
+
+|Template
+|An ordinary artifact intentionally used as a composition source.
+|Blank, artifact type
+
+|Capability
+|A named semantic operation/state with a backend support classification.
+|API function
+
+|Semantic comparator
+|Independent observer/comparator of supported meaning.
+|File diff
+
+|===

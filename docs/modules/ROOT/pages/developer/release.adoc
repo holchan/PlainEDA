@@ -1,0 +1,53 @@
+= Release gates
+:page-category: Development
+:page-doc-type: Specification
+
+== Source and documentation
+
+Run source-reference checks, generated-reference drift checks, complete-example validation, workspace and tooling regressions, Ruff, strict production type checking, and Antora with warnings treated as failures.
+Inspect representative long tables, examples, navigation, mobile layout, search, and both themes.
+
+A delivery archive includes source and the built manual, excludes installed dependencies and runtime state, and passes integrity checks.
+Python wheels include the built manual and required package-owned format resources.
+
+== Workspace acceptance
+
+Verify initialization, repeated initialization without ID replacement, refusal of unrelated files, explicit selection, nearest-manifest discovery, and invalid-manifest refusal.
+Relocate to a path with spaces and Unicode characters; retain identity and portable references.
+Repository checks must remain independent of arbitrary user workspace content.
+
+Verify nonportable paths, overlapping roles, escaped symlinks, and malformed mounts are rejected.
+Manifest inspection is read-only and does not claim native consistency.
+
+== Portable packaging profiles
+
+A source checkout starts through `python plaineda.py` on Windows and Unix using a supported Python interpreter.
+It prepares private state without global environment changes and runs its own source version.
+Moving the checkout selects a fresh environment.
+
+A self-contained portable release additionally includes a relocatable interpreter, resolved production dependencies, matching host extensions, and offline documentation.
+Acceptance runs on a clean machine without a system Python or network access.
+Do not label a source archive as satisfying this additional profile without running those checks.
+
+== Native domain release
+
+Require extraction and build, independent semantic observation, source-isolated reconstruction, persistence checks, deterministic canonicalization, second-generation convergence, relocation, and failure injection.
+Record the active backend fingerprint and schema/profile versions.
+
+Test unextracted native edits, both-sides-changed conflicts, missing comparison bases, stale sessions after branch changes, and concurrent publication attempts.
+Cleaning caches preserves working copies and required recovery data.
+
+A new clone must reconstruct the committed design from its declared source closure without the original native input.
+Unsupported required state produces a classified rejection.
+Process failures remain distinct from capability rejection.
+
+== Host extensions
+
+Verify installation and removal, host-version matching, exact source preservation, units, copy/instance/reference ownership, supported evaluated modifier stacks, read-only context helpers, Save/Reload/Validate, local edits of explicitly shared or composed artwork, stale-snapshot refusal and publication rollback.
+Host SDKs remain development inputs rather than implicit runtime dependencies of ordinary users.
+
+== Compatibility
+
+Tool version, canonical schema, editor transport, attachment frame and native runtime profile are separate compatibility axes.
+Schema migrations and lock updates are explicit and reviewable.
+Cosmetic documentation changes do not advance semantic schema versions.

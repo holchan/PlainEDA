@@ -1,0 +1,137 @@
+"""Exact curve carriers require a certified proxy and never supersede native edits."""
+
+import sys
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path as FilePath
+
+ROOT = FilePath(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import canonical_json, sequence, table
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.artwork import (
+    Arc,
+    Cubic,
+    Entity,
+    Kind,
+    Line,
+    Path,
+    Point,
+    area_geometry_data,
+    geometry_data,
+)
+from plaineda.native.allegro import curves
+from plaineda.native.allegro.observation import Observation
+from tests.fixtures.native_legacy_state import legacy_curve_carrier
+
+
+class NativeCurveTests(unittest.TestCase):
+    def setUp(self):
+        self.units = Units("mm", 4)
+        self.source = Entity(
+            EntityId("art:freeform"),
+            Kind.LINE,
+            "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+            Path(
+                (
+                    Cubic(
+                        Point(D(0), D(0)), Point(D(1), D(3)), Point(D(2), D(-2)), Point(D(3), D(0))
+                    ),
+                )
+            ),
+        )
+        self.data = legacy_curve_carrier((self.source,), self.units)
+
+    def observation(self, data):
+        return Observation(
+            "root", ("SYMBOL", "PACKAGE"), (), (), (), (("exact_curves", canonical_json(data)),)
+        )
+
+    def test_exact_source_survives_only_its_live_certified_proxy(self):
+        data = curves.read(self.observation(self.data), self.units)
+        proxy = curves.lower(self.source, self.units).geometry
+        self.assertEqual(curves.restore(self.source.id.value, proxy, data), self.source.geometry)
+        changed = Path((Line(Point(D(0), D(0)), Point(D(3), D(0))),))
+        self.assertEqual(curves.restore(self.source.id.value, changed, data), changed)
+
+    def test_single_arc_line_is_known_to_need_legacy_identity(self):
+        arc = Entity(
+            EntityId("source:arc-line"),
+            Kind.LINE,
+            self.source.layer,
+            Path(
+                (
+                    # This authored path is one native arc and is otherwise
+                    # indistinguishable from the Arc semantic kind.
+                    Arc(Point(D(1), D(0)), Point(D(0), D(1)), Point(D(0), D(0))),
+                )
+            ),
+        )
+        self.assertTrue(curves.requires_carrier(arc, self.units))
+        self.assertEqual(curves.lower(arc, self.units), arc)
+
+    def test_unproven_proxy_invalid_budget_duplicate_and_wrong_grid_fail(self):
+        row = table(sequence(self.data.require("records"))[0])
+        straight = geometry_data(Path((Line(Point(D(0), D(0)), Point(D(3), D(0))),)))
+        for invalid in (
+            self.data.with_field("accuracy", 3),
+            self.data.with_field("records", (row.with_field("proxy", straight),)),
+            self.data.with_field("records", (row.with_field("tolerance", D(0)),)),
+            self.data.with_field("records", (row.with_field("id", "native handle"),)),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(PlainEDAError):
+                curves.read(self.observation(invalid), self.units)
+        with self.assertRaises(PlainEDAError):
+            curves.read(self.observation(self.data.with_field("records", (row, row))), self.units)
+
+    def test_area_witness_accepts_ring_serialization_without_accepting_edits(self):
+        source = replace(
+            self.source,
+            kind=Kind.SHAPE,
+            geometry=Path(
+                self.source.geometry.segments + (Line(Point(D(3), D(0)), Point(D(0), D(0))),), True
+            ),
+        )
+        data = legacy_curve_carrier((source,), self.units)
+        proxy = curves.lower(source, self.units).geometry
+        rotated = Path(proxy.segments[3:] + proxy.segments[:3], True)
+        backward = Path(tuple(Line(s.end, s.start) for s in reversed(proxy.segments)), True)
+        self.assertEqual(area_geometry_data(proxy), area_geometry_data(backward))
+        self.assertEqual(curves.restore(source.id.value, rotated, data), source.geometry)
+        self.assertEqual(curves.restore(source.id.value, backward, data), source.geometry)
+
+    def test_terminal_retrace_preserves_source_only_for_the_unchanged_zero_error_proxy(self):
+        start, corner, end = Point(D(0), D(0)), Point(D(10), D(0)), Point(D(10), D(5))
+        turn, terminal = Point(D(5), D(5)), Point(D(6), D(5))
+        source = replace(
+            self.source,
+            geometry=Path(
+                (Line(start, corner), Line(corner, end), Line(end, turn), Line(turn, terminal))
+            ),
+        )
+        proxy = curves.lower(source, self.units)
+        self.assertEqual(proxy.geometry, Path(source.geometry.segments[:-1]))
+        carrier = legacy_curve_carrier((source,), self.units)
+        row = table(sequence(carrier.require("records"))[0])
+        self.assertEqual(row.require("tolerance"), D(0))
+        data = curves.read(self.observation(carrier), self.units)
+        self.assertEqual(curves.restore(source.id.value, proxy.geometry, data), source.geometry)
+        edited = Path(proxy.geometry.segments[:-1] + (Line(end, Point(D(4), D(5))),))
+        self.assertEqual(curves.restore(source.id.value, edited, data), edited)
+        for invalid in (
+            carrier.with_field("schema", "plaineda/native-exact-curves/1"),
+            carrier.with_field("records", (row.with_field("tolerance", D("0.01")),)),
+            carrier.with_field("records", (row.with_field("proxy", geometry_data(edited)),)),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(PlainEDAError):
+                curves.read(self.observation(invalid), self.units)
+        for point in (Point(D(4), D(5)), Point(D(11), D(5)), Point(D(6), D("5.001"))):
+            unprojected = replace(
+                source, geometry=Path(source.geometry.segments[:-1] + (Line(turn, point),))
+            )
+            self.assertIs(curves.lower(unprojected, self.units), unprojected)
+        unprojected = replace(source, kind=Kind.CLINE, layer="ETCH/TOP", net="GND")
+        self.assertIs(curves.lower(unprojected, self.units), unprojected)

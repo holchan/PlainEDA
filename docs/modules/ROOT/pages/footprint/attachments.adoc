@@ -1,0 +1,106 @@
+= Attachments
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Purpose
+
+Allegro database attachments are an escape valve for PlainEDA-owned semantic state that must travel with a `.dra` but has no faithful native database representation.
+They are not a dumping ground for the complete canonical Footprint package.
+
+== Ownership
+
+PlainEDA MUST use a uniquely owned attachment name and MUST NOT replace, rewrite, or normalize foreign/Cadence attachments.
+
+Foreign attachments are classified for comparison as semantic, administrative, cache, or unknown according to capability policy.
+Unknown foreign attachments are not modified.
+
+== Inspection evidence
+
+Use `footprint inspect drawing.dra --attachments` to observe metadata and materialized content in read-only sessions.
+The report records names, revisions, protection, native storage sizes, materialized sizes and SHA-256 hashes.
+Files are copied into owned diagnostics while the native session is alive.
+The inspection guards the source generation across the object and attachment consultations.
+
+The hash covers the exact file representation returned by the native API.
+It does not imply a canonical asset encoding or a semantic classification.
+Protected or compressed attachments can materialize to a different length from the reported native size.
+String and binary transports have different termination behavior; inspection never strips bytes based on the filename, reported size or a trailing NUL alone.
+An unknown metadata field, incomplete frame, duplicate name, escaping route or expanded payload beyond the budget fails inspection.
+
+== One preservation frame
+
+Use at most one PlainEDA-owned preservation frame, and only for a demonstrated semantic need.
+First test whether fresh reconstruction and native observation can preserve the authored distinction without it.
+Store only the minimum state needed after that experiment; native material or model cache attachments remain separately classified adapter materializations.
+Small frames occupy `PLAINEDA_STATE_V1` directly.
+Large identity catalogs use a bounded transport manifest and numbered native parts, while retaining the same single logical frame.
+Each part and the complete frame are hashed; missing, duplicate, renamed, altered or extra parts fail validation.
+Build constructs the complete set in staging and publishes only after independent native reopen and comparison.
+
+== Frame
+
+`PLAINEDA_STATE_V1` uses the native string attachment route.
+Its integrity-checked envelope carries canonical JSON compressed with zlib and encoded as Base64.
+It records document membership, stable identities and certified exact-curve witnesses, without retaining the complete package or a native drawing backup.
+See xref:footprint/attachment-frame.adoc[the frame contract] for the exact encoding, size budgets and validation rules.
+
+The separately characterized binary transport uses these frame concepts:
+
+[source,text]
+----
+magic
+frame version
+flags
+raw payload length
+stored payload length
+SHA-256(raw payload)
+stored payload bytes
+----
+
+Compression is deterministic under the selected frame version.
+The frame version defines the compression algorithm/parameters rather than allowing implementation-dependent choices.
+
+== Native size limit
+
+The logical string frame has a 8000000-byte stored-envelope budget and a separate 16000000-byte raw-payload budget.
+Each physical attachment is checked against the runtime's reported limit before creation.
+Numbered state parts carry at most 400000 bytes each.
+
+The characterized binary transport has a maximum native input size of `512000` bytes, not 512 KiB.
+The logical state frame can exceed that size because its transport uses separately bounded physical parts.
+
+State beyond the logical budget fails with `NATIVE_STATE_LIMIT` before publication.
+
+== Binary materialization sentinel
+
+For the characterized Allegro 25.1 binary attachment path, materializing attachment data through the public file-return route yields:
+
+[source,text]
+----
+materialized_bytes = canonical_binary_input || 0x00
+----
+
+The extra trailing NUL is API materialization behavior, not canonical payload.
+It is not part of the string `PLAINEDA_STATE_V1` contract.
+
+Extraction therefore removes exactly one required trailing byte:
+
+[source,python]
+----
+if not materialized.endswith(b"\x00"):
+    fail()
+canonical = materialized[:-1]
+----
+
+It MUST NOT use `rstrip(b"\x00")`.
+If the true payload ends in one or more NUL bytes, those bytes remain after removing the single API sentinel.
+
+The binary native input limit applies to the canonical bytes passed to attachment creation; a 512000-byte canonical input can materialize as 512001 bytes under this rule.
+
+== Integrity
+
+Binary payload round-trip validation compares exact byte length and SHA-256 after sentinel normalization.
+Metadata and file size alone are insufficient integrity evidence.
+
+Temporary paths returned by native APIs are session-local and are never semantic state.
+If hashing must happen after the native process exits, the adapter first copies the temporary file to stable staging while the native runtime is still alive.

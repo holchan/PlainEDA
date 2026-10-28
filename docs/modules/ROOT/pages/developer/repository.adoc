@@ -1,0 +1,75 @@
+= Repository organization
+:page-category: Development
+:page-doc-type: Developer guide
+
+The checkout supports product use, workspace versioning, and development.
+Each directory has one primary owner.
+
+== Root
+
+[source,text]
+----
+PlainEDA/
+  plaineda.py
+  README.adoc
+  AGENTS.md
+  pyproject.toml
+  workspace/
+  src/
+  docs/
+  tests/
+  tools/
+  .github/
+----
+
+Editor and Git configuration also live at the root where their tools discover them.
+Generated artifacts and development dependency manifests stay with their owning subsystem.
+
+== Product source
+
+[cols="2,3",options="header"]
+|===
+|Location |Responsibility
+|`src/plaineda/core/` |Exact values and geometry, typed source graph, identity, optional workspace context, resolution and transactions.
+|`src/plaineda/cli.py` |Installed and checkout command interface.
+|`src/plaineda/application.py` |Typed operation requests and explicit source-capability registry; domain `application.py` modules implement the services.
+|`src/plaineda/documentation.py` |Bundled manual discovery and local serving.
+|`src/plaineda/footprint/` |Footprint model and its domain-owned schemas and field catalog.
+|`src/plaineda/native/allegro/` |Allegro adapter and runtime-scoped profiles.
+|`src/plaineda/native/capture/` |Capture adapter boundary.
+|`src/plaineda/symbol/`, `schematic/` |Their corresponding CAD domain models, source writers and engines.
+|`src/plaineda/commands/` |Argument parsing and human/JSON presentation at command boundaries.
+|`src/extensions/3dsmax/` |Code executing in the Max host.
+|`src/extensions/allegro/` |Code executing in the Allegro host.
+|===
+
+This table is the responsibility map.
+Implementation directories are created when they contain code or resources; empty reservations need no placeholder README.
+Exact execution support is maintained in xref:developer/support.adoc[Implementation support].
+
+== Documentation and QA
+
+`docs/examples/` owns complete teaching examples; repository validation checks their schema scope, source semantics, canonical writer output and second-generation stability.
+`docs/modules/ROOT/pages/` owns the manual's authored pages.
+`docs/ui/` owns its interface and `docs/site/` contains the generated local site.
+
+`tests/fixtures/` owns minimal regression data.
+`tests/contracts/requirements.toml` owns conformance obligations.
+Test code is grouped by responsibility under `tests/`.
+
+== Maintenance
+
+`tools/repo.py` coordinates source checks, generation, documentation builds, and preview.
+`tools/launch.py` prepares the checkout runtime and invokes the product.
+`tools/catalog/implementation.toml` owns the implementation inventory.
+Development dependency manifests and their local `node_modules/` live under `tools/`.
+
+== Workspaces and generated state
+
+`workspace/` is the default authoring area and is versionable.
+It has its own manifest and Git policy.
+Repository source checks exclude user workspace content; workspace and domain validation are separate operations.
+
+The checkout's `.plaineda/` stores tool-local runtime and documentation-build state.
+The workspace's `.plaineda/` stores workspace operations.
+The tool and workspace must remain independently relocatable.

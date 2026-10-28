@@ -1,0 +1,45 @@
+schema = "plaineda/board-technology/1"
+
+[[layers]]
+function = "dielectric"
+name = "CORE"
+thickness = 0.8
+
+[[layers]]
+function = "dielectric"
+name = "FLEX_DIELECTRIC"
+thickness = 0.1
+
+[[stackups]]
+layers = ["TOP", "CORE", "BOTTOM"]
+name = "PRIMARY"
+
+[[stackups]]
+layers = ["TOP", "FLEX_DIELECTRIC", "BOTTOM"]
+name = "FLEX"
+
+[[zones]]
+bend_radius = 2
+name = "FLEX_TAIL"
+stackup = "FLEX"
+
+[zones.boundary]
+closed = true
+start = [10, 8]
+type = "path"
+
+[[zones.boundary.segments]]
+kind = "line"
+to = [10, 0]
+
+[[zones.boundary.segments]]
+kind = "line"
+to = [20, 0]
+
+[[zones.boundary.segments]]
+kind = "line"
+to = [20, 8]
+
+[[zones.boundary.segments]]
+kind = "line"
+to = [10, 8]

@@ -1,0 +1,99 @@
+= Create and change a design
+:page-category: Using PlainEDA
+:page-doc-type: Tutorial
+
+Start with a blank, a template or an extracted design. Edit the declared sources, validate, then build the native result.
+Text owns names, properties, relationships and geometry. Use Max when drawing is easier than editing coordinates.
+
+== A Footprint with reusable pads
+
+`docs/examples/footprint/contacts-basics/` contains pad recipes and pin placements in separate sources.
+The `artwork-basics` example supplies editable primitive geometry.
+Two pins can use the same recipe without duplicating its definition.
+Their `padstack` field selects the recipe's native name. The manifest keeps the File/Ref locator separately.
+
+[source,shell]
+----
+python plaineda.py footprint new "My contacts" --template docs/examples/footprint/contacts-basics
+python plaineda.py inspect footprint@local:my-contacts
+python plaineda.py graph footprint@local:my-contacts
+----
+
+Change a placement in the pin source. Change its referenced recipe to alter the shared pad definition.
+Use `footprint replace-padstack` to review and apply a replacement across selected pins.
+A Footprint template copies its own design, pads and artwork. Explicit shared references remain shared; a local geometry edit replaces only the selected drawing.
+To remove something, remove its record and update the references that consume it. Validation identifies dangling relationships.
+
+== A multipart Symbol
+
+`docs/examples/symbol/dual-amplifier/symbol.toml` defines Units A and B, Normal and Convert views, named terminals and their physical pin numbers.
+Unit names select the part; pin positions retain the native mapping order independently from displayed pin names.
+The drawing belongs to its view and contains an explicit triangle path.
+
+[source,shell]
+----
+python plaineda.py symbol new "My amplifier" --template docs/examples/symbol/dual-amplifier/symbol.toml --output amplifier.toml
+python plaineda.py inspect amplifier.toml
+python plaineda.py validate amplifier.toml
+python plaineda.py build amplifier.toml --output amplifier.olb
+----
+
+Owned template content and assets are copied. Private changes stay independent; deliberate shared references remain live.
+Follow `units[].file` for the Normal scene and optional `units[].convert_file` for Convert.
+Edit `pins` directly in that representation source and `mappings` in the Symbol for physical package numbers.
+The alternate source carries `convert = true`; its filename does not establish its meaning.
+Normal and Convert may have different interfaces; neither view silently supplies missing state to the other.
+Retain native numeric fields when changing unrelated facts.
+
+== A repeated hierarchical Schematic
+
+`docs/examples/schematic/two-channels/` declares a Top Page and a reusable Channel Page.
+Top contains X1 and X2, both selecting the `channel` scene. Each occurrence contains its own R1.
+The child Page's input port connects to the block's IN terminal; editing the shared Channel changes both occurrences.
+
+[source,shell]
+----
+python plaineda.py schematic new "My channels" --template docs/examples/schematic/two-channels/schematic.toml --output channels.toml
+python plaineda.py inspect channels.toml
+python plaineda.py graph channels.toml
+python plaineda.py validate channels.toml
+python plaineda.py build channels.toml --output channels.dsn
+----
+
+The copy retains split Pages and private Symbols. The Schematic declares its definitions once; instances and connections select their semantic keys.
+A standalone Page declares the definitions it needs locally. It never discovers a parent by scanning folders.
+Moving an instance changes its placement. Changing its selected Symbol changes the definition it uses.
+Renaming a Page, Unit, Symbol or terminal key requires updating the references to it.
+An occurrence override changes only the selected hierarchy path; omission preserves inherited behavior, while explicit false, zero or empty text can carry an override.
+
+== Inspect before rebuilding
+
+`inspect` summarizes the selected artifact. `graph` shows its declared inputs. `why FILE FIELD` reports a resolved field and available provenance.
+`diff BEFORE AFTER` compares normalized domain state. Add `--json` for complete structured output in scripts and AI workflows.
+
+Native build requires the corresponding Cadence runtime and verifies the reopened result before publication.
+Unsupported required semantics stop the build with a diagnostic.
+The xref:developer/support.adoc[implementation support] page records native coverage.
+
+== Replace one Board pin recipe
+
+`docs/examples/board/native-local-pin-padstack/` keeps the package definition shared by R1 and R2. A Board-owned `LOCAL_PAD` recipe changes only R1.2; R1.1 and R2 inherit their Footprint recipes.
+
+[source,toml]
+----
+[[components.pin_overrides]]
+pin = "2"
+padstack = "LOCAL_PAD"
+----
+
+The Board declares the referenced recipe under `padstacks`. Removing `padstack` restores package inheritance. Allegro's exploded-pin state is reproduced from the explicit recipe binding and does not need a separate flag in the source.
+
+== Optional visual editing
+
+Open a Footprint drawing or named pad master in Max, edit the supported geometry, and choose Save.
+Save replaces the selected geometry collection using the visible result and authoring grid. Projection may change precision or curve representation.
+Object names are transient keys for resolving relationships within a Max export. Canonical Artwork omits them and nests each void under its owning shape.
+Sources changed by an AI, editor or Git while the scene is open must be reloaded before saving.
+See xref:footprint/max-extension.adoc[Max editing] for supported shapes and controls.
+
+Exact source-only rebuilds and their native fidelity checks do not require Max, a saved scene or the original native file.

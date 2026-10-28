@@ -1,0 +1,72 @@
+= Footprint sources
+:page-category: Footprint
+:page-doc-type: Specification
+
+A blank Footprint contains its manifest and design settings:
+
+[source,text]
+----
+my-footprint/
+  footprint.toml
+  footprint.sources/
+    design.toml
+----
+
+The manifest declares its sources. Omitted sections use deterministic blanks.
+New manifests omit the redundant root `kind`; readers accept it in legacy Footprint sources.
+No artwork, padstack or optional section file is created until it contains useful work.
+Pins, padstacks, properties, technology, constraints, electrical intent and model placement belong to their own semantic owners.
+Add files when they contain useful state. Standalone section examples provide reference material without adding empty files to a normal package.
+
+== Declared children
+
+`domains` selects section sources. A section can be an inline definition, reference or composition.
+`padstacks` is an explicit ordered array of source relationships or file locators. Neighboring files are not automatically padstacks.
+Artwork routing declares each document, its identity, optional native master role and its canonical geometry file.
+Canonical owned files live under `footprint.sources/`.
+`artwork.toml` is an explicit index of ordinary layer leaves and named pad masters; it exists only when needed.
+Ordinary geometry is grouped by its exact `CLASS/SUBCLASS`, one leaf per layer.
+Named SHAPE/FLASH pad masters remain separate reusable definitions.
+
+[source,text]
+----
+footprint.sources/
+  design.toml
+  pins.toml
+  parameters.toml
+  technology.toml
+  padstacks/
+  artwork.toml
+  artwork/
+    layers/package_geometry/assembly_top.toml
+    masters/
+  step.toml
+  assets/
+----
+
+This shows where content belongs; optional files and directories appear only when declared and used.
+The leaf's `layer` field owns the native name. Entities inherit it without repeating it.
+Moving a leaf requires updating its File locator, not its geometry or native layer name.
+The reader also accepts legacy layouts and mixed-layer artwork; the canonical writer emits the layer split.
+
+Filenames and folders are recommendations. Select any manifest filename directly from the CLI.
+Relative paths resolve beside their declaration, so external libraries and inherited resources keep their original owners.
+
+== Large artwork
+
+Large extracted drawings use the same artwork model and composition rules.
+Each layer leaf remains one readable TOML source regardless of byte size. File boundaries follow semantic ownership.
+Explicit references retain their declaring owner when moving or versioning a source graph.
+Validation and build read the complete declared closure; a missing or changed input cannot be silently skipped.
+
+== Editing and reuse
+
+Pins refer to typed padstack definitions. Text keeps its text-block, orientation, justification, encoding and properties in structured source.
+Technology describes authored layers and stackup; effective manufacturing values remain independently observable.
+Electrical intent and constraint assignments reference their actual owners. Derived native branches do not become a second authored database.
+STEP mapping points at external STEP assets. Native caches and temporary compilation resources are build state.
+
+Creating from a template copies its owned source and assets, preserving their text and relative organization.
+Deliberately shared Ref dependencies remain shared. An owned copy has no live derivation from its template.
+Use explicit scoped Compose only when a reusable definition needs ordered sources and edits.
+Canonical writers omit unneeded defaults and use compact exact decimals; resolved inspection still exposes effective state.

@@ -1,0 +1,26 @@
+schema = "plaineda/board-placement/1"
+
+[[components]]
+at = [20, 20]
+footprint = "R0402"
+refdes = "R1"
+rotation = 90
+
+[[components]]
+at = [20, 30]
+footprint = "R0402"
+refdes = "R2"
+rotation = 270
+side = "bottom"
+
+[[components]]
+at = [40, 30]
+footprint = "C0402"
+refdes = "C2"
+rotation = 180
+side = "bottom"
+
+[[components]]
+at = [40.8, 19.2]
+footprint = "C0402"
+refdes = "C1"

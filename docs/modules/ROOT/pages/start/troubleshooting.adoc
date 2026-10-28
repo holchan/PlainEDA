@@ -1,0 +1,67 @@
+= Troubleshooting
+:page-category: Getting started
+:page-doc-type: How-to
+
+== Python is unavailable
+
+Check `python --version`, `python3 --version`, or `py -3 --version` for Python 3.13 or later.
+Run the checkout entry from a terminal to keep the diagnostic visible.
+The Python entry works in PowerShell without an execution-policy change.
+
+== Runtime preparation is locked
+
+A launcher owns an exclusive preparation lock under `.plaineda/runtime/`.
+Wait for that launch to finish.
+After an interrupted preparation, verify that no launcher is preparing that runtime before removing the specific lock named in the diagnostic.
+Retrying completes environment preparation without touching the workspace.
+
+== No workspace is found
+
+Use `--workspace PATH` before the command, or initialize an empty location with `init PATH`.
+Explicit selection fails on an invalid manifest and does not fall back to the default workspace.
+See xref:start/portable.adoc[Workspace selection] for discovery order.
+
+== Initialization refuses a directory
+
+Choose an empty directory or an already initialized valid workspace.
+Initialization preserves unrelated files and does not provide a force-overwrite mode.
+Inspect a reported manifest error before editing its identity or storage paths.
+
+== Documentation is missing
+
+The delivery archive contains the generated site; a source-only clone needs a local build.
+Run `npm ci --prefix tools`, then `python tools/repo.py docs`.
+See xref:developer/documentation.adoc[Documentation development] for dependencies and build diagnostics.
+
+== Search does not load
+
+Use the `docs` command and the exact local URL printed by its server.
+Keep the serving terminal open.
+Opening HTML directly with a `file:` URL can prevent the fetch required by local search.
+
+== A CAD command is unavailable
+
+Use `--help` for executable commands in the selected version.
+The xref:architecture/command-contract.adoc[CAD command contract] and xref:developer/support.adoc[Implementation support] distinguish interface specifications from installed operations.
+
+== An operation was interrupted
+
+Review pending operations in the selected workspace:
+
+[source,shell]
+----
+python plaineda.py recover
+python plaineda.py recover TRANSACTION_UUID
+python plaineda.py recover TRANSACTION_UUID --apply
+----
+
+The first two commands leave the destination and retained files unchanged.
+`--apply` restores the previous generation of an interrupted publication and retains its candidate for inspection.
+An already committed operation keeps its result.
+Selecting a member of a grouped operation reviews and recovers the complete group, including both parts of a Max installation.
+
+An active writer remains locked.
+A changed destination or previous generation prevents restoration; inspect the paths reported by the command and keep both versions.
+Do not delete a lock to bypass the diagnostic.
+Use `--state PATH` for recovery state outside the selected workspace, and `--json` for automation.
+Recovery restores publication state; it does not restart native execution.

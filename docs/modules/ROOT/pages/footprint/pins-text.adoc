@@ -1,0 +1,158 @@
+= Pins, vias and text
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Pins
+
+Pins are semantic entities with explicit source keys independent from native DBIDs.
+A pin can include number/name semantics, location, rotation, padstack reference, pin type/state supported by the active capability profile, and presentation relationships.
+
+Numbered and non-numbered/mechanical pins are not forced into one display assumption.
+
+Allegro's physical `pin->name` is the padstack basename.
+It is resolved through the padstack reference, independently from the pin number.
+An optional canonical logical name is a separate concept and requires a backend that can preserve it.
+
+== Pin text
+
+Pin number/name presentation state is distinct from the pin's electrical identity.
+The model preserves text offset, orientation/mirror state, and formatting references where those are persisted native semantics.
+
+A missing text-format record is not automatically an error for pin classes that do not display numbered pin text.
+Validation depends on the actual pin semantics.
+
+`pins.toml` keeps this state in each numbered pin's optional `presentation` table.
+The defaults are text block `1`, zero offset and rotation, no text mirroring, and `CENTER` alignment.
+Offsets use the design axes relative to the pin location; text rotation is absolute in degrees.
+Changing physical pin rotation does not implicitly rotate the number text.
+
+[source,toml]
+----
+[pins.presentation]
+text_block = 2
+offset_x = 0
+offset_y = 1
+rotation = 90
+mirrored = false
+justify = "LEFT"
+----
+
+Place this table after the corresponding pin record.
+Mechanical pins have no number.
+An absent `presentation` table means no attached text object; an explicit table preserves an attached empty text object and its formatting.
+Text-block definitions remain shared state owned by `parameters.toml`.
+
+== Vias
+
+A via is a placed padstack with its own identity and optional net.
+It has no logical pin number or pin-text presentation.
+Keep vias in the `vias` collection of `pins.toml`:
+
+[source,toml]
+----
+[[vias]]
+id = "via:stitch-1"
+index = 0
+padstack = "STITCH"
+x = 1.5
+y = 2
+net = "GND"
+----
+
+The padstack and net must be declared in the Footprint.
+Omit `net` for a standalone via. Its assignment belongs to the via; a logical pin-membership relation does not duplicate it.
+
+Optional `rotation` defaults to zero. `mirror` selects `NONE`, `BOTH`, `GEOMETRY` or `LAYERS`, subject to the native profile's capabilities.
+Placement uses the drawing's unit and accuracy.
+Indices preserve authored order and may be sparse.
+Max shows via positions and pad geometry as read-only context around the editable artwork.
+
+The Allegro PACKAGE route supports `THROUGH`, `THROUGH_VIA` and `THROUGH_PIN` recipes with `NONE`, `BOTH` and `GEOMETRY` mirroring.
+It independently checks persisted placement, pad geometry and net membership after saving.
+Allegro rejects layer-only mirroring in library drawings; PlainEDA reports that capability limit before construction.
+Other via types and direct CSet assignments require additional native routes.
+
+== Text entities
+
+Standalone Footprint text belongs to the explicitly declared text source, conventionally `text.toml`. Artwork geometry does not duplicate those authored text records.
+
+A text entity references a shared text block by its one-based native number and can carry explicit overrides according to the native capability contract.
+Text rows do not need an `id` or an `index`; source array order is sufficient for construction, while native occurrence order is not part of presentation equality. Keep an explicit `id` only when a property or constraint assignment selects that text. Legacy `id` and `index` fields remain readable and are omitted unless the key is still referenced.
+
+`value = ""` preserves an empty text object and its presentation.
+Removing the text record deletes the object.
+Empty content and an absent object are different states.
+Each record represents one line; embedded line breaks require a multiline model rather than implicit creation of extra native objects.
+
+The native presentation check compares content, text-block number, layer, alignment, mirror, rotation and position as a multiset. Two identical text records remain two occurrences even when native object handles change.
+
+A package reference designator is a text entity on a `REF DES` layer, commonly `REF DES/ASSEMBLY_TOP`.
+Use `REF*` as the reusable label and reference a text-block definition by its native number.
+The label remains part of the editable source and is checked after reconstruction.
+Compiling a package library requires this label; an intermediate DRA working drawing can omit it.
+
+== Text blocks
+
+A shared text block can have an optional `name`, such as `Pin_Numbers` or `Ref_Design`, alongside its semantic source key and numeric index.
+The label is readable source, not an inferred font or an alias for the block index.
+Names must be unique; independent native observation checks them through the public name getter.
+
+Text block definitions are semantic shared state.
+They must be compared by their effective authored fields rather than session-local handles or indices alone.
+
+Each block declares its one-based native `number` from 1 through 128, `width`, `height`, and `line_width`.
+Optional `character_spacing` defaults to zero; `line_spacing` defaults to `height`.
+Numbered-pin presentation and standalone text both refer to the native block number directly.
+Legacy sources with a block `id` and zero-based `index`, and standalone text references to that ID, remain readable; writing them emits the numeric form.
+For the characterized Allegro 25.1 route, block numbers range from 1 through 128. Block 129 is rejected.
+Extraction currently emits every observed block, including intermediate defaults created to reach a higher number. A source declaring only block 128 can therefore expand to 128 block records after extraction; compact roundtrip for that case is not yet supported.
+The native reader uses `text-block:<number>` only as an internal key when no private identity catalog exists; this key is not emitted in canonical source.
+These five dimensions are shared by every text entity using that block.
+Unused block definitions also belong to the extracted state; current use alone cannot prove that a definition is disposable.
+
+Where Allegro exposes named text blocks and parameter structures, the adapter normalizes them into typed definitions.
+Build chooses the appropriate documented creation/setter path rather than replaying a raw parameter dump.
+
+== Mirror and rotation
+
+Orientation is normalized explicitly.
+The schema must not depend on a renderer-specific combination of negative scale, mirrored coordinate system, and text angle when those can represent the same visible result differently.
+
+The Allegro adapter translates canonical orientation to the native representation and the comparator normalizes it back.
+
+== Content encoding
+
+Canonical text uses UTF-8.
+Backend capability rules define any native character-set restrictions.
+Unsupported characters fail validation before producing a native file with silently substituted glyphs.
+
+Legacy native strings can mix valid UTF-8 with bytes whose character encoding is unknown.
+Use an explicit byte-escaped value to retain that content:
+
+[source,toml]
+----
+value = 'Label\xAD\xB1 中'
+encoding = "escaped-bytes"
+----
+
+ASCII and valid Unicode remain readable; `\xHH` represents one exact byte and `\\` a literal backslash.
+The example uses a TOML literal string so that these escapes belong to the text content.
+Ordinary text omits `encoding` and uses UTF-8.
+Extraction exposes undecodable bytes, and rebuilding checks the exact persisted octets.
+Editing a byte escape changes that byte; replacing it with Unicode writes the corresponding UTF-8 content.
+Once all content is valid UTF-8, the source reader returns ordinary text automatically.
+
+== Native pin surface
+
+The semantic pin model is intentionally wider than the earliest implementation.
+The Allegro observation surface includes concepts such as mechanical-pin state, bondpad state, mirror state/type, start/end layer semantics, test-point layer, use, attached properties, and text presentation.
+
+The schema MUST preserve distinctions that affect persistent state and MUST NOT derive one field from a similarly named Extracta field without an established semantic mapping.
+
+In particular, padstack identity, pin number identity, generated/displayed pin text, test-point state, and drill state belong to separate semantic owners even when a native report presents them together.
+
+== String fidelity
+
+Text regression coverage includes whitespace, multiline state, quoting/escaping, non-ASCII content supported by the backend, and the exact text-block fields required for persistent presentation.
+
+SKILL escaping is an adapter concern and must not leak into canonical text.

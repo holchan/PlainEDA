@@ -1,0 +1,598 @@
+"""Cross-section Board validation before any native mutation or publication."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from plaineda.board import model as m
+from plaineda.board.placement import component_pin_position
+from plaineda.core.constraints import CSet, normalize_cset
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table
+from plaineda.core.geometry import Point, area_geometry_data
+from plaineda.footprint.contacts import Pin, padstack_registry
+from plaineda.footprint.properties import Definition as FootprintPropertyDefinition
+from plaineda.footprint.sources import Sources
+
+
+def normalized_csets(board: m.Board) -> tuple[CSet, ...]:
+    """Validate CSet profile values and order layer scopes by the Board stackup."""
+    if not board.constraints.csets:
+        return ()
+    from plaineda.footprint.constraints import cset_catalog
+
+    set_keys = {
+        (value.family.value.replace("-", "_"), value.name.casefold())
+        for value in board.constraints.sets
+    }
+    cset_keys = tuple((cset.family, cset.name.casefold()) for cset in board.constraints.csets)
+    if len(set(cset_keys)) != len(cset_keys) or any(key in set_keys for key in cset_keys):
+        raise PlainEDAError("CSET_KEY_CONFLICT", "CSet names must be unique within each family.")
+    stackup_layers = tuple(
+        dict.fromkeys(
+            name for stackup in board.technology.effective_stackups for name in stackup.layers
+        )
+    )
+    if not stackup_layers:
+        stackup_layers = ("TOP", "BOTTOM")
+    layers_by_name = {layer.name: layer for layer in board.technology.effective_layers}
+    eligible_layers = {
+        name
+        for name in stackup_layers
+        if layers_by_name[name].function in {m.LayerFunction.SIGNAL, m.LayerFunction.PLANE}
+    }
+    layer_order = {name: index for index, name in enumerate(stackup_layers)}
+    catalog = cset_catalog()
+    return tuple(
+        normalize_cset(
+            cset,
+            catalog,
+            layers=stackup_layers,
+            eligible_layers=eligible_layers,
+            layer_order=layer_order,
+            cset_index=index,
+        ).source
+        for index, cset in enumerate(board.constraints.csets)
+    )
+
+
+def net_class_cset_family(board: m.Board, net_class: m.NetClass) -> str | None:
+    """Resolve a class's CSet family from its native domain and declared names."""
+    if not net_class.cset:
+        return None
+    family_options = {
+        m.NetClassDomain.PHYSICAL: {"physical"},
+        m.NetClassDomain.SPACING: {"spacing", "same_net"},
+        m.NetClassDomain.ELECTRICAL: {"electrical"},
+    }[net_class.domain]
+    candidates = tuple(
+        cset.family
+        for cset in normalized_csets(board)
+        if cset.name == net_class.cset and cset.family in family_options
+    )
+    location = f"constraints.net_classes[{net_class.name}].cset"
+    if not candidates:
+        raise PlainEDAError(
+            "BOARD_DANGLING_CONSTRAINT_REFERENCE",
+            "NetClass CSet must name a declared CSet compatible with its native domain.",
+            location,
+        )
+    if len(candidates) != 1:
+        raise PlainEDAError(
+            "BOARD_AMBIGUOUS_CONSTRAINT_REFERENCE",
+            "NetClass CSet name selects more than one compatible family.",
+            location,
+        )
+    return candidates[0]
+
+
+def validate(board: m.Board) -> None:
+    layers = {layer.name for layer in board.technology.effective_layers}
+    nets = {net.name for net in board.logical.nets}
+    definitions = {definition.id.value: definition.footprint for definition in board.footprints}
+    if any(definition.id != definition.footprint.id for definition in board.footprints):
+        raise PlainEDAError(
+            "REFERENCE_ID_MISMATCH",
+            "A Footprint binding key must match its explicitly expected source identity.",
+        )
+    components = {component.refdes: component for component in board.placement.components}
+    pads = set(padstack_registry(board.padstacks))
+    pads.update(
+        recipe.name
+        for definition in board.footprints
+        for recipe in Sources.resolved(definition.footprint).padstacks
+    )
+    for values, label in (
+        (tuple(definitions), "Footprint definition"),
+        (tuple(item.id.value for item in board.footprints), "Footprint definition"),
+        (tuple(item.id.value for item in board.padstacks), "padstack"),
+        (tuple(item.refdes for item in board.placement.components), "component"),
+        (tuple(item.name for item in board.logical.nets), "net"),
+        (tuple(item.name for item in board.logical.diff_pairs), "DiffPair"),
+        (tuple(item.name for item in board.logical.net_groups), "NetGroup"),
+        (tuple(item.name for item in board.logical.pin_pairs), "PinPair"),
+        (tuple(item.name for item in board.logical.match_groups), "MatchGroup"),
+        (tuple(item.name for item in board.logical.buses), "bus"),
+        (tuple(item.net for item in board.logical.schedules), "schedule net"),
+        (tuple(item.name for item in board.logical.xnets), "XNet"),
+        (tuple(item.name for item in board.constraints.net_classes), "NetClass"),
+        (tuple(item.name for item in board.constraints.regions), "Region"),
+        (tuple(item.name for item in board.constraints.class_tables), "class table"),
+        (tuple(item.id.value for item in board.module_definitions), "Module definition"),
+        (
+            tuple(item.id.value for item in board.via_structure_definitions),
+            "ViaStructure definition",
+        ),
+        (tuple(item.name for item in board.placement.modules), "Module occurrence"),
+        (tuple(item.name for item in board.routing.via_arrays), "ViaArray"),
+        (tuple(item.name for item in board.manufacturing.films), "film"),
+        (tuple(item.name for item in board.properties.groups), "group"),
+        (tuple(item.name for item in board.attachments), "attachment"),
+        (tuple(zone.name for zone in board.technology.zones if zone.name is not None), "zone"),
+    ):
+        m.unique(values, label)
+
+    def layer(name: str) -> None:
+        if name not in layers:
+            raise PlainEDAError("BOARD_DANGLING_LAYER_REFERENCE", "Layer is not declared.", name)
+
+    def net(name: str) -> None:
+        if name not in nets:
+            raise PlainEDAError("BOARD_DANGLING_NET_REFERENCE", "Net is not declared.", name)
+
+    def grid(value: Decimal) -> None:
+        if value % board.units.quantum:
+            raise PlainEDAError(
+                "BOARD_OFF_GRID",
+                "A physical dimension is not representable at the declared accuracy.",
+                str(value),
+            )
+
+    def point(at: Point) -> None:
+        grid(at.x)
+        grid(at.y)
+
+    terminal_positions: dict[str, Point] = {}
+    terminals: set[str] = set()
+    pin_catalog = {
+        key: Pin.read_all(footprint.section("pins")) for key, footprint in definitions.items()
+    }
+    for component in components.values():
+        if component.footprint not in definitions:
+            raise PlainEDAError(
+                "BOARD_DANGLING_FOOTPRINT_REFERENCE",
+                "Component Footprint definition is not declared.",
+                component.footprint,
+            )
+        point(component.at)
+        footprint = definitions[component.footprint]
+        for terminal in pin_catalog[component.footprint]:
+            if terminal.kind != "NUMBERED":
+                continue
+            selector = component.refdes + "." + terminal.number
+            if selector in terminals:
+                raise PlainEDAError(
+                    "BOARD_AMBIGUOUS_PIN_REFERENCE",
+                    "A component pin number is not unique.",
+                    selector,
+                )
+            terminals.add(selector)
+            position = component_pin_position(board, component, footprint, terminal)
+            if position is not None:
+                terminal_positions[selector] = position
+        for override in component.pin_overrides:
+            if component.refdes + "." + override.pin not in terminals:
+                raise PlainEDAError(
+                    "BOARD_DANGLING_PIN_REFERENCE",
+                    "Pin override selects an undeclared pin.",
+                    override.pin,
+                )
+            if override.padstack is not None and override.padstack not in pads:
+                raise PlainEDAError(
+                    "BOARD_DANGLING_PADSTACK_REFERENCE",
+                    "Pin replacement recipe is not declared by the Board or a Footprint.",
+                    f"placement.components[{component.refdes}].pin_overrides[{override.pin}].padstack",
+                )
+
+    def pin(selector: str) -> None:
+        if selector not in terminals:
+            raise PlainEDAError(
+                "BOARD_DANGLING_PIN_REFERENCE",
+                "Use an existing component refdes and Footprint pin number.",
+                selector,
+            )
+
+    membership: dict[str, str] = {}
+    for value in board.logical.nets:
+        m.unique(value.pins, "net pin member")
+        for selector in value.pins:
+            pin(selector)
+            if selector in membership:
+                raise PlainEDAError(
+                    "BOARD_CONTRADICTORY_PIN_NET",
+                    "A terminal belongs to more than one authored net.",
+                    selector,
+                )
+            membership[selector] = value.name
+    for pair in board.logical.diff_pairs:
+        net(pair.positive)
+        net(pair.negative)
+        if pair.positive == pair.negative:
+            raise PlainEDAError(
+                "BOARD_INVALID_DIFF_PAIR", "DiffPair members must be distinct.", pair.name
+            )
+    for collection in (
+        board.logical.net_groups,
+        board.logical.buses,
+        board.logical.xnets,
+    ):
+        for group in collection:
+            m.unique(group.nets, "net member")
+            for name in group.nets:
+                net(name)
+    for xnet in board.logical.xnets:
+        for selector in xnet.bridge_pins:
+            pin(selector)
+    for pair in board.logical.pin_pairs:
+        if len(pair.pins) != 2 or pair.pins[0] == pair.pins[1]:
+            raise PlainEDAError(
+                "BOARD_INVALID_PIN_PAIR",
+                "PinPair requires two distinct physical terminals.",
+                pair.name,
+            )
+        for selector in pair.pins:
+            pin(selector)
+        direct_owners = {membership.get(selector) for selector in pair.pins}
+        direct_owners.discard(None)
+        pair_net_owners = tuple(membership.get(selector) for selector in pair.pins)
+        shared_xnet = all(pair_net_owners) and any(
+            set(pair_net_owners).issubset(set(xnet.nets)) for xnet in board.logical.xnets
+        )
+        if len(direct_owners) != 1 and not shared_xnet:
+            raise PlainEDAError(
+                "BOARD_INVALID_PIN_PAIR",
+                "PinPair terminals must belong to the same native net or authored XNet.",
+                pair.name,
+            )
+    pinpair_keys = {pair.name for pair in board.logical.pin_pairs}
+    for group in board.logical.match_groups:
+        if not group.pin_pairs and not group.nets:
+            raise PlainEDAError(
+                "BOARD_EMPTY_MATCH_GROUP",
+                "MatchGroup must contain at least one member.",
+                group.name,
+            )
+        m.unique(group.pin_pairs, "MatchGroup PinPair member")
+        m.unique(group.nets, "MatchGroup net member")
+        for name in group.nets:
+            net(name)
+        for name in group.pin_pairs:
+            if name not in pinpair_keys:
+                raise PlainEDAError(
+                    "BOARD_DANGLING_PINPAIR_REFERENCE", "MatchGroup PinPair is not declared.", name
+                )
+    for schedule in board.logical.schedules:
+        net(schedule.net)
+        m.unique(schedule.pins, "schedule pin")
+        for selector in schedule.pins:
+            pin(selector)
+            if membership.get(selector) != schedule.net:
+                raise PlainEDAError(
+                    "BOARD_INVALID_SCHEDULE",
+                    "A scheduled pin must belong to the scheduled net.",
+                    selector,
+                )
+
+    component_keys = set(components)
+    diffpair_keys = {pair.name for pair in board.logical.diff_pairs}
+    netclass_keys = {group.name for group in board.constraints.net_classes}
+    region_keys = {region.name for region in board.constraints.regions}
+    matchgroup_keys = {group.name for group in board.logical.match_groups}
+
+    def target(value: m.Target) -> None:
+        possibilities = (
+            (value.net, nets),
+            (value.component, component_keys),
+            (value.pin, terminals),
+            (value.layer, layers),
+            (value.diff_pair, diffpair_keys),
+            (value.net_class, netclass_keys),
+            (value.region, region_keys),
+            (value.match_group, matchgroup_keys),
+        )
+        for selected, keys in possibilities:
+            if selected and selected not in keys:
+                raise PlainEDAError(
+                    "BOARD_DANGLING_TARGET_REFERENCE", "Semantic target is not declared.", selected
+                )
+
+    set_keys = {(value.family, value.name) for value in board.constraints.sets}
+    if len(set_keys) != len(board.constraints.sets):
+        raise PlainEDAError("BOARD_DUPLICATE_KEY", "Duplicate constraint set within a family.")
+    normalized = normalized_csets(board)
+    cset_keys = {
+        (m.ConstraintFamily(cset.family.replace("_", "-")), cset.name) for cset in normalized
+    }
+    all_set_keys = set_keys | cset_keys
+    cset_names = {
+        family: {cset.name for cset in normalized if cset.family == family}
+        for family in {cset.family for cset in normalized}
+    }
+    net_classes = {value.name: value for value in board.constraints.net_classes}
+    for net_class in board.constraints.net_classes:
+        net_class_cset_family(board, net_class)
+    class_fields = {
+        m.NetClassDomain.PHYSICAL: "physical",
+        m.NetClassDomain.SPACING: "spacing",
+        m.NetClassDomain.ELECTRICAL: "electrical",
+    }
+    for logical_net in board.logical.nets:
+        for domain, field_name in class_fields.items():
+            name = getattr(logical_net.classes, field_name)
+            if not name:
+                continue
+            net_class = net_classes.get(name)
+            location = f"logical.nets[{logical_net.name}].classes.{field_name}"
+            if net_class is None:
+                raise PlainEDAError(
+                    "BOARD_DANGLING_NET_CLASS_REFERENCE",
+                    "Net class membership must name a declared NetClass.",
+                    location,
+                )
+            if net_class.domain != domain:
+                raise PlainEDAError(
+                    "BOARD_NET_CLASS_DOMAIN_MISMATCH",
+                    "Net class membership must use the field matching the class domain.",
+                    location,
+                )
+        for family in ("physical", "spacing", "same_net"):
+            name = getattr(logical_net.csets, family)
+            if name and name not in cset_names.get(family, set()):
+                raise PlainEDAError(
+                    "BOARD_DANGLING_CONSTRAINT_REFERENCE",
+                    "Net CSet assignment must reference a declared CSet in the same family.",
+                    f"logical.nets[{logical_net.name}].csets.{family}={name}",
+                )
+    all_assignments = (
+        *board.constraints.assignments,
+        *(
+            assignment
+            for table in board.constraints.class_tables
+            for assignment in table.assignments
+        ),
+    )
+    for assignment in all_assignments:
+        target(assignment.target)
+        matches = tuple(
+            key
+            for key in all_set_keys
+            if key[1] == assignment.set
+            and (assignment.family is None or key[0] == assignment.family)
+        )
+        if not matches:
+            raise PlainEDAError(
+                "BOARD_DANGLING_CONSTRAINT_REFERENCE",
+                "Constraint set is not declared.",
+                assignment.set,
+            )
+        if len(matches) != 1:
+            raise PlainEDAError(
+                "BOARD_AMBIGUOUS_CONSTRAINT_REFERENCE",
+                "A set name must select one family.",
+                assignment.set,
+            )
+        if assignment.target.net and matches[0] in cset_keys:
+            raise PlainEDAError(
+                "BOARD_CSET_NET_OWNER_REQUIRED",
+                "A generic CSet association belongs on the owning logical Net.",
+                f"logical.nets[{assignment.target.net}].csets",
+                "Use Net.csets with the matching family field.",
+            )
+    for override in board.constraints.overrides:
+        target(override.target)
+    for region in board.constraints.regions:
+        for name in region.layers:
+            layer(name)
+    for value in board.routing.vias:
+        net(value.net)
+        point(value.at)
+        if value.padstack not in pads:
+            raise PlainEDAError(
+                "BOARD_DANGLING_PADSTACK_REFERENCE", "Via padstack is not declared.", value.padstack
+            )
+        if value.from_layer:
+            layer(value.from_layer)
+            layer(value.to_layer)
+
+    via_index: dict[m.ViaLocator, list[m.Via]] = {}
+    for value in board.routing.vias:
+        locator = m.ViaLocator(value.at, value.padstack, value.from_layer, value.to_layer)
+        via_index.setdefault(locator, []).append(value)
+
+    def via(locator: m.ViaLocator, expected_net: str = "") -> None:
+        matches = [
+            value
+            for value in via_index.get(locator, ())
+            if not expected_net or value.net == expected_net
+        ]
+        if len(matches) != 1:
+            raise PlainEDAError(
+                "BOARD_INVALID_VIA_LOCATOR",
+                "A structural via assertion must select exactly one matching via.",
+            )
+
+    for route in board.routing.routes:
+        net(route.net)
+        layer(route.layer)
+        grid(route.width)
+        for segment in route.segments:
+            point(segment.geometry.start)
+            point(segment.geometry.end)
+            if segment.width is not None:
+                grid(segment.width)
+        for selector, position in (
+            (route.start_pin, route.segments[0].geometry.start),
+            (route.end_pin, route.segments[-1].geometry.end),
+        ):
+            if selector:
+                pin(selector)
+                if membership.get(selector) != route.net:
+                    raise PlainEDAError(
+                        "BOARD_INVALID_ROUTE_ENDPOINT",
+                        "Asserted endpoint pin belongs to another net or has no membership.",
+                        selector,
+                    )
+                expected = terminal_positions.get(selector)
+                if expected is None:
+                    raise PlainEDAError(
+                        "BOARD_INVALID_ROUTE_ENDPOINT",
+                        "The asserted pin position cannot be resolved exactly.",
+                        selector,
+                    )
+                if expected != position:
+                    raise PlainEDAError(
+                        "BOARD_INVALID_ROUTE_ENDPOINT",
+                        "Route endpoint differs from its asserted pin location.",
+                        selector,
+                    )
+        for locator, position in (
+            (route.start_via, route.segments[0].geometry.start),
+            (route.end_via, route.segments[-1].geometry.end),
+        ):
+            if locator is not None:
+                via(locator, route.net)
+                if position != locator.at:
+                    raise PlainEDAError(
+                        "BOARD_INVALID_ROUTE_ENDPOINT",
+                        "Route endpoint differs from its asserted via.",
+                    )
+    for array in board.routing.via_arrays:
+        net(array.net)
+        for locator in array.members:
+            via(locator, array.net)
+    for shape in board.copper.shapes:
+        net(shape.net)
+        layer(shape.layer)
+    for drawing in board.drawing.geometry:
+        if drawing.layer:
+            layer(drawing.layer)
+    for text in board.drawing.texts:
+        layer(text.layer)
+        point(text.at)
+    for module in board.placement.modules:
+        if module.definition not in {
+            definition.id.value for definition in board.module_definitions
+        }:
+            raise PlainEDAError(
+                "BOARD_DANGLING_MODULE_REFERENCE",
+                "Module definition is not declared.",
+                module.definition,
+            )
+    for occurrence in board.placement.via_structures:
+        if occurrence.definition not in {
+            definition.id.value for definition in board.via_structure_definitions
+        }:
+            raise PlainEDAError(
+                "BOARD_DANGLING_VIASTRUCTURE_REFERENCE",
+                "ViaStructure definition is not declared.",
+                occurrence.definition,
+            )
+        net(occurrence.net)
+    backdrill = board.manufacturing.backdrill
+    if backdrill is not None:
+        for pair in backdrill.layer_pairs:
+            layer(pair.start)
+            layer(pair.to)
+            if pair.must_not_cut:
+                layer(pair.must_not_cut)
+        for override in backdrill.overrides:
+            if override.pin:
+                pin(override.pin)
+            elif override.via is not None:
+                via(override.via)
+    for waiver in board.manufacturing.waivers:
+        for participant in waiver.participants:
+            target(participant)
+    for assignment in board.properties.assignments:
+        target(assignment.target)
+    shape_index: dict[tuple[str, str, Table], int] = {}
+    for shape in board.copper.shapes:
+        key = shape.net, shape.layer, area_geometry_data(shape.boundary)
+        shape_index[key] = shape_index.get(key, 0) + 1
+    for group in board.properties.groups:
+        if len(group.members) != len(set(group.members)):
+            raise PlainEDAError(
+                "BOARD_DUPLICATE_GROUP_MEMBER", "Generic membership is set-like.", group.name
+            )
+        for member in group.members:
+            target(member)
+        for locator in group.vias:
+            via(locator)
+        for locator in group.shapes:
+            key = locator.net, locator.layer, area_geometry_data(locator.boundary)
+            if shape_index.get(key, 0) != 1:
+                raise PlainEDAError(
+                    "BOARD_INVALID_SHAPE_LOCATOR",
+                    "A generic group must select exactly one physical authored shape.",
+                )
+    property_scopes = (
+        board.properties.values,
+        *(value.properties for value in board.logical.nets),
+        *(value.properties for value in board.placement.components),
+        *(
+            override.properties
+            for component in board.placement.components
+            for override in component.pin_overrides
+        ),
+        *(value.properties for value in board.routing.vias),
+        *(value.properties for value in board.copper.shapes),
+        *(value.properties for value in board.properties.assignments),
+    )
+    for properties in property_scopes:
+        m.unique(tuple(value.name for value in properties), "user property")
+    property_names = tuple(item.name.casefold() for item in board.properties.definitions)
+    if len(property_names) != len(set(property_names)):
+        raise PlainEDAError(
+            "BOARD_DUPLICATE_PROPERTY_DEFINITION", "Duplicate property declaration name."
+        )
+    package_property_names = {
+        definition.name.casefold()
+        for footprint in board.footprints
+        for definition in FootprintPropertyDefinition.read_all(
+            footprint.footprint.section("properties")
+        )
+    }
+    for definition in board.properties.definitions:
+        if definition.name.casefold() in package_property_names:
+            raise PlainEDAError(
+                "BOARD_PROPERTY_OWNER_CONFLICT",
+                "A dictionary already declared by an embedded Footprint cannot be re-owned "
+                "by the Board.",
+                definition.name,
+            )
+    for definition in board.module_definitions:
+        m.Board(
+            definition.id,
+            definition.id.value,
+            board.units,
+            technology=board.technology,
+            logical=definition.logical,
+            placement=m.BoardPlacement(definition.components),
+            routing=definition.routing,
+            copper=definition.copper,
+            drawing=definition.drawing,
+            footprints=board.footprints,
+            padstacks=board.padstacks,
+        )
+    for definition in board.via_structure_definitions:
+        m.Board(
+            definition.id,
+            definition.id.value,
+            board.units,
+            technology=board.technology,
+            logical=definition.logical,
+            routing=definition.routing,
+            copper=definition.copper,
+            drawing=definition.drawing,
+            padstacks=board.padstacks,
+        )

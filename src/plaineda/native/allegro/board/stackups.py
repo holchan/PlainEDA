@@ -1,0 +1,194 @@
+"""Bounded named stackups and a single named straight-edge polygon Zone.
+
+PRIMARY retains the profile's TOP/BOTTOM conductive order. A secondary stackup
+contains TOP only; native AIR/FR4 defaults are verified by residual replay rather
+than serialized as authored material declarations. All Zone values are read live.
+"""
+
+from decimal import Decimal
+from typing import cast
+
+from plaineda.board import model as m
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import Geometry, Line, Path, Point
+from plaineda.core.values import Units
+from plaineda.native.allegro.artwork_plan import path_program
+from plaineda.native.allegro.contacts import related
+from plaineda.native.allegro.geometry_reader import read as geometry
+from plaineda.native.allegro.observation import Observation
+from plaineda.native.allegro.skill import string
+
+FUNCTIONS = ("axlXSectionCreateStackup", "axlXSectionAssign", "axlZoneCreate", "axlZoneSet")
+MAX_ZONE_BOUNDARY_SEGMENTS = 512
+
+
+def invalid(message: str, location: str = "technology.stackups") -> PlainEDAError:
+    return PlainEDAError("BOARD_NATIVE_STACKUP_UNCLASSIFIED", message, location)
+
+
+def _cross(a: Point, b: Point, c: Point) -> Decimal:
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+
+
+def _on_segment(a: Point, b: Point, point: Point) -> bool:
+    return (
+        min(a.x, b.x) <= point.x <= max(a.x, b.x)
+        and min(a.y, b.y) <= point.y <= max(a.y, b.y)
+    )
+
+
+def _intersects(a: Point, b: Point, c: Point, d: Point) -> bool:
+    first, second = _cross(a, b, c), _cross(a, b, d)
+    third, fourth = _cross(c, d, a), _cross(c, d, b)
+    return (
+        ((first > 0 > second) or (second > 0 > first))
+        and ((third > 0 > fourth) or (fourth > 0 > third))
+        or (first == 0 and _on_segment(a, b, c))
+        or (second == 0 and _on_segment(a, b, d))
+        or (third == 0 and _on_segment(c, d, a))
+        or (fourth == 0 and _on_segment(c, d, b))
+    )
+
+
+def simple_polygon(boundary: Geometry) -> bool:
+    if (
+        not isinstance(boundary, Path)
+        or not boundary.closed
+        or len(boundary.segments) < 3
+        or len(boundary.segments) > MAX_ZONE_BOUNDARY_SEGMENTS
+        or any(not isinstance(segment, Line) for segment in boundary.segments)
+    ):
+        return False
+    vertices = tuple(segment.start for segment in boundary.segments)
+    count = len(vertices)
+    if len(set(vertices)) != count:
+        return False
+    area_twice = sum(
+        (segment.start.x * segment.end.y) - (segment.end.x * segment.start.y)
+        for segment in boundary.segments
+    )
+    if area_twice == 0:
+        return False
+    for index, vertex in enumerate(vertices):
+        previous, following = vertices[index - 1], vertices[(index + 1) % count]
+        incoming = (vertex.x - previous.x, vertex.y - previous.y)
+        outgoing = (following.x - vertex.x, following.y - vertex.y)
+        if incoming[0] * outgoing[1] == incoming[1] * outgoing[0] and (
+            incoming[0] * outgoing[0] + incoming[1] * outgoing[1] < 0
+        ):
+            return False
+    for first in range(count):
+        a, b = vertices[first], vertices[(first + 1) % count]
+        for second in range(first + 1, count):
+            if second == first + 1 or (first == 0 and second == count - 1):
+                continue
+            c, d = vertices[second], vertices[(second + 1) % count]
+            if _intersects(a, b, c, d):
+                return False
+    return True
+
+
+def validate(technology: m.BoardTechnology) -> None:
+    primary = next(
+        (stack for stack in technology.effective_stackups if stack.name == "PRIMARY"), None
+    )
+    secondary = tuple(stack for stack in technology.effective_stackups if stack.name != "PRIMARY")
+    if primary != m.Stackup("PRIMARY", ("TOP", "BOTTOM")) or len(secondary) > 1:
+        raise invalid(
+            "This profile requires PRIMARY ordered TOP/BOTTOM plus one named secondary stackup."
+        )
+    if secondary and secondary[0].layers != ("TOP",):
+        raise invalid("The characterized secondary stackup contains TOP only.", secondary[0].name)
+    if technology.zones and not secondary:
+        raise invalid("The characterized Zone route includes one named TOP-only secondary stackup.")
+    if len(technology.zones) > 1:
+        raise invalid("Overlapping or multiple rigid-flex Zones are not yet characterized.")
+    for zone in technology.zones:
+        if zone.name is None:
+            raise PlainEDAError(
+                "BOARD_NATIVE_ZONE_NAME_REQUIRED",
+                "This native profile requires an explicit Zone name; omitted-name provenance "
+                "has no characterized native transport.",
+                "technology.zones.name",
+            )
+        if zone.bend_radius is not None or not simple_polygon(zone.boundary):
+            raise invalid(
+                "This profile supports a simple straight-edge Zone boundary without bend radius.",
+                "technology.zones",
+            )
+
+
+def plan(technology: m.BoardTechnology, units: Units) -> tuple[str, ...]:
+    validate(technology)
+    lines: list[str] = []
+    for stack in technology.stackups:
+        if stack.name == "PRIMARY":
+            continue
+        lines.append(
+            f"(unless (axlXSectionCreateStackup {string(stack.name)}) "
+            '(error "BOARD_STACKUP_CREATE_FAILED"))'
+        )
+        for layer in stack.layers:
+            lines.append(
+                f"(unless (axlXSectionAssign {string(stack.name)} {string(layer)}) "
+                '(error "BOARD_STACKUP_ASSIGN_FAILED"))'
+            )
+    for zone in technology.zones:
+        lines.extend(path_program(cast(Path, zone.boundary), Decimal(0), units))
+        lines.extend(
+            (
+                "(setq pedaZoneOpen (axlDBCreateOpenShape pedaPath nil "
+                '"RIGID FLEX/ZONE_OUTLINE" nil nil))',
+                '(unless pedaZoneOpen (error "BOARD_ZONE_OPEN_FAILED"))',
+                "(setq pedaZoneOutline (car (axlDBCreateCloseShape pedaZoneOpen t)))",
+                '(unless pedaZoneOutline (error "BOARD_ZONE_OUTLINE_FAILED"))',
+                f"(setq pedaZone (axlZoneCreate {string(cast(str, zone.name))} pedaZoneOutline))",
+                '(unless pedaZone (error "BOARD_ZONE_CREATE_FAILED"))',
+                f"(unless (axlZoneSet pedaZone 'stackup {string(zone.stackup)}) "
+                '(error "BOARD_ZONE_STACKUP_FAILED"))',
+            )
+        )
+    return tuple(lines)
+
+
+def read(observed: Observation, units: Units) -> m.BoardTechnology:
+    inventory = dict(observed.inventory)
+    raw = inventory.get("board_stackups")
+    if not isinstance(raw, tuple) or not raw:
+        raise invalid("The native named-stackup inventory is incomplete.")
+    stacks: list[m.Stackup] = []
+    for row in raw:
+        if not isinstance(row, tuple) or len(row) != 2 or not isinstance(row[0], str):
+            raise invalid("An observed stackup record is unclassified.")
+        names: list[str] = []
+        for layer in related(row[1], observed):
+            if layer.attributes.get("objType") != "xsection":
+                raise invalid("A stackup member is not an observed XSection layer.")
+            name = layer.attributes.get("name")
+            if name is not None:
+                if not isinstance(name, str) or not name:
+                    raise invalid("An observed layer name is unclassified.")
+                names.append(name)
+        stacks.append(m.Stackup(row[0], tuple(names)))
+    zones: list[m.Zone] = []
+    if "board_zone_index" not in inventory:
+        raise invalid("The native Zone inventory is incomplete.", "technology.zones")
+    for zone in related(inventory["board_zone_index"], observed):
+        fields = zone.attributes
+        if fields.get("objType") != "group" or fields.get("type") != "ZONE_GROUP":
+            raise invalid("An observed Zone is not a Zone group.", zone.locator)
+        stackup, name = fields.get("stackup"), fields.get("name")
+        boundaries = related(fields.get("shapeBoundary"), observed)
+        if not isinstance(stackup, str) or not isinstance(name, str) or len(boundaries) != 1:
+            raise invalid("A Zone needs one explicit boundary, name and stackup.", zone.locator)
+        if boundaries[0].attributes.get("layer") != "RIGID FLEX/ZONE_OUTLINE":
+            raise invalid("The observed Zone outline is unclassified.", zone.locator)
+        zones.append(m.Zone(stackup, geometry(boundaries[0], observed, units), name=name))
+    # Sole factory PRIMARY is an implicit default. A nondefault named stackup
+    # makes every membership and Zone explicit. Residual replay verifies all
+    # unconsumed layer fields, generated keepouts and native Zone properties.
+    if stacks == [m.Stackup("PRIMARY", ("TOP", "BOTTOM"))] and not zones:
+        return m.BoardTechnology()
+    result = m.BoardTechnology(stackups=tuple(stacks), zones=tuple(zones))
+    validate(result)
+    return result

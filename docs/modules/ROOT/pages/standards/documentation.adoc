@@ -1,0 +1,68 @@
+= Documentation standard
+:page-category: Standards
+:page-doc-type: Specification
+
+== Language and format
+
+Write project documentation in English and author it in AsciiDoc. Antora assembles the manual.
+
+Follow the https://developers.google.com/style[Google Developer Documentation Style Guide], using PlainEDA's controlled terminology where domain terms need more precision.
+Use ASD-STE100 as inspiration for concise, consistent wording. PlainEDA does not claim STE100 conformance.
+
+== Writing for readers
+
+Lead with the answer, outcome, or action. Use active voice, concrete verbs, and direct language.
+Address the reader as you in procedures. State product requirements directly in specifications.
+
+Keep one topic in each paragraph. Prefer short sentences; split a sentence when it contains multiple decisions, conditions, or exceptions.
+Define an acronym on first use when readers might not know it.
+
+Use sentence case for page titles, headings, table labels, and list items. Preserve official product names and exact UI labels.
+Choose a list for steps or a simple set of items. Use a table when each item has several related properties; introduce every table with a sentence.
+Keep list items parallel in grammar and punctuation.
+
+== Normative language
+
+Reserve BCP 14 keywords such as MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY for normative specifications.
+Tutorials and explanations use ordinary language unless they quote a requirement.
+
+A normative statement must be testable, scoped to a named component or domain, and explicit about failure behavior when failure matters.
+Avoid decorative synonyms that make one semantic term appear to describe several concepts.
+
+== Use controlled terms
+
+Follow xref:reference/terminology.adoc[PlainEDA terminology].
+Do not alternate between component, part, symbol, and device when you mean one PlainEDA artifact.
+Use a vendor-native term when the distinction itself carries meaning.
+
+== Choose one page type
+
+Specification:: Defines normative behavior and data contracts.
+Concept:: Explains a mental model or relationship.
+How-to:: Helps a reader complete a task.
+Tutorial:: Teaches a workflow through guided steps.
+Reference:: Provides exact lookup information, preferably generated from its authoritative source.
+Developer guide:: Explains implementation boundaries, extension points, and contributor workflows.
+
+Give each page one primary type and organize it around one audience and purpose.
+
+== Keep references authoritative
+
+Generate the CLI, error, capability, schema-field, and configuration references from their production sources whenever possible.
+The source code or schema remains authoritative; generated pages must not define a second contract.
+
+== Keep history out of product guidance
+
+Explain the resulting behavior. Do not preserve probe chronology, delivery notes, chat history, or private experiment details in product pages.
+Keep current execution coverage and regression procedures in Development. Link to the smallest relevant test or evidence page when a technical limit needs proof.
+
+== Write for the finished product
+
+Describe the stable product contract and the complete user workflow. Do not frame product pages as a diary of implementation steps.
+Use repository-relative paths instead of a particular user's installation directory. The manual must make sense without the project chat or private archives.
+
+== Write useful examples
+
+Use portable repository-relative paths in canonical examples. Label host-specific examples with their platform.
+Include every required field in a complete example. Label fragments when they omit required context.
+Show a realistic result when it helps the reader confirm a command succeeded.

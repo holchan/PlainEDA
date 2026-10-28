@@ -1,0 +1,420 @@
+"""Compare observable authoring facts while normalizing explicitly local source selectors."""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import replace
+
+from plaineda.core.document import Table, Value, canonical_json, sequence, table
+from plaineda.core.geometry import (
+    Arc,
+    DrawingArc,
+    DrawingPolyline,
+    Line,
+    Point,
+    drawing_data,
+    drawing_from_data,
+)
+from plaineda.core.geometry import Path as GeometryPath
+from plaineda.core.values import number
+from plaineda.native.capture.mapping import device_for
+from plaineda.schematic.connectivity import split_wires
+from plaineda.schematic.model import (
+    Page,
+    Schematic,
+    instance_data,
+    page_data,
+    symbol_for,
+    wire_data,
+)
+from plaineda.schematic.spans import merged
+from plaineda.symbol.model import Label, Symbol, data
+
+
+def _without_ids(rows: tuple[Value, ...]) -> tuple[Table, ...]:
+    return tuple(table(row).without("id") for row in rows)
+
+
+def _presentation(value: Value) -> Value:
+    """Normalize unordered presentation collections and equivalent drawing-line forms."""
+    if isinstance(value, Table):
+        raw_geometry = value.get("geometry")
+        if isinstance(raw_geometry, Table):
+            geometry = drawing_from_data(raw_geometry)
+            if (
+                isinstance(geometry, GeometryPath)
+                and (geometry.closed or len(geometry.segments) > 1)
+                and all(isinstance(segment, Line) for segment in geometry.segments)
+            ):
+                geometry = DrawingPolyline(
+                    (geometry.segments[0].start, *(segment.end for segment in geometry.segments)),
+                    geometry.closed,
+                )
+                value = value.with_field("geometry", drawing_data(geometry))
+            if (
+                isinstance(geometry, GeometryPath)
+                and len(geometry.segments) == 1
+                and isinstance(geometry.segments[0], Arc)
+            ):
+                arc = geometry.segments[0]
+                radius = (
+                    (arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2
+                ).sqrt()
+                frame = sequence(value.get("arc_bounds", ()))
+                if frame:
+                    first, second = (sequence(item) for item in frame)
+                    a, b, c, d = (*first, *second)
+                    bounds = (Point(number(a), number(b)), Point(number(c), number(d)))
+                else:
+                    bounds = (
+                        Point(arc.center.x - radius, arc.center.y - radius),
+                        Point(arc.center.x + radius, arc.center.y + radius),
+                    )
+                geometry = DrawingArc(arc.start, arc.end, bounds, arc.clockwise)
+            if isinstance(geometry, DrawingArc):
+                if geometry.clockwise:
+                    geometry = DrawingArc(geometry.end, geometry.start, geometry.frame)
+                value = value.with_field("geometry", drawing_data(geometry)).with_field(
+                    "arc_bounds", ()
+                )
+        if value.get("type") == "path" and value.get("closed") is False:
+            segments = sequence(value.get("segments", ()))
+            if len(segments) == 1 and table(segments[0]).get("type") == "line":
+                # A single open segment and an independent stroke use the same Line primitive.
+                # Coincident drawing endpoints never enter compiled paths.
+                return table(segments[0])
+        return Table(
+            tuple(
+                (
+                    key,
+                    tuple(sorted(sequence(selected), key=canonical_json))
+                    if key in {"displays", "graphics", "groups", "labels"}
+                    else selected,
+                )
+                for key, item in value.entries
+                for selected in (_presentation(item),)
+            )
+        )
+    if isinstance(value, tuple):
+        return tuple(_presentation(item) for item in value)
+    return value
+
+
+def _wires(
+    page: Page, symbols: tuple[Symbol, ...]
+) -> tuple[tuple[Table, ...], tuple[tuple[Value, ...], ...]]:
+    """Capture splits a wire at branches and derives dots where at least three spans meet."""
+    spans: list[tuple[Point, Point]] = []
+    groups: dict[str, tuple[Table, list[tuple[Point, Point]], list[Value]]] = {}
+    for wire in split_wires(page, symbols):
+        spans.append((wire.points[0], wire.points[1]))
+        document = wire_data(wire)
+        payload = document.without("id", "junctions", "points", "aliases")
+        group = groups.setdefault(canonical_json(payload), (payload, [], []))
+        group[1].append((wire.points[0], wire.points[1]))
+        group[2].extend(sequence(document.require("aliases")))
+    rows = tuple(
+        Table(
+            (
+                ("aliases", tuple(sorted(aliases, key=canonical_json))),
+                ("payload", payload),
+                (
+                    "segments",
+                    tuple(tuple((p.x, p.y) for p in span) for span in merged(tuple(selected))),
+                ),
+            )
+        )
+        for payload, selected, aliases in groups.values()
+    )
+    junctions = {p for wire in page.wires for p in wire.junctions}
+    junctions.update(p for span in spans for p in span if sum(p in pair for pair in spans) >= 3)
+    authored = tuple((p.x, p.y) for p in sorted(junctions, key=lambda p: (p.x, p.y)))
+    return tuple(sorted(rows, key=canonical_json)), authored
+
+
+def symbol_state(value: Symbol) -> Table:
+    """Local pin/graphic selectors have no native field; their typed relations stay explicit."""
+    document = data(value).without("id")
+    units: list[Table] = []
+    selectors = {
+        unit.id: next(
+            (mapping.designator or "main" for mapping in value.mappings if mapping.unit == unit.id),
+            "main",
+        )
+        for unit in value.units
+    }
+    for raw in sequence(document.require("units")):
+        unit = table(raw)
+        views: list[Table] = []
+        for item in sequence(unit.require("views")):
+            view = table(item)
+            for field in ("pins", "graphics", "labels"):
+                view = view.with_field(field, _without_ids(sequence(view.require(field))))
+            if view.get("groups"):
+                view = view.with_field(
+                    "groups",
+                    tuple(
+                        table(group)
+                        .without("id")
+                        .with_field(
+                            "graphics", _without_ids(sequence(table(group).require("graphics")))
+                        )
+                        for group in sequence(view.require("groups"))
+                    ),
+                )
+            view = view.with_field(
+                "images",
+                tuple(
+                    table(image)
+                    .without("id")
+                    .with_field("asset", table(table(image).require("asset")).without("ref"))
+                    for image in sequence(view.require("images"))
+                ),
+            )
+            views.append(view)
+        units.append(
+            unit.with_field("id", selectors[str(unit.require("id"))]).with_field(
+                "views", tuple(views)
+            )
+        )
+    return table(
+        _presentation(
+            document.with_field("units", tuple(units)).with_field(
+                "mappings",
+                tuple(
+                    table(row).with_field("unit", selectors[str(table(row).require("unit"))])
+                    for row in sequence(document.require("mappings"))
+                ),
+            )
+        )
+    )
+
+
+def page_labels(expected: tuple[Label, ...], observed: tuple[Label, ...]) -> tuple[Label, ...]:
+    """Omitted Page text bounds are native layout; explicitly authored bounds stay exact.
+
+    Reserve exact explicit matches first, including duplicate text. Only then may
+    an otherwise identical unbounded label consume one native observation.
+    """
+    explicit = Counter(label for label in expected if label.bounds is not None)
+    generated = Counter(label for label in expected if label.bounds is None)
+    reserved: set[int] = set()
+    for index, label in enumerate(observed):
+        if explicit[label]:
+            explicit[label] -= 1
+            reserved.add(index)
+    result: list[Label] = []
+    for index, label in enumerate(observed):
+        unbounded = replace(label, bounds=None)
+        if index not in reserved and generated[unbounded]:
+            generated[unbounded] -= 1
+            label = unbounded
+        result.append(label)
+    return tuple(result)
+
+
+def schematic_state(value: Schematic, *, expected: Schematic | None = None) -> Table:
+    if expected is not None:
+        expected_pages = {page.id: page for page in expected.pages}
+        scopes = {
+            (scene.name, index): expected_pages[identity]
+            for scene in expected.memberships
+            for index, identity in enumerate(scene.pages)
+        }
+        observed_scopes = {
+            identity: (scene.name, index)
+            for scene in value.memberships
+            for index, identity in enumerate(scene.pages)
+        }
+        value = replace(
+            value,
+            pages=tuple(
+                replace(page, labels=page_labels(source_page.labels, page.labels))
+                if (source_page := scopes.get(observed_scopes[page.id])) is not None
+                else page
+                for page in value.pages
+            ),
+        )
+    from plaineda.schematic.model import data as schematic_data
+
+    definitions = {symbol.id: symbol for symbol in value.definitions}
+
+    def identity(key: str) -> str:
+        from plaineda.native.capture.cache import signature
+
+        symbol = definitions[key]
+        return signature(symbol)
+
+    pages: list[Table] = []
+    memberships = {
+        page: (scene.name, index)
+        for scene in value.memberships
+        for index, page in enumerate(scene.pages)
+    }
+    # Native library Views are a set; Page order inside each Schematic is a list.
+    for page in sorted(value.pages, key=lambda page: memberships[page.id]):
+        document = page_data(page).without("id", "symbols")
+        from plaineda.native.capture.defaults import page_state
+
+        document = document.with_field("settings", page_state(page.settings))
+        instances: list[Table] = []
+        for instance in page.instances:
+            symbol = symbol_for(instance, value.definitions)
+            unit = next(unit for unit in symbol.units if unit.id == instance.unit)
+            view = next(view for view in unit.views if view.name == instance.view)
+            positions = {pin.id: str(pin.position) for pin in view.pins}
+            no_connects = {pin.id: pin.no_connect for pin in view.pins}
+            row = instance_data(instance).with_field(
+                "definition",
+                identity(instance.definition)
+                if isinstance(instance.definition, str)
+                else symbol_state(symbol).without("name"),
+            )
+            if not isinstance(instance.definition, str):
+                row = row.with_field("name", instance.name or instance.reference)
+            # Capture materializes its standard instance slots even when their
+            # authored selection is DEFAULT. Compare their effective values.
+            properties = instance.properties
+            if properties.get("Value") is None:
+                default_value = (
+                    view.value or symbol.name if isinstance(instance.definition, str) else ""
+                )
+                properties = properties.with_field("Value", default_value)
+            if properties.get("PCB Footprint") is None:
+                properties = properties.with_field("PCB Footprint", symbol.footprint)
+            row = row.with_field("properties", properties)
+            if not instance.device:
+                row = row.with_field(
+                    "device",
+                    device_for(symbol, instance.unit),
+                )
+            row = row.with_field(
+                "unit",
+                next(
+                    (
+                        mapping.designator or "main"
+                        for mapping in symbol.mappings
+                        if mapping.unit == instance.unit
+                    ),
+                    "main",
+                ),
+            )
+            row = row.with_field(
+                "pins",
+                tuple(
+                    sorted(
+                        (
+                            table(pin)
+                            .with_field(
+                                "no_connect",
+                                table(pin).get(
+                                    "no_connect", no_connects[str(table(pin).require("pin"))]
+                                ),
+                            )
+                            .with_field("pin", positions[str(table(pin).require("pin"))])
+                            for pin in sequence(row.require("pins"))
+                        ),
+                        key=lambda pin: str(table(pin).require("pin")),
+                    )
+                ),
+            )
+            instances.append(row)
+        document = document.with_field(
+            "instances",
+            tuple(sorted(instances, key=lambda row: str(table(row).require("reference")))),
+        )
+        document = document.with_field(
+            "connections",
+            tuple(
+                table(row)
+                .without("id")
+                .with_field("definition", identity(str(table(row).require("definition"))))
+                for row in sequence(document.require("connections"))
+            ),
+        )
+        for field in ("graphics", "labels", "bus_entries"):
+            document = document.with_field(field, _without_ids(sequence(document.require(field))))
+        wires, junctions = _wires(page, value.definitions)
+        document = document.with_field("wires", wires).with_field("wire_junctions", junctions)
+        document = document.with_field(
+            "images",
+            tuple(
+                table(image)
+                .without("id")
+                .with_field("asset", table(table(image).require("asset")).without("ref"))
+                for image in sequence(document.require("images"))
+            ),
+        )
+        pages.append(document)
+    names = {page.id: page.name for page in value.pages}
+    scopes = {page: scene.name for scene in value.memberships for page in scene.pages}
+    root = schematic_data(value).without("id", "name")
+    from plaineda.schematic.hierarchy import occurrence_paths
+
+    occurrences = occurrence_paths(value)
+    overrides: list[Table] = []
+    for raw in sequence(root.require("occurrence_overrides")):
+        row = table(raw)
+        path = tuple(str(item) for item in sequence(row.require("path")))
+        instance = occurrences[path]
+        terminal_positions: dict[str, int] = {}
+        if instance is not None:
+            symbol = symbol_for(instance, value.definitions)
+            view = next(
+                v
+                for u in symbol.units
+                if u.id == instance.unit
+                for v in u.views
+                if v.name == instance.view
+            )
+            terminal_positions = {pin.id: pin.position for pin in view.pins}
+        row = row.with_field(
+            "pins",
+            tuple(
+                sorted(
+                    (
+                        table(pin).with_field(
+                            "pin", terminal_positions[str(table(pin).require("pin"))]
+                        )
+                        for pin in sequence(row.require("pins"))
+                    ),
+                    key=canonical_json,
+                )
+            ),
+        )
+        overrides.append(
+            row.with_field(
+                "path",
+                tuple(
+                    f"{scopes[part]}/{names[part]}" if index % 2 == 0 else part
+                    for index, part in enumerate(path)
+                ),
+            )
+        )
+    root = root.with_field("occurrence_overrides", tuple(sorted(overrides, key=canonical_json)))
+    return table(
+        _presentation(
+            root.with_field("pages", tuple(pages))
+            .with_field(
+                "symbols",
+                tuple(
+                    symbol_state(symbol)
+                    for symbol in sorted(
+                        value.definitions, key=lambda symbol: canonical_json(symbol_state(symbol))
+                    )
+                ),
+            )
+            .with_field(
+                "scenes",
+                tuple(
+                    Table(
+                        (
+                            ("name", scene.name),
+                            ("pages", tuple(names[page] for page in scene.pages)),
+                        )
+                    )
+                    for scene in sorted(value.memberships, key=lambda scene: scene.name)
+                ),
+            )
+        )
+    )

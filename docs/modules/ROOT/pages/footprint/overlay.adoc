@@ -1,0 +1,97 @@
+= Explicit composition
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Purpose
+
+Use Inline, File and Ref for ordinary authoring. Composition is an advanced option for explicitly supported Footprint sections, artwork, Units and Pages.
+Complete Footprint, Symbol and Schematic roots do not support composition.
+A useful scoped case starts from a shared section and changes one field:
+
+[source,toml]
+----
+[domains.parameters]
+[[domains.parameters.compose]]
+source = "../project/parameters.toml"
+
+[[domains.parameters.compose]]
+[domains.parameters.compose.set]
+"display.highlight_color" = 5
+----
+
+The resolution model is deterministic and left-to-right:
+
+[source,text]
+----
+blank -> source[0] -> source[1] -> ... -> local delta
+----
+
+Later sources override earlier sources only within the fields/entities they are authorized to affect.
+
+== Blank source
+
+An empty source reference denotes the canonical blank for that semantic domain and selected capability profile when the schema permits it.
+
+The canonical blank is a typed engine concept, not a persisted blank `.dra` dependency. A backend can generate and observe a native blank to validate/profile that semantic zero, but a build does not inherit arbitrary installation defaults without capability validation.
+
+== Patch algebra
+
+Scalar or structured field patches use:
+
+`UNSET`:: Leave the accumulated value unchanged.
+
+`DEFAULT`:: Request the domain-defined default state explicitly.
+
+`VALUE(x)`:: Set an explicit value.
+
+`DELETE`:: Remove the target when the target is deletable.
+
+The overlay engine must not use Python `None`, missing dictionary keys, and empty strings interchangeably to represent these states.
+
+== Entity creation and deletion
+
+Entity selectors use declared semantic keys when the domain has a real keyed entity. Do not add an artificial identity solely to address a composition edit.
+
+Artwork is an occurrence collection without per-entity source keys. An overlay can replace `entities` as a whole, but cannot patch or delete one Artwork occurrence by ID. Edit the selected layer source directly when a field-level geometry change is needed.
+
+A later source can:
+
+* add a new entity;
+* patch an existing entity;
+* delete an existing entity through a tombstone;
+* replace an entity only when replacement semantics are explicitly defined.
+
+A tombstone is semantic state in the resolved overlay process.
+It is not emitted as a fake native entity.
+
+== Filters
+
+A source can be constrained by allow/deny filters and nested scope.
+Filters operate on semantic selectors such as domain section, layer identity, entity kind, named group, or explicit entity IDs where that domain defines them. Artwork layer scope is selectable; individual occurrences are not.
+
+Filtering occurs before patch application.
+A source cannot mutate state outside its declared scope merely because it references that state indirectly.
+
+== Conflict behavior
+
+Conflicts that have deterministic precedence are resolved by source order.
+Conflicts that violate type or relationship invariants are errors.
+
+Examples of errors include:
+
+* deleting a padstack still referenced by a surviving pin without a corresponding pin patch;
+* changing an entity ID to collide with another entity;
+* creating a void relation to a non-shape target;
+* applying a field patch to an entity kind that does not own the field.
+
+== Canonical resolution result
+
+The builder consumes a fully resolved semantic Footprint, not the overlay instruction stream.
+
+For reproducibility and debugging, PlainEDA may emit a resolution plan showing provenance per resolved field/entity.
+That plan is transient diagnostic material; only declared authored sources are canonical.
+
+== Templates
+
+`new --template` copies owned source and assets and preserves deliberate shared refs. It does not generate an overlay.
+Composition already present in the template remains explicit; a composition source that targets copied owned content is retargeted to that copy.

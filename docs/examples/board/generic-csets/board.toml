@@ -1,0 +1,14 @@
+schema = "plaineda/board/1"
+
+accuracy = 4
+id = "generic-csets"
+name = "Generic CSet Assignment"
+units = "mm"
+
+[constraints]
+file = "board.sources/constraints.toml"
+schema = "plaineda/board-constraints/1"
+
+[logical]
+file = "board.sources/logical.toml"
+schema = "plaineda/board-logical/1"

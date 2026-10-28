@@ -1,0 +1,58 @@
+= Artifact operations
+:page-category: Architecture
+:page-doc-type: Specification
+
+Common operations select a domain from the declared source schema or native input type.
+They accept explicit source paths without requiring a project or workspace.
+Executable syntax is generated from the parser in xref:reference/cli.adoc[Commands].
+
+== Read and validate
+
+[source,shell]
+----
+plaineda validate path/to/artifact.toml
+plaineda validate path/to/artifact.toml --portable
+plaineda inspect path/to/artifact.toml
+plaineda graph path/to/artifact.toml
+plaineda refs path/to/artifact.toml
+plaineda why path/to/artwork.toml entities
+plaineda diff path/to/artifact.toml path/to/reviewed.toml
+----
+
+Validation resolves the complete declared closure and checks typed semantic state.
+Absolute references remain valid unless portability is requested.
+Inspection exposes resolved state; graph/ref operations expose concrete dependencies and digests.
+Semantic comparison keeps domain, identity, value-state and ordered collection distinctions.
+
+== Build and extract
+
+[source,shell]
+----
+plaineda build path/to/footprint.toml --output package.dra
+plaineda build path/to/symbol.toml --output parts.olb
+plaineda build path/to/schematic.toml --output design.dsn
+plaineda extract package.dra --output extracted-package
+plaineda extract parts.olb --output extracted-parts
+plaineda extract design.dsn --output extracted-design
+----
+
+Build consumes resolved typed state and an exact snapshot, checks capabilities, stages native construction, then independently observes saved output before publication.
+Extract publishes complete supported authored sources and explicitly declared assets, or fails without partial semantic success.
+The original native input is never a build fallback.
+
+Native runtime selection and timeout are operation-local options.
+Replacing output is explicit; unaccounted native edits require reconciliation.
+No operation silently changes a dependency lock, resolves a divergent edit or commits Git state.
+
+== Authoring conveniences
+
+Domain groups provide creation and domain-specific operations; common native workflows use the root verbs.
+Footprint creation writes its manifest and design source. Optional sections and artwork appear when they carry content. Templates copy owned content while preserving deliberate shared dependencies.
+Symbol and Schematic creation use workspace destinations or an explicit `--output`.
+`reference DOMAIN` supplies minimal sources and JSON Schema or typed structure independently of an executable artifact.
+
+`edit SOURCE --max` prepares a transient Footprint geometry edit session.
+The Max toolbar opens that source and handles Save, Reload and Validate through shared engine contracts.
+Committed artwork never requires a saved Max scene.
+
+See xref:developer/support.adoc[Implementation support] for actual execution coverage.

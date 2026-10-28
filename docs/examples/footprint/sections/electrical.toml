@@ -1,0 +1,4 @@
+schema = "plaineda/footprint-electrical/1"
+
+nets = []
+relations = []

@@ -1,0 +1,286 @@
+= Padstack recipes and effective pads
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Why one pad list is insufficient
+
+A native padstack can expose layer-effective pads assembled from explicit recipes and default selectors.
+The effective result answers "what pad applies here?".
+The authored recipe answers "how was this behavior defined?".
+They are different observation surfaces.
+
+`DEFAULT_INTERNAL` supplies pads to internal conductors with no individually authored entry.
+Explicit external conductor pads define the recipe's start and end layers.
+An explicit NULL entry can suppress a default.
+Missing, explicit NULL, and a zero-size figure are not interchangeable.
+
+== Canonical recipe
+
+Each authored pad slot has a selector, pad category, figure variant, and applicable placement/offset semantics.
+Selectors include explicit layers and default selectors supported by the runtime.
+The model covers regular pads, antipads, thermal reliefs, mask/paste figures, and other characterized categories without treating them as free artwork.
+
+Figures are typed variants: circle, rectangle/square, oblong, polygon/named shape, flash, NULL, and the characterized drill-related variants.
+Each variant owns its required dimensions.
+A circle cannot carry unrelated rectangle dimensions as ignored fields.
+
+The field catalog is the discovery surface for supported alternatives.
+The canonical schema selects dimensions and controls by figure kind.
+Unsupported native variants require their explicit capability route before publication.
+
+Circle, octagon, donut and regular polygon figures use `diameter`.
+A square uses `width`; rectangles and axis-specific oblongs use `width` and `height`.
+`ROUNDED_RECTANGLE` and `CHAMFERED_RECTANGLE` also require a positive `radius` and selected `corners`, such as `["UR", "LL"]`.
+`DONUT` requires its `inside` diameter; `N_SIDED_POLY` requires an even `sides` count from 6 through 64.
+Controls that would silently turn one figure into another are rejected.
+
+Some legacy Allegro definitions report `OBLONG_X` for a vertical oblong.
+The adapter recognizes this historical name only when its complete boundary exactly matches the vertical figure defined by the dimensions and offset.
+The readable recipe uses `OBLONG_Y`, and the extraction evidence records the verified equivalence.
+A matching bounding box alone is insufficient.
+
+== Pad-derived route keepouts
+
+Define a route keepout as a `KEEPOUT` pad in the recipe.
+The pin supplies its placement and rotation; the pad supplies the figure and offset.
+Allegro generates the corresponding shapes on the applicable route keepout layers.
+These shapes remain dependent on their pin and padstack.
+They do not become independently editable artwork in Max.
+
+[source,toml]
+----
+[[pads]]
+selector = "TOP"
+category = "KEEPOUT"
+shape = "CIRCLE"
+diameter = 3.2
+----
+
+Change the recipe to change the keepout, or move the pin to move it.
+Independent verification compares each generated shape with the complete effective pin-pad boundary and checks its layer, pin owner, group members and fixed-state properties.
+Missing shapes, extra state or changed ownership prevent publication.
+
+== Named pad artwork
+
+Use a SHAPE or FLASH when a pad needs a boundary that primitive dimensions cannot describe.
+The boundary is a declared canonical artwork TOML source. The default layout places it under `artwork/`.
+Its entry in `artwork.toml` supplies the role and a friendly native name:
+
+[source,toml]
+----
+[[documents]]
+id = "master:outline"
+file = "outline.toml"
+role = "SHAPE"
+name = "PAD_OUTLINE"
+----
+
+Reference that document from the recipe:
+
+[source,toml]
+----
+[[pads]]
+selector = "TOP"
+category = "REGULAR"
+shape = "SHAPE"
+master = "master:outline"
+offset_x = 0
+offset_y = 0
+----
+
+A SHAPE owns one filled boundary on `ETCH/TOP`; its geometry supplies the extent.
+A FLASH can contain several filled boundaries and owned voids.
+FLASH recipe dimensions remain explicit native controls.
+Document identity, master name and recipe reference have separate roles; a rename does not require replacing the document identity.
+
+Open the owning Footprint or declared master artwork TOML in Max to reshape or replace its outline.
+The owning manifest supplies the name, role and valid authoring choices automatically.
+Saving artwork preserves its document identity and updates geometry without rewriting the pad recipe.
+Positions, drill data, layer assignments and recipe references remain editable in TOML.
+
+== Defaults, overrides and special selectors
+
+Define the common internal figure once, then add a layer entry only where it differs:
+
+[source,toml]
+----
+[[pads]]
+selector = "DEFAULT_INTERNAL"
+category = "REGULAR"
+shape = "CIRCLE"
+diameter = 1.2
+
+[[pads]]
+selector = "L2_SIG"
+category = "REGULAR"
+shape = "CIRCLE"
+diameter = 1.4
+----
+
+The complete through-hole recipe also declares its external regular pads and coherent internal antipad and thermal entries.
+An absent internal layer inherits its default; a NULL override explicitly suppresses it.
+Equivalent repeated internal entries can be serialized as a default without inventing distinctions that native storage no longer exposes.
+
+To remove an internal regular pad while retaining its inherited antipad and thermal definitions:
+
+[source,toml]
+----
+[[pads]]
+selector = "L2_SIG"
+category = "REGULAR"
+shape = "NULL"
+offset_x = 0
+offset_y = 0
+----
+
+Clear `ANTIPAD` or `THERMAL` in the same way when that category should also be absent.
+Deleting the entry restores inheritance; changing it to `NULL` removes the effective pad.
+An inactive NULL pad can retain an explicit offset; extraction and reconstruction preserve that stored value without creating a pad figure.
+Other layers continue to use their defaults unless explicitly overridden.
+
+The adapter selects the native construction route automatically.
+For internal NULL suppression, it can compile an intermediate XML description and native PAD files from the typed recipe.
+Some native formats require complete layer records; inherited companions appear only in that intermediate representation.
+The readable source stays sparse, and independent readback checks both suppression and the remaining inherited behavior.
+Final DRA verification runs without those temporary PAD files.
+The backend profile defines the characterized recipe variants for this route.
+
+`ADJACENT` owns a `KEEPOUT` figure.
+`BACKDRILL_START` accepts regular and antipad figures; `BACKDRILL_CLEARANCE` accepts antipad and keepout figures.
+`BACKDRILL_SOLDERMASK` owns a `MASK` figure.
+These selectors describe separate native behavior and are compared separately from conductor pads.
+
+Standard solder/paste selectors accept the readable `SOLDERMASK` and `PASTEMASK` categories.
+Other standard masks and user masks use `MASK`.
+A user mask belongs to the technology registry as a `PAD_MASK` layer; drawing a generic subclass with the same name does not register a pad mask.
+
+== Native provenance limits
+
+Preserve explicit/default provenance when the native storage and observation route distinguish it.
+If the native database has irreversibly collapsed equivalent authoring recipes, do not invent the original intent.
+Canonicalize to the documented observational equivalence and report that provenance boundary.
+
+This does not permit ignoring a distinguishable explicit NULL or override.
+The comparator must use the strongest observable contract rather than assuming either full provenance or none.
+
+== Constructing an internal-layer recipe
+
+When a through-hole padstack needs internal conductor coverage, regular, antipad, and thermal definitions must form a coherent recipe under the native checks.
+Supplying only a regular pad and antipad can fail materialization when the design has additional conductor layers.
+Creation success must be checked immediately and after reopen.
+
+Constructor eligibility checks do not replace source validation or independent readback.
+The adapter can bypass a constructor restriction to preserve an authored legacy definition, such as a drill larger than its regular pad.
+The resulting recipe must still satisfy the typed source contract and every required persistence gate.
+
+== Drill versus pad geometry
+
+Drill state owns hole type, finished diameter or slot dimensions, plating, tolerances, offsets, multi-drill layout, and characterized counterbore/countersink semantics.
+Slot width/height are not interchangeable with a circular drill diameter.
+`drillToolSize` is an identifier-like native field and is not a substitute for an unimplemented `drillSize` route.
+
+Manufacturing data belongs beside the finished hole definition:
+
+[source,toml]
+----
+[drill]
+kind = "CIRCLE_DRILL"
+diameter = 0.5
+plating = "PLATED"
+tool_size = "T05"
+tolerance = [0.03, 0.04]
+
+[drill.actual]
+diameter = 0.58
+tolerance = [0.02, 0.03]
+
+[drill.symbol]
+shape = "CIRCLE"
+width = 0.7
+height = 0.7
+characters = "A"
+----
+
+Tolerance pairs contain the positive and negative magnitudes, in that order.
+Slots use `width`, `height` and optional `tolerance_y`; their actual routed dimensions belong in `drill.actual`.
+`drill.counter` describes a BORE with diameter/depth or a SINK with diameter/angle, its tolerance and explicit `from_bottom` side.
+`drill.backdrill` holds the secondary diameter and symbol.
+`drill.multidrill` holds rows, columns, X/Y clearances and an optional staggered flag.
+No native tool name or symbol character replaces the actual hole dimensions.
+
+A legacy circular drill record can retain `diameter = 0`.
+This remains distinct from `kind = "NONE"`.
+The adapter compiles the explicit recipe through Pad Editor XML when the normal constructor would remove that distinction.
+Layer records follow the physical stackup so that the stored start and end remain correct.
+The backend profile defines which zero-drill recipes can be reconstructed.
+
+The model validates plating and usage combinations rather than accepting every documented token as persisted support.
+For example, a documented or guessed alternative that canonicalizes to another plating state must not be called exact.
+
+== Usage and span
+
+Usage is contextual: a native padstack's type and available topology can constrain Bbvia/micro-via behavior.
+A conductive span requires valid start/end layers.
+Single-layer usages are `SMD`, `SURFACE_PIN`, `DIE_PAD`, `BOND_FINGER` and `FIDUCIAL`.
+Drilled usages include `THROUGH`, `THROUGH_PIN`, `THROUGH_VIA`, `MECHANICAL`, `TOOLING_HOLE`, `MOUNTING_HOLE`, `SLOT`, `BBVIA` and `MICRO_VIA`.
+The field catalog lists these canonical names; adapter-specific spelling stays in the adapter.
+
+For a legacy no-hole BBVIA with one regular conductor pad, the source retains `usage = "BBVIA"`.
+Current Pad Editor XML preserves that usage while deriving the deprecated compatibility type as `smd`.
+The reader reports an old `bbvia` compatibility cache as a native spelling normalization.
+Usage, hole absence, inactive tolerances, complete effective pads and consuming pins remain independently checked.
+
+An empty placeholder recipe preserves a reusable definition and the pins that reference it:
+
+[source,toml]
+----
+schema = "plaineda/footprint-padstack/1"
+name = "PLACEHOLDER"
+usage = "THROUGH"
+pads = []
+
+[drill]
+kind = "NONE"
+----
+
+It has no conductive span or pad geometry.
+Its pins retain their identities, positions, rotation and number presentation.
+The adapter constructs the recipe directly from these fields and checks the empty effective pad inventory after reopen.
+The backend profile defines the supported empty usages and controls.
+
+`fixed`, `span_locked` and `plural_via` are optional Booleans that default to false.
+Fixed disables native unused-pad suppression; span locking preserves the Boolean lock state.
+Plural-via behavior requires `THROUGH`, `THROUGH_PIN` or `THROUGH_VIA`.
+The characterized copy/span operation is `axlDBCopyPadstack`, not mutation of an arbitrary runtime attribute.
+
+Derived copied padstacks can be removed by native maintenance if unused.
+Tests must distinguish a valid but unused derived object from a referenced required dependency.
+Final output checks reacquire required definitions through their actual consumers where appropriate.
+
+== Native master resources
+
+The canonical source holds the named figure's semantic definition.
+The adapter may compile temporary `.ssm` or `.fsm` masters to create the native padstack.
+They are staging resources for an independent DRA output.
+Compiled libraries retain the SSM/FSM resources required by their PAD files.
+Original authoring files are not disposable merely because they use these extensions.
+After construction, reopen the final DRA in a directory containing only the final native output and required explicit deliverables.
+The cached figure must remain available without the temporary masters.
+
+== Read-only or unsupported fields
+
+Counter-hole side support is specific to the runtime profile.
+The adapter refuses an orientation that its public constructor cannot preserve.
+Independently authored `drillSize` without a reproducible public route is also an explicit hard-fail boundary.
+Readable runtime attributes do not become writable semantics by assignment.
+The implementation must detect required unsupported state before publishing a package that would lose it.
+
+Native `LIBRARY_PATH` is administrative provenance when its dictionary proves it is read-only.
+It records where a native definition was loaded and does not make that old path a canonical dependency.
+Other padstack properties require explicit classification and preservation.
+
+== Comparator obligations
+
+Compare drill state, usage/span, authored/default distinctions that remain observable, complete effective pad behavior, special layers, and named-figure semantics.
+A first pad, bounding box, or `ps->pads` list alone is not a complete oracle.
+Use native export as a staged observation aid when it exposes distinctions absent from the immediate API, then decode it into typed state.

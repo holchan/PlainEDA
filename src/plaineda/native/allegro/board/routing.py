@@ -1,0 +1,319 @@
+"""A bounded named-net, static circular copper and connected routed-etch slice.
+
+All geometry and net names are authored source. No helper copper, pad, hidden
+anchor or native identity is introduced to make a floating route retain its net.
+The independent observer is followed by the full residual-state audit.
+"""
+
+from dataclasses import replace
+
+from plaineda.board import model as m
+from plaineda.board.source import blank, data, from_data
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import Arc, Line, Path
+from plaineda.native.allegro.artwork_plan import path_program
+from plaineda.native.allegro.board import (
+    components,
+    connections,
+    copper,
+    property_dictionary,
+    stackups,
+    technology,
+    vias,
+)
+from plaineda.native.allegro.contacts import numeric, related
+from plaineda.native.allegro.electrical import inventory as net_inventory
+from plaineda.native.allegro.geometry_reader import read as geometry
+from plaineda.native.allegro.observation import Foreign, NativeObject, Observation
+from plaineda.native.allegro.skill import string
+from plaineda.native.allegro.source_reader import read_units
+
+FUNCTIONS = (
+    "axlDBChangeDesignUnits",
+    "axlDBCreateNet",
+    "axlPathStart",
+    "axlPathStartCircle",
+    "axlPathLine",
+    "axlPathArcCenter",
+    "axlDBCreatePath",
+    "axlDBCreateOpenShape",
+    "axlDBCreateCloseShape",
+    "axlDBCreateVoid",
+    *technology.FUNCTIONS,
+    *stackups.FUNCTIONS,
+    *vias.FUNCTIONS,
+    *components.FUNCTIONS,
+    *connections.FUNCTIONS,
+)
+
+
+def unsupported(message: str, location: str = "") -> PlainEDAError:
+    return PlainEDAError(
+        "BOARD_UNSUPPORTED_NATIVE_SLICE",
+        message,
+        location,
+        "Keep the canonical source; select a profile that supports the required authored state.",
+    )
+
+
+def canonical(board: m.Board) -> m.Board:
+    """Use the domain's canonical ordering rather than native insertion/handle order."""
+    return from_data(data(board).without("footprints"), footprints=board.footprints)
+
+
+def validate(board: m.Board) -> m.Board:
+    board = canonical(board)
+    allowed = {
+        "schema",
+        "id",
+        "name",
+        "units",
+        "accuracy",
+        "technology",
+        "constraints",
+        "logical",
+        "routing",
+        "copper",
+        "padstacks",
+        "footprints",
+        "placement",
+        "properties",
+    }
+    extra = {name for name, _ in data(board).entries} - allowed
+    if extra:
+        raise unsupported(
+            "This native slice cannot materialize the authored sections.", ", ".join(sorted(extra))
+        )
+    if replace(board.constraints, csets=(), net_classes=()) != m.BoardConstraints():
+        raise unsupported(
+            "Typed Board constraint values, assignments and overrides remain gated.",
+            "constraints",
+        )
+    if board.properties.values or board.properties.assignments or board.properties.groups:
+        raise unsupported(
+            "Property assignments and groups remain outside this dictionary-only native slice.",
+            "properties",
+        )
+    if board.logical != m.BoardLogical(
+        nets=board.logical.nets,
+        diff_pairs=board.logical.diff_pairs,
+        net_groups=board.logical.net_groups,
+        pin_pairs=board.logical.pin_pairs,
+        match_groups=board.logical.match_groups,
+        schedules=board.logical.schedules,
+        buses=board.logical.buses,
+    ):
+        raise unsupported(
+            "Only named nets, inherited-gap directed DiffPairs, non-overlapping named NetGroups, "
+            "ordered Buses of directly named nets, direct-net PinPairs retained by membership-only "
+            "MatchGroups, and complete ordered schedules of direct physical pins are "
+            "characterized.",
+            "logical",
+        )
+    definitions = {item.name.casefold(): item for item in board.properties.definitions}
+    for net in board.logical.nets:
+        for prop in net.properties:
+            location = f"logical.nets[{net.name}].properties[{prop.name}]"
+            definition = definitions.get(prop.name.casefold())
+            if (
+                definition is None
+                or definition.objects != ("nets",)
+                or definition.hidden
+                or definition.units
+                or definition.minimum is not None
+                or definition.maximum is not None
+                or definition.data_type not in {"STRING", "INTEGER"}
+            ):
+                raise unsupported(
+                    "Net assignments require a visible Board-owned STRING/INTEGER dictionary "
+                    "declared for nets without units or ranges.",
+                    location,
+                )
+            valid_value = (
+                isinstance(prop.value, str)
+                if definition.data_type == "STRING"
+                else isinstance(prop.value, int) and not isinstance(prop.value, bool)
+            )
+            if not valid_value:
+                raise unsupported("Net property value differs from its declared type.", location)
+    if board.routing != m.BoardRouting(routes=board.routing.routes, vias=board.routing.vias):
+        raise unsupported(
+            "Via and managed route-group construction is not characterized.", "routing"
+        )
+    vias.plan(board)
+    components.validate(board)
+    copper_or_routes = bool(board.copper.shapes or board.routing.routes or board.routing.vias)
+    technology.validate(board.technology, geometry=copper_or_routes)
+    for shape in board.copper.shapes:
+        copper.validate(shape)
+    for route in board.routing.routes:
+        if any(
+            (
+                route.start_pin,
+                route.end_pin,
+                route.start_via,
+                route.end_via,
+                route.fixed,
+                route.dynamic_fillet,
+            )
+        ):
+            raise unsupported(
+                "Pin/via endpoint assertions and routing controls need their native routes.",
+                "routing.routes",
+            )
+        if route.layer not in {"TOP", "BOTTOM"}:
+            raise unsupported(
+                "Only the default TOP/BOTTOM signal layers are characterized.", route.layer
+            )
+        if route.segments[0].width not in {None, route.width}:
+            raise unsupported(
+                "Use the first segment's effective width as the route width.",
+                "routing.routes.width",
+            )
+        for segment in route.segments:
+            if any((segment.taper, segment.static_fillet, segment.route_tab, segment.fixed)):
+                raise unsupported(
+                    "Managed segment features require their characterized native route.",
+                    "routing.routes.segments",
+                )
+        endpoints = (route.segments[0].geometry.start, route.segments[-1].geometry.end)
+        if (
+            not any(
+                shape.net == route.net
+                and shape.layer == route.layer
+                and any(copper.connects(point, shape) for point in endpoints)
+                for shape in board.copper.shapes
+            )
+            and not any(via.net == route.net and via.at in endpoints for via in board.routing.vias)
+            and not any(
+                components.connects(point, route.net, route.layer, board) for point in endpoints
+            )
+        ):
+            raise PlainEDAError(
+                "BOARD_UNSUPPORTED_FLOATING_ROUTE",
+                "This native API retains a named route only when it touches a pin, via or shape. "
+                "This profile requires an endpoint on authored same-net copper, a through via "
+                "or a characterized component pin origin.",
+                route.net,
+                "Declare the intended copper explicitly; hidden anchors are never added.",
+            )
+    return board
+
+
+def plan(board: m.Board) -> tuple[str, ...]:
+    """Validate every requested field before returning any executable native code."""
+    board = validate(board)
+    lines: list[str] = list(property_dictionary.plan(board.properties.definitions))
+    lines.extend(
+        technology.plan(
+            board.technology,
+            geometry=bool(board.copper.shapes or board.routing.routes or board.routing.vias),
+        )
+    )
+    lines.extend(stackups.plan(board.technology, board.units))
+    for net in board.logical.nets:
+        lines.append(f'(unless (axlDBCreateNet {string(net.name)}) (error "BOARD_NET_FAILED"))')
+    lines.extend(connections.diff_pairs_plan(board))
+    lines.extend(connections.net_groups_plan(board))
+    lines.extend(connections.buses_plan(board))
+    lines.extend(connections.net_properties_plan(board))
+    lines.extend(connections.net_csets_plan(board))
+    lines.extend(connections.net_classes_plan(board))
+    lines.extend(vias.plan(board))
+    lines.extend(components.plan(board))
+    lines.extend(components.pin_padstack_plan(board))
+    lines.extend(connections.plan(board))
+    lines.extend(connections.pin_pairs_plan(board))
+    lines.extend(connections.match_groups_plan(board))
+    lines.extend(connections.schedules_plan(board))
+    lines.extend(components.pin_assignments_plan(board))
+    for shape in board.copper.shapes:
+        lines.extend(copper.plan(shape, board.units))
+    for route in board.routing.routes:
+        lines.extend(
+            path_program(
+                Path(tuple(segment.geometry for segment in route.segments)),
+                route.width,
+                board.units,
+                tuple(
+                    segment.width if segment.width is not None else route.width
+                    for segment in route.segments
+                ),
+            )
+        )
+        lines.append(
+            f"(unless (axlDBCreatePath pedaPath {string('ETCH/' + route.layer)} "
+            f'{string(route.net)} nil) (error "BOARD_ROUTE_FAILED"))'
+        )
+    return tuple(lines)
+
+
+def read(observed: Observation) -> m.Board:
+    """Read live names, geometry and per-segment widths, never a builder plan/cache."""
+    units = read_units(observed)
+    nets = tuple(
+        m.Net(str(item.attributes.get("name")))
+        for item in net_inventory(observed)
+        if item.attributes.get("name")
+    )
+
+    def net_name(item: NativeObject) -> str:
+        reference = item.attributes.get("net")
+        if not isinstance(reference, Foreign):
+            raise unsupported(
+                "Observed etch has no explicit native named-net membership.", item.locator
+            )
+        native = observed.object(reference.representation)
+        name = native.attributes.get("name")
+        if native.attributes.get("objType") != "net" or not isinstance(name, str) or not name:
+            raise unsupported("Observed etch has an unclassified net relation.", item.locator)
+        return name
+
+    routes: list[m.Route] = []
+    shapes: list[m.CopperShape] = []
+    holes = {
+        hole.locator
+        for item in observed.objects
+        if dict(item.attributes.entries).get("objType") == "shape"
+        for hole in related(item.attributes.get("voids"), observed)
+    }
+    for item in observed.objects:
+        fields = dict(item.attributes.entries)
+        kind, layer = fields.get("objType"), fields.get("layer")
+        if not isinstance(layer, str) or not layer.startswith("ETCH/"):
+            continue
+        if kind == "shape" and item.locator not in holes:
+            shapes.append(copper.read(item, observed, units, net_name(item)))
+        elif kind == "path" and fields.get("isEtch") is True:
+            path = geometry(item, observed, units)
+            if not isinstance(path, Path):
+                raise unsupported("This native route is not a line/arc path.", item.locator)
+            native_segments = related(fields.get("segments"), observed)
+            if len(path.segments) != len(native_segments) or not native_segments:
+                raise unsupported("Native route segment acquisition is incomplete.", item.locator)
+            widths = tuple(
+                numeric(segment.attributes.get("width"), units) for segment in native_segments
+            )
+            segments: list[m.RouteSegment] = []
+            for part, width in zip(path.segments, widths, strict=True):
+                if not isinstance(part, Line | Arc):
+                    raise unsupported(
+                        "Native routing has an unsupported segment kind.", item.locator
+                    )
+                segments.append(m.RouteSegment(part, width if width != widths[0] else None))
+            routes.append(
+                m.Route(net_name(item), layer.removeprefix("ETCH/"), widths[0], tuple(segments))
+            )
+    base = from_data(blank(unit=units.name, accuracy=units.accuracy))
+    recipes, placed_vias = vias.read(observed)
+    observed_technology = stackups.read(observed, units)
+    return canonical(
+        replace(
+            base,
+            technology=observed_technology,
+            logical=m.BoardLogical(nets),
+            routing=m.BoardRouting(tuple(routes), placed_vias),
+            copper=m.BoardCopper(tuple(shapes)),
+            padstacks=recipes,
+        )
+    )

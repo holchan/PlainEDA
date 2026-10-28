@@ -1,0 +1,61 @@
+= Product model
+:page-category: Concepts
+:page-doc-type: Guide
+
+PlainEDA organizes work around semantic artifacts and explicit dependencies.
+Footprint, Symbol, Schematic and Board are four independent CAD engines.
+Analysis and simulation are separate integration boundaries.
+Project optionally coordinates them; Workspace optionally supplies storage and providers.
+Component is not another public artifact domain.
+
+== Authored state
+
+An artifact has a schema, natural semantic keys, complete authored content and declared dependencies.
+TOML stores structured semantics and exact authored 2D geometry.
+STEP, images and explicitly characterized assets keep their natural payload format.
+A directory is convenient organization, while the declared artifact graph determines meaning.
+
+Native DRA, OLB, DSN and BRD files are materializations and can also be working editing surfaces.
+An edited native file must be extracted before its changes enter committed source.
+No native handle, cache membership or source pathname substitutes for semantic identity.
+
+== Shared Core
+
+All domain engines use the same exact values and geometry, typed source relationships, resolver, deterministic snapshot and transaction publication.
+An engine receives resolved domain values.
+An adapter translates them to a native runtime and returns independently observed state.
+A host extension projects them for editing; canonical validation and publication remain engine responsibilities.
+
+The same source-file operation works independently of workspace and project configuration.
+Advanced diagnostics expose graph edges, digests and origins without requiring a user to maintain those details manually.
+
+== Relationships
+
+Inline owns a value here.
+File owns a split source file and copies it with the artifact.
+Ref deliberately shares an independently owned definition.
+Compose explicitly derives a value at a supported reusable scope.
+Owners declare children downward; Units and Pages have no required parent backreference.
+
+A Schematic references a Symbol; a Board references a Footprint.
+These uses do not make either definition an overlay of the design root.
+Share definitions and copy complete designs. Composition is an advanced operation for selected subdomains, rather than a whole-design inheritance model.
+
+== Blank and template
+
+Blank is the domain's semantic zero for its schema/profile.
+It is not another artifact kind and does not copy arbitrary native runtime defaults into source.
+A template is an ordinary source used as a starting point. Artifact creation copies owned content and assets while preserving deliberate shared references.
+Split files retain their organization; changing private template content does not affect the copy. Changing a shared definition intentionally affects its dependents.
+Explicit preexisting scoped composition remains visible. Template creation does not invent a dependency on private template content.
+
+== Private native definitions
+
+A Schematic extraction preserves the Symbol snapshots actually used by its native container and declares them explicitly.
+Matching a shared-library name does not prove the same definition.
+Promotion or deduplication requires an explicit identity and semantic policy.
+Board extraction follows the same rule: embedded package definitions become Board-owned local Footprint sources through the shared Footprint model.
+An intentional shared definition uses an explicit Ref. Extraction never searches external libraries to guess historical origins.
+
+Each operation records concrete digests for the complete declared closure.
+A persistent dependency lock can save a selected reproducibility state, but is optional.

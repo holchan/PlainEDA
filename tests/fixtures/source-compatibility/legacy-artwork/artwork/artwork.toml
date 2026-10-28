@@ -1,0 +1,6 @@
+schema = "plaineda/footprint-artwork/1"
+source = ""
+
+[[documents]]
+file = "geometry.toml"
+id = "artwork:basics"

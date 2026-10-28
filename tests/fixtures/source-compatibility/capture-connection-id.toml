@@ -1,0 +1,13 @@
+id = "connection-migration"
+name = "ConnectionMigration"
+schema = "plaineda/schematic/1"
+
+[[pages]]
+file = "capture-connection-id.sources/pages/Page.toml"
+id = "p"
+schema = "plaineda/schematic-page/1"
+
+[[symbols]]
+file = "capture-connection-id.sources/symbols/Port.toml"
+id = "port"
+schema = "plaineda/symbol/1"

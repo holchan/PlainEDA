@@ -1,0 +1,14 @@
+= Examples
+
+`footprint/blank/` is an explicit empty-resource package; normal creation uses a three-file default.
+`footprint/smd-pair/` adds a rectangular SMD recipe, two pins and a typed pin property.
+`footprint/artwork-basics/` contains exact line, arc, circle, triangle and rectangle geometry.
+`symbol/blank/` declares a standalone Unit; `symbol/collection.toml` declares its Symbol.
+`symbol/dual-amplifier/` contains two Units with Normal/Convert views and physical pin mappings.
+`schematic/blank/` declares a standalone Page.
+`schematic/two-channels/` contains a repeated child scene, local block interface, external Symbol sources and a port connection.
+`composition/` demonstrates ordered semantic operations.
+
+Use these sources as templates or a field reference.
+Repository checks validate the actual typed decoders, schema scope and declared closure.
+Native execution support remains separate in the manual's Implementation support page.

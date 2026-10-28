@@ -1,0 +1,34 @@
+schema = "plaineda/board/1"
+
+accuracy = 4
+id = "repeated-packages"
+name = "Repeated packages"
+units = "mm"
+
+[[footprints]]
+file = "board.sources/footprints/C0402/footprint.toml"
+id = "C0402"
+schema = "plaineda/footprint/1"
+
+[[footprints]]
+file = "board.sources/footprints/J0402/footprint.toml"
+id = "J0402"
+schema = "plaineda/footprint/1"
+
+[[footprints]]
+file = "board.sources/footprints/R0402/footprint.toml"
+id = "R0402"
+schema = "plaineda/footprint/1"
+
+[[footprints]]
+file = "board.sources/footprints/U0402/footprint.toml"
+id = "U0402"
+schema = "plaineda/footprint/1"
+
+[logical]
+file = "board.sources/logical.toml"
+schema = "plaineda/board-logical/1"
+
+[placement]
+file = "board.sources/placement.toml"
+schema = "plaineda/board-placement/1"

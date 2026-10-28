@@ -1,0 +1,74 @@
+= Complexity firewall and user experience
+:page-category: Architecture
+:page-doc-type: Specification
+
+PlainEDA accepts internal complexity only when that complexity removes ambiguity, prevents data loss, improves determinism, or reduces manual work at the user boundary.
+
+This rule is architectural, not cosmetic.
+
+== Default workflow
+
+A normal operation SHOULD require only the native artifact, destination or project context, and choices that are semantically necessary.
+
+The user SHOULD NOT need to understand or edit:
+
+* artifact UUIDs;
+* dependency graph nodes;
+* lock-file internals;
+* transaction journals;
+* capability fingerprints;
+* staging directories;
+* native database identifiers;
+* reconciliation lineage;
+* semantic digests.
+
+Those concepts remain observable for diagnostics and advanced workflows.
+
+== Progressive disclosure
+
+Advanced controls MUST exist where they solve real problems, but they MUST NOT become mandatory boilerplate.
+
+Examples include:
+
+* explicit dependency import policy;
+* alternate library mounts;
+* strict capability pinning;
+* selective extraction;
+* conflict-resolution policy;
+* native-adapter diagnostics;
+* materialization targets.
+
+The default behavior MUST be deterministic and safe without requiring those controls.
+
+== Human authoring surfaces
+
+The semantic model is not automatically the preferred authoring surface.
+
+A field can be required internally while remaining hidden from normal editing.
+
+For example, geometry uses explicit local keys where relationships need them, while Max replaces a selected geometry collection without original-object reconciliation.
+
+PlainEDA MUST NOT force users to hand-edit graph structure, UUIDs, or vertex tables merely because those representations are convenient for the implementation.
+
+== Errors
+
+An error message SHOULD answer four questions:
+
+. What failed?
+. Which artifact or semantic field caused the failure?
+. Why is PlainEDA refusing to continue?
+. What user action can resolve the condition, if one exists?
+
+Errors MUST prefer stable semantic names over native database handles.
+
+== Automation and interactivity
+
+Every production operation SHOULD have a non-interactive route suitable for CI and batch processing unless the native host makes that impossible.
+
+An interactive extension can improve authoring, but it MUST NOT be the only place where canonical semantics exist.
+
+== No hidden repair
+
+Ease of use does not justify silent repair of semantic state.
+
+PlainEDA MAY normalize a representation only when the normalization is part of the canonical contract. Otherwise it MUST report the conflict or fail closed.

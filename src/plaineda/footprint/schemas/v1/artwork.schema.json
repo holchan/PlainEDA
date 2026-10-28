@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/artwork.schema.json",
+  "title": "PlainEDA artwork candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "documents"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-artwork/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "enum": [
+              "ARTWORK",
+              "SHAPE",
+              "FLASH"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "layer": {
+            "type": "string",
+            "pattern": "^[^/]+/[^/]+$"
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "file"
+            ]
+          },
+          {
+            "required": [
+              "ref"
+            ]
+          }
+        ],
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "role"
+              ],
+              "properties": {
+                "role": {
+                  "enum": [
+                    "SHAPE",
+                    "FLASH"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "name",
+                "id"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          },
+          {
+            "oneOf": [
+              {
+                "required": [
+                  "id"
+                ]
+              },
+              {
+                "required": [
+                  "layer"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

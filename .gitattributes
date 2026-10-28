@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.zip binary
+*.dra binary
+*.brd binary
+*.dsn binary
+*.olb binary
+*.pdf binary
+*.step -text
+*.stp -text

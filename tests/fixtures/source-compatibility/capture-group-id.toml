@@ -1,0 +1,20 @@
+id = "legacy-group-symbol"
+name = "LegacyGroup"
+schema = "plaineda/symbol/1"
+
+[[units]]
+id = "main"
+schema = "plaineda/symbol-unit/1"
+
+[[units.views]]
+name = "normal"
+bounds = [[0, 0], [100, 100]]
+
+[[units.views.groups]]
+id = "legacy-group"
+name = "Named group"
+at = [10, 20]
+
+[[units.views.groups.graphics]]
+id = "legacy-body"
+geometry = { type = "rectangle", minimum = [0, 0], maximum = [40, 20] }

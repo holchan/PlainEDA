@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/pins.schema.json",
+  "title": "PlainEDA Footprint contacts",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "pins"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-pins/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "pins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kind": {
+            "enum": [
+              "NUMBERED",
+              "MECHANICAL"
+            ]
+          },
+          "number": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "padstack": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "rotation": {
+            "type": "number"
+          },
+          "mirrored": {
+            "type": "boolean"
+          },
+          "presentation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "text_block": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 128
+              },
+              "offset_x": {
+                "type": "number"
+              },
+              "offset_y": {
+                "type": "number"
+              },
+              "rotation": {
+                "type": "number"
+              },
+              "mirrored": {
+                "type": "boolean"
+              },
+              "justify": {
+                "enum": [
+                  "LEFT",
+                  "CENTER",
+                  "RIGHT"
+                ]
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "index",
+          "kind",
+          "padstack",
+          "x",
+          "y",
+          "rotation",
+          "mirrored"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "NUMBERED"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "number"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "vias": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "index",
+          "padstack",
+          "x",
+          "y"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "padstack": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "rotation": {
+            "type": "number"
+          },
+          "mirror": {
+            "enum": [
+              "NONE",
+              "BOTH",
+              "GEOMETRY",
+              "LAYERS"
+            ]
+          },
+          "net": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,55 @@
+= Implementation guide
+:page-category: Development
+:page-doc-type: Guide
+
+== Start from the model
+
+Implement domain semantics before porting old emitters.
+Do not shape the new schema around whatever the legacy builder happened to support conveniently.
+
+Keep domain values, codecs, source ownership hooks, writers and application capabilities together in their domain package.
+Native implementations remain under `plaineda.native`.
+`plaineda.application` owns typed operation requests and the source capability registry; domain `application.py` modules implement those services.
+`plaineda.core` owns shared resolution, source publication and recovery.
+Create another implementation directory when it has meaningful code or resources.
+
+== Legacy code policy
+
+Legacy code is a reference implementation source, not a compatibility architecture.
+Copy algorithms selectively only after mapping them to the new contract.
+
+Known legacy patterns that must not be reproduced include:
+
+* storing `source_dra` in canonical metadata;
+* treating `.prm` as canonical parameter state;
+* dropping pins when padstack extraction fails;
+* importing extractor-private helpers from builder code;
+* using one broad JSON AST as the domain model;
+* relying on ad-hoc comparator normalizations to compensate for missing semantic modeling;
+* passing raw native API result shapes deep into emitters.
+
+== Plan types
+
+Extraction, composition, and build should produce typed plan objects before side effects where practical.
+Plans are excellent places to perform capability validation and produce explainable diagnostics.
+
+== Native wrappers
+
+Wrap each non-trivial native API family once.
+The wrapper handles quoting, result normalization, structured diagnostics, and backend-specific edge behavior.
+
+Generated SKILL should be data emitted by a tested code generator, not hand-concatenated snippets scattered through domain logic.
+
+== Canonical serializer
+
+Use one deterministic serializer path for canonical TOML and structured metadata.
+Do not let individual features invent ordering or numeric formatting.
+
+Semantic hashing consumes the normalized semantic representation, not arbitrary dataclass `repr()` output.
+
+== Extensions
+
+Host extensions such as 3ds Max and Allegro interactive tooling communicate through versioned PlainEDA formats/protocols.
+They are not allowed to define undocumented fields that the core only understands by accident.
+
+The 3ds Max extension should present closed enums as closed UI controls, editable registries as registry controls, contextual registries such as layers with contextual selection, and free numeric/text fields where the schema is open.

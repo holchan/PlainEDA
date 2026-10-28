@@ -1,0 +1,1080 @@
+color_count = 192
+pattern_count = 16
+release = "25.1-2025 S010"
+schema = "plaineda/allegro-layer-defaults/1"
+
+[layers]
+
+[layers."ANALYSIS/HIGH_ISOCONTOUR"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."ANALYSIS/LOW_ISOCONTOUR"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."ANALYSIS/MEDIUM1_ISOCONTOUR"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."ANALYSIS/MEDIUM2_ISOCONTOUR"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."ANALYSIS/MEDIUM3_ISOCONTOUR"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."ANALYSIS/PCB_TEMPERATURE"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."ANTI ETCH/ALL"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."ANTI ETCH/BOTTOM"]
+color = 17
+pattern = 0
+visible = true
+
+[layers."ANTI ETCH/TOP"]
+color = 57
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/ASSEMBLY_DETAIL"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/ASSEMBLY_NOTES"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/BOTH_ROOMS"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/BOTTOM_ROOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/CUTOUT"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/DESIGN_OUTLINE"]
+color = 24
+pattern = 0
+visible = false
+
+[layers."BOARD GEOMETRY/DIMENSION"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/NCROUTE_PATH"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/OFF_GRID_AREA"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/OUTLINE"]
+color = 50
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/PLACE_GRID_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/PLACE_GRID_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/PLATING_BAR"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/SILKSCREEN_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/SILKSCREEN_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/SOLDERMASK_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/SOLDERMASK_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/SWITCH_AREA_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/SWITCH_AREA_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/TOOLING_CORNERS"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/TOP_ROOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOARD GEOMETRY/WB_GUIDE_LINE"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOUNDARY/ALL"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."BOUNDARY/BOTTOM"]
+color = 17
+pattern = 0
+visible = true
+
+[layers."BOUNDARY/MULTI_USER_LOCK"]
+color = 24
+pattern = 0
+visible = false
+
+[layers."BOUNDARY/TOP"]
+color = 57
+pattern = 0
+visible = true
+
+[layers."CAVITY/BOTTOM"]
+color = 17
+pattern = 0
+visible = true
+
+[layers."CAVITY/TOP"]
+color = 57
+pattern = 0
+visible = true
+
+[layers."COMPONENT VALUE/ASSEMBLY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."COMPONENT VALUE/ASSEMBLY_EMBEDDED"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."COMPONENT VALUE/ASSEMBLY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."COMPONENT VALUE/DISPLAY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."COMPONENT VALUE/DISPLAY_EMBEDDED"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."COMPONENT VALUE/DISPLAY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."COMPONENT VALUE/SILKSCREEN_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."COMPONENT VALUE/SILKSCREEN_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."CONSTRAINT REGION/ALL"]
+color = 48
+pattern = 0
+visible = true
+
+[layers."CONSTRAINT REGION/BOTTOM"]
+color = 48
+pattern = 0
+visible = true
+
+[layers."CONSTRAINT REGION/INNER_PLANE_LAYERS"]
+color = 48
+pattern = 0
+visible = true
+
+[layers."CONSTRAINT REGION/INNER_SIGNAL_LAYERS"]
+color = 48
+pattern = 0
+visible = true
+
+[layers."CONSTRAINT REGION/OUTER_LAYERS"]
+color = 48
+pattern = 0
+visible = true
+
+[layers."CONSTRAINT REGION/TOP"]
+color = 48
+pattern = 0
+visible = true
+
+[layers."DEVICE TYPE/ASSEMBLY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DEVICE TYPE/ASSEMBLY_EMBEDDED"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DEVICE TYPE/ASSEMBLY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DEVICE TYPE/DISPLAY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DEVICE TYPE/DISPLAY_EMBEDDED"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DEVICE TYPE/DISPLAY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DEVICE TYPE/SILKSCREEN_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DEVICE TYPE/SILKSCREEN_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DRAWING FORMAT/DRAWING_ORIGIN"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DRAWING FORMAT/OUTLINE"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DRAWING FORMAT/REVISION_BLOCK"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DRAWING FORMAT/REVISION_DATA"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DRAWING FORMAT/TITLE_BLOCK"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DRAWING FORMAT/TITLE_DATA"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/ALL"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/BOTTOM"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/INTER_LAYER"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/PACKAGE_BOTTOM"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/PACKAGE_TOP"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/PASTEMASK_BOTTOM"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/PASTEMASK_TOP"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/SOLDERMASK_BOTTOM"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/SOLDERMASK_TOP"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/TOP"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."DRC ERROR CLASS/WIRE"]
+color = 1
+pattern = 0
+visible = true
+
+[layers."EMBEDDED GEOMETRY/ASSEMBLY"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."EMBEDDED GEOMETRY/CAVITY_OUTLINE"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."EMBEDDED GEOMETRY/DISPLAY"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."EMBEDDED GEOMETRY/PASTEMASK"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."EMBEDDED GEOMETRY/PLACE_BOUND"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."EMBEDDED GEOMETRY/SOLDERMASK"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."ETCH/BOTTOM"]
+color = 17
+pattern = 0
+visible = true
+
+[layers."ETCH/TOP"]
+color = 57
+pattern = 0
+visible = true
+
+[layers."MANUFACTURING/AUTOSILK_BOTTOM"]
+color = 24
+pattern = 0
+visible = false
+
+[layers."MANUFACTURING/AUTOSILK_TOP"]
+color = 24
+pattern = 0
+visible = false
+
+[layers."MANUFACTURING/NCDRILL_FIGURE"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."MANUFACTURING/NCDRILL_LEGEND"]
+color = 24
+pattern = 0
+visible = false
+
+[layers."MANUFACTURING/NO_GLOSS_ALL"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."MANUFACTURING/NO_GLOSS_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."MANUFACTURING/NO_GLOSS_INTERNAL"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."MANUFACTURING/NO_GLOSS_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."MANUFACTURING/NO_PROBE_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."MANUFACTURING/NO_PROBE_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."MANUFACTURING/PHOTOPLOT_OUTLINE"]
+color = 24
+pattern = 0
+visible = false
+
+[layers."MANUFACTURING/PROBE_BOTTOM"]
+color = 24
+pattern = 0
+visible = false
+
+[layers."MANUFACTURING/PROBE_TOP"]
+color = 24
+pattern = 0
+visible = false
+
+[layers."MANUFACTURING/XSECTION_CHART"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/ASSEMBLY_BOTTOM"]
+color = 5
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/ASSEMBLY_TOP"]
+color = 74
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/BODY_CENTER"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/DFA_BOUND_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/DFA_BOUND_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/DISPLAY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/DISPLAY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/MODEL_OUTLINE"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/MODULES"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/PAD_STACK_NAME"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/PASTEMASK_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/PASTEMASK_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/PIN_NUMBER"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/PLACE_BOUND_BOTTOM"]
+color = 24
+pattern = 12
+visible = true
+
+[layers."PACKAGE GEOMETRY/PLACE_BOUND_TOP"]
+color = 24
+pattern = 12
+visible = true
+
+[layers."PACKAGE GEOMETRY/SILKSCREEN_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/SILKSCREEN_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/SOLDERMASK_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE GEOMETRY/SOLDERMASK_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PACKAGE KEEPIN/ALL"]
+color = 30
+pattern = 0
+visible = true
+
+[layers."PACKAGE KEEPOUT/ALL"]
+color = 16
+pattern = 0
+visible = true
+
+[layers."PACKAGE KEEPOUT/BOTTOM"]
+color = 16
+pattern = 0
+visible = true
+
+[layers."PACKAGE KEEPOUT/TOP"]
+color = 16
+pattern = 0
+visible = true
+
+[layers."PIN/BOTTOM"]
+color = 17
+pattern = 0
+visible = true
+
+[layers."PIN/FILMMASKBOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PIN/FILMMASKTOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PIN/PASTEMASK_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PIN/PASTEMASK_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PIN/SOLDERMASK_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PIN/SOLDERMASK_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PIN/TOP"]
+color = 57
+pattern = 0
+visible = true
+
+[layers."PLAN/ALL"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PLAN/BOTTOM"]
+color = 17
+pattern = 0
+visible = true
+
+[layers."PLAN/DENSITY_HIGH"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PLAN/DENSITY_LOW"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PLAN/DENSITY_MEDIUM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PLAN/DENSITY_VERY_HIGH"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PLAN/DENSITY_VERY_LOW"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."PLAN/TOP"]
+color = 57
+pattern = 0
+visible = true
+
+[layers."REF DES/ASSEMBLY_BOTTOM"]
+color = 27
+pattern = 0
+visible = true
+
+[layers."REF DES/ASSEMBLY_EMBEDDED"]
+color = 27
+pattern = 0
+visible = true
+
+[layers."REF DES/ASSEMBLY_TOP"]
+color = 27
+pattern = 0
+visible = true
+
+[layers."REF DES/DISPLAY_BOTTOM"]
+color = 27
+pattern = 0
+visible = true
+
+[layers."REF DES/DISPLAY_EMBEDDED"]
+color = 27
+pattern = 0
+visible = true
+
+[layers."REF DES/DISPLAY_TOP"]
+color = 27
+pattern = 0
+visible = true
+
+[layers."REF DES/SILKSCREEN_BOTTOM"]
+color = 27
+pattern = 0
+visible = true
+
+[layers."REF DES/SILKSCREEN_TOP"]
+color = 27
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/BEND_AREA"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/BEND_LINE"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/COVERLAY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/COVERLAY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/EMI_SHIELD_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/EMI_SHIELD_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/STIFFENER_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/STIFFENER_METAL_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/STIFFENER_METAL_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/STIFFENER_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/TRANSITION_ZONE"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."RIGID FLEX/ZONE_OUTLINE"]
+color = 24
+pattern = 0
+visible = false
+
+[layers."ROUTE KEEPIN/ALL"]
+color = 54
+pattern = 0
+visible = true
+
+[layers."ROUTE KEEPOUT/ALL"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."ROUTE KEEPOUT/BOTTOM"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."ROUTE KEEPOUT/INNER_PLANE_LAYERS"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."ROUTE KEEPOUT/INNER_SIGNAL_LAYERS"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."ROUTE KEEPOUT/OUTER_LAYERS"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."ROUTE KEEPOUT/TOP"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/CARBON_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/CARBON_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/ENEPIG_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/ENEPIG_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/ENIG_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/ENIG_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/GOLD_HARD_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/GOLD_HARD_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/GOLD_SOFT_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/GOLD_SOFT_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/IMMERSION_SILVER_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/IMMERSION_SILVER_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/IMMERSION_TIN_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/IMMERSION_TIN_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/OSP_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/OSP_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/SILVER_INK_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/SILVER_INK_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/TIN_PLATE_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."SURFACE FINISHES/TIN_PLATE_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."TOLERANCE/ASSEMBLY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."TOLERANCE/ASSEMBLY_EMBEDDED"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."TOLERANCE/ASSEMBLY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."TOLERANCE/DISPLAY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."TOLERANCE/DISPLAY_EMBEDDED"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."TOLERANCE/DISPLAY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."TOLERANCE/SILKSCREEN_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."TOLERANCE/SILKSCREEN_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."USER PART NUMBER/ASSEMBLY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."USER PART NUMBER/ASSEMBLY_EMBEDDED"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."USER PART NUMBER/ASSEMBLY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."USER PART NUMBER/DISPLAY_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."USER PART NUMBER/DISPLAY_EMBEDDED"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."USER PART NUMBER/DISPLAY_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."USER PART NUMBER/SILKSCREEN_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."USER PART NUMBER/SILKSCREEN_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."VIA CLASS/BOTTOM"]
+color = 17
+pattern = 0
+visible = true
+
+[layers."VIA CLASS/FILMMASKBOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."VIA CLASS/FILMMASKTOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."VIA CLASS/PASTEMASK_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."VIA CLASS/PASTEMASK_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."VIA CLASS/SOLDERMASK_BOTTOM"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."VIA CLASS/SOLDERMASK_TOP"]
+color = 24
+pattern = 0
+visible = true
+
+[layers."VIA CLASS/TOP"]
+color = 57
+pattern = 0
+visible = true
+
+[layers."VIA KEEPOUT/ALL"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."VIA KEEPOUT/BOTTOM"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."VIA KEEPOUT/INNER_PLANE_LAYERS"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."VIA KEEPOUT/INNER_SIGNAL_LAYERS"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."VIA KEEPOUT/OUTER_LAYERS"]
+color = 35
+pattern = 0
+visible = true
+
+[layers."VIA KEEPOUT/TOP"]
+color = 35
+pattern = 0
+visible = true
+
+[palette]
+background = [0, 0, 0]
+colors = [[255, 0, 0], [0, 0, 0], [97, 81, 67], [119, 65, 45], [169, 5, 18], [167, 95, 14], [145, 148, 14], [70, 99, 41], [0, 113, 0], [0, 134, 97], [0, 114, 138], [0, 87, 174], [0, 0, 157], [90, 0, 138], [138, 0, 138], [149, 0, 74], [255, 255, 0], [88, 88, 88], [135, 113, 95], [172, 94, 64], [216, 5, 21], [226, 128, 18], [181, 181, 0], [99, 139, 58], [0, 162, 0], [0, 170, 123], [0, 151, 183], [0, 112, 223], [0, 0, 227], [141, 0, 217], [191, 0, 191], [215, 0, 107], [0, 255, 0], [131, 131, 131], [156, 134, 114], [202, 133, 106], [252, 78, 90], [239, 155, 63], [215, 215, 0], [129, 180, 78], [0, 221, 0], [0, 215, 155], [1, 192, 233], [51, 152, 255], [100, 100, 255], [189, 66, 255], [242, 0, 242], [255, 51, 153], [0, 0, 255], [172, 172, 172], [169, 149, 131], [216, 160, 139], [252, 122, 132], [242, 176, 104], [240, 240, 0], [157, 197, 118], [38, 255, 38], [0, 244, 177], [17, 214, 255], [98, 176, 254], [130, 130, 255], [206, 115, 255], [255, 111, 255], [255, 119, 187], [255, 0, 255], [217, 217, 217], [186, 169, 154], [231, 182, 169], [253, 162, 168], [247, 199, 147], [255, 255, 140], [192, 218, 167], [138, 255, 138], [117, 255, 217], [145, 236, 255], [151, 203, 255], [176, 176, 255], [223, 164, 255], [255, 168, 255], [255, 176, 216], [0, 255, 255], [255, 255, 255], [202, 189, 170], [235, 199, 190], [254, 197, 201], [251, 216, 181], [255, 255, 187], [213, 231, 194], [189, 255, 189], [176, 255, 230], [185, 241, 255], [191, 223, 255], [198, 198, 255], [233, 191, 255], [255, 198, 255], [255, 198, 255], [255, 0, 0], [250, 120, 120], [255, 128, 0], [250, 200, 0], [255, 255, 0], [207, 207, 92], [176, 254, 0], [0, 255, 0], [0, 128, 0], [0, 255, 255], [0, 128, 192], [0, 0, 255], [121, 121, 255], [150, 100, 225], [155, 0, 255], [255, 0, 255], [255, 0, 0], [250, 120, 120], [255, 128, 0], [250, 200, 0], [255, 255, 0], [207, 207, 92], [176, 254, 0], [0, 255, 0], [0, 128, 0], [0, 255, 255], [0, 128, 192], [0, 0, 255], [121, 121, 255], [150, 100, 225], [155, 0, 255], [255, 0, 255], [255, 0, 0], [250, 120, 120], [255, 128, 0], [250, 200, 0], [255, 255, 0], [207, 207, 92], [176, 254, 0], [0, 255, 0], [0, 128, 0], [0, 255, 255], [0, 128, 192], [0, 0, 255], [121, 121, 255], [150, 100, 225], [155, 0, 255], [255, 0, 255], [255, 0, 0], [250, 120, 120], [255, 128, 0], [250, 200, 0], [255, 255, 0], [207, 207, 92], [176, 254, 0], [0, 255, 0], [0, 128, 0], [0, 255, 255], [0, 128, 192], [0, 0, 255], [121, 121, 255], [150, 100, 255], [155, 0, 255], [255, 0, 255], [255, 0, 0], [250, 120, 120], [255, 128, 0], [250, 200, 0], [255, 255, 0], [207, 207, 92], [176, 254, 0], [0, 255, 0], [0, 128, 0], [0, 255, 255], [0, 128, 192], [0, 0, 255], [121, 121, 255], [150, 100, 255], [155, 0, 255], [255, 0, 255], [255, 0, 0], [250, 120, 120], [255, 128, 0], [250, 200, 0], [255, 255, 0], [207, 207, 92], [176, 254, 0], [0, 255, 0], [0, 128, 0], [0, 255, 255], [0, 128, 192], [0, 0, 255], [121, 121, 255], [150, 100, 255], [155, 0, 255], [255, 0, 255]]

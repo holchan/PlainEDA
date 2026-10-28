@@ -1,0 +1,23 @@
+site:
+  title: PlainEDA
+  start_page: plaineda::index.adoc
+content:
+  sources:
+    - url: ../.plaineda/docs/content
+      branches: main
+      start_path: docs
+ui:
+  bundle:
+    url: ../.plaineda/docs/ui.zip
+    snapshot: true
+output:
+  dir: site
+runtime:
+  log:
+    failure_level: warn
+    format: pretty
+asciidoc:
+  attributes:
+    sectanchors: ''
+    idprefix: ''
+    idseparator: '-'

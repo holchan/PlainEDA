@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/composition.schema.json",
+  "title": "PlainEDA composition candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "domain",
+    "compose"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/composition/1"
+    },
+    "domain": {
+      "enum": [
+        "design",
+        "parameters",
+        "technology",
+        "properties",
+        "constraints",
+        "pins",
+        "text",
+        "electrical",
+        "artwork",
+        "step",
+        "padstack"
+      ]
+    },
+    "compose": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "set": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+              "boolean",
+              "object",
+              "array"
+              ]
+            }
+          },
+          "default": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "delete": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "source"
+            ]
+          },
+          {
+            "required": [
+              "set"
+            ]
+          },
+          {
+            "required": [
+              "default"
+            ]
+          },
+          {
+            "required": [
+              "delete"
+            ]
+          }
+        ]
+      },
+      "minItems": 1
+    }
+  }
+}

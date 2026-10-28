@@ -1,0 +1,105 @@
+= PlainEDA
+
+Electronic designs as inspectable, versionable source.
+Create, edit and rebuild Footprints, Symbols, Schematics and Boards from readable source files.
+Keep names, properties and relationships in text; use Max when spatial editing is easier.
+
+== Start
+
+Run the checkout entry on Windows or a Unix shell:
+
+[source,shell]
+----
+python plaineda.py
+----
+
+Python 3.13 or later is required.
+The entry prepares a private environment and opens the terminal menu.
+An installed distribution exposes the same operations through `plaineda`.
+
+Work directly with a source file:
+
+[source,shell]
+----
+python plaineda.py validate docs/examples/footprint/blank/footprint.toml
+python plaineda.py inspect docs/examples/footprint/blank/footprint.toml
+python plaineda.py graph docs/examples/footprint/blank/footprint.toml
+----
+
+No workspace or project is required for a source-file operation.
+The included `workspace/` offers convenient local library storage.
+Create another with `python plaineda.py init my-workspace`; select it with `--workspace PATH`.
+
+== Author and rebuild
+
+TOML owns authored structured state, including 2D geometry.
+STEP and explicitly referenced images or other classified assets retain their natural file formats.
+A manifest declares its source dependencies; folder names do not establish ownership.
+Native CAD files and optional Max scenes are working materializations.
+Extract native edits before committing their PlainEDA sources.
+
+Create sources in the workspace's configured library and design locations:
+
+[source,shell]
+----
+python plaineda.py footprint new "My package"
+python plaineda.py symbol new Resistor
+python plaineda.py schematic new Amplifier
+python plaineda.py board new Controller
+python plaineda.py validate footprint@local:my-package
+----
+
+Use `--output` to choose a destination explicitly, including outside a workspace:
+
+[source,shell]
+----
+python plaineda.py symbol new Resistor --output resistor.toml
+python plaineda.py schematic new Amplifier --output amplifier.toml
+python plaineda.py board new Controller --output controller/board.toml
+----
+
+Footprints and Symbols created at their default library locations are registered together with their sources.
+Schematics and Boards are created as designs; they are not implicitly published as reusable library entries.
+Use `--template SOURCE` to copy an artifact. Owned files and assets are copied; deliberate shared references remain shared.
+Follow link:docs/modules/ROOT/pages/user/authoring.adoc[Create and change a design] for reusable pads, a multipart Symbol and a repeated hierarchical Schematic.
+Use link:docs/modules/ROOT/pages/user/refactor.adoc[semantic rename] to preview and update keys with their explicitly selected consumers.
+
+Native operations require the selected licensed Cadence runtime.
+See link:docs/modules/ROOT/pages/developer/support.adoc[Implementation support] for verified surfaces and remaining gaps.
+
+== Documentation
+
+`python plaineda.py docs` opens the bundled HTML manual on loopback.
+The manual contains user workflows, concepts, source and command reference, domain contracts and contributor guidance.
+Rebuild it from a source checkout with:
+
+[source,shell]
+----
+npm ci --prefix tools
+python tools/repo.py docs
+----
+
+== Repository
+
+Install the development tools and run the source tests from the repository root:
+
+[source,shell]
+----
+python -m pip install -r tools/requirements-dev.txt
+python -m pytest
+python tools/repo.py check
+----
+
+Licensed native suites require explicit opt-in; see link:docs/modules/ROOT/pages/developer/testing.adoc[Testing].
+
+[cols="1,3",options="header"]
+|===
+|Location |Contents
+|`workspace/` |Optional default workspace with local library configuration.
+|`src/` |Domain models, shared Core, native adapters and host extensions with their resources.
+|`docs/` |Product manual, checked examples, interface and generated local site.
+|`tests/` |Unit, contract, tooling and native tests with small fixtures.
+|`tools/` |Reference generation, repository checks, packaging and development dependencies.
+|===
+
+See link:docs/CONTRIBUTING.adoc[Contributing] and link:docs/modules/ROOT/pages/developer/repository.adoc[Repository organization].

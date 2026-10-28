@@ -1,0 +1,75 @@
+= Publication and recovery
+:page-category: Architecture
+:page-doc-type: Specification
+
+== Atomic visibility has a scope
+
+A filesystem rename can atomically publish one directory on the same volume.
+It cannot by itself make several directories, a lockfile, and external mounts appear atomically to every process.
+PlainEDA must define a transaction visibility rule rather than claiming that a sequence of renames is a multi-root atomic commit.
+
+For a single artifact, stage a complete immutable generation beside the destination and publish it only after validation.
+For related source files and library-index changes, a publication group prepares and validates every member, retains previous generations and journals the ordered member publications.
+The final validation checks the complete selected roots; failure restores unchanged previous generations.
+This is recoverable grouped publication, not a promise of simultaneous visibility to every external reader.
+
+Cross-volume or externally mounted publication needs a journaled prepare/commit protocol with recovery.
+If the available publication protocol cannot preserve the requested arrangement, the application operation rejects it.
+
+== Journal phases
+
+[cols="1,3,3",options="header"]
+|===
+|Phase |Meaning |Recovery
+|Prepared |Input fingerprints, destination ownership, and plan are durable. |Safe to abandon before native execution.
+|Executing |Native work occurs only in isolated staging. |Keep diagnostics; no canonical publication.
+|Validated |All candidate files and semantic gates pass. |Publication may resume after rechecking input and destination fingerprints.
+|Publishing |A prepared generation is being exposed. |Use the journal to finish or restore the previous committed generation.
+|Committed |The new generation and matching lock are authoritative. |Cleanup can run independently.
+|Aborted |The transaction has no successful publication. |Remove only owned scratch after diagnostics policy permits it.
+|===
+
+The final journal is operational state.
+Committed artifacts must remain valid when old journals are deleted.
+Recovery information cannot be the only copy of canonical content.
+
+== Concurrent edits
+
+Record the canonical input digest and destination generation when planning.
+Before publication, verify that both still match.
+If another operation or editor changed either, report a conflict and preserve both valid states.
+
+A lock protects the mutation window; it does not prove that input content stayed unchanged.
+Lock ownership needs process identity, host identity, creation context, and a nonce sufficient to distinguish PID reuse.
+Stale-lock recovery must not silently overwrite active work.
+
+Destination ownership is shared across workspaces that publish to the same resolved path.
+An operating-system lease spans acquisition, mutation, recovery and lock cleanup.
+A transient sibling lock records transaction identity, process nonce, PID, host and creation time; the journal carries the same owner.
+Normal completion removes this lock, while interruption leaves its ownership available for recovery.
+Neither an old timestamp nor an apparently absent PID authorizes reclaiming a live lease.
+
+The `recover` command reviews durable journal state before applying any restoration.
+It rechecks ownership and content fingerprints while holding the destination lease.
+Unsupported legacy ownership records remain available for manual inspection.
+
+== Grouped publication
+
+Related destinations share a durable group journal, and every participant retains its writer lease until the group outcome is durable.
+Before a group commit, interrupted publication restores unchanged previous generations and retains candidates.
+After a group commit, recovery keeps the committed results and completes lock cleanup.
+The Max installer uses this protocol for extension code and its external startup script.
+
+Recovery acquires all group leases and checks every participant before restoring any destination.
+If a participant has changed, the review reports a conflict and leaves the group content intact.
+Recovery records its own progress so a further interruption can be reviewed and recovered again.
+This protocol supplies coordinated recovery; independent readers can still observe the interval between distinct destination renames.
+
+== Cancellation and cleanup
+
+Cancellation first stops owned child processes, then records an aborted or recoverable phase.
+Cleanup deletes only paths that the transaction created and owns.
+Never recursively remove an inferred native output directory to prepare a new run.
+
+An interrupted cleanup does not invalidate an already committed artifact.
+An interrupted publication must never leave an incomplete artifact looking committed.

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/text.schema.json",
+  "title": "PlainEDA text candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "texts"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-text/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "texts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "value": {
+            "type": "string"
+          },
+          "encoding": {
+            "enum": ["utf-8", "escaped-bytes"]
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "rotation": {
+            "type": "number"
+          },
+          "mirrored": {
+            "type": "boolean"
+          },
+          "layer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text_block": {
+            "oneOf": [
+              {"type": "integer", "minimum": 1, "maximum": 128},
+              {"type": "string", "minLength": 1}
+            ]
+          },
+          "justify": {
+            "enum": [
+              "LEFT",
+              "CENTER",
+              "RIGHT"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "x",
+          "y",
+          "rotation",
+          "mirrored",
+          "layer",
+          "text_block"
+        ]
+      }
+    }
+  }
+}

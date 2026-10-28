@@ -1,0 +1,161 @@
+= Capture source relationships
+:page-category: Reference
+:page-doc-type: Reference
+
+Symbol and Schematic sources use the shared exact TOML reader, typed codecs and deterministic serializer.
+The codecs reject unknown fields; a native XML element is not an extension mechanism for source.
+Commands and complete executable examples are checked against those same implementations.
+
+== Source roots
+
+[cols="2,2,3",options="header"]
+|===
+|Schema |Semantic root |Declared children
+|`plaineda/symbol/1` |One reusable Symbol |`units` containing Unit sources.
+|`plaineda/symbol-unit/1` |One Unit representation |Pins, graphics, named drawing groups, labels, properties and presentation; `convert = true` selects Convert, omission selects Normal.
+|`plaineda/collection/1`, `domain = "symbol"` |A Symbol collection |`symbols` containing Symbol sources; collection defaults remain explicit.
+|`plaineda/schematic/1` |One Schematic |`pages`, `symbols`, scene membership, root, defaults, properties and sparse occurrence overrides.
+|`plaineda/schematic-page/1` |One authored Page |Instances, wires, connections, graphics, labels, bus entries, properties, settings and local Symbols.
+|===
+
+The source file's basename is not its schema or semantic identity.
+Paths can be relative or absolute; a configured logical provider can resolve explicitly declared artifact IDs.
+Resolution validates the expected schema and identity where supplied.
+Each operation records its exact declared closure before native execution.
+
+== Inline, owned file, shared reference and composition
+
+An owner can embed a typed child directly.
+A relationship wrapper can also carry `inline = { ... }` when that schema permits it.
+Split a private Unit into an owned file:
+
+[source,toml]
+----
+[[units]]
+file = "units/amplifier-a.toml"
+schema = "plaineda/symbol-unit/1"
+id = "amplifier-a"
+----
+
+This example is a fragment of a Symbol root.
+The owned file declares its own Unit schema and key, with no parent backreference. Use `ref` instead of `file` for an intentional shared definition; its folder does not change that relationship.
+
+Declare an alternate representation beside its Normal source:
+
+[source,toml]
+----
+[[units]]
+id = "33"
+file = "symbol.sources/units/33.toml"
+convert_file = "symbol.sources/units/33.convert.toml"
+----
+
+Both files declare `schema = "plaineda/symbol-unit/1"` and `id = "33"`.
+Normal omits `convert`; Convert declares `convert = true`.
+Scene fields such as `bounds`, `pins`, `graphics` and `groups` belong directly to each file.
+Renaming `33.convert.toml` and updating its locator preserves its meaning.
+No directory scan finds alternate views; an undeclared neighboring file has no effect.
+The alternate file is owned by this explicit declaration. A shared Normal source remains a Ref.
+The same writer organizes private Symbols in Schematics.
+Legacy combined `views` sources remain readable; package writers publish separate representations.
+Physical mapping tables retain their explicit `unit`, `designator` and position/number entries.
+A collection uses the same relationship form in its `symbols` array; a Schematic uses it in its `pages` and `symbols` arrays.
+Relative references resolve from the file that declares them, including inherited declarations.
+
+Reference selects a definition without merging it.
+Composition starts from semantic blank, applies ordered source operations, then local changes.
+Typed field state, deletion and semantic-key selectors follow xref:footprint/value-states.adoc[the shared value-state contract] and xref:architecture/resolution.adoc[Core resolution].
+Do not simulate composition by adding arbitrary native metadata or recursively merging dictionaries.
+
+== Templates and defaults
+
+`new --template` copies owned content and exact assets without flattening split packages. Shared refs keep their targets, including provider qualification. Explicit preexisting scoped composition remains explicit; the command creates no new template inheritance.
+Known deterministic defaults and empty optional collections are omitted by source writers. Explicit sparse pin and occurrence overrides retain false, zero and empty strings where they affect meaning.
+Native numeric fields retain their exact vocabulary and values.
+
+== Ownership and identity
+
+Logical Unit keys, pin keys, Page keys and instance keys remain distinct from source locators, content digests and native handles.
+A Symbol's physical mapping refers to a logical Unit and pin positions; it does not turn a Cell or Device into another public artifact domain.
+Each Normal/Convert view explicitly declares its pin positions.
+Physical mappings may refer to positions declared by either view; instance pin overrides target the selected view.
+
+A Schematic or Page references a Symbol definition used by an instance or special connection object.
+Private extracted definitions can live under `symbols/`; this path has no implicit semantic effect.
+A Unit has no required parent. A standalone Page declares its own definitions; a Page inside a Schematic may use the definitions declared at that Schematic root. Validate the root when those definitions supply its context.
+
+== Presentation and defaults
+
+Drawing graphics use exact line, rectangle, ellipse, circle, arc, polyline and path values.
+For example, the geometry field of a drawing line is:
+
+[source,toml]
+----
+geometry = { type = "line", start = [0, 0], end = [100, 0] }
+----
+
+Use an ordered vertex list for a polyline or polygon:
+
+[source,toml]
+----
+geometry = { type = "polyline", points = [[0, 0], [20, 10], [40, 0]] }
+----
+
+Set `closed = true` for a polygon.
+The list retains its exact order and repeated vertices; it can also represent an empty or single-point drawing.
+An ellipse arc uses its frame and radial direction points:
+
+[source,toml]
+----
+geometry = { type = "drawing-arc", frame = [[0, 0], [20, 10]], start = [20, 5], end = [10, 10] }
+----
+
+The direction is counterclockwise by default; `clockwise = true` selects the opposite direction.
+The two frame corners retain their order, and direction points need not lie exactly on the ellipse.
+A coincident start and end retains the full arc object rather than replacing it with a different primitive.
+
+A drawing line can retain coincident endpoints, and a rectangle can retain zero width or height.
+These remain drawing primitives; electrical wires and compiled path segments keep their own validity rules.
+Independent drawing objects form an unordered collection; path segment order is meaningful.
+View `groups` preserve a named glyph's placement and its local member graphics:
+
+[source,toml]
+----
+[[groups]]
+name = "Hysteresis"
+at = [18, 16]
+
+[[groups.graphics]]
+geometry = { type = "polyline", points = [[4, 8], [4, 0], [16, 0]] }
+----
+
+This fragment belongs to a Unit representation source.
+Moving `at` moves the group while its member coordinates stay local.
+Group names, origins, membership and stroke styles remain authored state.
+
+Page drawings can carry explicit placement, quarter-turn rotation, color and locking.
+Default placement and presentation stay implicit; generated native instance locators are not authored names.
+
+Styles and fonts belong to the authored object, view, Page or design scope that owns them.
+Stroke styles are `solid`, `dash`, `dot`, `dash-dot`, `dash-dot-dot`, `default` and `unspecified`.
+`unspecified` preserves Capture's native `-1` value; it remains distinct from the explicit `default` style.
+Local overrides remain distinguishable from profile defaults.
+Generated net memberships, cache materializations, runtime IDs and derived occurrences are not authored payload.
+External image assets retain explicit source locators and placement rather than an encoded vendor XML fallback.
+
+Use `inspect SOURCE` to see the resolved typed document and `graph SOURCE` for its closure.
+Native support is listed separately in xref:developer/support.adoc[Implementation support].
+
+== Consult the complete structure
+
+`plaineda reference symbol --schema symbol` and `plaineda reference schematic --schema page`
+export a recursive `types` graph, including nested drawing, pin, mapping, wiring, hierarchy and asset records.
+Each record carries its fields, types, defaults and known key roles. Relationship metadata states which
+fields accept Inline, File, Ref or Compose. The generated xref:reference/source-format.adoc[source format reference]
+uses this same authority.
+
+Canonical drawing and wiring records carry their semantic data without additional IDs.
+Older sources containing those IDs remain readable. Decoding discards them and canonical writers omit them;
+cloning a template preserves its authored text, including compatibility fields.
+Diagnostics select the current Page and collection position. Such a position is local to that source state
+and is not an identity that survives arbitrary edits.

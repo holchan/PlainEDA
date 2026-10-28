@@ -1,0 +1,253 @@
+"""Sparse occurrence properties; the complete occurrence tree is hierarchy materialization."""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table
+from plaineda.native.capture.xml import Reader, element
+from plaineda.schematic.hierarchy import occurrence_paths as paths
+from plaineda.schematic.model import (
+    Bus,
+    Instance,
+    OccurrenceOverride,
+    Schematic,
+    TerminalOccurrenceOverride,
+    contents_for,
+    symbol_for,
+)
+
+
+def terminal_properties(value: TerminalOccurrenceOverride) -> Table:
+    result = value.properties
+    if value.name is not None:
+        result = result.with_field("Name", value.name)
+    if value.number is not None:
+        result = result.with_field("Number", value.number)
+    return result
+
+
+def read(
+    node: ET.Element | None, value: Schematic, locators: dict[tuple[str, str], tuple[str, str]]
+) -> tuple[OccurrenceOverride, ...]:
+    if node is None:
+        return ()
+    resolved = paths(value)
+    result: list[OccurrenceOverride] = []
+
+    def properties(reader: Reader, path: tuple[str, ...]) -> Table:
+        instance = resolved.get(path)
+        rows: list[tuple[str, str]] = []
+        for prop in reader.take("OccUserProp"):
+            item = Reader(prop)
+            name, content = item.text("name"), item.text("val")
+            useredit = item.integer("useredit")
+            item.finish()
+            if useredit:
+                raise PlainEDAError(
+                    "CAPTURE_OCCURRENCE_OVERRIDE_UNCHARACTERIZED",
+                    "Property edit provenance needs a typed route.",
+                    name,
+                )
+            if name == "ID":
+                continue  # Native occurrence identifier, never a source selector.
+            if name == "Path Name":
+                continue  # Dbo derives the hierarchical display path.
+            if instance is not None:
+                if name == "Part Reference" and content == instance.reference + instance.device:
+                    continue
+                if name == "Reference" and content == instance.reference:
+                    continue
+                if instance.properties.get(name) == content:
+                    continue
+            rows.append((name, content))
+        return Table(tuple(sorted(rows)))
+
+    def terminal(reader: Reader, instance: Instance) -> TerminalOccurrenceOverride | None:
+        port_name = reader.text("refPortName")
+        member_name = reader.text("refBusMemberName")
+        key_type, key_ = reader.text("keyType"), reader.text("refKey")
+        reader.text("refInstId")
+        reader.text("refSchNetName")
+        reader.text("FlatNetName")
+        symbol = symbol_for(instance, value.definitions)
+        view = next(
+            v
+            for u in symbol.units
+            if u.id == instance.unit
+            for v in u.views
+            if v.name == instance.view
+        )
+        candidates = tuple(
+            p
+            for p in view.pins
+            if (
+                str(p.position) == key_
+                if key_type == "PinPosition"
+                else (member_name or port_name)
+                in (Bus.parse(p.name).members if p.bus else (p.name,))
+                if key_type == "PortName"
+                else p.name == (key_ or port_name)
+                if key_type in {"PinName", ""}
+                else False
+            )
+        )
+        if len(candidates) != 1:
+            raise PlainEDAError(
+                "REFERENCE_NOT_FOUND",
+                "An occurrence terminal locator is missing.",
+                f"{instance.key}/{key_type}/{key_}/{port_name}",
+            )
+        pin = candidates[0]
+        members = Bus.parse(pin.name).members if pin.bus else ()
+        if member_name and member_name not in members:
+            raise PlainEDAError("REFERENCE_NOT_FOUND", "An occurrence bus member is missing.")
+        member = members.index(member_name) if member_name else None
+        selected_name: str | None = None
+        number: str | None = None
+        rows: list[tuple[str, str]] = []
+        base_name = member_name or pin.name
+        for prop in reader.take("OccUserProp"):
+            item = Reader(prop)
+            name, content = item.text("name"), item.text("val")
+            edit = item.integer("useredit")
+            item.finish()
+            if edit:
+                raise PlainEDAError(
+                    "CAPTURE_OCCURRENCE_EDIT_UNSUPPORTED",
+                    "Terminal property edit provenance needs a typed route.",
+                )
+            if name in {"ID", "Path Name"} or (name == "Name" and content == base_name):
+                continue
+            if name == "Name":
+                selected_name = content
+            elif name == "Number":
+                number = content
+            else:
+                rows.append((name, content))
+        reader.finish()
+        if not rows and selected_name is None and number is None:
+            return None
+        return TerminalOccurrenceOverride(
+            pin.id, Table(tuple(sorted(rows))), member, selected_name, number
+        )
+
+    def visit(element_: ET.Element, parent: tuple[str, ...], scene: str) -> None:
+        reader = Reader(element_)
+        locator = reader.text("refInstId")
+        reader.text("refPathName")  # Native path locator, resolved via object ownership below.
+        if locator == "-1":
+            path = ()
+        else:
+            selected = locators.get((scene, locator))
+            if selected is None:
+                raise PlainEDAError(
+                    "REFERENCE_NOT_FOUND", "Occurrence instance locator is missing.", locator
+                )
+            path = (*parent, *selected)
+        if path not in resolved:
+            raise PlainEDAError(
+                "REFERENCE_NOT_FOUND", "Occurrence does not match the derived hierarchy."
+            )
+        own_properties = properties(reader, path)
+        instance = resolved[path]
+        terminals: list[TerminalOccurrenceOverride] = []
+        child_scene = (
+            contents_for(instance, value.definitions) if instance is not None else value.root
+        )
+        for child in reader.take("InstOccurrence"):
+            visit(child, path, child_scene)
+        for tag in ("PortOccurrence", "TitleBlockOccurrence", "OffPageOccurrence", "NetOccurrence"):
+            for child in reader.take(tag):
+                item = Reader(child)
+                if tag == "PortOccurrence" and instance is not None:
+                    selected = terminal(item, instance)
+                    if selected is not None:
+                        terminals.append(selected)
+                    continue
+                port_name = item.text("refPortName")
+                for attribute in (
+                    "refInstId",
+                    "refBusMemberName",
+                    "keyType",
+                    "refKey",
+                    "refSchNetName",
+                    "FlatNetName",
+                ):
+                    item.text(attribute)
+                for prop in item.take("OccUserProp"):
+                    prop_reader = Reader(prop)
+                    name, content = prop_reader.text("name"), prop_reader.text("val")
+                    prop_reader.finish()
+                    hierarchy_name = "/" + "/".join(
+                        part.reference + part.device
+                        for depth in range(2, len(path) + 1, 2)
+                        if (part := resolved[path[:depth]]) is not None
+                    )
+                    if (
+                        name in {"ID", "Path Name"}
+                        or (name == "Schematic Path" and content == hierarchy_name)
+                        or (tag == "PortOccurrence" and name == "Name" and content == port_name)
+                    ):
+                        continue
+                    raise PlainEDAError(
+                        "CAPTURE_OCCURRENCE_OVERRIDE_UNCHARACTERIZED",
+                        "A pin/connector occurrence override needs a typed writer.",
+                        name,
+                    )
+                item.finish()
+        reader.finish()
+        if own_properties.entries or terminals:
+            result.append(OccurrenceOverride(path, own_properties, tuple(terminals)))
+
+    reader = Reader(node)
+    for child in reader.take("InstOccurrence"):
+        visit(child, (), value.root)
+    reader.finish()
+    return tuple(sorted(result, key=lambda item: item.path))
+
+
+def write(parent: ET.Element, value: Schematic, locators: dict[tuple[str, str], int]) -> None:
+    resolved = paths(value)
+    overrides = {override.path: override for override in value.occurrence_overrides}
+    if any(path not in resolved for path in overrides):
+        raise PlainEDAError("REFERENCE_NOT_FOUND", "An override targets an unknown occurrence.")
+    root = element(parent, "Occurrences")
+    nodes: dict[tuple[str, ...], ET.Element] = {}
+    for path in resolved:
+        node = element(
+            root if not path else nodes[path[:-2]],
+            "InstOccurrence",
+            refInstId=-1 if not path else locators[(path[-2], path[-1])],
+        )
+        nodes[path] = node
+        override = overrides.get(path)
+        for name, content in (override.properties if override is not None else Table()).entries:
+            element(node, "OccUserProp", name=name, val=content, useredit=0)
+        instance = resolved[path]
+        if override is not None and instance is not None:
+            symbol = symbol_for(instance, value.definitions)
+            view = next(
+                v
+                for u in symbol.units
+                if u.id == instance.unit
+                for v in u.views
+                if v.name == instance.view
+            )
+            for terminal in override.pins:
+                pin = next(p for p in view.pins if p.id == terminal.pin)
+                child = element(
+                    node,
+                    "PortOccurrence",
+                    keyType="PinPosition",
+                    refKey=pin.position,
+                    refPortName=pin.name,
+                    refBusMemberName=(
+                        Bus.parse(pin.name).members[terminal.member]
+                        if terminal.member is not None
+                        else ""
+                    ),
+                )
+                for name, content in terminal_properties(terminal).entries:
+                    element(child, "OccUserProp", name=name, val=content, useredit=0)

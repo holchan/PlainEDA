@@ -1,0 +1,394 @@
+"""Templates copy owned state, preserve sharing, and publish without partial changes."""
+
+import contextlib
+import io
+import shutil
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+from plaineda.cli import main
+from plaineda.commands.capture_copy import publish
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, dumps, freeze, load, sequence, table
+from plaineda.core.resolution import EMPTY_RESOLVER, Provider, Resolver
+from plaineda.core.source_clone import clone
+from plaineda.core.source_graph import File, SourceGraph, source
+from plaineda.footprint.operations import create
+from plaineda.footprint.package import blank, read
+from plaineda.schematic.authoring import blank as blank_schematic
+from plaineda.schematic.authoring import blank_page
+from plaineda.schematic.engine import load as load_schematic
+from plaineda.symbol.authoring import blank as blank_symbol
+from plaineda.symbol.engine import load as load_symbol
+from plaineda.symbol.model import Unit, View, unit_data
+from tests.support import temporary_directory
+
+
+def write(path: Path, document: Table) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dumps(document), encoding="utf-8")
+
+
+class SourceCloneTests(unittest.TestCase):
+    def invoke(self, arguments):
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+            status = main(arguments)
+        self.assertEqual(status, 0, stream.getvalue())
+
+    def test_symbol_owned_unit_is_copied_but_nearby_ref_remains_shared(self):
+        with temporary_directory() as root:
+            template = root / "template/symbol.toml"
+            owned, shared = Unit("A"), Unit("B")
+            write(template.parent / "units/A.toml", unit_data(owned))
+            # The shared source is physically inside the template directory.
+            # That location must never turn Ref into ownership.
+            write(template.parent / "shared.toml", unit_data(shared))
+            write(
+                template,
+                blank_symbol()
+                .with_field(
+                    "units",
+                    (
+                        Table((("file", "units/A.toml"),)),
+                        Table((("ref", "shared.toml"),)),
+                    ),
+                )
+                .with_field("properties", Table((("ref", "literal-property"),)))
+                .with_field(
+                    "mappings",
+                    (
+                        table(freeze({"unit": "A", "designator": "A"})),
+                        table(freeze({"unit": "B", "designator": "B"})),
+                    ),
+                ),
+            )
+            target = root / "copies/new/symbol.toml"
+            self.invoke(
+                ["symbol", "new", "Copy", "--template", str(template), "--output", str(target)]
+            )
+            result = load_symbol(target)
+            self.assertEqual(result.value.units, (owned, shared))
+            self.assertEqual(result.value.properties.require("ref"), "literal-property")
+            authored = load(target)
+            self.assertEqual(
+                table(sequence(authored.require("units"))[0]).require("file"),
+                "symbol.sources/units/A.toml",
+            )
+            self.assertEqual(
+                table(sequence(authored.require("units"))[1]).require("ref"),
+                "../../template/shared.toml",
+            )
+            write(
+                template.parent / "units/A.toml",
+                unit_data(replace(owned, views=(View("normal", reference="Q"),))),
+            )
+            changed = replace(shared, views=(View("normal", reference="X"),))
+            write(template.parent / "shared.toml", unit_data(changed))
+            self.assertEqual(load_symbol(target).value.units, (owned, changed))
+            template.unlink()
+            shutil.rmtree(template.parent / "units")
+            self.assertEqual(load_symbol(target).value.units, (owned, changed))
+            (template.parent / "shared.toml").unlink()
+            with self.assertRaises(PlainEDAError) as caught:
+                load_symbol(target)
+            self.assertEqual(caught.exception.diagnostic.code, "SOURCE_NOT_FOUND")
+
+    def test_schematic_split_pages_and_nested_private_units_survive_template_deletion(self):
+        with temporary_directory() as root:
+            template = root / "template/schematic.toml"
+            write(template.parent / "units/main.toml", unit_data(Unit("block")))
+            page = blank_page().with_field(
+                "instances",
+                (
+                    table(
+                        freeze(
+                            {
+                                "reference": "X1",
+                                "definition": {"file": "../units/main.toml"},
+                                "unit": "block",
+                                "at": [0, 0],
+                            }
+                        )
+                    ),
+                ),
+            )
+            write(template.parent / "pages/main.toml", page)
+            write(
+                template,
+                blank_schematic().with_field("pages", (Table((("file", "pages/main.toml"),)),)),
+            )
+            target = root / "copy/design.toml"
+            self.invoke(
+                ["schematic", "new", "Copy", "--template", str(template), "--output", str(target)]
+            )
+            before = load_schematic(target).value
+            self.assertEqual(before.pages[0].instances[0].reference, "X1")
+            self.assertTrue((target.parent / "design.sources/pages/main.toml").is_file())
+            self.assertTrue((target.parent / "design.sources/units/main.toml").is_file())
+            shutil.rmtree(template.parent)
+            self.assertEqual(load_schematic(target).value, before)
+
+    def test_footprint_preserves_shared_parameters_but_copies_private_design(self):
+        with temporary_directory() as root:
+            state = root / "state"
+            base = create(root / "template", "Template", state)
+            shared = root / "project/parameters.toml"
+            write(shared, blank("parameters").without("source"))
+            domains = table(base.manifest.require("domains")).with_field(
+                "parameters", Table((("ref", "../project/parameters.toml"),))
+            )
+            write(base.manifest_path, base.manifest.with_field("domains", domains))
+            base = read(base.root)
+            target = create(root / "copies/new", "Copy", state, template=base)
+            self.assertEqual(target.semantic_state, base.semantic_state)
+            self.assertEqual(
+                table(table(target.manifest.require("domains")).require("parameters")).require(
+                    "ref"
+                ),
+                "../../project/parameters.toml",
+            )
+            write(
+                base.root / "design.toml",
+                base.section("design").with_field("design_type", "MECHANICAL"),
+            )
+            self.assertEqual(read(target.root).section("design").require("design_type"), "PACKAGE")
+            write(shared, load(shared).with_field("display", Table((("highlight_color", 5),))))
+            for package in (base.root, target.root):
+                self.assertEqual(
+                    table(read(package).section("parameters").require("display")).require(
+                        "highlight_color"
+                    ),
+                    5,
+                )
+            shutil.rmtree(base.root)
+            self.assertEqual(
+                table(read(target.root).section("parameters").require("display")).require(
+                    "highlight_color"
+                ),
+                5,
+            )
+            shared.unlink()
+            with self.assertRaises(PlainEDAError) as caught:
+                read(target.root)
+            self.assertEqual(caught.exception.diagnostic.code, "SOURCE_NOT_FOUND")
+
+    def test_footprint_keeps_shared_property_source_and_copies_external_step_asset(self):
+        from plaineda.core.values import EntityId
+        from plaineda.footprint.step import Model, Step
+
+        with temporary_directory() as root:
+            base = create(root / "template", "Template", root / "state")
+            project = root / "project"
+            project.mkdir()
+            properties = project / "properties.toml"
+            write(properties, blank("properties").without("source"))
+            asset = project / "body.step"
+            payload = b"ISO-10303-21;\nHEADER;ENDSEC;\nDATA;ENDSEC;\nEND-ISO-10303-21;\n"
+            asset.write_bytes(payload)
+            write(
+                base.root / "step.toml",
+                Step(
+                    (Model(EntityId("model:body"), "../project/body.step", "primary"),)
+                ).document(),
+            )
+            domains = (
+                table(base.manifest.require("domains"))
+                .with_field("step", "step.toml")
+                .with_field("properties", Table((("ref", "../project/properties.toml"),)))
+            )
+            write(base.manifest_path, base.manifest.with_field("domains", domains))
+            base = read(base.root)
+            target = create(root / "copy/deeper", "Copy", root / "state", template=base)
+            self.assertEqual(target.semantic_state, base.semantic_state)
+            self.assertEqual(target.assets[0].path.read_bytes(), payload)
+            self.assertTrue(target.assets[0].path.is_relative_to(target.root))
+            self.assertEqual(
+                table(table(target.manifest.require("domains")).require("properties")).require(
+                    "ref"
+                ),
+                "../../project/properties.toml",
+            )
+            before = target.semantic_state
+            shutil.rmtree(base.root)
+            asset.unlink()
+            self.assertEqual(read(target.root).semantic_state, before)
+
+    def test_explicit_composition_retargets_owned_source_and_preserves_external_base(self):
+        with temporary_directory() as root:
+            original = root / "original"
+            external = root / "shared.toml"
+            external.write_text("value=3\n", encoding="utf-8")
+            write(original / "base.toml", table(freeze({"value": 1})))
+            write(
+                original / "derived.toml",
+                table(freeze({"compose": [{"source": "base.toml"}, {"source": "../shared.toml"}]})),
+            )
+            selected = original / "root.toml"
+            write(
+                selected,
+                table(
+                    freeze(
+                        {
+                            "schema": "test/artifact/1",
+                            "id": "a",
+                            "name": "A",
+                            "owned": {"file": "base.toml"},
+                            "derived": {"file": "derived.toml"},
+                        }
+                    )
+                ),
+            )
+            graph = SourceGraph()
+            document = graph.resolve_table(selected)
+            for field in ("owned", "derived"):
+                graph.resolve_table(source(table(document.require(field))), owner=selected)
+            target = root / "copy/root.toml"
+            candidate = clone(graph, selected, target, identity="b", name="B")
+            candidate.write(target.parent)
+            operations = sequence(load(target.parent / "derived.toml").require("compose"))
+            self.assertEqual(table(operations[0]).require("source"), "base.toml")
+            self.assertEqual(table(operations[1]).require("source"), "../shared.toml")
+            shutil.rmtree(original)
+            self.assertEqual(
+                SourceGraph().resolve_table(File("derived.toml"), owner=target).require("value"), 3
+            )
+
+    def test_clone_refuses_input_race_and_rolls_back_grouped_output(self):
+        with temporary_directory() as root:
+            selected = root / "template/symbol.toml"
+            child = selected.parent / "units/A.toml"
+            write(child, unit_data(Unit("A")))
+            write(
+                selected, blank_symbol().with_field("units", (Table((("file", "units/A.toml"),)),))
+            )
+            graph = SourceGraph()
+            load_symbol(selected, graph)
+            target = root / "copy/part.toml"
+            candidate = clone(
+                graph, selected, target, identity="b", name="B", owned_directory="part.sources"
+            )
+
+            def reject_published(path, context):
+                result = load_symbol(path, context)
+                if path == target:
+                    raise PlainEDAError("INJECTED", "Publication interrupted after rename.")
+                return result
+
+            with self.assertRaises(PlainEDAError):
+                publish(candidate, target, root / "state", EMPTY_RESOLVER, reject_published)
+            self.assertFalse(target.exists())
+            self.assertFalse((target.parent / "part.sources").exists())
+            child.write_text("invalid changed input", encoding="utf-8")
+            with self.assertRaises(PlainEDAError) as caught:
+                candidate.write(root / "raced")
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertFalse((root / "raced").exists())
+
+    def test_provider_qualified_ref_survives_clone_without_copying_shared_definition(self):
+        with temporary_directory() as root:
+            shared = root / "library/shared.toml"
+            write(shared, blank_symbol())
+            write(
+                shared.parent / "plaineda-library.toml",
+                table(
+                    freeze(
+                        {
+                            "schema": "plaineda/library-index/1",
+                            "artifacts": [{"id": "symbol:shared", "path": "shared.toml"}],
+                        }
+                    )
+                ),
+            )
+            selected = root / "template/symbol.toml"
+            reference = table(freeze({"ref": "symbol@parts:shared", "section": "units[main]"}))
+            write(selected, blank_symbol().with_field("units", (reference,)))
+            resolver = Resolver((Provider("parts", shared.parent),))
+            graph = resolver.source_graph()
+            before = load_symbol(selected, graph)
+            destination = root / "copy/symbol.toml"
+            candidate = clone(
+                graph,
+                selected,
+                destination,
+                identity="copy",
+                name="Copy",
+                owned_directory="symbol.sources",
+            )
+            publish(candidate, destination, root / "state", resolver, load_symbol)
+            self.assertEqual(sequence(load(destination).require("units")), (reference,))
+            after = load_symbol(destination, resolver.source_graph())
+            self.assertEqual(after.value.units, before.value.units)
+            self.assertEqual(len(candidate.files), 1)
+            self.assertIn(shared, {item.path for item in after.snapshot.inputs})
+
+    def test_logical_bitmap_asset_is_copied_and_needs_no_provider_after_clone(self):
+        from plaineda.core.geometry import Point
+        from plaineda.symbol.images import Bitmap, Image
+        from plaineda.symbol.model import Symbol
+        from plaineda.symbol.source import clone_document, source_data
+        from tests.fixtures.capture_images import bitmap
+
+        with temporary_directory() as root:
+            asset = root / "original.bmp"
+            asset.write_bytes(bitmap())
+            image = Image(
+                Point(0, 0),
+                (Point(0, 0), Point(20, 20)),
+                Bitmap.decode(asset.read_bytes(), "asset:logo"),
+            )
+            symbol = Symbol("part", "Part", (Unit("main", (View("normal", images=(image,)),)),))
+            selected = root / "template/symbol.toml"
+            write(selected, source_data(symbol))
+            graph = SourceGraph(references=lambda _locator, _graph: asset)
+            load_symbol(selected, graph)
+            target = root / "copy/symbol.toml"
+            candidate = clone(
+                graph,
+                selected,
+                target,
+                identity="copy",
+                name="Copy",
+                owned_directory="symbol.sources",
+                rewrite_document=clone_document,
+            )
+            candidate.write(target.parent)
+            asset.unlink()
+            copied = load_symbol(target).value.units[0].views[0].images[0]
+            self.assertEqual(copied.asset.content, image.asset.content)
+            self.assertNotEqual(copied.asset.locator, "asset:logo")
+
+    def test_reclone_keeps_owned_layout_stable_and_rebases_relative_shared_ref(self):
+        with temporary_directory() as root:
+            shared = root / "shared.toml"
+            write(shared, unit_data(Unit("main")))
+            selected = root / "first/symbol.toml"
+            write(selected.parent / "units/main.toml", Table((("ref", "../../shared.toml"),)))
+            write(
+                selected,
+                blank_symbol().with_field("units", (Table((("file", "units/main.toml"),)),)),
+            )
+            for folder in ("second", "deep/third"):
+                graph = SourceGraph()
+                load_symbol(selected, graph)
+                target = root / folder / "symbol.toml"
+                candidate = clone(
+                    graph,
+                    selected,
+                    target,
+                    identity="copy",
+                    name="Copy",
+                    owned_directory="symbol.sources",
+                )
+                publish(candidate, target, root / "state", EMPTY_RESOLVER, load_symbol)
+                self.assertEqual(
+                    table(sequence(load(target).require("units"))[0]).require("file"),
+                    "symbol.sources/units/main.toml",
+                )
+                self.assertEqual(load_symbol(target).value.units[0].id, "main")
+                selected = target
+
+
+if __name__ == "__main__":
+    unittest.main()

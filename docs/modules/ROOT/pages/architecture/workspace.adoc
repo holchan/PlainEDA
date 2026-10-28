@@ -1,0 +1,53 @@
+= Optional workspace context
+:page-category: Architecture
+:page-doc-type: Specification
+
+A workspace groups libraries, designs and local operation state for convenience.
+An explicit source can be validated, inspected or built without one.
+Project is optional cross-domain orchestration.
+
+== Selection
+
+An explicit `--workspace PATH` wins over discovery.
+An invalid explicit selection fails without falling back to a different workspace.
+Discovery uses the nearest manifest in the working directory ancestry, then an available checkout default.
+Discovery does not mutate the selected workspace.
+
+A configured workspace has a manifest with portable storage paths and optional named library mounts; workspace UUIDs are not persisted.
+Its storage-role paths are constrained portable workspace paths; these configuration rules do not prohibit absolute references inside an artifact.
+Workspace and installation paths never define artifact semantic identity.
+
+== Lifetime
+
+[cols="2,3",options="header"]
+|===
+|State |Lifetime and owner
+|Authored sources and required assets |Author-owned, versionable and retained.
+|Optional dependency lock |An explicitly saved resolution choice; normal operation still captures a fresh concrete snapshot.
+|Native working copies and Max scenes |User work; preserve until unextracted or unsaved edits are accounted for.
+|Cache and generated indices |Reconstructible from declared authoritative inputs.
+|Staging and transaction journals |Retained until recovery obligations are complete.
+|Private checkout runtime |Recreated when interpreter or installation location changes.
+|===
+
+Git exclusion does not make a working file disposable.
+No cleanup may remove unaccounted native edits or evidence needed for recovery.
+
+== Source locators and portability
+
+Relative source references resolve from their declaring source file.
+Absolute source references are valid and can be nonportable.
+`validate --portable` applies the additional portability policy.
+Logical providers are explicit; no artifact membership is inferred from storage folders.
+
+Path traversal restrictions for packed assets and staged output protect their publication roots.
+They are distinct from the validity of an external authored source reference.
+See xref:architecture/resolution.adoc[Sources and resolution].
+
+== Publication
+
+A transaction records exact declared inputs whether or not a persistent lock exists.
+Extraction validates required semantic state and dependencies before committing a result.
+Grouped source changes have a durable logical outcome and recoverable rollback.
+Build output passes independent observation before publication.
+Input and destination generation checks prevent replacing concurrently changed work.

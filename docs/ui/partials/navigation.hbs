@@ -1,0 +1,18 @@
+<ul class="nav-list">
+{{#each navigation}}
+  <li class="nav-item{{#if items}} nav-group{{/if}}">
+  {{#if items}}
+    {{#if content}}
+    <details class="nav-section">
+      <summary class="nav-heading">{{{content}}}</summary>
+      {{> navigation navigation=items}}
+    </details>
+    {{else}}
+      {{> navigation navigation=items}}
+    {{/if}}
+  {{else}}
+    {{#if url}}<a href="{{{relativize url}}}">{{{content}}}</a>{{else}}{{#if content}}<span class="nav-heading">{{{content}}}</span>{{/if}}{{/if}}
+  {{/if}}
+  </li>
+{{/each}}
+</ul>

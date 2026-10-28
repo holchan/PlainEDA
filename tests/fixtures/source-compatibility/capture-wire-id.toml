@@ -1,0 +1,81 @@
+id = "wire-migration"
+name = "WireMigration"
+schema = "plaineda/schematic/1"
+
+[[pages]]
+id = "p"
+name = "Page"
+schema = "plaineda/schematic-page/1"
+
+[[pages.bus_entries]]
+end = [500, 110]
+start = [490, 100]
+
+[[pages.wires]]
+id = "legacy-wire"
+points = [[100, 100], [300, 100]]
+style = "unspecified"
+
+[[pages.wires]]
+id = "branch"
+points = [[200, 100], [200, 200]]
+
+[[pages.wires]]
+id = "cross-main"
+points = [[100, 300], [300, 300]]
+
+[[pages.wires]]
+id = "cross"
+points = [[200, 250], [200, 350]]
+
+[[pages.wires]]
+id = "junction-main"
+junctions = [[200, 500]]
+points = [[100, 500], [300, 500]]
+
+[[pages.wires]]
+id = "junction"
+points = [[200, 450], [200, 550]]
+
+[[pages.wires]]
+bus = true
+id = "bus"
+points = [[400, 100], [600, 100]]
+
+[[pages.wires.aliases]]
+at = [400, 100]
+color = 48
+name = "D[3..0]"
+rotation = 0
+
+[pages.wires.aliases.font]
+charset = 0
+default = false
+escapement = 0
+height = -10
+italic = false
+name = "Arial"
+orientation = 0
+weight = 400
+width = 0
+
+[[pages.wires]]
+id = "member"
+points = [[500, 110], [500, 200]]
+
+[[pages.wires.aliases]]
+at = [500, 200]
+color = 48
+name = "D0"
+rotation = 0
+
+[pages.wires.aliases.font]
+charset = 0
+default = false
+escapement = 0
+height = -10
+italic = false
+name = "Arial"
+orientation = 0
+weight = 400
+width = 0

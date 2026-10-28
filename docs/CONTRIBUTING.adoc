@@ -1,0 +1,31 @@
+= Contributing to PlainEDA
+
+Read the repository organization, relevant semantic contracts, and coding standard in the manual.
+Product source and its resources belong in `src/`; examples belong in `docs/examples/`; regression data belongs in `tests/fixtures/`.
+
+Use Python 3.13 or later, Node.js 22 or later, and Git for the complete development toolchain.
+Install check dependencies locally and run from the repository root:
+
+[source,shell]
+----
+python -m pip install -r tools/requirements-dev.txt
+npm ci --prefix tools
+python tools/repo.py check
+python -m unittest discover -s tests/tooling -v
+python -m unittest discover -s tests/unit -v
+python tools/repo.py docs
+npm run --prefix tools lint
+npm run --prefix tools lint:ui
+npm run --prefix tools types
+python -m hatchling build -t wheel
+----
+
+Keep domain models independent of vendor runtimes.
+Use typed immutable values, strict typing, Ruff, and precise public docstrings.
+Each change should explain its semantic owner, failure behavior, and meaningful validation.
+
+Document stable product behavior in the manual.
+Maintain execution support in `tools/catalog/implementation.toml` and regenerate reference pages with `python tools/repo.py generate`.
+Native conformance requires tests of the implemented engine and independent observation.
+
+Before review, describe the resulting behavior, checks, and material limitations.

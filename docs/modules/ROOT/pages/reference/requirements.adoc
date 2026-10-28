@@ -1,0 +1,821 @@
+= Required conformance contracts
+:page-category: Reference
+:page-doc-type: Reference
+
+// Generated from authoritative code or registries by tools/generate_reference.py.
+
+Gate names identify the intended regression responsibility.
+`planned` means the production regression is not yet implemented; it is not a passing test result.
+`partial` links existing tests for implemented surfaces; the complete production gate remains open. A valid reference does not establish execution or native conformance.
+
+[cols="2,4,4",options="header"]
+|===
+|ID |Requirement |Gate / implementation
+|`PLN-FOOT-CSET-001`
+|The classified CSet v1 Physical, Spacing, and SameNet Footprint slice preserves open common rules, closed layer overrides, global and ordered via values through independent save/reopen and source-isolated generation two. xref:footprint/constraint-model.adoc[Specification] +
+Eight classified Allegro 25.1 S010 rules on Footprint DRA; profile records native keys, query/set routes, API layer, defaults, and the context that was actually verified. Footprint and Board share AnalysisMode. Board BRD remains unverified. Electrical, broader rules, native extraction compaction, Board native construction/mode serialization, consumers and precedence remain gated.
+|`footprint-cset-v1-generic-native` +
+partial +
+`tests.native.test_constraints.NativeConstraintsTests.test_cset_v1_generic_families_survive_independent_reopen_and_generation_two` +
+`tests.unit.test_core_constraints.CSetSourceTests.test_native_slice_rejects_off_grid_lengths_and_unmodeled_electrical_family` +
+`tests.unit.test_core_constraints.CSetSourceTests.test_shared_constraint_and_mode_types_are_the_domain_types` +
+`tests.unit.test_core_constraints.CSetSourceTests.test_profile_records_typed_owner_routes_and_context_evidence` +
+`tests.unit.test_core_constraints.CSetSourceTests.test_legacy_rule_catalog_remains_readable_without_native_route_metadata` +
+`tests.unit.test_footprint.FootprintTests.test_cset_v1_source_validates_and_plans_without_artificial_identity`
+|`PLN-BRD-VIA-001`
+|Board vias use explicit shared padstack recipes, independent complete native pad geometry and direct named-net membership. xref:domains/board.adoc[Specification] +
+Primitive through-hole TOP-to-BOTTOM vias without instance controls or properties. Other spans and via families remain gated.
+|`board-through-via-source-isolation` +
+partial +
+`tests.native.test_board_vias.NativeBoardViaTests.test_through_vias_and_connected_route_two_source_isolated_generations` +
+`tests.unit.test_board_pad_audit.BoardPadAuditTests.test_missing_duplicate_mismatched_and_incomplete_geometry_refuse` +
+`tests.unit.test_board_vias.BoardViaTests.test_unsupported_via_fields_and_recipes_refuse_before_native_mutation`
+|`PLN-BRD-COPPER-001`
+|Authored static copper preserves boundary, explicit voids and ownership through independent native reopen and source-isolated generations. xref:domains/board.adoc[Specification] +
+Static circles and closed line polygons with circle/polygon holes. Dynamic policy, arc/freeform polygon boundaries and property overrides remain gated. Void insertion order is not authored state.
+|`board-static-copper-voids` +
+partial +
+`tests.native.test_board_copper.NativeBoardCopperTests.test_static_polygon_and_circle_with_voids_and_native_edit_two_generations` +
+`tests.unit.test_board_void_order.BoardVoidOrderTests.test_geometry_extra_fields_properties_parent_and_multiplicity_remain_exact` +
+`tests.unit.test_board_copper.BoardCopperTests.test_exact_polygon_and_hole_membership_does_not_create_hidden_route_anchors`
+|`PLN-CORE-CLONE-TEXT-001`
+|Template cloning changes necessary string values while preserving unrelated authored TOML text and owned child bytes. xref:user/capture-workflow.adoc[Specification]
+|`clone-authored-text` +
+partial +
+`tests.unit.test_source_text.SourceTextTests.test_actual_template_clone_preserves_authored_source_and_owned_child_bytes` +
+`tests.unit.test_source_text.SourceTextTests.test_multiline_strings_comments_and_table_arrays_are_preserved` +
+`tests.unit.test_source_clone.SourceCloneTests.test_clone_refuses_input_race_and_rolls_back_grouped_output`
+|`PLN-CORE-LAYOUT-001`
+|Creation, canonical writers, native extraction and template destinations share deterministic file-root storage without collisions between adjacent artifacts. xref:user/capture-workflow.adoc[Specification]
+|`canonical-package-layout` +
+partial +
+`tests.unit.test_package_writers.PackageWriterTests.test_new_capture_blanks_are_already_writer_fixed_points` +
+`tests.unit.test_package_writers.PackageWriterTests.test_canonical_clone_destinations_follow_the_writer_layout` +
+`tests.unit.test_package_writers.PackageWriterTests.test_adjacent_artifacts_keep_independent_owned_layouts`
+|`PLN-CORE-SPARSE-001`
+|Source writing does not inflate absent pin presentation defaults and retains explicit authored zero and false values. xref:footprint/package-layout.adoc[Specification]
+|`sparse-pin-source` +
+partial +
+`tests.unit.test_package_writers.PackageWriterTests.test_absent_pin_presentation_does_not_inflate_but_explicit_zero_and_false_survive` +
+`tests.unit.test_package_writers.PackageWriterTests.test_exact_decimals_use_compact_numeric_spelling_without_touching_text`
+|`PLN-APP-DISPATCH-001`
+|Common native operations use typed application requests and explicit source capabilities. xref:architecture/engine-contracts.adoc[Specification]
+|`typed-application-dispatch` +
+partial +
+`tests.unit.test_application.ApplicationTests.test_common_and_compatibility_build_and_extract_use_identical_typed_services` +
+`tests.unit.test_application.ApplicationTests.test_subresource_build_requires_its_container_before_runtime_discovery`
+|`PLN-UX-CREATE-001`
+|Workspace creation aligns storage defaults and publishes library source and membership together. xref:user/workspaces.adoc[Specification]
+|`workspace-creation` +
+partial +
+`tests.unit.test_creation_workspaces.CreationWorkspaceTests.test_workspace_defaults_and_explicit_membership_match_the_three_domain_roles`
+|`PLN-UX-PROVENANCE-001`
+|Field explanation distinguishes owned files, shared references, inline values, composition and defaults. xref:architecture/references-detail.adoc[Specification]
+|`source-field-provenance` +
+partial +
+`tests.unit.test_provenance.ProvenanceTests.test_owned_and_shared_units_report_the_actual_declaring_source` +
+`tests.unit.test_provenance.ProvenanceTests.test_inline_and_model_default_are_distinct_in_symbol` +
+`tests.unit.test_provenance.ProvenanceTests.test_composition_sources_edits_and_default_are_explained`
+|`PLN-UX-REFERENCE-001`
+|Public source types expose machine structure using the same fields and defaults as typed validation. xref:reference/source-format.adoc[Specification]
+|`machine-source-reference` +
+partial +
+`tests.unit.test_recursive_reference.RecursiveReferenceTests.test_every_public_descriptor_provides_reference_and_dispatch_has_no_domain_switch` +
+`tests.unit.test_recursive_reference.RecursiveReferenceTests.test_all_named_records_resolve_and_export_is_deterministic` +
+`tests.unit.test_recursive_reference.RecursiveReferenceTests.test_blanks_and_resolved_official_examples_conform_to_the_exported_structure` +
+`tests.unit.test_source_reference.SourceReferenceTests.test_every_registered_public_source_has_machine_structure` +
+`tests.unit.test_source_reference.SourceReferenceTests.test_capture_contracts_cover_blanks_and_drive_decoders`
+|`PLN-CORE-CAN-001`
+|A rebuild must work without the original native source. xref:concepts/canonicality.adoc[Specification]
+|`source-isolation` +
+partial +
+`tests.native.test_allegro_build.AllegroPersistenceTests.test_assembled_sources_converge_and_apply_an_actual_edit`
+|`PLN-CORE-CMP-001`
+|Semantic comparison must be independent from builder assumptions. xref:footprint/comparator.adoc[Specification]
+|`oracle-negative-fixtures` +
+partial +
+`tests.unit.test_footprint_sources.SourceSetTests.test_native_source_comparison_checks_all_other_state_and_membership`
+|`PLN-CORE-TXN-001`
+|Invalid partial output must not replace committed state. xref:architecture/transactions.adoc[Specification]
+|`failure-injection` +
+partial +
+`tests.unit.test_publication.PublicationTests.test_failed_validation_preserves_authored_work` +
+`tests.unit.test_publication.PublicationTests.test_commit_journal_failure_restores_previous_and_retains_candidate`
+|`PLN-CORE-REF-001`
+|Ambiguous references must fail rather than selecting arbitrary candidates. xref:architecture/references-detail.adoc[Specification]
+|`resolver-ambiguity` +
+partial +
+`tests.unit.test_footprint.FootprintTests.test_ambiguous_provider_never_uses_search_order`
+|`PLN-CORE-REL-001`
+|Relocation must not change canonical identity or semantic digests. xref:architecture/workspace.adoc[Specification]
+|`relocation` +
+partial +
+`tests.unit.test_footprint.FootprintTests.test_relocated_package_has_identical_semantics`
+|`PLN-CORE-PUB-001`
+|Multi-artifact publication must define journaled visibility and recovery. xref:architecture/transaction-recovery.adoc[Specification]
+|`composite-publication` +
+partial +
+`tests.unit.test_group_recovery.GroupRecoveryTests.test_group_recovers_each_interruption_before_the_group_commit` +
+`tests.unit.test_group_recovery.GroupRecoveryTests.test_conflict_in_one_member_prevents_any_group_restoration`
+|`PLN-CORE-VAL-001`
+|False, zero, absent, default, no-op, and delete remain distinguishable where applicable. xref:footprint/value-states.adoc[Specification]
+|`state-algebra` +
+partial +
+`tests.unit.test_core_semantics.CompositionTests.test_filter_delete_default_and_false_do_not_conflate_absence` +
+`tests.unit.test_property_values.PropertyValueTests.test_boolean_presence_is_true_or_absent_and_false_is_rejected` +
+`tests.unit.test_property_values.PropertyValueTests.test_zero_is_a_numeric_assignment_and_type_and_range_are_shared`
+|`PLN-FP-GEO-001`
+|Rectangle and true-shape native identity remain distinct. xref:footprint/geometry.adoc[Specification]
+|`primitive-identity` +
+partial +
+`tests.native.test_allegro_build.AllegroPersistenceTests.test_primitives_preserve_identity_geometry_kind_layer_fill_and_width`
+|`PLN-FP-GEOMETRY-001`
+|Unknown or malformed canonical geometry fails closed. xref:footprint/geometry-source.adoc[Specification]
+|`geometry-schema` +
+partial +
+`tests.unit.test_artwork.ArtworkTests.test_unknown_schema_and_duplicate_identity_fail_closed`
+|`PLN-FP-GEOMETRY-002`
+|Exact geometry is editable structured text and survives an independent TOML rewrite. xref:footprint/geometry-source.adoc[Specification]
+|`text-roundtrip` +
+partial +
+`tests.tooling.test_artwork_codec.ArtworkInteroperabilityTests.test_independent_text_rewrite_preserves_every_explicit_field`
+|`PLN-FP-UX-001`
+|Selectable artwork properties travel with the artwork and are edited in the same host. xref:footprint/ownership.adoc[Specification]
+|`host-authoring` +
+partial +
+`tests.native.test_max_artwork.MaxArtworkTests.test_installed_startup_projection_edits_copies_authorship_and_independent_reopen`
+|`PLN-FP-PAD-001`
+|Preserve observable authored/default pad distinctions separately from effective pads. xref:footprint/padstack-recipes.adoc[Specification]
+|`pad-default-provenance` +
+partial +
+`tests.native.test_allegro_build.AllegroPersistenceTests.test_pad_defaults_overrides_special_selectors_flags_and_user_masks` +
+`tests.native.test_allegro_build.AllegroPersistenceTests.test_internal_null_pads_preserve_defaults_and_readable_generations`
+|`PLN-FP-PIN-001`
+|A required unrepresentable padstack must fail extraction, never drop a pin. xref:footprint/padstacks.adoc[Specification]
+|`missing-padstack` +
+partial +
+`tests.unit.test_contact_reader.RecipeReaderTests.test_unknown_fields_missing_queries_and_derived_recipes_cannot_be_discarded`
+|`PLN-FP-ATT-001`
+|Use at most one owned attachment without chunking. xref:footprint/attachment-frame.adoc[Specification]
+|`attachment-cardinality` +
+partial +
+`tests.unit.test_native_metadata.NativeMetadataTests.test_unicode_identity_catalog_survives_an_ascii_deterministic_frame` +
+`tests.native.test_allegro_build.AllegroPersistenceTests.test_freeform_curves_preserve_exact_sources_and_certified_native_proxies`
+|`PLN-FP-ATT-002`
+|Enforce the exact runtime binary input limit. xref:footprint/attachment-frame.adoc[Specification] +
+The direct Allegro 25.1 S010 binary API probe confirms a 512000-byte input succeeds with exact bytes and a 512001-byte input is refused. PlainEDA's owned state frame currently uses the separate string route; no product binary-frame writer is implied by this probe.
+|`attachment-boundary` +
+partial +
+`tests.native.test_attachment_reader.NativeAttachmentReaderTests.test_binary_creation_enforces_exact_runtime_input_limit`
+|`PLN-FP-ATT-003`
+|Remove exactly one API sentinel and preserve true payload NUL bytes. xref:footprint/attachment-frame.adoc[Specification] +
+The native reader gate preserves authored trailing NUL bytes for string and binary attachments. Exact creation-size limits and every binary API boundary remain separate gates.
+|`attachment-sentinel` +
+partial +
+`tests.native.test_attachment_reader.NativeAttachmentReaderTests.test_string_and_binary_with_authored_trailing_nuls_after_independent_reopen`
+|`PLN-FP-CMP-001`
+|First-reopen loss must fail even if later absence is stable. xref:footprint/comparator.adoc[Specification]
+|`first-reopen-loss` +
+partial +
+`tests.unit.test_native_boundary.NativeBoundaryTests.test_persistence_judge_rejects_changed_geometry_width_layer_identity_and_extra_state`
+|`PLN-FP-CAP-001`
+|Required non-reproducible persistent state must fail. xref:footprint/capability-boundaries.adoc[Specification]
+|`hardfield-negative-fixtures` +
+partial +
+`tests.unit.test_native_boundary.NativeBoundaryTests.test_native_plan_refuses_off_grid_values_and_unimplemented_sections` +
+`tests.unit.test_native_boundary.NativeBoundaryTests.test_declared_profile_is_enforced_before_execution_or_publication`
+|`PLN-FP-ID-001`
+|Max scope replacement uses unique transient witness keys and local parent relationships without persisting per-entity Artwork identities. xref:footprint/identity-reconciliation.adoc[Specification]
+|`scoped-geometry-replacement` +
+partial +
+`tests.unit.test_max_reconcile.MaxReconciliationTests.test_explicit_names_define_keys_without_original_or_copy_matching` +
+`tests.unit.test_max_reconcile.MaxReconciliationTests.test_void_parent_is_an_explicit_handle_inside_the_exported_scope`
+|`PLN-FP-STEP-001`
+|Fresh canonical STEP must materialize a self-contained native model. xref:footprint/step-lifecycle.adoc[Specification] +
+A valid planar-solid fixture builds native STEP geometry from authored source and retains the original and retired asset hashes. Public extraction remains refused before source publication because Allegro 25.1 hidden STRING_ID discovery is incomplete; this evidence does not claim a public embedded STEP recovery cycle. Additional STEP representation transitions remain uncharacterized.
+|`fresh-model-cleanroom` +
+partial +
+`tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_hidden_dictionary_refuses_extraction` +
+`tests.unit.test_footprint_sources.SourceSetTests.test_step_assets_are_self_contained_and_survive_source_removal_and_relocation`
+|`PLN-FP-PRP-001`
+|Hidden unused definitions and their metadata must survive reconstruction. xref:footprint/property-dictionary.adoc[Specification]
+|`hidden-unused-properties` +
+partial +
+`tests.native.test_allegro_build.AllegroPersistenceTests.test_properties_preserve_definitions_visibility_ranges_and_final_targets`
+|`PLN-FP-CVG-001`
+|The second generation must reach a canonical fixed point. xref:footprint/conformance.adoc[Specification]
+|`second-generation` +
+partial +
+`tests.native.test_allegro_build.AllegroPersistenceTests.test_assembled_sources_converge_and_apply_an_actual_edit`
+|`PLN-FP-TOP-001`
+|Unassigned electrical paths retain their kind, strokes and authored identities. xref:footprint/topology.adoc[Specification]
+|`unassigned-electrical-paths` +
+partial +
+`tests.unit.test_unassigned_clines.UnassignedClineTests.test_independent_gate_rejects_drawing_conversion_and_unrequested_net` +
+`tests.native.test_unassigned_clines.NativeUnassignedClineTests.test_unassigned_paths_and_inner_pad_span_in_four_units_and_two_generations` +
+`tests.native.test_unassigned_clines.NativeUnassignedClineTests.test_native_merging_refuses_publication_and_preserves_existing_destination`
+|`PLN-FP-ATT-004`
+|Attachment inspection retains exact materialized bytes, confined routes and a consistent source generation. xref:footprint/attachments.adoc[Specification]
+|`attachment-observation` +
+partial +
+`tests.unit.test_attachment_reader.AttachmentReaderTests.test_materialized_hash_does_not_strip_trailing_nuls_or_trust_native_size` +
+`tests.unit.test_attachment_reader.AttachmentReaderTests.test_incomplete_duplicate_trailing_and_unknown_metadata_are_refused` +
+`tests.unit.test_native_inspection.NativeInspectionTests.test_change_between_consultations_prevents_successful_report` +
+`tests.native.test_attachment_reader.NativeAttachmentReaderTests.test_string_and_binary_with_authored_trailing_nuls_after_independent_reopen`
+|`PLN-FP-PAD-003`
+|Pad-derived keepouts preserve complete boundaries, pin ownership and generated group membership. xref:footprint/padstack-recipes.adoc[Specification]
+|`pad-derived-keepouts` +
+partial +
+`tests.unit.test_automatic_keepouts.AutomaticKeepoutTests.test_changed_geometry_owner_layer_and_added_state_are_refused` +
+`tests.unit.test_automatic_keepouts.AutomaticKeepoutTests.test_omitting_both_pin_query_and_shape_cannot_hide_a_declared_keepout` +
+`tests.native.test_automatic_keepouts.NativeAutomaticKeepoutTests.test_four_units_and_two_source_isolated_generations` +
+`tests.native.test_automatic_keepouts.NativeAutomaticKeepoutTests.test_compiled_library_loads_without_original_native_resources`
+|`PLN-FP-PAD-004`
+|A legacy primitive alias requires an exact complete-boundary witness. xref:footprint/padstack-recipes.adoc[Specification]
+|`legacy-primitive-alias` +
+partial +
+`tests.unit.test_primitive_aliases.PrimitiveAliasTests.test_verified_vertical_boundary_selects_the_canonical_vertical_figure` +
+`tests.unit.test_primitive_aliases.PrimitiveAliasTests.test_missing_or_changed_boundaries_cannot_be_inferred_from_the_box`
+|`PLN-FP-PAD-005`
+|Stored zero circular drills remain distinct from absent holes and retain their physical span. xref:footprint/padstack-recipes.adoc[Specification]
+|`legacy-zero-drill` +
+partial +
+`tests.unit.test_padstack_xml.PadstackXmlTests.test_zero_drill_keeps_its_kind_and_does_not_invent_inherited_companions` +
+`tests.native.test_legacy_zero_drills.NativeLegacyZeroDrillTests.test_zero_drill_and_empty_text_in_four_units_and_two_generations`
+|`PLN-FP-TXT-002`
+|An explicit empty text object retains identity and presentation independently from absence. xref:footprint/pins-text.adoc[Specification]
+|`empty-text-object` +
+partial +
+`tests.unit.test_empty_text.EmptyTextTests.test_empty_and_whitespace_text_are_distinct_from_absence` +
+`tests.native.test_legacy_zero_drills.NativeLegacyZeroDrillTests.test_zero_drill_and_empty_text_in_four_units_and_two_generations`
+|`PLN-FOOT-TEXT-IDENTITY-FREE-MATCH-001`
+|Standalone text presentation is compared by observable facts and multiplicity without pairing native objects by private IDs. xref:developer/semantic-keys.adoc[Specification] +
+The comparator covers standalone text content bytes, numeric text block, layer, alignment, mirror, rotation, position and multiplicity. Allegro 25.1 independently reopens two and three equal texts; the test removes private properties and replaces handles in the comparison observation. Current build and extraction paths additionally verify the legacy identity-to-presentation mapping to preserve text target ownership. Construction, extraction, text property and constraint ownership still use private identity transport; direct font, No Style and broader text models remain gated.
+|`standalone-text-identity-free-match` +
+partial +
+`tests.unit.test_native_text_identity_free.NativeTextIdentityFreeTests.test_two_identical_texts_match_without_ids_and_keep_multiplicity` +
+`tests.unit.test_native_text_identity_free.NativeTextIdentityFreeTests.test_repeated_handle_cannot_forge_two_native_occurrences` +
+`tests.unit.test_native_text_identity_free.NativeTextIdentityFreeTests.test_changed_content_block_transform_and_layer_fail` +
+`tests.unit.test_native_text_identity_free.NativeTextIdentityFreeTests.test_legacy_owner_mapping_rejects_swapped_text_presentations` +
+`tests.unit.test_native_text_identity_free.NativeTextIdentityFreeTests.test_non_utf8_text_compares_exact_octets` +
+`tests.native.test_text_identity_free.NativeTextIdentityFreeTests.test_duplicate_text_survives_reopen_without_matching_native_ids`
+|`PLN-FOOT-TEXT-BLOCK-128-001`
+|Allegro Footprint text blocks 1 through 128 can be created and independently reopened; block 129 is refused. xref:footprint/pins-text.adoc[Specification] +
+Allegro 25.1 S010: standalone texts use blocks 1, 64, 65, 127 and 128; numbered pins use 64, 65 and 128. Canonical source writes one-based block numbers and numeric standalone text references; legacy ID/index references remain readable. A fixture declaring all 128 blocks preserves named blocks, metrics and associations through independent reopen and two source-only generations. The native API rejects creation and text use at 129. A separate source with only block 128 extracts 128 block records and does not compare equal to its original source; compact sparse roundtrip remains incomplete. Standalone text entity identity/index and the broader Font Style, direct font and No Style routes remain incomplete. Board native text-block boundaries are not established by this gate.
+|`text-block-boundaries-128` +
+partial +
+`tests.unit.test_text_block_limits.TextBlockLimitTests.test_source_and_reader_accept_native_128_and_reject_129` +
+`tests.unit.test_text_block_limits.TextBlockLimitTests.test_legacy_text_block_ids_and_indices_remain_readable` +
+`tests.unit.test_text_block_limits.TextBlockLimitTests.test_numeric_text_reference_roundtrips_without_an_entity_id` +
+`tests.unit.test_text_block_limits.TextBlockLimitTests.test_pin_presentation_accepts_128_and_rejects_129` +
+`tests.unit.test_text_block_limits.TextBlockLimitTests.test_legacy_catalog_reads_128_and_rejects_129` +
+`tests.unit.test_presentation_reader.PresentationReaderTests.test_missing_private_block_catalog_uses_stable_native_number_keys` +
+`tests.native.test_text_block_boundaries.NativeTextBlockBoundaryTests.test_blocks_1_64_65_127_128_and_pins_survive_two_generations`
+|`PLN-FP-TOP-002`
+|Unassigned pin connections preserve intent and complete reciprocal branch ownership. xref:footprint/topology.adoc[Specification]
+|`unassigned-pin-connections` +
+partial +
+`tests.unit.test_unassigned_connections.UnassignedConnectionTests.test_named_net_changed_members_and_additional_state_are_refused` +
+`tests.native.test_unassigned_pin_connections.NativeUnassignedPinConnectionTests.test_four_units_and_two_generations_preserve_unassigned_pin_and_path`
+|`PLN-FP-PAD-006`
+|An empty recipe retains its identity and consuming pins; an absent span requires complete effective-pad and drill checks. xref:footprint/padstack-recipes.adoc[Specification]
+|`empty-padstacks` +
+partial +
+`tests.native.test_empty_padstacks.NativeEmptyPadstackTests.test_consuming_pins_four_units_and_two_source_isolated_generations` +
+`tests.unit.test_empty_padstacks.EmptyPadstackTests.test_absent_span_does_not_authorize_arbitrary_no_hole_recipes`
+|`PLN-FP-TXT-003`
+|Mixed Unicode and legacy octets remain explicit readable text and rebuild without guessed decoding or byte substitution. xref:footprint/pins-text.adoc[Specification]
+|`native-byte-text` +
+partial +
+`tests.native.test_text_encoding.NativeTextEncodingTests.test_raw_octets_four_units_and_two_source_isolated_generations` +
+`tests.unit.test_text_encoding.TextEncodingTests.test_malformed_escapes_and_disguised_line_breaks_fail_source_validation`
+|`PLN-FP-PAD-007`
+|No-hole BBVIA usage remains explicit; deprecated compatibility-type normalization requires complete effective-pad, drill and pin checks. xref:footprint/padstack-recipes.adoc[Specification]
+|`no-hole-bbvia` +
+partial +
+`tests.native.test_no_hole_bbvia.NativeNoHoleBbviaTests.test_usage_geometry_and_inactive_tolerance_four_units_and_two_generations` +
+`tests.native.test_no_hole_bbvia.NativeNoHoleBbviaTests.test_bottom_regular_pad_and_masks_after_independent_reopen` +
+`tests.unit.test_no_hole_bbvia.NoHoleBbviaTests.test_extra_conductor_wrong_side_mask_and_unsupported_controls_fail_preflight` +
+`tests.unit.test_contacts.ContactTests.test_no_hole_compatibility_alias_cannot_hide_usage_span_or_through_state`
+|`PLN-CORE-GRAPH-001`
+|Only declared references determine source membership. xref:architecture/resolution.adoc[Specification]
+|`declared-membership` +
+partial +
+`tests.unit.test_source_graph.SourceGraphTests.test_no_sibling_discovery_cycle_wrong_identity_and_natural_selectors`
+|`PLN-CORE-SNAPSHOT-001`
+|Each operation captures an immutable digest-backed source closure. xref:architecture/resolution.adoc[Specification]
+|`input-closure` +
+partial +
+`tests.unit.test_source_graph.SourceGraphTests.test_bare_absolute_ref_and_independent_portability`
+|`PLN-CORE-FORMS-001`
+|Inline, owned File, shared Ref and scoped Compose are explicit distinct source relationships. xref:architecture/resolution.adoc[Specification]
+|`source-forms` +
+partial +
+`tests.unit.test_source_graph.SourceGraphTests.test_reference_does_not_merge_and_composition_is_explicit`
+|`PLN-FP-LOCAL-EDIT-001`
+|Editing artwork explicitly selected through Ref or Compose preserves shared sources and publishes the local scoped replacement atomically. xref:footprint/artwork-authoring.adoc[Specification]
+|`local-edit` +
+partial +
+`tests.unit.test_max_edit_session.GeometryEditSessionTests.test_owner_edit_of_external_artwork_publishes_local_delta_and_keeps_shared_source`
+|`PLN-CORE-OWNER-001`
+|Owners declare children downward; standalone children require no parent backreference. xref:architecture/resolution.adoc[Specification]
+|`downward-ownership` +
+partial +
+`tests.tooling.test_repository.RepositoryTests.test_capture_examples_resolve_declared_children_and_standalone_page`
+|`PLN-CORE-PORTABLE-001`
+|Absolute source references are valid; requested portability validation remains separate. xref:architecture/workspace.adoc[Specification]
+|`absolute-validity-portability` +
+partial +
+`tests.unit.test_source_graph.SourceGraphTests.test_bare_absolute_ref_and_independent_portability` +
+`tests.tooling.test_repository.RepositoryTests.test_absolute_source_is_not_rejected_as_a_repository_path`
+|`PLN-SYM-PUBLIC-001`
+|Symbol is the public artifact; OLB is a native collection and Package/Device/Cell remain internal mappings. xref:domains/symbol.adoc[Specification]
+|`symbol-native-mapping` +
+partial +
+`tests.unit.test_capture_symbols.LogicalPartTests.test_homogeneous_parts_share_one_cell` +
+`tests.unit.test_capture_symbols.LogicalPartTests.test_schematic_device_selects_logical_part`
+|`PLN-SYM-IDENTITY-001`
+|Logical Unit selectors and view-local pin keys remain independent of native cell names, visible pin names, physical numbers, logical positions, and runtime handles; typed overrides resolve without conflating those fields. xref:domains/symbol.adoc[Specification] +
+Pin.id is a view-local source selector used by typed instance/occurrence overrides; Pin.position independently owns native logical ordering and PhysicalMapping numbers/swaps/exclusion. Unit tests cover duplicate visible labels, selector rename, Convert selection and position mapping. The Capture two-generation native gate preserves names, positions and physical mappings across source-isolated extraction/rebuild; selector spelling is authoring state and is not represented natively.
+|`symbol-logical-identity` +
+available +
+`tests.unit.test_capture_symbols.LogicalPartTests.test_native_cell_name_is_not_a_logical_identity` +
+`tests.unit.test_capture_symbols.LogicalPartTests.test_comparator_detects_pin_numbers_swaps_and_view_changes` +
+`tests.unit.test_capture_symbols.LogicalPartTests.test_convert_interface_and_overrides_use_the_selected_view` +
+`tests.unit.test_capture_symbols.LogicalPartTests.test_duplicate_pin_labels_keep_source_keys_and_physical_positions_distinct` +
+`tests.unit.test_refactor.RefactorTests.test_pin_key_updates_instance_and_occurrence_overrides_not_pin_name_or_position` +
+`tests.native.test_capture_symbols.NativeCaptureSymbolsTests.test_pin_source_keys_and_position_mappings_survive_source_isolated_generations`
+|`PLN-SYM-ROLE-001`
+|Special Symbol roles use explicit semantic categories and characterized native construction. xref:domains/symbol.adoc[Specification] +
+The gate exercises all eight modeled roles through source-isolated OLB generations. Additional role-specific native state remains bounded by the implementation inventory.
+|`symbol-special-roles` +
+partial +
+`tests.native.test_capture_symbols.NativeCaptureSymbolsTests.test_role_definitions_text_and_default_display_two_generations`
+|`PLN-SCH-PAGE-001`
+|A Page is a typed standalone authored scene with explicit Symbol dependencies. xref:domains/schematic.adoc[Specification]
+|`standalone-page` +
+partial +
+`tests.tooling.test_repository.RepositoryTests.test_capture_examples_resolve_declared_children_and_standalone_page`
+|`PLN-SCH-TOPOLOGY-001`
+|Native connectivity must match topology compiled from authored wires, junctions, names, buses and hierarchy; net membership is not canonical authored state. xref:domains/schematic.adoc[Specification] +
+Independent Dbo topology and FlatNet gates cover the named wire, bus and hierarchy fixtures. This does not establish full original-design coverage.
+|`schematic-independent-native-topology` +
+partial +
+`tests.unit.test_capture_topology.NativeTopologyTests.test_native_disconnected_pin_and_wrong_coordinates_fail` +
+`tests.unit.test_capture_topology.NativeTopologyTests.test_native_wire_gap_fails_even_with_correct_endpoints` +
+`tests.native.test_capture_scenes.NativeCaptureScenesTests.test_branches_crossings_bus_entries_and_ordered_members_two_generations` +
+`tests.native.test_capture_scenes.NativeCaptureScenesTests.test_hierarchical_ports_and_offpage_isolate_global_flat_nets`
+|`PLN-SCH-OCCURRENCE-001`
+|The occurrence tree is derived; only sparse authored occurrence overrides are canonical. xref:domains/schematic.adoc[Specification] +
+Repeated occurrences and sparse part/terminal property, name and number overrides have current gates; residual occurrence and local-block edit flags remain unsupported.
+|`schematic-occurrence-overrides` +
+partial +
+`tests.unit.test_capture_local.ScopedOccurrenceTests.test_repeated_native_id_selects_the_current_hierarchy_scene` +
+`tests.native.test_capture_scenes.NativeCaptureScenesTests.test_repeated_hierarchy_globals_nc_sparse_overrides_and_same_named_cache`
+|`PLN-SCH-NATIVE-001`
+|DSN rebuild uses fresh headless native construction from typed sources, without canonical cache or XML payload. xref:domains/schematic.adoc[Specification] +
+Fresh source-isolated DSN generations exercise the current typed writer and independently reopened observations. Native cache, flag, image and corpus boundaries remain explicit.
+|`schematic-cleanroom-headless` +
+partial +
+`tests.unit.test_capture_port.CapturePortTests.test_schematic_engine_keeps_both_independent_gates_after_materialization` +
+`tests.native.test_capture_scenes.NativeCaptureScenesTests.test_page_text_generated_and_explicit_bounds_two_generations` +
+`tests.native.test_capture_scenes.NativeCaptureScenesTests.test_cached_definition_properties_shared_pins_and_degenerate_drawings`
+|`PLN-SCH-CLASS-001`
+|Electrical and drawing classes are explicit and never inferred from appearance. xref:domains/schematic.adoc[Specification] +
+Port, off-page, global, NoConnect and local hierarchy scenes use explicit roles; the native construction route still refuses uncharacterized pin-shape caches.
+|`schematic-semantic-classes` +
+partial +
+`tests.native.test_capture_scenes.NativeCaptureScenesTests.test_hierarchical_ports_and_offpage_isolate_global_flat_nets` +
+`tests.native.test_capture_scenes.NativeCaptureScenesTests.test_repeated_hierarchy_globals_nc_sparse_overrides_and_same_named_cache`
+|`PLN-CORE-OWNED-FILE-001`
+|File denotes owned split source; Ref denotes deliberate sharing, independently of directory placement. xref:architecture/resolution.adoc[Specification]
+|`source-ownership` +
+partial +
+`tests.unit.test_source_ownership.SourceOwnershipTests.test_file_is_typed_and_never_inferred_from_ref_location` +
+`tests.unit.test_max_edit_session.GeometryEditSessionTests.test_graph_ownership_controls_edit_routing_regardless_of_directory`
+|`PLN-CORE-CLONE-001`
+|Templates copy owned source and assets, retain split structure and preserve deliberate shared dependencies. xref:concepts/product-model.adoc[Specification]
+|`ownership-aware-clone` +
+partial +
+`tests.unit.test_source_clone.SourceCloneTests.test_symbol_owned_unit_is_copied_but_nearby_ref_remains_shared` +
+`tests.unit.test_source_clone.SourceCloneTests.test_schematic_split_pages_and_nested_private_units_survive_template_deletion` +
+`tests.unit.test_source_clone.SourceCloneTests.test_footprint_preserves_shared_parameters_but_copies_private_design` +
+`tests.unit.test_source_clone.SourceCloneTests.test_clone_refuses_input_race_and_rolls_back_grouped_output`
+|`PLN-CORE-PACKAGE-FIXED-POINT-001`
+|Canonical package encoding converges to a deterministic sparse source tree while preserving EDA semantics. xref:architecture/resolution.adoc[Specification]
+|`source-tree-fixed-point` +
+partial +
+`tests.unit.test_package_writers.PackageWriterTests.test_complete_footprint_source_tree_is_a_writer_fixed_point` +
+`tests.unit.test_package_writers.PackageWriterTests.test_multipart_symbol_units_are_owned_split_files_and_converge` +
+`tests.unit.test_package_writers.PackageWriterTests.test_schematic_declares_definitions_once_and_preserves_native_semantic_state`
+|`PLN-CORE-ASSERT-001`
+|Production assertions have reviewed A/D proofs; input validation and persistence safeguards remain active in optimized Python. xref:developer/testing.adoc[Specification]
+|`assertion-boundary-audit` +
+partial +
+`tests.tooling.test_assertion_audit.AssertionAuditTests.test_production_assertions_have_reviewed_proofs` +
+`tests.tooling.test_assertion_audit.AssertionAuditTests.test_removing_validation_invalidates_the_review_even_if_assert_is_unchanged` +
+`tests.unit.test_boundary_validation.BoundaryValidationTests.test_incomplete_native_projection_does_not_replace_existing_output` +
+`tests.unit.test_boundary_validation.BoundaryValidationTests.test_sparse_boolean_readers_preserve_false_and_refuse_non_booleans` +
+`tests.unit.test_max_edit_session.GeometryEditSessionTests.test_inherited_publication_requires_an_owner_before_writing_anything`
+|`PLN-CAPTURE-PORT-001`
+|Symbol and Schematic engines use a public typed native port with separate staged writes, independent observations and topology/FlatNet gates. xref:architecture/engine-contracts.adoc[Specification]
+|`capture-public-boundary` +
+partial +
+`tests.tooling.test_capture_boundary.CaptureBoundaryTests.test_domain_engines_and_applications_use_only_the_public_capture_port` +
+`tests.unit.test_capture_port.CapturePortTests.test_symbol_engine_can_build_and_extract_through_a_fake_port` +
+`tests.unit.test_capture_port.CapturePortTests.test_schematic_engine_keeps_both_independent_gates_after_materialization` +
+`tests.unit.test_capture_port.CapturePortTests.test_each_schematic_gate_can_refuse_publication_without_losing_previous_work` +
+`tests.unit.test_capture_port.CapturePortTests.test_real_port_keeps_topology_and_flat_observation_failures_visible`
+|`PLN-CORE-CAPTURE-IDENTITY-001`
+|Canonical Capture sources omit redundant drawing and wiring IDs; legacy input remains readable and template clone preserves its text. Derived diagnostics use the current Page and collection position. xref:developer/semantic-keys.adoc[Specification]
+|`capture-redundant-id-migration` +
+partial +
+`tests.unit.test_capture_identity.CaptureIdentityTests.test_wire_legacy_ids_are_discarded_and_topology_survives_relocation` +
+`tests.unit.test_capture_identity.CaptureIdentityTests.test_wire_multiplicity_does_not_require_a_persistent_selector` +
+`tests.unit.test_capture_identity.CaptureIdentityTests.test_connection_missing_definition_has_a_scoped_deterministic_location` +
+`tests.native.test_capture_identity_migration.CaptureIdentityMigrationTests.test_graphic_legacy_and_canonical_sources_have_the_same_native_semantics` +
+`tests.native.test_capture_identity_migration.CaptureIdentityMigrationTests.test_group_legacy_and_canonical_sources_have_the_same_native_semantics` +
+`tests.native.test_capture_identity_migration.CaptureIdentityMigrationTests.test_label_legacy_and_canonical_sources_have_the_same_native_semantics` +
+`tests.native.test_capture_identity_migration.CaptureIdentityMigrationTests.test_image_legacy_and_canonical_sources_have_the_same_native_semantics` +
+`tests.native.test_capture_identity_migration.CaptureIdentityMigrationTests.test_bus_entry_legacy_and_canonical_sources_have_the_same_native_semantics` +
+`tests.native.test_capture_identity_migration.CaptureIdentityMigrationTests.test_connection_legacy_and_canonical_sources_have_the_same_native_semantics` +
+`tests.native.test_capture_identity_migration.CaptureIdentityMigrationTests.test_wire_legacy_and_canonical_sources_have_the_same_native_semantics`
+|`PLN-BRD-SNAPSHOT-001`
+|Board Technology extraction depends on observable snapshot values and an independently observed bootstrap, not source spelling or private source-history attachments. Equal defaults and absence have the same native semantics. xref:domains/board.adoc[Specification]
+|`board-snapshot-by-value` +
+partial +
+`tests.unit.test_board_values.BoardValueTests.test_equal_defaults_and_absence_compare_equal_but_changed_values_and_other_fields_do_not` +
+`tests.unit.test_board_values.BoardValueTests.test_defaults_are_explicit_comparison_context_not_hardcoded_host_values` +
+`tests.unit.test_board_native.BoardNativeAuditTests.test_every_extra_attachment_remains_a_residual_difference` +
+`tests.native.test_board_technology.NativeBoardTechnologyTests.test_explicit_native_defaults_and_absence_build_and_extract_identically` +
+`tests.native.test_board_technology.NativeBoardTechnologyTests.test_unmanaged_layer_edit_and_equal_default_assignment_through_source_isolated_gen2` +
+`tests.unit.test_board_source.BoardSourceTests.test_layer_conductivity_roundtrips_as_an_exact_board_owned_value` +
+`tests.unit.test_board_native.BoardNativeAuditTests.test_layer_plan_mutates_values_without_private_attachment_functions` +
+`tests.native.test_board_technology.NativeBoardTechnologyTests.test_conductivity_mho_per_cm_native_edit_and_two_unit_source_only_generations`
+|`PLN-BRD-TECH-CONDUCTIVITY-001`
+|TOP/BOTTOM signal Layer conductivity uses exact integral mho/cm values, compares against an independently observed matching bootstrap, refuses fractions before native mutation, and survives native edit, fresh reopen and source-only generation two across unit systems. xref:domains/board.adoc[Specification] +
+Only integral TOP signal values are tested at mm/4 and mil/3; TOP/BOTTOM scope is modeled, but the two-unit native gate edits TOP. Fractional input is refused because the Allegro setter truncates it. Material changes and other layer types remain gated.
+|`board-layer-conductivity` +
+partial +
+`tests.unit.test_board_source.BoardSourceTests.test_layer_conductivity_roundtrips_as_an_exact_board_owned_value` +
+`tests.unit.test_board_native.BoardNativeAuditTests.test_layer_plan_mutates_values_without_private_attachment_functions` +
+`tests.unit.test_board_native.BoardNativeAuditTests.test_fractional_conductivity_is_refused_before_native_mutation` +
+`tests.native.test_board_technology.NativeBoardTechnologyTests.test_conductivity_mho_per_cm_native_edit_and_two_unit_source_only_generations`
+|`PLN-BRD-CSET-001`
+|Sparse Physical, Spacing and SameNet Board CSet definitions, Net-owned assignments, and direct Physical/Spacing NetClass membership with class-owned CSet properties preserve native state through independent save/reopen, extraction after a causal value edit, and source-only generation two. xref:domains/board.adoc[Specification] +
+The Allegro 25.1 S010 gate covers sparse definitions in the Physical, Spacing and SameNet families and one Net-owned association from each family on VCORE; it also covers single-domain Physical and Spacing classes, direct Net membership, and class-owned Physical, Spacing and SameNet CSet properties. It proves a live TOP width edit, independent reopen, extraction, and source-only generation two after retiring the original native design and authored source package. The native profile also refuses a generic typed rule assignment targeted directly at a Net before native execution or publication; this is fail-closed route evidence, not proof that Allegro can never support a Net-owned rule. Electrical classes and CSets, non-Net class members, empty or multi-domain classes, other target owners, locks, checker modes, typed Board ConstraintValues, overrides and Regions remain gated; corpus coverage is not-run.
+|`board-generic-cset-definitions` +
+partial +
+`tests.unit.test_board_source.BoardSourceTests.test_board_cset_comparison_expands_layer_groups_and_drops_native_default` +
+`tests.unit.test_board_source.BoardSourceTests.test_net_cset_assignment_is_family_scoped_when_name_is_shared` +
+`tests.unit.test_board_source.BoardSourceTests.test_net_cset_assignment_must_reference_its_declared_family` +
+`tests.unit.test_board_source.BoardSourceTests.test_generic_cset_assignment_cannot_use_the_generic_constraint_target_record` +
+`tests.unit.test_board_source.BoardSourceTests.test_cset_rename_updates_owner_local_net_reference` +
+`tests.unit.test_board_source.BoardSourceTests.test_net_class_rename_updates_net_owned_membership` +
+`tests.unit.test_board_constraints_matrix.BoardConstraintsMatrixTests.test_promoted_board_constraint_fields_have_native_evidence` +
+`tests.unit.test_board_native.BoardNativeAuditTests.test_net_owned_cset_assignments_are_limited_to_supported_families` +
+`tests.unit.test_board_net_classes.BoardNetClassTests.test_native_read_uses_direct_members_and_class_owned_cset` +
+`tests.unit.test_board_net_classes.BoardNetClassTests.test_native_read_refuses_non_net_class_members` +
+`tests.unit.test_board_net_classes.BoardNetClassTests.test_net_owned_rule_is_refused_before_native_publication` +
+`tests.native.test_board_constraints.NativeBoardConstraintsTests.test_generic_csets_native_edit_reopen_and_source_only_generation_two`
+|`PLN-BRD-DIFF-PAIR-001`
+|A user-defined DiffPair is owned by its native DIFF_PAIR group and preserves ordered positive/negative named-net membership through a causal polarity edit and source-only generation two. xref:domains/board.adoc[Specification] +
+The gate covers one user-defined pair over directly named nets. Its ordered first and second group members encode polarity. Authored gap, generated Signoise-owned pairs, XNet members, native properties and broader constraints ownership remain refused.
+|`board-diff-pairs` +
+partial +
+`tests.unit.test_board_connections.BoardConnectionTests.test_diff_pair_members_preserve_polarity_and_refuse_unknown_owners` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_diff_pair_plan_keeps_native_polarity_and_refuses_authored_gap_preflight` +
+`tests.native.test_board_diff_pairs.NativeBoardDiffPairTests.test_directed_pair_native_edit_extract_and_source_only_second_generation`
+|`PLN-BRD-NET-GROUP-001`
+|A top-level user NetGroup preserves its unordered directly named net membership through a causal native rename and member replacement, extraction and source-only generation two. xref:domains/board.adoc[Specification] +
+Allegro permits each net in at most one user-defined NetGroup. Empty groups, nested groups, XNet or DiffPair members, interface groups, group properties and cross-family name collisions are outside the gate. The native probe returned SPMHDB-261 when one net was assigned to a second NetGroup. Corpus status is not-run.
+|`board-net-groups` +
+partial +
+`tests.unit.test_board_application.BoardApplicationTests.test_exact_native_preflight_accepts_the_characterized_logical_group_slice` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_net_group_membership_is_unordered_and_exactly_named` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_net_group_plan_refuses_empty_overlap_and_name_collision_before_native_work` +
+`tests.native.test_board_net_groups.NativeBoardNetGroupTests.test_named_group_edit_extract_and_source_only_second_generation`
+|`PLN-BRD-BUS-001`
+|A Board Bus preserves its exact native group name and ordered, directly named net membership through causal native reorder, extraction and source-only generation two. xref:domains/board.adoc[Specification] +
+The lexical name DATA[3:0] does not infer members; the source explicitly declares DATA[3], DATA[2], DATA[1], DATA[0] in order. The gate covers top-level BUS objects and directly named nets. Empty or overlapping Bus membership, nested groups, other member types, Bus properties, group-name collisions and broader XNet relationships remain unsupported. Corpus status is not-run.
+|`board-buses` +
+partial +
+`tests.unit.test_board_application.BoardApplicationTests.test_exact_native_preflight_accepts_the_characterized_logical_group_slice` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_bus_members_preserve_native_order_and_require_design_index` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_bus_plan_preserves_lexical_name_and_member_order_and_refuses_unproved_shapes` +
+`tests.native.test_board_buses.NativeBoardBusTests.test_ordered_bus_edit_extract_and_source_only_second_generation`
+|`PLN-BRD-XNET-001`
+|An XNet retains its explicitly authored ordered net path and bridge-pin sequence in source; native transport remains refused until the object owner and bridge behavior are proven. xref:domains/board.adoc[Specification] +
+The source model does not turn an XNet into a flat net or infer bridge members. Cadence documents XNET ownership as indirectly defined by SigNoise model assignment. Native read, build, causal edit, reopen and generation two remain unverified until an intervening-device fixture independently proves the typed bridge semantics.
+|`board-xnets` +
+partial +
+`tests.unit.test_board_connections.BoardConnectionTests.test_xnet_source_order_is_retained_but_native_materialization_stays_refused`
+|`PLN-BRD-SCHEDULE-001`
+|A complete ordered user Schedule of a named net's directly assigned physical pins survives native edit, extraction and source-only generation two. xref:domains/board.adoc[Specification] +
+Only at least two directly assigned pins covering the entire named net are supported. Rat-T tokens, partial schedules, algorithm-derived ordering and XNet-owned schedules remain gated. Corpus status is not-run.
+|`board-schedules` +
+partial +
+`tests.unit.test_board_connections.BoardConnectionTests.test_schedule_readback_retains_order_and_refuses_derived_or_partial_sequences` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_schedule_plan_reverses_native_input_and_requires_a_complete_net_order` +
+`tests.unit.test_board_native.BoardNativeAuditTests.test_board_observer_acquires_named_order_and_zone_boundaries_before_completion` +
+`tests.native.test_board_schedules.NativeBoardScheduleTests.test_ordered_schedule_edit_extract_and_source_only_second_generation`
+|`PLN-BRD-PIN-PAIR-001`
+|A PinPair identifies two unordered physical terminals through their derived selector key and survives native creation only when retained by a supported MatchGroup. xref:domains/board.adoc[Specification] +
+Only two direct physical pins assigned to the same named net are supported. Native argument order is not semantic; the pair must be retained by a MatchGroup. XNet ownership and standalone pairs with electrical-property ownership remain refused. Corpus status is not-run.
+|`board-pin-pairs` +
+partial +
+`tests.unit.test_board_source.BoardSourceTests.test_pin_pair_source_uses_unordered_terminal_identity` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_pin_pairs_are_unordered_and_match_group_members_are_typed` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_pin_pair_and_match_group_plan_refuses_unowned_or_unmapped_state` +
+`tests.native.test_board_pin_pairs_match_groups.NativeBoardPinPairMatchGroupTests.test_unordered_pin_pair_and_match_group_membership_edit_roundtrip`
+|`PLN-BRD-MATCH-GROUP-001`
+|A top-level MatchGroup preserves unordered membership of directly named nets and classified PinPairs through native edit, extraction and source-only generation two. xref:domains/board.adoc[Specification] +
+Membership-only top-level groups use uppercase native names, direct named nets and direct-net PinPairs. Relative-delay/tolerance values, XNet or nested members, and cross-family name collisions remain refused. Corpus status is not-run.
+|`board-match-groups` +
+partial +
+`tests.unit.test_board_connections.BoardConnectionTests.test_pin_pairs_are_unordered_and_match_group_members_are_typed` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_pin_pair_and_match_group_plan_refuses_unowned_or_unmapped_state` +
+`tests.native.test_board_pin_pairs_match_groups.NativeBoardPinPairMatchGroupTests.test_unordered_pin_pair_and_match_group_membership_edit_roundtrip`
+|`PLN-BRD-COMPONENT-001`
+|Local Board component occurrences reuse independently acquired embedded Footprint definitions and rebuild from ordinary extracted source after original native/library working paths are retired. Unsupported occurrence and definition state refuses. xref:domains/board.adoc[Specification]
+|`board-embedded-footprint-cleanroom` +
+partial +
+`tests.unit.test_board_components.BoardComponentTests.test_unproved_occurrence_controls_and_definition_globals_refuse_before_native_work` +
+`tests.unit.test_board_components.BoardComponentTests.test_block_key_rename_preserves_binding_but_native_fields_stay_exact` +
+`tests.unit.test_board_parameter_properties.BoardParameterPropertyTests.test_conflicts_unknown_dictionary_fields_and_other_owners_stay_visible` +
+`tests.native.test_board_components.NativeBoardComponentTests.test_one_local_component_native_move_and_source_only_second_generation` +
+`tests.native.test_board_components.NativeBoardComponentTests.test_two_instances_reuse_one_embedded_definition_after_native_recreation`
+|`PLN-BRD-PIN-NET-001`
+|Board physical pin membership is explicit, independently acquired from actual occurrence pins and rebuilt after native net reassignment without depending on original source or native working paths. xref:domains/board.adoc[Specification] +
+The bounded local two-pin SMD route preserves numbered physical terminal membership and empty named nets. Arbitrary logical device identities, terminal names/usage/mappings and scoped properties remain separate unsupported facts.
+|`board-component-pin-net` +
+partial +
+`tests.unit.test_board_connections.BoardConnectionTests.test_plan_assigns_each_declared_terminal_after_native_component_creation` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_read_uses_actual_pin_relations_and_preserves_empty_net_declarations` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_wrong_owners_duplicate_terminals_and_missing_net_indexes_refuse` +
+`tests.native.test_board_connections.NativeBoardConnectionTests.test_live_pin_membership_edit_and_source_only_second_generation`
+|`PLN-BRD-PIN-ROUTE-001`
+|A component-connected route requires an exact same-net physical pin origin, and independent native observation verifies the pin, route, via and copper belong to the same branch in two source-isolated generations. xref:domains/board.adoc[Specification] +
+One TOP, zero-rotation two-pin SMD component, an exact-origin line route, a primitive through via and static copper on an explicitly assigned net. Explicit endpoint assertion fields remain gated; transform coverage follows the separate component-transform gate.
+|`board-component-connected-routing` +
+partial +
+`tests.unit.test_board_connections.BoardConnectionTests.test_pin_anchor_requires_the_exact_origin_and_explicit_same_net_membership` +
+`tests.unit.test_board_connections.BoardConnectionTests.test_colliding_recipe_names_refuse_before_any_native_mutation` +
+`tests.native.test_board_connections.NativeBoardConnectionTests.test_component_pin_route_via_copper_and_source_only_second_generation`
+|`PLN-BRD-COMPONENT-TRANSFORM-001`
+|One shared physical pin-position function serves Board endpoint validation and native route anchors, applying unit conversion, local BOTTOM mirror, counterclockwise rotation, translation and characterized Board-grid projection without geometry-inferred net membership. xref:domains/board.adoc[Specification] +
+Asymmetric pins distinguish mirror/rotation order at 15°, 37.5°, 123° and 225.5° on both TOP and BOTTOM. Allegro 25.1 preserves 0.001° input increments and the tested mm/4 Board pin positions on a 0.0001 mm grid; source values finer than 0.001° and exact half-grid pin projections refuse. Full TOP 37.5 and BOTTOM 123 build/extract and source-only two-generation routes pass. A causal occurrence rotation edit is extracted and rebuilt with original inputs retired. Other native mirror modes, unmeasured design-unit grids and occurrence controls remain gated.
+|`board-component-transform` +
+partial +
+`tests.unit.test_board_placement.BoardPlacementTests.test_all_eight_poses_share_exact_positions_and_side_aware_net_anchors` +
+`tests.unit.test_board_placement.BoardPlacementTests.test_endpoint_validation_uses_the_same_exact_pose_and_rejects_the_old_origin` +
+`tests.unit.test_board_placement.BoardPlacementTests.test_exact_transform_converts_units_and_projects_nonquarter_angles_to_native_grid` +
+`tests.unit.test_board_placement.BoardPlacementTests.test_nonquarter_pin_projection_mirrors_before_rotation_and_refuses_grid_ties` +
+`tests.unit.test_board_placement.BoardPlacementTests.test_native_component_writer_limits_angles_to_characterized_millidegrees` +
+`tests.unit.test_board_placement.BoardPlacementTests.test_native_reader_refuses_geometry_only_mirrors_and_noncanonical_angles` +
+`tests.native.test_board_transforms.NativeBoardTransformTests.test_all_eight_native_constructor_poses_and_causal_mirror_rotation` +
+`tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_rotation_persistence_and_exact_pin_projection_probe` +
+`tests.native.test_board_transforms.NativeBoardTransformTests.test_transformed_pin_route_via_copper_source_only_generations` +
+`tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_transformed_pin_route_source_only_generations` +
+`tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_native_rotation_edit_extract_and_source_only_generation`
+|`PLN-BRD-NET-PROPERTIES-001`
+|Visible Board-owned STRING/INTEGER net dictionary declarations and assignments belong to the exact named Net; membership edits, empty named nets, connected branch ownership and source-only generation two are independently observed. xref:developer/board-native-evidence.adoc[Specification] +
+Allegro 25.1 S010, one two-pin local SMD occurrence, a visible STRING dictionary targeting nets, one NET_A assignment, an initially empty NET_C with a path/via/static-copper branch, and NET_EMPTY. A native value edit and R1.1 reassignment NET_A to NET_C preserve exact owner and branch membership through extraction and isolated generation two. Other target scopes, hidden declarations, units, ranges and higher logical relationships remain gated.
+|`board-net-properties` +
+partial +
+`tests.unit.test_board_source.BoardSourceTests.test_native_property_dictionary_slice_refuses_uncharacterized_targets` +
+`tests.unit.test_board_source.BoardSourceTests.test_net_property_source_roundtrip_keeps_definition_assignment_and_membership_owners` +
+`tests.unit.test_board_native.BoardNativeAuditTests.test_extra_copper_semantics_refuse_before_mutation_but_net_properties_have_a_plan` +
+`tests.native.test_board_net_properties.NativeBoardNetPropertyTests.test_net_property_native_edit_and_source_only_second_generation`
+|`PLN-BRD-COMPONENT-CHARACTERIZATION-001`
+|Real-component logical/physical classification has a maintained reproducible scoped probe with original-input guards, explicit disposable unfixing and visible unknown relations; the B-LG02 inventory distinguishes persistence through transforms from independently mutable authored facts and does not certify canonical extraction. xref:developer/testing.adoc[Specification] +
+The retained B-LG02 evidence is one placed two-pin R0402 with one G1/MODEL function, numeric identity mapping, BI usage, swapCode 0 and no logical-scope properties. Move/rotate/mirror preserve this acquired graph, but no independent function rename, mapping or usage edit, property edit, remove/re-add, occurrence recreation, multifunction/multislot case, dissimilar mapping or name/number mismatch was tested. Full original Board state and arbitrary logical-device construction remain separate gates.
+|`board-component-fact-characterization` +
+partial +
+`tests.tooling.test_component_characterization.ComponentCharacterizationTests.test_analysis_checks_native_terminal_motion_and_preserves_actual_membership` +
+`tests.tooling.test_component_characterization.ComponentCharacterizationTests.test_ambiguous_semantic_ownership_is_not_silently_overwritten` +
+`tests.tooling.test_component_characterization.ComponentCharacterizationTests.test_original_guard_runs_even_when_native_acquisition_fails`
+|`PLN-BRD-EXACT-ENDPOINT-001`
+|An explicitly asserted route pin endpoint requires a resolved physical pin origin; an unresolved native-grid projection refuses instead of skipping the assertion. xref:domains/board.adoc[Specification] +
+Both start_pin and end_pin must match the shared projected physical pin origin. Non-quarter pins resolve on the tested native unit grid unless a coordinate lands exactly halfway between grid points; that ambiguous endpoint refuses.
+|`board-exact-endpoint-assertion` +
+partial +
+`tests.unit.test_board_placement.BoardPlacementTests.test_nonquarter_endpoint_assertions_require_the_projected_pin_location` +
+`tests.unit.test_board_placement.BoardPlacementTests.test_nonquarter_pin_projection_mirrors_before_rotation_and_refuses_grid_ties`
+|`PLN-BRD-MULTIPLE-DEFINITIONS-001`
+|Distinct embedded Footprints retain separate definitions and share equal semantic native pad resources, while mixed occurrences preserve physical net membership and connected routing through source-only generations. xref:domains/board.adoc[Specification] +
+Two geometrically distinct local two-pin rectangular SMD definitions, four mixed-pose occurrences, shared SMD recipe, explicit cross-definition nets and a native pin/pin/path branch. Native move/rotation and deletion/recreation preserve definition reuse. Larger sets, occurrence controls and arbitrary logical devices remain gated.
+|`board-multiple-embedded-definitions` +
+partial +
+`tests.unit.test_board_library.BoardLibraryTests.test_shared_pad_recipe_uses_one_resource_even_when_compiled_bytes_differ` +
+`tests.unit.test_board_library.BoardLibraryTests.test_duplicate_package_key_cannot_hide_different_content` +
+`tests.unit.test_board_library.BoardLibraryTests.test_definition_reuse_is_per_key_and_plan_uses_all_four_occurrences` +
+`tests.unit.test_board_library.BoardLibraryTests.test_unexpected_compiled_resource_cannot_enter_the_board_session` +
+`tests.native.test_board_definitions.NativeBoardDefinitionTests.test_two_embedded_definitions_and_cross_package_routing_source_only_generations` +
+`tests.native.test_board_definitions.NativeBoardDefinitionTests.test_native_occurrence_edits_preserve_both_definitions_and_source_only_reuse`
+|`PLN-BRD-RESOURCE-CONFLICT-001`
+|Native resource coexistence compares resolved source recipe and TextBlock values before mutation; conflicting shared names or indices refuse without renaming or binary-hash equivalence. xref:domains/board.adoc[Specification] +
+TextBlocks remain in Parameters. Equal index/equal values coexist; the native characterization of conflicting sizes preserves each size through global allocation but changes an authored index on export, so that combination remains refused.
+|`board-semantic-resource-coexistence` +
+partial +
+`tests.unit.test_board_library.BoardLibraryTests.test_same_name_different_recipe_and_textblock_conflicts_refuse_before_native_work` +
+`tests.native.test_board_definitions.NativeBoardDefinitionTests.test_textblock_global_allocation_preserves_equal_values_but_changes_conflicting_index`
+|`PLN-BRD-RATSNEST-001`
+|The native observation acquires net ratsnest nodes and audits complete owner, endpoint membership, flags and properties; reversing an undirected endpoint pair preserves its membership and multiplicity. xref:domains/board.adoc[Specification] +
+Deleting/recreating an occurrence reverses ratsnest endpoint enumeration while retaining the same pins and all other ratsnest fields. Net collection ordering and unfamiliar fields receive no additional normalization.
+|`board-ratsnest-closure` +
+partial +
+`tests.unit.test_board_ratsnest.BoardRatsnestTests.test_endpoint_enumeration_is_undirected_without_erasing_multiplicity` +
+`tests.unit.test_board_ratsnest.BoardRatsnestTests.test_flags_membership_relations_and_properties_remain_audited` +
+`tests.unit.test_board_ratsnest.BoardRatsnestTests.test_missing_ratsnest_object_is_not_silently_treated_as_empty` +
+`tests.native.test_board_definitions.NativeBoardDefinitionTests.test_native_occurrence_edits_preserve_both_definitions_and_source_only_reuse`
+|`PLN-BRD-OCCURRENCE-FIXED-001`
+|Component fixed state belongs to the placed occurrence and survives native causal toggles and source-only reconstruction without changing the embedded package definition. xref:domains/board.adoc[Specification]
+|`board-occurrence-fixed` +
+partial +
+`tests.unit.test_board_components.BoardComponentTests.test_fixed_reader_rejects_nonboolean_and_duplicate_values` +
+`tests.unit.test_board_components.BoardComponentTests.test_audit_preserves_fixed_owner_definition_and_occurrence_multiplicity` +
+`tests.native.test_board_occurrences.NativeBoardOccurrenceTests.test_fixed_occurrence_native_toggle_and_source_only_generation`
+|`PLN-BRD-PLACEMENT-SCALE-001`
+|Embedded package definitions and repeated occurrences resolve by semantic keys rather than fixture counts, preserving shared compatible resources and refusing conflicting recipes. xref:domains/board.adoc[Specification]
+|`board-placement-scale` +
+partial +
+`tests.unit.test_board_library.BoardLibraryTests.test_scale_uses_semantic_definition_keys_and_recipe_equivalence` +
+`tests.native.test_board_scale.NativeBoardScaleTests.test_four_definitions_twelve_occurrences_source_only_generation`
+|`PLN-BRD-PROPERTY-DICTIONARY-001`
+|Visible typed Board property dictionaries are explicit design-owned declarations; unused declarations survive assignment and occurrence removal, independent reopen, extraction, and source-only generation two. useCount is derived. xref:domains/board.adoc[Specification]
+|`board-property-dictionary` +
+partial +
+`tests.unit.test_board_source.BoardSourceTests.test_property_dictionary_declarations_have_a_design_owner` +
+`tests.native.test_board_property_dictionary.NativeBoardPropertyDictionaryTests.test_typed_declarations_survive_assignment_and_occurrence_removal`
+|`PLN-BRD-COMPONENT-PROPERTY-001`
+|Visible Board-owned STRING/INTEGER symbol dictionaries can be assigned to one component occurrence and retain exact owner and typed value through native build, fresh reopen, causal native value edit, extraction, and source-only generation two. xref:domains/board.adoc[Specification]
+|`board-component-properties` +
+partial +
+`tests.unit.test_board_components.BoardComponentTests.test_typed_occurrence_assignments_follow_dictionary_and_symbol_creation` +
+`tests.unit.test_board_components.BoardComponentTests.test_occurrence_assignment_requires_a_matching_typed_symbol_dictionary` +
+`tests.unit.test_board_source.BoardSourceTests.test_component_occurrence_assignments_roundtrip_with_dictionary_requirements` +
+`tests.native.test_board_component_properties.NativeBoardComponentPropertyTests.test_occurrence_assignments_build_edit_extract_and_rebuild_in_isolation`
+|`PLN-BRD-PIN-PROPERTY-001`
+|Visible Board-owned STRING/INTEGER pin dictionaries assign to a physical terminal selected by component refdes and declared pin number; independent occurrences and sibling pins remain unchanged through native build, reopen, causal edit, extraction, and source-only generation two. xref:domains/board.adoc[Specification]
+|`board-pin-properties` +
+partial +
+`tests.unit.test_board_components.BoardComponentTests.test_pin_assignments_resolve_numbered_occurrence_owner_after_component_creation` +
+`tests.unit.test_board_components.BoardComponentTests.test_pin_property_scope_must_match_the_physical_pin_owner` +
+`tests.unit.test_board_source.BoardSourceTests.test_pin_occurrence_assignments_roundtrip_with_dictionary_requirements` +
+`tests.native.test_board_pin_properties.NativeBoardPinPropertyTests.test_pin_properties_build_edit_extract_and_rebuild_in_isolation`
+|`PLN-EVIDENCE-RELOCATION-001`
+|Retained native evidence is verifiable after relocation, with complete hashed membership and explicit classifications that distinguish final gates from investigations. xref:developer/testing.adoc[Specification]
+|`relocatable-evidence` +
+partial +
+`tests.tooling.test_evidence.EvidenceTests.test_relocation_and_failure_classification` +
+`tests.tooling.test_evidence.EvidenceTests.test_missing_changed_and_unexpected_files_refuse` +
+`tests.tooling.test_evidence.EvidenceTests.test_failed_junit_cannot_be_classified_as_a_passing_gate` +
+`tests.tooling.test_evidence.EvidenceTests.test_board_judge_reexecutes_bound_comparator_after_relocation`
+|`PLN-CORE-UNIT-QUANTIZATION-001`
+|Typed length conversion uses exact rational unit ratios, resolves Footprint and Board extraction unit and accuracy independently, applies approved Policy A ROUND_HALF_EVEN quantization to a selected target grid, and reports every physical delta outside the canonical source package. xref:footprint/units.adoc[Specification] +
+Exact rational conversion and Policy A Footprint extraction are implemented, including independent CLI overrides, typed owner traversal, separate loss report, converted TOML authority, and two-generation source-only proof. A targeted Allegro 25.1 fixture confirms changed-unit mapped STEP extraction refuses before publication because the independently exported solid changes physical scale. Board conversion is implemented for classified source owners; native evidence is bounded to one no-embedded-Footprint mil/3 to mm/4 TOP-width case with independent reopen and two source-only generations. Embedded Footprint extent reconstruction and area-valued Board policies refuse; broad Board families and project preferences remain incomplete.
+|`core-dimension-conversion` +
+partial +
+`tests.unit.test_core_units.CoreUnitConversionTests.test_resolution_uses_flag_then_project_then_native_per_dimension` +
+`tests.unit.test_core_units.CoreUnitConversionTests.test_exactly_representable_conversion_needs_no_rounding_policy` +
+`tests.unit.test_core_units.CoreUnitConversionTests.test_exact_conversion_does_not_claim_an_unused_rounding_policy` +
+`tests.unit.test_core_units.CoreUnitConversionTests.test_uncharacterized_grid_loss_refuses_with_owner_and_field` +
+`tests.unit.test_core_units.CoreUnitConversionTests.test_characterized_conversion_reports_only_the_new_value_and_physical_delta` +
+`tests.unit.test_core_units.CoreUnitConversionTests.test_rounding_ties_are_explicit_and_handle_negative_lengths_exactly` +
+`tests.unit.test_core_units.CoreUnitConversionTests.test_policy_requires_an_explicit_supported_rule_and_evidence` +
+`tests.unit.test_footprint_unit_conversion.FootprintUnitConversionTests.test_source_set_converts_design_and_emits_a_separate_loss_report` +
+`tests.unit.test_footprint_unit_conversion.FootprintUnitConversionTests.test_artwork_conversion_is_exact_or_requires_owner_scoped_quantization` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_policy_a_converts_a_layer_width_and_reports_physical_loss` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_accuracy_increase_preserves_representable_dimensions_and_coordinates` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_typed_length_properties_convert_for_every_direct_owner` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_routes_vias_and_board_padstack_dimensions_convert_as_lengths` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_nested_module_and_via_structure_dimensions_refuse_conversion` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_area_policy_refuses_until_an_area_grid_is_classified` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_unit_conversion_refuses_unreconstructed_embedded_package_extents` +
+`tests.unit.test_native_extraction.NativeExtractionTests.test_requested_unit_conversion_refuses_before_loss_or_publication` +
+`tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_hidden_dictionary_refuses_extraction` +
+`tests.unit.test_application.ApplicationTests.test_extraction_units_survive_common_and_footprint_cli_spellings` +
+`tests.unit.test_application.ApplicationTests.test_board_extraction_unit_overrides_are_forwarded` +
+`tests.unit.test_application.ApplicationTests.test_extraction_unit_overrides_still_refuse_unimplemented_domains` +
+`tests.native.test_board_unit_extraction.NativeBoardUnitExtractionTests.test_mil_board_converts_to_mm_with_loss_report_and_two_source_only_generations`
+|`PLN-BRD-UNIT-CONVERSION-001`
+|Board extraction resolves independent unit and accuracy overrides, converts classified typed physical lengths using Policy A, emits a separate loss report, and publishes only after fresh reopen and two source-only generation proofs. xref:footprint/units.adoc[Specification] +
+Typed source traversal has pure coverage for length-valued direct property owners, routes, vias and Board padstack recipes, plus the TOP technology-width loss. The bounded Allegro 25.1 S010 fixture has no embedded Footprint definitions and converts mil/3 to mm/4, then verifies fresh reopen and two source-only generations. It does not prove complete Board units traversal or cross-grid native persistence for those additional families. Embedded Footprint design extents and shared Footprint mutation refuse; nested Module/ViaStructure definitions and area-valued policies refuse. Complex native Board conversion and workspace project-preference resolution remain incomplete.
+|`board-unit-conversion` +
+partial +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_policy_a_converts_a_layer_width_and_reports_physical_loss` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_accuracy_increase_preserves_representable_dimensions_and_coordinates` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_typed_length_properties_convert_for_every_direct_owner` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_routes_vias_and_board_padstack_dimensions_convert_as_lengths` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_nested_module_and_via_structure_dimensions_refuse_conversion` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_area_policy_refuses_until_an_area_grid_is_classified` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_unit_conversion_refuses_unreconstructed_embedded_package_extents` +
+`tests.unit.test_application.ApplicationTests.test_board_extraction_unit_overrides_are_forwarded` +
+`tests.native.test_board_unit_extraction.NativeBoardUnitExtractionTests.test_mil_board_converts_to_mm_with_loss_report_and_two_source_only_generations`
+|`PLN-CORE-CSET-UNIT-CONVERSION-001`
+|CSet conversion traverses catalog-classified length rules across common and per-layer scopes, preserves non-length rule values, reports exact physical differences, and refuses uncharacterized quantization with an owner and field location. xref:footprint/constraint-model.adoc[Specification] +
+Typed CSet source conversion participates in the Footprint aggregate conversion and its external loss report. Board owner traversal and native cross-grid constraint proof remain incomplete.
+|`cset-length-conversion` +
+partial +
+`tests.unit.test_core_constraints.CSetSourceTests.test_cset_unit_conversion_touches_only_typed_lengths_and_reports_losses` +
+`tests.unit.test_core_constraints.CSetSourceTests.test_cset_unit_conversion_refuses_uncharacterized_layer_rule_loss` +
+`tests.unit.test_core_constraints.CSetSourceTests.test_cset_quantization_policy_does_not_leak_to_another_owner` +
+`tests.unit.test_core_constraints.CSetSourceTests.test_cset_unit_conversion_rejects_a_stale_owner_rule_policy`
+|`PLN-FOOT-ARTWORK-UNIT-CONVERSION-001`
+|Artwork unit conversion traverses every typed coordinate, circle radius, entity width, and variable segment width while preserving identifiers, layers, properties, and geometry topology; quantization remains evidence-gated per Artwork, entity, and field. xref:footprint/units.adoc[Specification] +
+Complete typed Footprint Artwork and named pad-master owners participate in extraction conversion and its external loss report. Board Artwork traversal remains unsupported.
+|`artwork-unit-conversion` +
+partial +
+`tests.unit.test_artwork.ArtworkTests.test_artwork_unit_conversion_covers_geometry_and_reports_grid_loss` +
+`tests.unit.test_artwork.ArtworkTests.test_artwork_unit_conversion_covers_circle_arc_cubic_and_variable_widths` +
+`tests.unit.test_artwork.ArtworkTests.test_artwork_unit_conversion_refuses_uncharacterized_grid_loss` +
+`tests.unit.test_artwork.ArtworkTests.test_artwork_unit_conversion_rejects_a_stale_owner_field_policy`
+|`PLN-FOOT-CONTACT-UNIT-CONVERSION-001`
+|Footprint contact conversion traverses pad recipes, drill and manufacturing dimensions, pin locations and presentation offsets, and via positions; quantization policies are scoped to exact owner fields and stale keys are rejected. xref:footprint/units.adoc[Specification] +
+Typed contact conversion participates in Footprint extraction and the external loss report. Extraction refuses unit/accuracy changes when placed vias exist until cross-grid independent instance-geometry proof is available. Board contact fields are included in the typed conversion traversal, but the current native evidence fixture only proves a technology-layer width; Board contact cross-grid persistence remains unproven.
+|`footprint-contact-unit-conversion` +
+partial +
+`tests.unit.test_contacts.ContactTests.test_contact_unit_conversion_covers_recipes_holes_pins_and_vias` +
+`tests.unit.test_contacts.ContactTests.test_contact_unit_conversion_requires_field_evidence_for_grid_loss` +
+`tests.unit.test_contacts.ContactTests.test_contact_unit_conversion_rejects_a_stale_policy`
+|`PLN-FOOT-TEXT-UNIT-CONVERSION-001`
+|Footprint text anchor coordinates convert independently from text presentation; grid loss requires a field-specific policy and reports the exact physical difference after conversion. xref:footprint/units.adoc[Specification] +
+Text anchor coordinates and text-block metrics participate in Footprint extraction conversion. Policy A half-even behavior is reported per changed field; the supplied DRA probe remains bounded evidence for native text behavior only. Board drawing/text conversion is present in typed traversal, while changed-grid Board native persistence remains unproven.
+|`footprint-text-unit-conversion` +
+partial +
+`tests.unit.test_text_units.TextUnitConversionTests.test_probe_characterized_positive_and_negative_text_coordinates` +
+`tests.unit.test_text_units.TextUnitConversionTests.test_exact_text_coordinate_conversion_needs_no_policy` +
+`tests.unit.test_text_units.TextUnitConversionTests.test_text_coordinate_grid_loss_without_evidence_refuses` +
+`tests.unit.test_text_units.TextUnitConversionTests.test_stale_text_quantization_field_refuses`
+|`PLN-FOOT-UNIT-OWNER-CONVERSION-001`
+|Footprint extraction converts typed design extents, technology stackup dimensions, text-block metrics, dimensional Settings and grids, STEP placement offsets, declared material thicknesses, catalog-classified constraints, and typed dimensional properties while leaving angles, presentation, connectivity, and non-length values unchanged. xref:footprint/units.adoc[Specification] +
+Footprint typed owner converters are integrated for extraction. Target changes remain refused when STEP mappings or placed vias are present until cross-grid preservation and instance-geometry audits are implemented. The targeted Allegro STEP fixture builds and reopens native geometry but refuses extraction because the hidden dictionary is not completely observable; it does not certify STEP source recovery.
+|`footprint-typed-unit-owner-conversion` +
+partial +
+`tests.unit.test_footprint_parameters_units.FootprintParameterUnitTests.test_converts_dimensioned_settings_and_text_blocks_but_preserves_angles` +
+`tests.unit.test_technology.TechnologyTests.test_typed_stackup_dimensions_convert_without_changing_material_properties` +
+`tests.unit.test_step.StepTests.test_step_offsets_convert_but_rotation_and_asset_identity_remain_authored` +
+`tests.unit.test_materials.MaterialTests.test_declared_material_thickness_units_convert_without_touching_model_data` +
+`tests.unit.test_footprint_unit_conversion.FootprintUnitConversionTests.test_source_set_converts_design_and_emits_a_separate_loss_report` +
+`tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_hidden_dictionary_refuses_extraction`
+|`PLN-UX-WORKSPACE-MANIFEST-001`
+|New workspace manifests omit persistent workspace UUIDs and the redundant local mount, synthesize the local provider in memory, and continue to read legacy manifests without rewriting them. xref:reference/configuration.adoc[Specification]
+|`workspace-manifest-v1-compatibility` +
+available +
+`tests.unit.test_workspace.WorkspaceTests.test_initialization_is_stable_and_does_not_fabricate_a_lock` +
+`tests.unit.test_workspace.WorkspaceTests.test_legacy_manifest_with_id_and_local_mount_remains_readable` +
+`tests.unit.test_workspace.WorkspaceTests.test_implicit_local_provider_coexists_with_named_mounts` +
+`tests.unit.test_workspace.WorkspaceTests.test_new_manifest_cannot_redeclare_its_implicit_local_provider` +
+`tests.unit.test_workspace.WorkspaceTests.test_machine_workspace_status_omits_workspace_uuid`
+|`PLN-UX-FOOTPRINT-ROOT-KIND-001`
+|Footprint manifest writers omit root kind while readers continue to accept the legacy footprint marker. xref:footprint/package-layout.adoc[Specification]
+|`footprint-root-kind-migration` +
+available +
+`tests.unit.test_footprint.FootprintTests.test_new_has_only_root_and_design_without_artwork_or_native_seed` +
+`tests.unit.test_footprint.FootprintTests.test_legacy_root_kind_is_read_and_next_writer_omits_it`
+|`PLN-FOOT-ARTWORK-UNITS-001`
+|Artwork source writers emit units and accuracy, read the legacy unit spelling, and use a declared layer as the natural key for a scoped document. xref:footprint/units.adoc[Specification] +
+Footprint Artwork writers emit both unit fields, migrate the legacy singular spelling, and identify ordinary documents by their exact declared CLASS/SUBCLASS layer. The native gate covers mixed legacy input, multiple layers, native geometry edit, extraction without the original source, and isolated generation two. Typed dimensional conversion and Board Artwork conversion are tracked separately.
+|`artwork-units-source-key` +
+available +
+`tests.unit.test_artwork.ArtworkTests.test_units_key_migrates_legacy_spelling_and_layer_is_the_document_key` +
+`tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_layer_keys_native_move_and_source_isolated_second_generation`
+|`PLN-FOOT-PIN-IDENTITY-001`
+|Footprint Pin.id remains a referenced source key distinct from native order, logical number and separate name; key renames update typed references, and indexed native rebuilds preserve pin identity. xref:developer/semantic-keys.adoc[Specification] +
+Unit tests cover electrical membership, property and constraint targets during key rename; they keep index, number and name independent. The Allegro gate independently observes and rebuilds one numbered and one unlabeled mechanical contact across two source-isolated generations, changes the numbered pin's value and swaps indices, and preserves a pin property target. Duplicate native number behavior and nonempty logical Pin.name remain unproved. A separate S010 probe shows axlDBAssignNet's success return does not persist standalone DRA pin membership.
+|`footprint-pin-identity-audit` +
+available +
+`tests.unit.test_refactor.RefactorTests.test_footprint_pin_key_updates_typed_references_not_order_or_native_labels` +
+`tests.native.test_indexed_pin_properties.IndexedPinPropertyPersistenceTests.test_global_pin_clearance_thermal_pattern_and_width_survive_two_generations`
+|`PLN-FOOT-RELATION-IDENTITY-001`
+|Source refactor updates an electrical Relation.id and its property/constraint targets without changing its declared net or pin membership; independent native relation identity remains gated. xref:developer/semantic-keys.adoc[Specification] +
+Source validation permits relation property/constraint targets and typed refactor updates them. Allegro extraction synthesizes one relation per observed named net. An S010 standalone DRA probe confirms axlDBAssignNet can return success while save and independent reopen retain an unassigned pin and empty net, so the writer refuses this route. Whether net.id can replace relation.id, relation-target ownership, merged paths and Board behavior remain unproved.
+|`footprint-electrical-relation-identity-audit` +
+partial +
+`tests.unit.test_refactor.RefactorTests.test_electrical_relation_key_updates_targets_not_net_or_pin_membership` +
+`tests.unit.test_electrical.ElectricalTests.test_pin_relations_roundtrip_as_authored_intent_but_unproved_native_write_is_refused` +
+`tests.native.test_electrical_assignments.NativeElectricalAssignmentTests.test_assignnet_success_does_not_persist_on_a_standalone_package_pin`
+|`PLN-FOOT-ARTWORK-IDENTITY-FREE-MATCH-001`
+|Artwork native comparison matches entity semantics, multiplicity, and void ownership independently of per-entity adapter IDs, accepting only characterized geometry normalizations. xref:developer/semantic-keys.adoc[Specification] +
+The shared Footprint Artwork comparator is independent of entity IDs and order, preserves exact multiplicity and void ownership, and accepts only the bounded circle-radius normalization already characterized. Canonical Artwork writers omit per-entity IDs, nest voids, and migrate a legacy property target only while its old owner is recoverable; per-entity constraint targets are refused. Entity-key refactor is unavailable because occurrences have no canonical key. Without a legacy catalog, native extraction uses observed CLASS/SUBCLASS layer names as ordinary document keys and no longer creates an artwork:<hash> key. Max adoption without an existing document requires an explicit layer and refuses to create a temporary document identity. The Allegro gate independently reopens and source-only rebuilds a filled ETCH/TOP shape with two owned voids. Runtime Entity.id and PLAINEDA_ENTITY_ID native transport remain; the full private-identity migration is incomplete. Native split/merge and entity-targeted native property/constraint edits remain gated.
+|`artwork-identity-void-audit` +
+partial +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_reordered_sources_with_changed_entity_ids_match_by_semantics` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_duplicate_geometry_keeps_exact_multiplicity` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_ten_identical_circles_do_not_match_nine` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_equal_shapes_keep_void_attached_to_the_owner_properties` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_ambiguous_normalization_matching_fails_closed_at_its_cost_limit` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_normalized_matching_also_bounds_graph_traversal` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_exact_multisets_bypass_normalized_matching_limits` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_normalized_matching_reassigns_candidates_to_find_a_complete_match` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_characterized_circle_roundoff_matches_without_entity_identity` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_uncharacterized_circle_edit_is_rejected_without_entity_identity` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_void_membership_belongs_to_the_matching_shape_owner` +
+`tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_wrong_net_is_detected_when_geometry_and_ids_are_equal_or_replaced` +
+`tests.unit.test_native_artwork_reader.NativeArtworkReaderTests.test_unscoped_extraction_uses_observed_layers_as_document_keys` +
+`tests.unit.test_refactor.RefactorTests.test_artwork_writes_owned_properties_without_entity_keys` +
+`tests.unit.test_max_extension.MaxExtensionTests.test_unscoped_artwork_requires_a_layer_instead_of_inventing_a_document_key` +
+`tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_layer_keys_native_move_and_source_isolated_second_generation`
+|===
+

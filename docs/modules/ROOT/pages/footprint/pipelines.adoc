@@ -1,0 +1,49 @@
+= Footprint extraction and build plans
+:page-category: Footprint
+:page-doc-type: Specification
+
+This page specializes the suite pipeline for the Footprint domain.
+
+== Extraction plan
+
+A `.dra` extraction performs these semantic tasks before commit:
+
+. determine design units, accuracy, extents, and applicable backend profile;
+. observe package geometry, paths, shapes, polygons, voids, text, pins, padstacks, properties, parameters, constraints, XSection state, STEP associations, and attachments required by the capability profile;
+. normalize native handles and runtime-only values out of semantic state;
+. distinguish authored from effective/derived padstack and XSection state;
+. split geometric representation from electrical/topological relationships;
+. encode exact authored artwork into its declared TOML source;
+. materialize external canonical assets such as STEP and owned payloads;
+. validate all references and unsupported-state gates;
+. write canonical TOML/STEP/payload files into transaction staging;
+. atomically publish the package.
+
+No pin, geometry entity, property, or dependency may be discarded merely because a secondary extraction route failed.
+
+== Build plan
+
+A `.dra` build performs these semantic tasks:
+
+. resolve the root's explicit source graph and validate typed dependencies;
+. compose ordered sources and local deltas into one immutable semantic input;
+. select an Allegro capability profile;
+. validate hard-fail fields before opening a native session where possible;
+. create the native design from semantic zero or an explicitly selected template artifact;
+. construct technology/XSection state using sanitized constructor representations;
+. materialize padstacks and pins;
+. materialize electrical geometry/topology and artwork with preserved primitive identity;
+. create text using explicit text-block semantics;
+. create property definitions before assignments where required;
+. apply constraints and parameters through their characterized domain routes;
+. materialize STEP native cache from the canonical external STEP source;
+. create the single owned PlainEDA attachment when required;
+. save, close, reopen, and observe the result;
+. compare semantic state independently;
+. publish the validated `.dra`.
+
+== No native source fallback
+
+The build plan has no `source_dra` fallback.
+
+If canonical state is insufficient to construct the requested semantics, build fails. It does not recover missing information from the original native artifact.

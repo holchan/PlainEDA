@@ -1,0 +1,26 @@
+schema = "plaineda/board-routing/1"
+
+[[routes]]
+layer = "TOP"
+net = "PWR"
+start = [10, 10]
+width = 0.508
+
+[routes.dynamic_fillet]
+radius = 0.4
+
+[[routes.segments]]
+kind = "line"
+to = [20, 10]
+
+[routes.segments.taper]
+end_width = 0.254
+
+[[routes.segments]]
+kind = "line"
+to = [30, 10]
+width = 0.254
+
+[routes.segments.route_tab]
+clip_drawing = "CLIP_1051"
+graft = "Type=PF2,SWtab=8.7,LWtab=15.7,Ltab=6.7"

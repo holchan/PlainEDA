@@ -1,0 +1,41 @@
+schema = "plaineda/footprint-pins/1"
+
+[[pins]]
+id = "pin:1"
+index = 0
+kind = "NUMBERED"
+mirrored = false
+number = "1"
+padstack = "SMD_1_0x1_2"
+rotation = -90
+x = -0.95
+y = 0
+
+[pins.presentation]
+justify = "LEFT"
+mirrored = true
+offset_x = 0
+offset_y = 1
+rotation = 90
+text_block = 2
+
+[[pins]]
+id = "pin:2"
+index = 1
+kind = "NUMBERED"
+mirrored = false
+number = "2"
+padstack = "SMD_CIRCLE"
+rotation = 45
+x = 0.95
+y = 0
+
+[[pins]]
+id = "pin:mechanical"
+index = 2
+kind = "MECHANICAL"
+mirrored = false
+padstack = "SMD_CIRCLE"
+rotation = 0
+x = 3
+y = 3

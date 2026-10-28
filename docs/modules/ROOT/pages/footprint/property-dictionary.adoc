@@ -1,0 +1,99 @@
+= Property dictionary and assignment fidelity
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Definition is independent from use
+
+A user-defined property can exist without any assignment.
+A hidden property can be unused and still be required semantic state.
+Therefore a scan of attached properties alone cannot recover the dictionary.
+
+The definition model includes name, native data type, legal object classes, numeric range, optional units label, and visibility.
+Read-only/write metadata is classified separately from authored definition content.
+The actual native accessor is `dataType`; do not substitute a guessed `type` field.
+
+== Complete discovery
+
+Acquisition combines a user-definition name index with database lookup of each named entry.
+The adapter must establish the index's coverage for the supported native data types, including hidden unused entries.
+Technology exchange can supply names, but its coverage is profile-specific; consult xref:reference/backend-rules.adoc[Backend rules].
+The database entry supplies the semantic metadata.
+The visible-user enumeration supplies the visible set.
+Once the name index is complete, the hidden set is the complete user-name set minus the visible set.
+
+This is a property-definition discovery route, not permission to import the whole technology file as canonical truth.
+
+Allegro 25.1 S010 omits unused hidden `STRING_ID` names from both technology exchange and `axlDBGetPropDict 'user` enumeration. A native source without a complete authored name list therefore cannot prove that its property dictionary is complete. Exact extraction fails with `NATIVE_HIDDEN_DICTIONARY_UNOBSERVED` before publishing canonical source; it records the observed unit grid and does not quantize. A source package that explicitly declares a hidden property remains build-verifiable by querying that known name and comparing its live dictionary entry.
+The export must be staged, parsed, and discarded.
+Do not rely on a `.prm` export for property definitions; it is not the same surface.
+
+== Metadata types
+
+The native property dictionary includes Boolean, integer, real, string, design-unit, and dimensional/electrical types.
+Examples include DISTANCE, IMPEDANCE, RESISTANCE, CAPACITANCE, VOLTAGE, and TEMPERATURE.
+The production registry must record legal native types and their unit behavior explicitly.
+Do not infer a definition's type by inspecting one assigned value.
+
+`DESIGN_UNITS` numbers use the Footprint's declared unit.
+`MILDEGREE` numbers use degrees: `0.125` denotes an angle of one eighth of a degree.
+The adapter writes an explicit native unit and compares its physical value after reopen.
+Numeric properties with custom labels retain the label in their dictionary and the number in their assignment.
+Unrecognized units are errors.
+
+A missing range endpoint represents an unbounded side, not numeric zero.
+Optional positional arguments require type-correct encoding in generated SKILL.
+Do not fill an optional string slot with `nil` merely to reach a later argument without checking the actual signature and characterized route.
+
+== Design target
+
+Property assignment distinguishes the design root from an empty target list.
+In `axlDBAddProp`, `(list nil)` denotes the design target.
+Bare `nil` denotes no targets and performs no assignment.
+
+Property readback uses the actual design-root database object through the appropriate observer.
+`axlDBGetProperties` expects a database object; passing `nil` is not the inverse of the assignment's distinguished root notation.
+
+== Normalize creation results
+
+Geometry constructors can return a result containing a dbid and status.
+`errset` can introduce another result envelope.
+Unwrapping the exception envelope does not necessarily unwrap the native creation result.
+The adapter must produce a typed final object before property assignment.
+
+Open/close shape construction can replace an object handle.
+Assign properties to the final closed object, then reacquire or refresh through the characterized observation route before immediate readback.
+After reopen, session handles are discarded entirely.
+
+== Native Boolean properties
+
+For a presence-only native Boolean property, attaching the property makes it true even if the caller passes a false-like value.
+To represent absence, remove the assignment through the proper delete route.
+Do not equate "assigned false" with "not attached" in the native adapter.
+
+This rule is specific to native Boolean-property semantics.
+It does not mean all Boolean fields in PlainEDA are presence-only.
+An explicit false in a display setting or typed parameter remains an explicit false.
+
+== String fidelity
+
+The documented dictionary distinguishes STRING and STRING_ID limits.
+Those limits are validated against the runtime/profile before build, including native character encoding where relevant.
+Do not truncate text, drop control characters, or silently substitute unsupported glyphs to fit a field.
+
+Canonical strings use UTF-8.
+SKILL escaping is generated only at the adapter boundary.
+Whitespace, quotes, newlines, and supported non-ASCII content need round-trip regressions.
+
+Allegro 25.1 S010 drops non-default numeric minimum/maximum endpoints from a `STRING` property definition on independent reopen. PlainEDA refuses the build with `NATIVE_PROPERTY_DEFINITION_MISMATCH` and names the affected property; it does not publish the DRA. This evidence is specific to `STRING` dictionary definitions and does not establish behavior for `STRING_ID`, numeric types, or other native owners.
+
+== Validation
+
+Definitions must exist before assignments that require them.
+A predefined native definition can be reused when its type, target classes, visibility, units and range agree with the declared definition.
+An incompatible definition with the same name is an explicit conflict.
+Assignments must use a legal target class and a type-compatible value.
+The comparator compares dictionary metadata, unused definitions, visibility, and assigned values as separate facts.
+
+Selectable artwork owns its assignments in canonical artwork TOML; definitions stay in `properties.toml`.
+For example, `PACKAGE_HEIGHT_MAX` belongs to a package keepout or placement boundary.
+Its dictionary's `shapes` target class does not make it legal on an assembly outline.

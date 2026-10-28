@@ -1,0 +1,94 @@
+= Geometry sources
+:page-category: Footprint
+:page-doc-type: Specification
+
+Authored 2D geometry is structured TOML. Its coordinates, native kind, layer, width, fill, net, properties and relationships are explicit source values.
+STEP and images remain external assets where their content is inherently binary or spatial.
+
+== A small drawing
+
+[source,toml]
+----
+schema = "plaineda/artwork/1"
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+units = "mm"
+accuracy = 4
+
+[[entities]]
+kind = "CIRCLE"
+width = 0.15
+
+[entities.geometry]
+type = "circle"
+center = [0.0, 0.0]
+radius = 2.0
+----
+
+Zero width, unfilled geometry, empty net/properties and an open path are deterministic defaults.
+The writer omits those defaults in ordinary source files. Explicit zero and false remain valid values in composition.
+An entity is an occurrence in the declared drawing, not a separately keyed source object. Canonical Artwork omits per-entity IDs; repeated equal occurrences remain repeated rows. Edit a layer source directly or replace its `entities` collection as a whole. A field-level composition selector cannot address one occurrence.
+
+== Layer sources and the index
+
+An ordinary drawing source owns one exact CLASS/SUBCLASS. Its root `layer` is its natural key; the source does not serialize an additional document ID.
+The layer applies to every entity, including an empty drawing. Moving the file changes its explicit locator, not the layer or geometry.
+
+The Footprint artwork index declares the same layer:
+
+[source,toml]
+----
+schema = "plaineda/footprint-artwork/1"
+
+[[documents]]
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+file = "artwork/layers/package_geometry/silkscreen_top.toml"
+----
+
+Use `ref` instead of `file` for intentional sharing. The declared layer must match the resolved source; duplicate ordinary layer declarations fail.
+Named SHAPE/FLASH masters retain their independent source key, native name and role, even when both use ETCH/TOP.
+Legacy per-entity IDs and flat void parents are accepted as migration input. A canonical write omits those IDs and nests each void under its owning shape. Property data is moved onto an entity only when the legacy owner is recoverable; a dangling property or constraint target fails validation before publication.
+
+Legacy index and drawing IDs remain valid compatibility input. Their expected-ID assertions are checked before decoding; a stale assertion still fails.
+Canonical package export splits a legacy mixed-layer drawing into ordinary layer sources and omits their old document IDs.
+Template copies retain authored source text and deliberate shared references; canonical export is the explicit layout-normalization route.
+
+== Paths and curves
+
+A path declares one `start` point and ordered segments with `kind` and `to`. Each segment begins where the previous one ends.
+Closed boundaries explicitly set `closed = true`. A void belongs inside its parent shape's `voids` array:
+
+[source,toml]
+----
+[[entities]]
+kind = "SHAPE"
+filled = true
+
+[entities.geometry]
+type = "circle"
+center = [0.0, 0.0]
+radius = 2.0
+
+[[entities.voids]]
+kind = "VOID"
+
+[entities.voids.geometry]
+type = "circle"
+center = [0.0, 0.0]
+radius = 0.5
+----
+
+The owner is explicit in the source tree; geometry containment is not used to guess ownership.
+An arc adds `center` and `clockwise`; a cubic adds `control1` and `control2`. There is no repeated start coordinate per segment.
+Decimals remain exact through parsing and serialization; binary viewport floats are confined to host projection.
+
+Native `RECTANGLE` remains distinct from `SHAPE`. `CLINE` remains electrical geometry on a conductive layer.
+Shared drawing geometry also includes ellipses and rectangles; each domain selects the primitives its backend can preserve.
+The Allegro curve compiler certifies its line proxy against the native grid and selected error budget (four grid quanta by default; `--curve-tolerance` overrides it in source units).
+The authoring source retains the cubic controls; the native source reader reports line segments and never promotes them to a newly fitted cubic. Publishing the full extracted package still requires the native-preservation audit.
+
+== Visual editing
+
+The Max session projects the selected geometry and read-only context. Save validates a candidate and commits a guarded source update.
+Save accepts the supported visible geometry at the declared authoring grid and replaces the selected collection. Max may change coordinates or analytic representation even without a manual edit; text-only reconstruction retains the exact canonical values.
+Session JSON, viewport witnesses and `.max` scenes are editing state. Rebuilding reads the canonical sources and declared assets.
+See xref:footprint/artwork-authoring.adoc[Artwork editing].

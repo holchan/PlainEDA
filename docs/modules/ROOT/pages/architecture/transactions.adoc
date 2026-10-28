@@ -1,0 +1,55 @@
+= Transactions
+:page-category: Architecture
+:page-doc-type: Specification
+
+== Why transactions are architectural
+
+PlainEDA performs multi-file semantic operations through vendor tools that can partially succeed.
+Atomicity therefore cannot be delegated to a single file write.
+
+A transaction records intent, staged results, observations, and commit state.
+
+== Extraction transaction
+
+A typical extraction transaction has these phases:
+
+. validate runtime and capability profile;
+. create isolated native workspace;
+. inspect the source without publishing canonical state;
+. extract all required semantic surfaces;
+. decode into typed IR;
+. validate cross-surface invariants;
+. canonicalize and hash;
+. prepare all artifact files in staging;
+. publish atomically;
+. update indices and lock state.
+
+If a required padstack, relationship, property definition, payload, or other required semantic surface fails extraction, the transaction fails as a whole.
+
+== Build transaction
+
+A typical build transaction has these phases:
+
+. load and schema-validate canonical artifacts;
+. resolve dependencies and lock;
+. resolve explicit composition;
+. validate semantic IR;
+. check backend capability compatibility;
+. generate a build plan;
+. materialize native dependencies in staging;
+. execute native mutations;
+. save native output;
+. reopen native output in an independent observation session;
+. run required semantic gates;
+. publish the native result atomically.
+
+== No partial success masquerading as success
+
+A transaction can report multiple diagnostics but has one commit outcome.
+Warnings cannot downgrade a required semantic failure into a successful publication.
+
+== Journaling
+
+Transaction journals live under `.plaineda/transactions/`.
+They are runtime recovery data, not canonical artifact state.
+A committed artifact must not require its historical journal to remain valid.

@@ -1,0 +1,201 @@
+"""A Footprint conversion joins its typed owners without adding shadow source data."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import freeze, table
+from plaineda.core.values import EntityId, QuantizationPolicy, Units
+from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
+from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints
+from plaineda.footprint.package import blank
+from plaineda.footprint.properties import Assignment, Definition
+from plaineda.footprint.sources import Sources
+from plaineda.footprint.unit_conversion import convert_sources_units
+
+
+class FootprintUnitConversionTests(unittest.TestCase):
+    def test_artwork_conversion_is_exact_or_requires_owner_scoped_quantization(self):
+        units = Units("mm", 4)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        artwork = Artwork(
+            layer,
+            units,
+            (
+                Entity(
+                    EntityId("circle:exact"),
+                    Kind.CIRCLE,
+                    layer,
+                    Circle(Point(D("0.0254"), D("-0.0508")), D("0.0254")),
+                    D("0.0254"),
+                ),
+            ),
+            layer,
+        )
+        source = replace(
+            Sources.empty(EntityId("footprint:artwork-unit-test"), "Artwork units", units),
+            artworks=(artwork,),
+            design=Sources.empty(
+                EntityId("footprint:artwork-unit-test"), "Artwork units", units
+            ).design.with_field(
+                "extents",
+                table(freeze({"min_x": D(0), "min_y": D(0), "max_x": D(0), "max_y": D(0)})),
+            ),
+        )
+
+        converted = convert_sources_units(source, Units("mil", 4))
+
+        self.assertEqual(source.artworks[0], artwork)
+        self.assertEqual(converted.sources.artworks[0].units, Units("mil", 4))
+        self.assertEqual(
+            converted.sources.artworks[0].entities[0].geometry,
+            Circle(Point(D("1"), D("-2")), D("1")),
+        )
+        self.assertEqual(converted.sources.artworks[0].entities[0].width, D("1"))
+        self.assertTrue(converted.report)
+        self.assertTrue(all(not item.quantized for item in converted.report))
+
+        unrepresentable = replace(
+            source,
+            artworks=(
+                replace(
+                    artwork,
+                    entities=(
+                        replace(
+                            artwork.entities[0],
+                            geometry=Circle(Point(D("1"), D("0")), D("1")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(unrepresentable, Units("mil", 4))
+        self.assertEqual(caught.exception.diagnostic.code, "UNCHARACTERIZED_QUANTIZATION")
+        self.assertEqual(unrepresentable.units, units)
+        self.assertEqual(unrepresentable.artworks[0].units, units)
+
+    def test_source_set_converts_design_and_emits_a_separate_loss_report(self):
+        sources = Sources.empty(EntityId("footprint:unit-test"), "Unit test", Units("mm", 4))
+        sources = replace(
+            sources,
+            design=sources.design.with_field(
+                "extents",
+                table(
+                    freeze(
+                        {
+                            "min_x": D("-25.4"),
+                            "min_y": D("-50.8"),
+                            "max_x": D("25.4"),
+                            "max_y": D("50.8"),
+                        }
+                    )
+                ),
+            ),
+        )
+
+        converted = convert_sources_units(sources, Units("in", 4))
+
+        self.assertEqual(converted.sources.units, Units("in", 4))
+        self.assertEqual(
+            tuple(
+                converted.sources.design.require("extents").require(field)
+                for field in ("min_x", "min_y", "max_x", "max_y")
+            ),
+            (D("-1.0000"), D("-2.0000"), D("1.0000"), D("2.0000")),
+        )
+        self.assertEqual(len(converted.report), 4)
+        document = converted.report_document(sources.units, converted.sources.units)
+        self.assertEqual(document.require("schema"), "plaineda/length-conversion-report/1")
+        self.assertEqual(document.require("converted_fields"), 4)
+        self.assertEqual(document.require("quantized_fields"), 0)
+        self.assertNotIn("native_", str(document.entries))
+
+    def test_owner_specific_design_policy_reports_loss_and_rejects_stale_keys(self):
+        sources = Sources.empty(EntityId("footprint:unit-test"), "Unit test", Units("mm", 4))
+        sources = replace(
+            sources,
+            design=sources.design.with_field("extents", blank("design").require("extents")),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "native-evidence:fixture")
+        converted = convert_sources_units(
+            sources,
+            Units("in", 2),
+            policies={
+                ("design", "extents." + field): policy
+                for field in ("min_x", "min_y", "max_x", "max_y")
+            },
+        )
+        report = converted.report_document(sources.units, Units("in", 2))
+        self.assertEqual(report.require("quantized_fields"), 4)
+        self.assertEqual(report.require("converted_fields"), 4)
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(
+                sources,
+                Units("mm", 4),
+                policies={("design", "extents.min_x"): policy},
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "UNUSED_QUANTIZATION_POLICY")
+
+    def test_cset_and_dimension_property_values_follow_the_design_unit_change(self):
+        sources = Sources.empty(EntityId("footprint:unit-test"), "Unit test", Units("mm", 4))
+        cset = CSet(
+            "POWER",
+            "physical",
+            layers=(
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.254")),)),
+            ),
+        )
+        sources = replace(
+            sources,
+            design=sources.design.with_field(
+                "extents",
+                table(
+                    freeze(
+                        {
+                            "min_x": D("-25.4"),
+                            "min_y": D("-25.4"),
+                            "max_x": D("25.4"),
+                            "max_y": D("25.4"),
+                        }
+                    )
+                ),
+            ),
+            constraints=Constraints(csets=(cset,), source_schema=CONSTRAINTS_SCHEMA),
+            definitions=(
+                Definition(
+                    "BoardClearance",
+                    "DESIGN_UNITS",
+                    ("designs",),
+                    False,
+                    "",
+                    D("2.54"),
+                    D("5.08"),
+                ),
+            ),
+            assignments=(Assignment("design", "BoardClearance", D("1.27")),),
+        )
+
+        converted = convert_sources_units(sources, Units("in", 4))
+
+        self.assertEqual(
+            converted.sources.constraints.csets[0].layers[0].rules[0].value,
+            D("0.0100"),
+        )
+        definition = converted.sources.definitions[0]
+        self.assertEqual((definition.minimum, definition.maximum), (D("0.1000"), D("0.2000")))
+        self.assertEqual(converted.sources.assignments[0].value, D("0.0500"))
+        self.assertEqual(len(converted.report), 8)
+
+
+if __name__ == "__main__":
+    unittest.main()

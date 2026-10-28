@@ -1,0 +1,94 @@
+= Units, accuracy, and quantization
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Exact semantic numbers
+
+Canonical decimal values are parsed with exact decimal semantics.
+Do not parse a value through binary float and then call its printed result canonical.
+TOML numeric values remain ordinary readable numbers; the production parser must use an exact decimal conversion at the boundary.
+
+`0`, `0.0`, and `-0.000` normalize to the same numeric zero where the field is numeric.
+Canonical serialization removes negative zero and insignificant trailing zeros.
+It uses a period as the decimal separator and does not depend on OS locale.
+
+An identifier that looks numeric, such as pin number `"01"`, remains a string.
+Do not normalize it to the integer 1.
+
+== Design contract
+
+The design resource declares native design units and accuracy.
+Database quantum follows that contract.
+For millimeters with four decimal places, the quantum is 0.0001 mm.
+This example does not authorize every backend to accept the same accuracy: the active runtime profile validates the range. `Units` values from 0 through 6 are a core representation range, not a native capability declaration. Current Footprint and Board build profiles retain Cadence's documented 0..4 limit.
+For mils, a source request at accuracy 5 is not certified for geometric construction; this classification does not claim the native database cannot persist that setting.
+A Footprint build refuses that grid before publication and does not edit source files.
+When an original DRA reports mil/5, extraction retains the observed unit and accuracy and records that faithful reconstruction is not certified; it does not publish a downgraded source.
+A caller may request a supported extraction target explicitly, in which case Policy A quantization is reported separately.
+New Artwork sources also write the unit key as `units`.
+The reader accepts the older Artwork spelling `unit` and rewrites it as `units` on the next source write.
+
+Unit changes occur before geometry or property values whose interpretation depends on current design units.
+The adapter uses the dedicated native unit-change route.
+It must not assume that a generic parameter setter changes database quantization.
+
+The shared core converts typed lengths with exact rational unit ratios.
+For Footprint extraction, `--unit` and `--accuracy` override the observed native unit and accuracy independently; an omitted option keeps that native dimension.
+Workspace project preferences are not implemented yet.
+
+PlainEDA Policy A quantizes values to the selected grid with `ROUND_HALF_EVEN`.
+An exactly representable result is unchanged.
+For each changed value, the extraction report records the observed and emitted numbers, both unit contracts, the exact absolute physical difference in millimeters, and the rounding policy.
+The report is written under the destination's PlainEDA state directory and its path is included in machine output.
+Only converted values are written to the Footprint TOML; the source package carries no shadow native values.
+
+Footprint conversion traverses design extents; classified stackup dimensions; pad recipes, drills, tolerances, pins and vias; Artwork and named pad-master geometry; text anchors and text-block metrics; classified Settings and grid values; STEP offsets; declared material thicknesses; catalog-classified CSet lengths; and numeric properties whose type declares a length.
+Angles, topology, connectivity, names, enums, non-length properties, material model coefficients and STEP rotations remain unchanged.
+Legacy numeric constraints without catalog unit classification refuse conversion instead of being guessed.
+
+The native Footprint extraction pipeline validates the converted package, builds it into the selected target units, independently reopens it, compares its typed source state, and performs a second source-only generation before publication.
+Conversions involving placed vias or STEP mappings still refuse when the unit/accuracy pair changes because their full instance-geometry audits do not yet compare across different native grids.
+An isolated Allegro 25.1 test rebuilt a mapped planar STEP solid after changing the design unit and observed a different physical scale in the independently exported model. Extraction therefore refuses before publication for STEP mappings until a cross-unit solid proof exists; the same test confirms ordinary same-unit extraction still completes without changing the input DRA.
+== Board extraction
+
+Board extraction accepts `--unit` and `--accuracy` independently. An omitted dimension keeps the unit contract observed in the native Board. Policy A uses `ROUND_HALF_EVEN` on the selected target grid and reports each physical delta in a separate extraction report; converted TOML is the sole source authority.
+
+The bounded Allegro 25.1 S010 evidence converts a Board with no embedded Footprint definitions from mil/3 to mm/4. Its TOP layer width begins at 1.115 mil and is emitted on the mm/4 grid; extraction verifies a fresh reopen and two source-only generations. This fixture proves that exact route only, not complete Board traversal or corpus coverage.
+
+Source traversal also converts classified contact recipes, routes, copper, drawing, manufacturing and declared numeric property owners, but native cross-grid persistence for those families is not proven. When units change, conversion safely refuses embedded Footprint definitions if their design extents would need a native Board reconstruction route that is not available. Shared Footprint sources remain immutable. Nested Module/ViaStructure definitions and Board area-valued policies refuse because their complete dimensional grids are not classified. Complex Board native conversion and workspace project-preference resolution remain unproven; see xref:developer/board-native-evidence.adoc[the Board evidence matrix].
+
+The supplied Allegro 25.1 DRA probe observed half-even persistence for bounded text-anchor cases; Policy A defines deterministic source conversion and does not claim that every native object family uses the same native rounding behavior.
+
+== Quantization boundary
+
+Keep source geometry in exact semantic coordinates until native materialization.
+Quantize deliberately under the selected database contract.
+Record the native quantum in observations so the comparator can use the correct bound.
+
+A tolerance cannot excuse wrong units, missing segments, changed primitive identity, or a property type change.
+Discrete state and binary data compare exactly.
+
+== Curve compiler margin
+
+The artwork compiler uses:
+
+[source,text]
+----
+acceptance_epsilon = max(requested_tolerance, 2 * database_quantum)
+compiler_target <= acceptance_epsilon / 2
+----
+
+The verifier certifies the symmetric geometric distance again after quantization, native save, and reopen.
+A pre-quantized fit within tolerance is insufficient.
+Sparse point sampling is a diagnostic, not a certificate of the full symmetric bound.
+If the certificate cannot be established, the result is UNPROVEN and publication fails.
+
+== Max units
+
+The semantic entity uses physical units independent of Max display/system units.
+The viewport uses the host's scale as a projection.
+Export applies the evaluated node transform and converts back to physical coordinates explicitly.
+Source-unit provenance can travel per entity to support Export Selected from mixed-origin scenes.
+
+A circle under non-uniform scale is no longer a circle.
+The extension must use a supported explicit conversion or refuse export; it cannot silently retain circular ARC semantics.

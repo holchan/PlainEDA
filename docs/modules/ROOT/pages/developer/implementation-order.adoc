@@ -1,0 +1,41 @@
+= Adding a capability
+:page-category: Development
+:page-doc-type: How-to
+
+A capability adds a reproducible authored semantic distinction.
+Its implementation must preserve the distinction through source decoding, native construction and independent observation.
+Update code, schema/codec, examples, contracts and support inventory together.
+
+== Establish ownership
+
+Classify the native state as authored, authored override, reference, default, presentation, derived, generated geometry, cache, ephemeral, locator or unknown.
+Select one canonical owner and a typed value.
+Use a natural semantic key where available; native handles never become identity.
+Unknown required persistent state fails until it has a characterized contract.
+
+== Reuse shared boundaries
+
+Use Core exact values, geometry, resolution, composition and publication.
+A domain engine consumes resolved immutable values and an input snapshot.
+A native adapter materializes those values and normalizes vendor return conventions.
+An editor projects them without becoming semantic authority.
+Create a directory only when it contains meaningful implementation or resources.
+
+== Prove persistence
+
+Start with a small deterministic source and negative comparator fixtures.
+Build in a fresh native environment that cannot access the original input.
+Save, close and independently observe every required field and relation.
+Compare actual native geometry and topology, preserving multiplicity and authored ordering.
+Then test later generations, relocation and meaningful failure boundaries.
+A fake adapter proves orchestration only.
+
+== Record support
+
+Update `tests/contracts/requirements.toml` with stable requirement IDs and protecting tests.
+Update `tools/catalog/implementation.toml` with actual execution scope and unresolved limits.
+Generate reference pages instead of editing their output.
+A corpus inventory, isolated canary or safe refusal cannot stand in for complete domain conformance.
+
+Run xref:developer/testing.adoc[the relevant tests] and xref:developer/release.adoc[release gates].
+Preserve small regression knowledge in the repository; keep private corpora and historical probe output outside the product manual.

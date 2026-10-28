@@ -1,0 +1,61 @@
+= Footprint capability boundaries
+:page-category: Footprint
+:page-doc-type: Specification
+
+The Allegro backend profile describes reproducible behavior, not every field visible in a runtime defstruct.
+
+== Status vocabulary
+
+The production registry SHOULD distinguish at least:
+
+`SUPPORTED_EXACT`:: Requested semantics persist exactly under the comparator.
+`SUPPORTED_CANONICALIZED`:: The native runtime persists a documented equivalent canonical form.
+`SUPPORTED_VIA_CREATE`:: The semantic state is reproducible during construction but an incremental setter is not equivalent.
+`DERIVED`:: The value is determined from other authored state and is not serialized as independent authored state.
+`TYPE_SCOPED`:: Support depends on the native object/layer type.
+`CONDITIONAL`:: Support requires another semantic condition.
+`EXTERNAL_REFERENCE`:: Persistent state names an external canonical dependency.
+`PERSISTENT_EDITOR_STATE`:: State persists but is editor/UI state rather than semantic enforcement.
+`STABLE_REJECT`:: The native runtime consistently rejects the request; the builder validates it before mutation when practical.
+`RUNTIME_UNSUPPORTED_HARD_FAIL`:: The state can be observed but no equivalent reproducible public write route is characterized for the profile.
+`NOT_APPLICABLE`:: The concept does not apply to this artifact/runtime domain.
+
+No generic `OPEN` value is allowed in a released production profile. Unknown required semantics fail closed.
+
+== Padstack examples
+
+Counter orientation is conditional on the hole type, rather than a general default/non-default boundary.
+The characterized constructor preserves counterbore `from_bottom = true` and countersink `from_bottom = false`; opposite orientations fail preflight.
+See `padstack.hole_counter_from_bottom` in xref:reference/backend-rules.adoc[the generated backend rules] for the maintained capability contract.
+
+`drillSize` is not interchangeable with `drillToolSize`. PlainEDA does not substitute one because their names appear related. A non-default semantic value without a characterized write route fails.
+
+== XSection examples
+
+The runtime XSection defstruct is not a serialization format. The builder constructs a sanitized authored representation.
+
+Important profile rules include:
+
+* `constraint` is emitted during create and is limited to 1023 characters for the characterized route;
+* `layerId` is limited to three characters; longer values can appear to succeed through a setter while remaining unchanged, so PlainEDA rejects them before build;
+* `diffSpacing` requires edge-coupling semantics;
+* negative artwork is incompatible with unused-pin/unused-via suppression state observed to be cleared by the native runtime;
+* material is applied before electrical overrides because material application can reset electrical properties;
+* `conductor` is derived from layer type rather than serialized independently;
+* `fillinMaterial` and `polyCutLayer` non-default states hard-fail for the characterized Symbol Editor routes;
+* `locked` is persistent editor state and is not treated as API mutation enforcement;
+* multiple stackups are not applicable to the `.dra` Symbol Editor profile.
+
+== Version scope
+
+A hard-fail in one backend profile does not claim that a feature is impossible forever.
+
+A later Allegro ISR or another documented route can change the capability profile without changing the canonical semantic model when the concept itself is already represented.
+
+== Ordinary artwork layer keys
+
+Ordinary drawing sources and their index use the exact CLASS/SUBCLASS as the natural key. Named SHAPE/FLASH masters keep their independent keys.
+The maintained layer-key gate covers two circles, an empty third layer, a native move, independent reopen and source-isolated second generation.
+The generated circle preview is accepted only when its complete closed grammar matches the live geometry, layer colors and observed RGB palette, including multiplicity.
+Other nonempty native preview geometry remains unclassified and can block full extraction. This gate does not certify a complete Footprint corpus.
+Max Save/Reload also covers two independent sources using the same layer in one scene; session tokens are transient.

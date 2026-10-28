@@ -1,0 +1,30 @@
+schema = "plaineda/artwork/1"
+
+accuracy = 4
+layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+units = "mm"
+
+[[entities]]
+filled = true
+kind = "SHAPE"
+
+[entities.geometry]
+closed = true
+start = [-1.4, -0.6]
+type = "path"
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [1.4, -0.6]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [1.4, 0.6]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-1.4, 0.6]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-1.4, -0.6]

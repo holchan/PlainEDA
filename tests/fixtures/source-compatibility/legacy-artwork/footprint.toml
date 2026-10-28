@@ -1,0 +1,20 @@
+id = "footprint:artwork-basics"
+kind = "footprint"
+name = "Artwork basics"
+schema = "plaineda/footprint/1"
+
+[domains]
+artwork = "artwork/artwork.toml"
+constraints = ""
+design = "design.toml"
+electrical = ""
+padstacks = []
+parameters = ""
+pins = ""
+properties = ""
+step = ""
+technology = ""
+text = ""
+
+[requires]
+allegro_profile = "25.1-2025-s010"

@@ -1,0 +1,200 @@
+accuracy = 4
+id = "artwork:max-test"
+schema = "plaineda/artwork/1"
+unit = "mm"
+
+[[entities]]
+filled = false
+id = "art:circle"
+kind = "CIRCLE"
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+net = ""
+parent = ""
+width = 0.123456789123456789
+
+[entities.geometry]
+center = [1.234567890123456789, 2.0]
+radius = 1.000000000000000001
+type = "circle"
+
+[entities.properties]
+
+[[entities]]
+filled = false
+id = "art:arc"
+kind = "ARC"
+layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+net = ""
+parent = ""
+width = 0.1
+
+[entities.geometry]
+closed = false
+type = "path"
+
+[[entities.geometry.segments]]
+center = [2.0, 0.0]
+clockwise = false
+end = [2.0, 1.0]
+start = [3.0, 0.0]
+type = "arc"
+
+[entities.properties]
+
+[[entities]]
+filled = false
+id = "art:cw"
+kind = "ARC"
+layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+net = ""
+parent = ""
+width = 0.0
+
+[entities.geometry]
+closed = false
+type = "path"
+
+[[entities.geometry.segments]]
+center = [5.0, 0.0]
+clockwise = true
+end = [5.0, -1.0]
+start = [4.0, 0.0]
+type = "arc"
+
+[entities.properties]
+
+[[entities]]
+filled = false
+id = "art:line"
+kind = "LINE"
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+net = ""
+parent = ""
+width = 0.15
+
+[entities.geometry]
+closed = false
+type = "path"
+
+[[entities.geometry.segments]]
+end = [-2.0, 1.0]
+start = [-3.0, 0.0]
+type = "line"
+
+[entities.properties]
+
+[[entities]]
+filled = false
+id = "art:cubic"
+kind = "LINE"
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+net = ""
+parent = ""
+width = 0.0
+
+[entities.geometry]
+closed = false
+type = "path"
+
+[[entities.geometry.segments]]
+control1 = [1.0, 2.0]
+control2 = [2.0, -2.0]
+end = [3.0, 0.0]
+start = [0.0, 0.0]
+type = "cubic"
+
+[entities.properties]
+
+[[entities]]
+filled = true
+id = "art:rect"
+kind = "RECTANGLE"
+layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+net = ""
+parent = ""
+width = 0.0
+
+[entities.geometry]
+closed = true
+type = "path"
+
+[[entities.geometry.segments]]
+end = [-1.0, -2.0]
+start = [-2.0, -2.0]
+type = "line"
+
+[[entities.geometry.segments]]
+end = [-1.0, -1.0]
+start = [-1.0, -2.0]
+type = "line"
+
+[[entities.geometry.segments]]
+end = [-2.0, -1.0]
+start = [-1.0, -1.0]
+type = "line"
+
+[[entities.geometry.segments]]
+end = [-2.0, -2.0]
+start = [-2.0, -1.0]
+type = "line"
+
+[entities.properties]
+
+[[entities]]
+filled = false
+id = "art:mixed"
+kind = "LINE"
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+net = ""
+parent = ""
+width = 0.0
+
+[entities.geometry]
+closed = false
+type = "path"
+
+[[entities.geometry.segments]]
+end = [-2.0, -5.0]
+start = [-3.0, -5.0]
+type = "line"
+
+[[entities.geometry.segments]]
+center = [-2.0, -4.0]
+clockwise = false
+end = [-1.0, -4.0]
+start = [-2.0, -5.0]
+type = "arc"
+
+[[entities.geometry.segments]]
+end = [0.0, -4.0]
+start = [-1.0, -4.0]
+type = "line"
+
+[entities.properties]
+
+[[entities]]
+filled = true
+id = "art:arc-shape"
+kind = "SHAPE"
+layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+net = ""
+parent = ""
+width = 0.0
+
+[entities.geometry]
+closed = true
+type = "path"
+
+[[entities.geometry.segments]]
+center = [10.0, 10.0]
+clockwise = true
+end = [10.0, 20.0]
+start = [20.0, 10.0]
+type = "arc"
+
+[[entities.geometry.segments]]
+end = [20.0, 10.0]
+start = [10.0, 20.0]
+type = "line"
+
+[entities.properties]

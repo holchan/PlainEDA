@@ -1,0 +1,75 @@
+= Footprint domain specification
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Scope
+
+The Footprint domain represents reusable physical library semantics independently from a native Allegro DRA file.
+
+The Allegro 25.1 backend distinguishes PACKAGE, SHAPE, FLASH, MECHANICAL and FORMAT families explicitly. Family identity remains part of the authored design source.
+The domain model itself is not named after Allegro and must not encode Allegro dbids, process paths, or temporary files as semantic identity.
+
+== Required semantic surfaces
+
+A production Footprint artifact can include:
+
+* artifact metadata and units;
+* layer/class/subclass references needed by footprint state;
+* 2D geometry and primitive identity;
+* electrical topology where present;
+* void relationships and compound path relationships;
+* text and text-block semantics;
+* pins and pin presentation state;
+* padstack authored state and effective/default semantics;
+* property definitions and assignments;
+* parameters and sparse material-library additions, changes and removals;
+* constraints;
+* STEP source association and placement mapping;
+* minimum required authored preservation state for a characterized native projection;
+* foreign attachment classification needed to avoid destructive writes;
+* capability requirements.
+
+The xref:reference/source-format.adoc[generated source reference] defines structural fields; typed codecs add domain invariants. Execution coverage remains in xref:developer/support.adoc[Implementation support].
+
+== Extraction invariants
+
+Extraction MUST:
+
+* observe all required persistent semantic surfaces covered by the active capability profile;
+* preserve authored versus derived/default distinctions when they are semantically observable;
+* preserve primitive identity when geometrically equivalent native primitives have different database semantics;
+* fail if required referenced state cannot be extracted;
+* publish only after cross-surface validation succeeds;
+* never encode the original `.dra` pathname as a rebuild dependency.
+
+== Build invariants
+
+Build MUST:
+
+* start from canonical artifacts, resolved dependencies, and declared external assets only;
+* operate without access to the original `.dra`;
+* select native construction APIs according to semantic primitive/state, not geometric guesswork;
+* normalize native return types before subsequent mutation;
+* attach properties to final native objects after any create/close operation that can replace the dbid;
+* save and reopen before passing persisted-state conformance gates;
+* never silently drop unsupported state.
+
+== Comparator invariants
+
+The comparator MUST be independent from builder internals.
+It observes native state using a separate read/normalization path and compares domain semantics.
+
+A comparator normalization must be justified by a documented non-semantic serialization difference.
+Native handles, temporary file paths, and runtime-generated cache attachments are examples of likely non-semantic differences; they are not ignored merely because they differ.
+
+== Conformance target
+
+Production readiness requires:
+
+* deterministic canonical serialization;
+* source-isolated build;
+* full semantic round trip on the project regression corpus;
+* second-generation idempotence;
+* relocation tests;
+* failure-injection tests;
+* critical backend regression fixtures for previously discovered edge conditions.

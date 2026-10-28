@@ -1,0 +1,59 @@
+= Rename a semantic key
+:page-category: User guide
+:page-doc-type: How-to
+
+Use a semantic rename when a source key has textual consumers.
+First list the supported keys and their parent scopes:
+
+[source,shell]
+----
+plaineda refactor keys symbol.toml
+plaineda refactor rename symbol.toml unit A B
+----
+
+The second command validates a preview and lists each affected file and field.
+Add `--apply` to publish the reviewed rename.
+The operation validates all selected roots, checks their input digests and publishes the changed files as one recoverable group.
+A validation failure restores the previous source generations. Concurrent user edits are preserved and the operation fails.
+
+== Select the work
+
+The primary source determines the key being changed. Use `--scope` when that source has several matching keys, such as the same Pin.id in Normal and Convert views.
+Copy the exact parent scope printed by `refactor keys`.
+
+Consumers are included only through declared relationships or explicit `--within SOURCE` selections:
+
+[source,shell]
+----
+plaineda refactor rename symbol.toml unit A B --within schematic.toml
+plaineda refactor rename symbol.toml pin input signal --scope symbol/part/A/normal --within schematic.toml --apply
+----
+
+Owned File children are writable with their selected owner, including files outside the containing folder.
+A deliberate Ref dependency is read and checked but is not implicitly writable. Select its declaration explicitly with another `--within` when changing it is intentional.
+No sibling-directory or whole-filesystem scan discovers consumers. Select other designs that must participate.
+
+== What changes
+
+Unit keys update physical mappings and selected Schematic consumers.
+Pin keys update the selected view's instance and occurrence terminal overrides; native numeric positions, pin names and physical numbers remain independent.
+Page keys update scene membership, relationship assertions and Page segments in occurrence paths.
+Instance package references update selected device occurrences in that Page.
+Scene keys update hierarchy targets; changing an implicit root writes its new selection explicitly.
+
+Footprint routes cover padstack references in pins, vias and probe settings; artwork/entity targets; explicit property and constraint relationships; nets, materials, text blocks, layers and model keys.
+  Layer name changes include declared appearance-map keys; physical array order remains independent.
+Use `refactor keys` for the kinds available in a particular source.
+
+An explicit library index can be the primary source:
+
+[source,shell]
+----
+plaineda refactor rename plaineda-library.toml library-artifact symbol:old symbol:new --within collection.toml --apply
+----
+
+The alias and selected Ref locators change together. Provider qualification is preserved; the target's source identity and native name are independent.
+
+Only affected TOML files are serialized through the canonical writer. Their comments and original formatting are not retained; semantic data and split-source relationships are retained.
+Unselected consumers can become stale and then fail normal validation; no hidden alias masks that failure.
+See xref:developer/semantic-keys.adoc[Semantic keys and identity audit] for the distinctions behind these operations.

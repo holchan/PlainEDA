@@ -1,0 +1,22 @@
+schema = "plaineda/board/1"
+
+accuracy = 4
+id = "native-rigid-flex"
+name = "Named stackups and a flex zone"
+units = "mm"
+
+[copper]
+file = "board.sources/copper.toml"
+schema = "plaineda/board-copper/1"
+
+[logical]
+file = "board.sources/logical.toml"
+schema = "plaineda/board-logical/1"
+
+[routing]
+file = "board.sources/routing.toml"
+schema = "plaineda/board-routing/1"
+
+[technology]
+file = "board.sources/technology.toml"
+schema = "plaineda/board-technology/1"

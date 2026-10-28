@@ -1,0 +1,52 @@
+schema = "plaineda/artwork/1"
+
+accuracy = 4
+layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+units = "mm"
+
+[[entities]]
+kind = "LINE"
+width = 0.1
+
+[entities.geometry]
+start = [-4, -4]
+type = "path"
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-2, -2]
+
+[[entities]]
+kind = "ARC"
+width = 0.1
+
+[entities.geometry]
+start = [2, 0]
+type = "path"
+
+[[entities.geometry.segments]]
+center = [0, 0]
+clockwise = false
+kind = "arc"
+to = [0, 2]
+
+[[entities]]
+filled = true
+kind = "SHAPE"
+
+[entities.geometry]
+closed = true
+start = [-4, 3]
+type = "path"
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-2, 3]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-3, 5]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-4, 3]

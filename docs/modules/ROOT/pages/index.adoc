@@ -1,0 +1,80 @@
+= PlainEDA
+:page-category: Overview
+:page-doc-type: Guide
+:page-role: landing
+
+[.lead]
+Create, edit, and rebuild electronic designs from readable source. PlainEDA keeps data and relationships in text while your CAD tools handle visual work.
+
+[.cards]
+--
+[.card]
+====
+[discrete]
+== Get started
+
+xref:start/quickstart.adoc[Open PlainEDA and work from a source file or workspace.] Use an installation or work directly from a portable checkout.
+====
+
+[.card]
+====
+[discrete]
+== Organize your work
+
+xref:user/workspaces.adoc[Keep designs, libraries, and projects together.] Move a workspace between locations and version it with Git.
+====
+
+[.card]
+====
+[discrete]
+== Author a footprint
+
+xref:user/footprint-workflow.adoc[Follow the extraction, editing, and build contract.] Work with structured semantics and visual artwork.
+====
+
+[.card]
+====
+[discrete]
+== Find a field
+
+xref:reference/source-format.adoc[Look up source keys and complete examples.] Explore ownership, value states, and backend rules.
+====
+--
+
+== Your sources define the design
+
+TOML holds structured state such as pins, padstacks, technology, and constraints.
+The same exact TOML geometry vocabulary carries authored 2D artwork and Board route/copper geometry.
+STEP holds model geometry; declared assets carry additional required content.
+
+These sources and their dependency closure define a design.
+Native CAD files are materializations that can also serve as editing surfaces.
+Changes made there return to PlainEDA through a deliberate extraction and review.
+
+== Four design domains
+
+[cols="1,3,2",options="header"]
+|===
+|Domain |Responsibility |Native boundary
+|xref:domains/symbol.adoc[Symbol] |Reusable schematic-library entities and symbol views |Capture cache and OLB
+|xref:domains/schematic.adoc[Schematic] |Pages, placements, connectivity, and Symbol references |Capture DSN
+|xref:footprint/spec.adoc[Footprint] |Physical library semantics, artwork, and model association |Allegro DRA
+|xref:domains/board.adoc[Board] |PCB designs and Footprint references |Allegro BRD
+|===
+
+xref:domains/project.adoc[Project] is optional orchestration around selected designs.
+xref:domains/analysis.adoc[Analysis] remains a separate integration boundary.
+All domains share identity, resolution, transactions, and diagnostics through the same core.
+
+== Find your route
+
+* xref:start/portable.adoc[Portable use]: run a checkout and keep your workspace beside the tool.
+* xref:user/capture-workflow.adoc[Symbols and Schematics]: create source and rebuild native OLB/DSN output.
+* xref:domains/board.adoc[Boards]: author technology, placement, nets, routing and manufacturing intent as source.
+* xref:user/git.adoc[Work with Git]: version sources, share libraries, and manage branches.
+* xref:user/native-editing.adoc[Native editing]: preserve changes and resolve divergent sources.
+* xref:concepts/product-model.adoc[Concepts]: understand artifacts, designs, libraries, and projects.
+* xref:developer/repository.adoc[Development]: find implementation owners and contribution workflows.
+
+Native operations check the selected capability profile before building or publishing a design.
+See xref:developer/support.adoc[Implementation support] for verified workflows and their limits.

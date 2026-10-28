@@ -1,0 +1,4564 @@
+= Expanded Footprint lookup
+:page-category: Reference
+:page-doc-type: Reference
+
+// Generated from authoritative code or registries by tools/generate_reference.py.
+
+This is the verbose reference for all currently catalogued concepts.
+It is not an executable Footprint artifact or a dump of arbitrary native defaults.
+Examples show one field at a time; enclosing tables and resource schemas are omitted deliberately.
+Use the source-format reference and domain validation for complete executable files.
+
+== artifact.id
+
+Explicit source key, independent of native name and source path. Renaming updates selected textual references.
+
+Owner: `footprint.toml`. Type: `identifier`. State: `VALUE`.
+
+[source,toml]
+----
+id = "example:package"
+----
+
+See xref:footprint/package-layout.adoc[the semantic contract].
+
+== artifact.name
+
+Human-readable artifact name.
+
+Owner: `footprint.toml`. Type: `string`. State: `VALUE`.
+
+[source,toml]
+----
+name = "Package"
+----
+
+See xref:footprint/package-layout.adoc[the semantic contract].
+
+== artifact.schema
+
+Versioned canonical format identity.
+
+Owner: `footprint.toml`. Type: `schema-id`. State: `VALUE`.
+
+[source,toml]
+----
+schema = "plaineda/footprint/1"
+----
+
+See xref:footprint/package-layout.adoc[the semantic contract].
+
+== artifact.requires
+
+Required runtime contract, separate from implementation status.
+
+Owner: `footprint.toml`. Type: `profile-reference`. State: `VALUE`.
+
+[source,toml]
+----
+requires = "25.1-2025-s010"
+----
+
+See xref:footprint/package-layout.adoc[the semantic contract].
+
+== design.unit
+
+Native design unit before coordinate construction.
+
+Owner: `design.toml`. Type: `enum`. State: `VALUE`.
+
+[source,toml]
+----
+unit = "mm"
+# unit = "mil"
+# unit = "in"
+# unit = "um"
+----
+
+See xref:footprint/units.adoc[the semantic contract].
+
+== design.accuracy
+
+Decimal accuracy under the selected runtime profile.
+
+Owner: `design.toml`. Type: `integer`. State: `VALUE`.
+
+[source,toml]
+----
+accuracy = 4
+----
+
+See xref:footprint/units.adoc[the semantic contract].
+
+== design.extents
+
+Valid coordinate region, set before geometry.
+
+Owner: `design.toml`. Type: `ordered-box`. State: `VALUE`.
+
+[source,toml]
+----
+extents = [-10, -10, 10, 10]
+----
+
+See xref:footprint/units.adoc[the semantic contract].
+
+== design.design_type
+
+Package Symbol context for the first Footprint backend.
+
+Owner: `design.toml`. Type: `enum`. State: `VALUE`.
+
+[source,toml]
+----
+design_type = "PACKAGE"
+----
+
+See xref:footprint/units.adoc[the semantic contract].
+
+== layer.id
+
+Stable layer identity.
+
+Owner: `technology.toml`. Type: `identifier`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+id = "layer:top"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.index
+
+Semantic ordering where the layer stack has order.
+
+Owner: `technology.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+index = 0
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.name
+
+User/native name; not a universal closed enum.
+
+Owner: `technology.toml`. Type: `registry-string`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+name = "TOP"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.kind
+
+Physical stackup kind or separate drawing-layer kind.
+
+Owner: `technology.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+kind = "CONDUCTOR"
+# kind = "SURFACE"
+# kind = "PLANE"
+# kind = "DIELECTRIC"
+# kind = "MASK"
+# kind = "NON_CONDUCTOR"
+# kind = "PAD_MASK"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.material
+
+Material assignment precedes electrical overrides.
+
+Owner: `technology.toml`. Type: `registry-string`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+material = "COPPER"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.thickness
+
+Layer thickness in the declared unit.
+
+Owner: `technology.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+thickness = 0.035
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.label
+
+Native ID is limited to three characters in the characterized route.
+
+Owner: `technology.toml`. Type: `bounded-string`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+label = "L1"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.manufacturing_group
+
+Manufacturing group name; preserves native text.
+
+Owner: `technology.toml`. Type: `string`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+manufacturing_group = "production"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.typical_width
+
+Type-scoped conductor width.
+
+Owner: `technology.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+typical_width = 0.2
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.ignore_in_analysis
+
+Exclude the conductor from analysis.
+
+Owner: `technology.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+ignore_in_analysis = false
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.differential_coupling
+
+Differential coupling mode required by spacing.
+
+Owner: `technology.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+differential_coupling = "EDGE"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.differential_spacing
+
+Requires compatible edge-coupling mode.
+
+Owner: `technology.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+differential_spacing = 0.15
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.conductivity
+
+Electrical conductivity in mho/cm, independent of the drawing coordinate unit.
+
+Owner: `technology.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+conductivity = 596000
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.etch_angle
+
+Conductor etch angle in degrees, from 45 through 135 or 225 through 315.
+
+Owner: `technology.toml`. Type: `integer-angle`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+etch_angle = 90
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.constraint
+
+Constructor-time field; characterized length limit 1023.
+
+Owner: `technology.toml`. Type: `string`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+constraint = "constraint text"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.negative
+
+Incompatible with characterized unused-pad suppression.
+
+Owner: `technology.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+negative = false
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.shield
+
+Type-scoped; characterized PLANE case.
+
+Owner: `technology.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+shield = false
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.frequency_table
+
+External referenced source must be resolvable.
+
+Owner: `technology.toml`. Type: `asset-reference`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+frequency_table = "assets/frequency.dat"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.dielectric_constant
+
+Typed dielectric electrical state.
+
+Owner: `technology.toml`. Type: `decimal`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+dielectric_constant = 4.2
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.loss_tangent
+
+Typed dielectric loss state.
+
+Owner: `technology.toml`. Type: `decimal`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+loss_tangent = 0.02
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== technology.locks
+
+Persistent XSection editor locks; these do not enforce public API mutation restrictions.
+
+Owner: `technology.toml`. Type: `set`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+locks = ["LAYER", "VALUE"]
+# locks = "LAYER"
+# locks = "VALUE"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.conductor
+
+Derived from layer type, not independently authored.
+
+Owner: `technology.toml`. Type: `derived-boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+conductor = true
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.fill_material
+
+Non-default state hard-fails for the profile.
+
+Owner: `technology.toml`. Type: `unsupported-nondefault`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+fill_material = ""
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.cut_layer
+
+Non-default state hard-fails for the profile.
+
+Owner: `technology.toml`. Type: `unsupported-nondefault`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+cut_layer = false
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== geometry.id
+
+Stable serialized identity; runtime copies reconcile at export.
+
+Owner: `canonical artwork TOML`. Type: `identifier`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+id = "geometry:body"
+----
+
+See xref:footprint/geometry-source.adoc[the semantic contract].
+
+== geometry.kind
+
+Native semantic kind, independent of visible contour.
+
+Owner: `canonical artwork TOML`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+kind = "SHAPE"
+# kind = "LINE"
+# kind = "CLINE"
+# kind = "RECTANGLE"
+# kind = "CIRCLE"
+# kind = "ARC"
+----
+
+See xref:footprint/geometry-source.adoc[the semantic contract].
+
+== geometry.layer
+
+Layer validity depends on kind and technology.
+
+Owner: `canonical artwork TOML`. Type: `contextual-registry`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+----
+
+See xref:footprint/geometry-source.adoc[the semantic contract].
+
+== geometry.net
+
+Editable net association on selectable geometry.
+
+Owner: `canonical artwork TOML`. Type: `registry-reference`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+net = "GND"
+----
+
+See xref:footprint/geometry-source.adoc[the semantic contract].
+
+== geometry.width
+
+Semantic width, not viewport thickness.
+
+Owner: `canonical artwork TOML`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+width = 0.25
+----
+
+See xref:footprint/geometry-source.adoc[the semantic contract].
+
+== geometry.fill
+
+Closed geometry fill semantics.
+
+Owner: `canonical artwork TOML`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+fill = true
+----
+
+See xref:footprint/geometry-source.adoc[the semantic contract].
+
+== geometry.void_parent
+
+Explicit compatible shape parent.
+
+Owner: `canonical artwork TOML`. Type: `entity-reference`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+void_parent = "geometry:body"
+----
+
+See xref:footprint/geometry-source.adoc[the semantic contract].
+
+== geometry.properties
+
+Assignments travel with selectable artwork.
+
+Owner: `canonical artwork TOML`. Type: `typed-assignments`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+properties = "PACKAGE_HEIGHT_MAX"
+----
+
+See xref:footprint/geometry-source.adoc[the semantic contract].
+
+== geometry.curve
+
+Exact line, arc, circle and cubic data stays in structured text.
+
+Owner: `canonical artwork TOML`. Type: `typed-geometry`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+curve = "cubic"
+# curve = "path"
+# curve = "circle"
+# curve = "line"
+# curve = "arc"
+----
+
+See xref:footprint/geometry-source.adoc[the semantic contract].
+
+== pin.id
+
+Stable pin entity identity.
+
+Owner: `pins.toml`. Type: `identifier`. State: `field-specific`.
+
+[source,toml]
+----
+id = "pin:1"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.index
+
+Explicit semantic order.
+
+Owner: `pins.toml`. Type: `integer`. State: `field-specific`.
+
+[source,toml]
+----
+index = 0
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.number
+
+Preserve textual identity such as 01.
+
+Owner: `pins.toml`. Type: `string`. State: `field-specific`.
+
+[source,toml]
+----
+number = "1"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.name
+
+Name is distinct from number and displayed text.
+
+Owner: `pins.toml`. Type: `string`. State: `field-specific`.
+
+[source,toml]
+----
+name = "A"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.kind
+
+Numbered and mechanical pin classes remain distinct.
+
+Owner: `pins.toml`. Type: `enum`. State: `field-specific`.
+
+[source,toml]
+----
+kind = "NUMBERED"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.padstack
+
+Required native padstack name from the explicit registry; failure never drops the pin.
+
+Owner: `pins.toml`. Type: `reference`. State: `field-specific`.
+
+[source,toml]
+----
+padstack = "SMD_1_0x1_2"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.position
+
+Exact decimal location in design units.
+
+Owner: `pins.toml`. Type: `coordinate`. State: `field-specific`.
+
+[source,toml]
+----
+position = [0, 0]
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.rotation
+
+Explicit orientation.
+
+Owner: `pins.toml`. Type: `angle`. State: `field-specific`.
+
+[source,toml]
+----
+rotation = 0
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.mirrored
+
+Do not collapse absent to false without field policy.
+
+Owner: `pins.toml`. Type: `boolean`. State: `field-specific`.
+
+[source,toml]
+----
+mirrored = false
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.test_point
+
+Distinct from displayed pin text and drill state.
+
+Owner: `pins.toml`. Type: `type-scoped-state`. State: `field-specific`.
+
+[source,toml]
+----
+test_point = "profile-scoped"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.start_end
+
+Layer semantics reference technology.
+
+Owner: `pins.toml`. Type: `layer-span`. State: `field-specific`.
+
+[source,toml]
+----
+start_end = ["TOP", "BOTTOM"]
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text.value
+
+Whitespace and supported characters are preserved.
+
+Owner: `text.toml`. Type: `UTF-8 string`. State: `field-specific`.
+
+[source,toml]
+----
+value = "REF**"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text.position
+
+Position is structured source, not authoritative viewport text.
+
+Owner: `text.toml`. Type: `coordinate`. State: `field-specific`.
+
+[source,toml]
+----
+position = [0, 1]
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text.rotation
+
+Normalize native orientation explicitly.
+
+Owner: `text.toml`. Type: `angle`. State: `field-specific`.
+
+[source,toml]
+----
+rotation = 90
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text.mirrored
+
+Pass and compare actual mirror state.
+
+Owner: `text.toml`. Type: `boolean`. State: `field-specific`.
+
+[source,toml]
+----
+mirrored = false
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text.layer
+
+Legal native text target layer.
+
+Owner: `text.toml`. Type: `layer-reference`. State: `field-specific`.
+
+[source,toml]
+----
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text.text_block
+
+One-based native text block number selected by standalone text.
+
+Owner: `text.toml`. Type: `integer`. State: `field-specific`.
+
+[source,toml]
+----
+text_block = 128
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== padstack.name
+
+Native padstack name and canonical key, referenced by pins, vias and probe settings.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `identifier`. State: `field-specific`.
+
+[source,toml]
+----
+name = "SMD_1_0x1_2"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.usage
+
+Native usage must persist in the target context.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `contextual-enum`. State: `field-specific`.
+
+[source,toml]
+----
+usage = "SMD"
+# usage = "SURFACE_PIN"
+# usage = "DIE_PAD"
+# usage = "BOND_FINGER"
+# usage = "FIDUCIAL"
+# usage = "THROUGH"
+# usage = "THROUGH_PIN"
+# usage = "THROUGH_VIA"
+# usage = "MECHANICAL"
+# usage = "TOOLING_HOLE"
+# usage = "MOUNTING_HOLE"
+# usage = "SLOT"
+# usage = "BBVIA"
+# usage = "MICRO_VIA"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.span
+
+Use the characterized copy/span route.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `layer-pair`. State: `field-specific`.
+
+[source,toml]
+----
+span = ["TOP", "BOTTOM"]
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.selector
+
+Explicit conductor or registered mask name, internal default, or characterized special selector.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `layer-or-default`. State: `field-specific`.
+
+[source,toml]
+----
+selector = "DEFAULT_INTERNAL"
+# selector = "TOP"
+# selector = "BOTTOM"
+# selector = "ADJACENT"
+# selector = "BACKDRILL_START"
+# selector = "BACKDRILL_CLEARANCE"
+# selector = "BACKDRILL_SOLDERMASK"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.category
+
+Semantic pad category.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `enum`. State: `field-specific`.
+
+[source,toml]
+----
+category = "REGULAR"
+# category = "ANTIPAD"
+# category = "THERMAL"
+# category = "KEEPOUT"
+# category = "MASK"
+# category = "SOLDERMASK"
+# category = "PASTEMASK"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.figure
+
+Variant owns its legal dimensions.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `variant`. State: `field-specific`.
+
+[source,toml]
+----
+figure = "CIRCLE"
+# figure = "SQUARE"
+# figure = "RECTANGLE"
+# figure = "OCTAGON"
+# figure = "OBLONG_X"
+# figure = "OBLONG_Y"
+# figure = "ROUNDED_RECTANGLE"
+# figure = "CHAMFERED_RECTANGLE"
+# figure = "DONUT"
+# figure = "N_SIDED_POLY"
+# figure = "SHAPE"
+# figure = "FLASH"
+# figure = "NULL"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.diameter
+
+Positive circle dimension.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `quantity`. State: `field-specific`.
+
+[source,toml]
+----
+diameter = 1.6
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.size
+
+Rectangle/slot dimensions retain axis meaning.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `coordinate-size`. State: `field-specific`.
+
+[source,toml]
+----
+size = [1.0, 1.2]
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.offset
+
+Figure offset distinct from drill offset.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `coordinate`. State: `field-specific`.
+
+[source,toml]
+----
+offset = [0, 0]
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.authored_origin
+
+Preserve only native-observable provenance.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `classified-provenance`. State: `field-specific`.
+
+[source,toml]
+----
+authored_origin = "explicit"
+# authored_origin = "default-internal"
+# authored_origin = "derived"
+# authored_origin = "none"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.plural_via
+
+Plural-via behavior for THROUGH, THROUGH_PIN or THROUGH_VIA; defaults to false.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `boolean`. State: `field-specific`.
+
+[source,toml]
+----
+plural_via = false
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.fixed
+
+Disable native unused-pad suppression for this padstack; defaults to false.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `boolean`. State: `field-specific`.
+
+[source,toml]
+----
+fixed = false
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.kind
+
+Typed hole geometry.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `enum`. State: `field-specific`.
+
+[source,toml]
+----
+kind = "CIRCLE_DRILL"
+# kind = "NONE"
+# kind = "SQUARE_DRILL"
+# kind = "OVAL_SLOT"
+# kind = "RECTANGLE_SLOT"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.diameter
+
+Finished hole diameter, not tool identifier.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `quantity`. State: `field-specific`.
+
+[source,toml]
+----
+diameter = 0.8
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.tool_size
+
+Native tool identifier; not interchangeable with drillSize.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `string`. State: `field-specific`.
+
+[source,toml]
+----
+tool_size = "T08"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.plating
+
+Only characterized persistent alternatives are accepted.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `enum`. State: `field-specific`.
+
+[source,toml]
+----
+plating = "PLATED"
+# plating = "NON_PLATED"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.tolerance
+
+Positive and negative tolerance magnitudes, in that order. Basic inactive tolerance preferences can remain explicit on a NONE drill.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `magnitude-pair`. State: `field-specific`.
+
+[source,toml]
+----
+tolerance = [0.05, 0.02]
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.offset
+
+Hole offset distinct from pad offset.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `coordinate`. State: `field-specific`.
+
+[source,toml]
+----
+offset = [0, 0]
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.multidrill
+
+Bounded row/column layout. Repeated positions require positive clearance on that axis; a single row or column may retain an explicit zero spacing.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `structured-grid`. State: `field-specific`.
+
+[source,toml]
+----
+multidrill = { rows = 2, columns = 3, clearance_x = 0.4, clearance_y = 0.5, staggered = true }
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.counter.from_bottom
+
+Counter-hole orientation requires a preserving native route for the selected kind.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `unsupported-nondefault`. State: `field-specific`.
+
+[source,toml]
+----
+from_bottom = false
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.size
+
+Independent drillSize cannot be replaced by drillToolSize.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `unsupported-nondefault`. State: `field-specific`.
+
+[source,toml]
+----
+size = 0
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== property.name
+
+Definition name distinct from assignment target.
+
+Owner: `properties.toml / canonical artwork TOML`. Type: `registry-string`. State: `field-specific`.
+
+[source,toml]
+----
+name = "LIBRARY_DESCRIPTION"
+----
+
+See xref:footprint/property-dictionary.adoc[the semantic contract].
+
+== property.data_type
+
+Use native dataType; never infer from one value. MILDEGREE values are expressed in degrees. Characterized predefined indexed arrays use their public literal assignment syntax.
+
+Owner: `properties.toml / canonical artwork TOML`. Type: `enum`. State: `field-specific`.
+
+[source,toml]
+----
+data_type = "STRING"
+# data_type = "BOOLEAN"
+# data_type = "INTEGER"
+# data_type = "REAL"
+# data_type = "STRING_ID"
+# data_type = "DESIGN_UNITS"
+# data_type = "ALTITUDE"
+# data_type = "CAPACITANCE"
+# data_type = "DISTANCE"
+# data_type = "ELEC_CONDUCTIVITY"
+# data_type = "FAILURE_RATE"
+# data_type = "IMPEDANCE"
+# data_type = "INDUCTANCE"
+# data_type = "LAYER_THICKNESS"
+# data_type = "MILDEGREE"
+# data_type = "NAME"
+# data_type = "NOISE_VOLTAGE"
+# data_type = "PERCENTAGE"
+# data_type = "PROP_DELAY"
+# data_type = "RESISTANCE"
+# data_type = "TEMPERATURE"
+# data_type = "THERM_CONDUCTANCE"
+# data_type = "THERM_CONDUCTIVITY"
+# data_type = "THERM_RESISTANCE"
+# data_type = "VOLTAGE"
+# data_type = "VELOCITY"
+# data_type = "SCLASS_INDEX_DBREP_ARRAY"
+# data_type = "SCLASS_INDEX_ENUM_ARRAY"
+# data_type = "SCLASS_INDEX_VALUE_ARRAY"
+----
+
+See xref:footprint/property-dictionary.adoc[the semantic contract].
+
+== property.objects
+
+Allowed native target classes.
+
+Owner: `properties.toml / canonical artwork TOML`. Type: `target-class-set`. State: `field-specific`.
+
+[source,toml]
+----
+objects = ["design"]
+----
+
+See xref:footprint/property-dictionary.adoc[the semantic contract].
+
+== property.hidden
+
+Hidden unused definitions remain semantic state.
+
+Owner: `properties.toml / canonical artwork TOML`. Type: `boolean`. State: `field-specific`.
+
+[source,toml]
+----
+hidden = false
+----
+
+See xref:footprint/property-dictionary.adoc[the semantic contract].
+
+== property.range
+
+Missing endpoint means unbounded, not zero.
+
+Owner: `properties.toml / canonical artwork TOML`. Type: `optional-endpoints`. State: `field-specific`.
+
+[source,toml]
+----
+range = [0, 100]
+----
+
+See xref:footprint/property-dictionary.adoc[the semantic contract].
+
+== property.units
+
+Optional units label with native type rules.
+
+Owner: `properties.toml / canonical artwork TOML`. Type: `string`. State: `field-specific`.
+
+[source,toml]
+----
+units = "ohm"
+----
+
+See xref:footprint/property-dictionary.adoc[the semantic contract].
+
+== property.assignment
+
+Artwork assignments belong in canonical artwork TOML.
+
+Owner: `properties.toml / canonical artwork TOML`. Type: `typed-target-value`. State: `field-specific`.
+
+[source,toml]
+----
+assignment = "design"
+----
+
+See xref:footprint/property-dictionary.adoc[the semantic contract].
+
+== constraint.family
+
+Family-scoped set and mode semantics.
+
+Owner: `constraints.toml / parameters.toml`. Type: `enum`. State: `field-specific`.
+
+[source,toml]
+----
+family = "Physical"
+# family = "Spacing"
+# family = "SameNet"
+# family = "Electrical"
+# family = "Assembly"
+# family = "DFF"
+# family = "DFA"
+# family = "DFT"
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== constraint.set
+
+CSet/ECSet identity and values are separate facts.
+
+Owner: `constraints.toml / parameters.toml`. Type: `typed-definition`. State: `field-specific`.
+
+[source,toml]
+----
+set = "cset:default"
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== constraint.assignment
+
+Target assignment with referential integrity.
+
+Owner: `constraints.toml / parameters.toml`. Type: `reference`. State: `field-specific`.
+
+[source,toml]
+----
+assignment = "pin:1"
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== constraint.mode
+
+Non-null native return does not prove persistence.
+
+Owner: `constraints.toml / parameters.toml`. Type: `typed-value`. State: `field-specific`.
+
+[source,toml]
+----
+mode = true
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== constraint.values
+
+Preserve order where the family makes it semantic.
+
+Owner: `constraints.toml / parameters.toml`. Type: `ordered-values`. State: `field-specific`.
+
+[source,toml]
+----
+values = ["MIN_LINE_WIDTH"]
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== parameter.family
+
+No raw .prm as canonical authority.
+
+Owner: `constraints.toml / parameters.toml`. Type: `typed-family`. State: `field-specific`.
+
+[source,toml]
+----
+family = "paramTextBlock"
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== parameter.highlight_color
+
+Highlight palette index; requires a checked native palette route.
+
+Owner: `constraints.toml / parameters.toml`. Type: `integer`. State: `field-specific`.
+
+[source,toml]
+----
+highlight_color = 7
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== parameter.active_layer
+
+Active editing layer; omission leaves the native preset unchanged.
+
+Owner: `parameters.toml`. Type: `layer-reference`. State: `optional`.
+
+[source,toml]
+----
+active_layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== parameter.alternate_layer
+
+Alternate editing layer; omission leaves the native preset unchanged.
+
+Owner: `parameters.toml`. Type: `layer-reference`. State: `optional`.
+
+[source,toml]
+----
+alternate_layer = "ETCH/BOTTOM"
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== smoothing.corner
+
+Corner style for subsequent smoothing; default DEG45.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+corner = "ARC"
+# corner = "DEG45"
+# corner = "DEG90"
+# corner = "ANY"
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== smoothing.fixed_pad_entry
+
+Pad-entry scope that smoothing must preserve; default RECTANGULAR.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+fixed_pad_entry = "ALL"
+# fixed_pad_entry = "RECTANGULAR"
+# fixed_pad_entry = "NONE"
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== smoothing.iterations
+
+Maximum smoothing iterations, at least one; default 10.
+
+Owner: `parameters.toml`. Type: `integer`. State: `optional`.
+
+[source,toml]
+----
+iterations = 7
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== smoothing.minimum_pad_entry_length
+
+Minimum pad-entry length in design units; omitted means unlimited, zero is explicit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+minimum_pad_entry_length = 1.25
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== smoothing.allow_electrical_drcs
+
+Permit electrical rule violations during subsequent smoothing; default false.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `optional`.
+
+[source,toml]
+----
+allow_electrical_drcs = false
+----
+
+See xref:footprint/properties-constraints.adoc[the semantic contract].
+
+== shapes.partial_hatch_fill
+
+Shared partial cross-hatch fill policy, with one canonical owner for static and dynamic shapes.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+partial_hatch_fill = "HIGH"
+# partial_hatch_fill = "OFF"
+# partial_hatch_fill = "LOW"
+# partial_hatch_fill = "MEDIUM"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.minimum_aperture
+
+Minimum fill aperture in design units; at least three native database units.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+minimum_aperture = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.suppress_below_length
+
+Length whose square defines the small-island suppression area; not an area value.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+suppress_below_length = 0.5
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.splitting
+
+Allow shape splitting on subsequent voiding.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+splitting = "CONFIRM"
+# splitting = "NO"
+# splitting = "YES"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.combine_pin_voids
+
+Combine inline-pin voids instead of voiding each pin independently.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `optional`.
+
+[source,toml]
+----
+combine_pin_voids = true
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.acute_corners
+
+Trim style for acute corners.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+acute_corners = "CHAMFERED"
+# acute_corners = "ROUND"
+# acute_corners = "FULL_ROUND"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.snap_hatch_voids
+
+Static hatch-void snapping; true requires a working native write route.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `optional`.
+
+[source,toml]
+----
+snap_hatch_voids = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.pin_clearance
+
+Pin clearance source; DEFAULT requires a nonnegative pin_default_clearance.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+pin_clearance = "THERMAL_ANTIPAD"
+# pin_clearance = "DRC"
+# pin_clearance = "DEFAULT"
+# pin_clearance = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.pin_default_clearance
+
+Pin clearance amount in design units, present only with DEFAULT mode.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+pin_default_clearance = 0.15
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.pin_thermal
+
+Static-pin thermal relief pattern.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+pin_thermal = "ORTHOGONAL"
+# pin_thermal = "DIAGONAL"
+# pin_thermal = "FULL_CONTACT"
+# pin_thermal = "EIGHT_WAY"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.via_thermal
+
+Static-via thermal relief pattern.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+via_thermal = "DIAGONAL"
+# via_thermal = "ORTHOGONAL"
+# via_thermal = "FULL_CONTACT"
+# via_thermal = "EIGHT_WAY"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.line_clearance
+
+Line clearance source; DEFAULT requires line_default_clearance.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+line_clearance = "DRC"
+# line_clearance = "DEFAULT"
+# line_clearance = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.line_default_clearance
+
+Line clearance amount in design units, present only with DEFAULT mode.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+line_default_clearance = 0.15
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.trace_clearance
+
+Routed-trace clearance source; DEFAULT requires trace_default_clearance.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+trace_clearance = "DRC"
+# trace_clearance = "DEFAULT"
+# trace_clearance = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.trace_default_clearance
+
+Routed-trace clearance amount in design units, present only with DEFAULT mode.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+trace_default_clearance = 0.15
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.text_clearance
+
+Text clearance source; DEFAULT requires text_default_clearance.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+text_clearance = "DRC"
+# text_clearance = "DEFAULT"
+# text_clearance = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.text_default_clearance
+
+Text clearance amount in design units, present only with DEFAULT mode.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+text_default_clearance = 0.15
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.shape_clearance
+
+Shape clearance source; DEFAULT requires shape_default_clearance.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+shape_clearance = "DRC"
+# shape_clearance = "DEFAULT"
+# shape_clearance = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.shape_default_clearance
+
+Shape clearance amount in design units, present only with DEFAULT mode.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+shape_default_clearance = 0.15
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.rectangle_clearance
+
+Filled-rectangle clearance source; DEFAULT requires rectangle_default_clearance.
+
+Owner: `parameters.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+rectangle_clearance = "DRC"
+# rectangle_clearance = "DEFAULT"
+# rectangle_clearance = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.rectangle_default_clearance
+
+Filled-rectangle clearance amount in design units, present only with DEFAULT mode.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+rectangle_default_clearance = 0.15
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.thermal_connections
+
+Maximum thermal connections, from one to eight.
+
+Owner: `parameters.toml`. Type: `integer`. State: `optional`.
+
+[source,toml]
+----
+thermal_connections = 4
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_static.thermal_width
+
+Thermal connection width in design units; explicit zero selects the DRC line width.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+thermal_width = 0
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== step.file
+
+Canonical STEP asset; cache remains derived.
+
+Owner: `step/models.toml`. Type: `asset-reference`. State: `field-specific`.
+
+[source,toml]
+----
+file = "body.step"
+----
+
+See xref:footprint/step-lifecycle.adoc[the semantic contract].
+
+== step.mapping
+
+Primary and alternative mappings remain distinct.
+
+Owner: `step/models.toml`. Type: `enum`. State: `field-specific`.
+
+[source,toml]
+----
+mapping = "primary"
+----
+
+See xref:footprint/step-lifecycle.adoc[the semantic contract].
+
+== step.offset
+
+Explicit unit-aware mapping translation.
+
+Owner: `step/models.toml`. Type: `coordinate-3d`. State: `field-specific`.
+
+[source,toml]
+----
+offset = [0, 0, 0]
+----
+
+See xref:footprint/step-lifecycle.adoc[the semantic contract].
+
+== step.rotation
+
+Axis/order semantics are profile-defined.
+
+Owner: `step/models.toml`. Type: `angle-3d`. State: `field-specific`.
+
+[source,toml]
+----
+rotation = [0, 0, 0]
+----
+
+See xref:footprint/step-lifecycle.adoc[the semantic contract].
+
+== step.color
+
+Default normalization is explicit, not guessed.
+
+Owner: `step/models.toml`. Type: `native-color-state`. State: `field-specific`.
+
+[source,toml]
+----
+color = 0
+----
+
+See xref:footprint/step-lifecycle.adoc[the semantic contract].
+
+== pin.presentation.text_block
+
+One-based native text block number for pin-number presentation; default 1.
+
+Owner: `pins.toml`. Type: `integer`. State: `optional`.
+
+[source,toml]
+----
+text_block = 1
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.presentation.offset
+
+Pin-number text offset in design axes; default zero.
+
+Owner: `pins.toml`. Type: `coordinate`. State: `optional`.
+
+[source,toml]
+----
+offset = [0, 0]
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.presentation.rotation
+
+Absolute pin-number text rotation in degrees; default zero.
+
+Owner: `pins.toml`. Type: `angle`. State: `optional`.
+
+[source,toml]
+----
+rotation = 0
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.presentation.mirrored
+
+Number text mirroring independent of physical pin; default false.
+
+Owner: `pins.toml`. Type: `boolean`. State: `optional`.
+
+[source,toml]
+----
+mirrored = false
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== pin.presentation.justify
+
+Pin-number text alignment; default CENTER.
+
+Owner: `pins.toml`. Type: `enum`. State: `optional`.
+
+[source,toml]
+----
+justify = "CENTER"
+# justify = "LEFT"
+# justify = "RIGHT"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text_block.line_spacing
+
+Line spacing in the design unit; defaults to the block height.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+line_spacing = 1.4
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text.justify
+
+Horizontal text alignment.
+
+Owner: `text.toml`. Type: `enum`. State: `field-specific`.
+
+[source,toml]
+----
+justify = "LEFT"
+# justify = "CENTER"
+# justify = "RIGHT"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== padstack.radius
+
+Corner radius for rounded or chamfered rectangles.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `quantity`. State: `field-specific`.
+
+[source,toml]
+----
+radius = 0.2
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.corners
+
+Selected corners, independently preserved.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `corner-set`. State: `field-specific`.
+
+[source,toml]
+----
+corners = ["UR", "LL"]
+# corners = "UR"
+# corners = "UL"
+# corners = "LR"
+# corners = "LL"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.inside
+
+Inner diameter of a donut.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `quantity`. State: `field-specific`.
+
+[source,toml]
+----
+inside = 0.6
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.sides
+
+Even regular-polygon side count from 6 to 64.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `integer`. State: `field-specific`.
+
+[source,toml]
+----
+sides = 10
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.actual
+
+Actual drilled or routed dimensions and tolerances.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `typed-hole`. State: `field-specific`.
+
+[source,toml]
+----
+actual = { diameter = 0.58, tolerance = [0.02, 0.03] }
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.symbol
+
+Manufacturing symbol dimensions and up to three characters. NULL can retain stored dimensions and characters. Equal-sided RECTANGLE remains a rectangular symbol.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `typed-symbol`. State: `field-specific`.
+
+[source,toml]
+----
+symbol = { shape = "CIRCLE", width = 0.7, height = 0.7, characters = "A" }
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.counter
+
+Counterbore depth or countersink angle with explicit side.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `variant`. State: `field-specific`.
+
+[source,toml]
+----
+counter = { kind = "SINK", diameter = 1.2, angle = 82, from_bottom = false }
+# counter = "BORE"
+# counter = "SINK"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== drill.backdrill
+
+Secondary hole diameter and its manufacturing symbol.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `typed-hole`. State: `field-specific`.
+
+[source,toml]
+----
+backdrill = { diameter = 0.8, symbol = { shape = "CIRCLE", width = 0.9, height = 0.9 } }
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== technology.layers
+
+Custom drawing subclasses and registered user pad-mask layers.
+
+Owner: `technology.toml`. Type: `ordered-records`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+layers = []
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== technology.stackup
+
+Physical layers ordered by explicit index, enclosed by two surfaces.
+
+Owner: `technology.toml`. Type: `ordered-records`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+stackup = []
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.function
+
+Physical role consistent with its layer kind; mask names and functions are distinct.
+
+Owner: `technology.toml`. Type: `contextual-string`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+function = "CONDUCTOR"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.tolerance_minus
+
+Negative thickness tolerance magnitude in the design unit.
+
+Owner: `technology.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+tolerance_minus = 0.001
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.tolerance_plus
+
+Positive thickness tolerance magnitude in the design unit.
+
+Owner: `technology.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+tolerance_plus = 0.001
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.suppress_unused_pins
+
+Suppress unused pin pads on a compatible internal conductor.
+
+Owner: `technology.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+suppress_unused_pins = false
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.suppress_unused_vias
+
+Suppress unused via pads on a compatible internal conductor.
+
+Owner: `technology.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+suppress_unused_vias = false
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.embedded
+
+Embedded-component layer mode.
+
+Owner: `technology.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+embedded = "NOT_EMBEDDED"
+# embedded = "BODY_UP"
+# embedded = "BODY_DOWN"
+# embedded = "PROTRUDING_ALLOWED"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== layer.attachment
+
+Attachment mode for an embedded-component layer.
+
+Owner: `technology.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+attachment = "DIRECT_ATTACH"
+# attachment = "INDIRECT_ATTACH"
+----
+
+See xref:footprint/layers-xsection.adoc[the semantic contract].
+
+== padstack.span_locked
+
+Native Boolean span lock; defaults to false.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+span_locked = false
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== shape_dynamic.artwork_format
+
+Target manufacturing artwork format.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+artwork_format = "GERBER_4X00"
+# artwork_format = "GERBER_6X00"
+# artwork_format = "GERBER_RS274X"
+# artwork_format = "BARCO_DPF"
+# artwork_format = "MDA"
+# artwork_format = "NON_GERBER"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.minimum_aperture
+
+Minimum aperture in the design unit, at least three database units.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_aperture = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.suppress_below_length
+
+Island-suppression length; its square is the minimum island area.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+suppress_below_length = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.combine_pin_voids_distance
+
+Distance for combined inline-pin voids; explicit zero disables combining.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+combine_pin_voids_distance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.acute_corners
+
+Trim applied to acute dynamic-shape corners.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+acute_corners = "ROUND"
+# acute_corners = "CHAMFERED"
+# acute_corners = "FULL_ROUND"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.delete_antenna_shapes
+
+Delete antenna shapes during dynamic fill.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+delete_antenna_shapes = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.delete_isolated_shapes
+
+Delete isolated islands during dynamic fill.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+delete_isolated_shapes = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.combine_return_path_voids
+
+Combine voids for vias added with Return Path.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+combine_return_path_voids = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.fill_style
+
+Observed fill style; actual shape geometry has its own fill semantics.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+fill_style = "SOLID"
+# fill_style = "XHATCH"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.pad_void_corners
+
+Observed pad-void corner style.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+pad_void_corners = "ROUND"
+# pad_void_corners = "SQUARE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.void_suppressed_pads
+
+Apply dynamic voiding to suppressed pads.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+void_suppressed_pads = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.line_extra_clearance
+
+Line clearance addition in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+line_extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.text_extra_clearance
+
+Text clearance addition in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+text_extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.shape_extra_clearance
+
+Shape clearance addition in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+shape_extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.hatch.border_width
+
+Cross-hatch border width, at least the larger pattern line width.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+border_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.hatch.line_width_1
+
+First hatch pattern line width in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+line_width_1 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.hatch.line_spacing_1
+
+First hatch pattern line spacing in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+line_spacing_1 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.hatch.line_angle_1
+
+First hatch pattern angle in degrees; the Allegro profile preserves millidegrees.
+
+Owner: `parameters.toml`. Type: `angle`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+line_angle_1 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.hatch.line_width_2
+
+Second hatch pattern line width in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+line_width_2 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.hatch.line_spacing_2
+
+Second hatch pattern line spacing in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+line_spacing_2 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.hatch.line_angle_2
+
+Second hatch pattern angle in degrees; the Allegro profile preserves millidegrees.
+
+Owner: `parameters.toml`. Type: `angle`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+line_angle_2 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.hatch.origin
+
+Cross-hatch origin in the design coordinate frame.
+
+Owner: `parameters.toml`. Type: `point`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+origin = { x = 0, y = 0 }
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.hatch.snap_voids
+
+Attach voids to hatch lines.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+snap_voids = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.pins.clearance
+
+pins: clearance source for dynamic voids.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+clearance = "DRC"
+# clearance = "THERMAL_ANTIPAD"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.pins.extra_clearance
+
+pins: additional clearance in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.pins.thermal
+
+pins: thermal connection pattern.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+thermal = "DIAGONAL"
+# thermal = "ORTHOGONAL"
+# thermal = "FULL_CONTACT"
+# thermal = "EIGHT_WAY"
+# thermal = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.pins.best_fit
+
+pins: choose best-fit thermal contacts.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+best_fit = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.pins.minimum_connections
+
+pins: minimum thermal connections, bounded by the pattern.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.pins.maximum_connections
+
+pins: maximum thermal connections, at least the minimum.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.smd.clearance
+
+smd: clearance source for dynamic voids.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+clearance = "DRC"
+# clearance = "THERMAL_ANTIPAD"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.smd.extra_clearance
+
+smd: additional clearance in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.smd.thermal
+
+smd: thermal connection pattern.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+thermal = "DIAGONAL"
+# thermal = "ORTHOGONAL"
+# thermal = "FULL_CONTACT"
+# thermal = "EIGHT_WAY"
+# thermal = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.smd.best_fit
+
+smd: choose best-fit thermal contacts.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+best_fit = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.smd.minimum_connections
+
+smd: minimum thermal connections, bounded by the pattern.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.smd.maximum_connections
+
+smd: maximum thermal connections, at least the minimum.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.vias.clearance
+
+vias: clearance source for dynamic voids.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+clearance = "DRC"
+# clearance = "THERMAL_ANTIPAD"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.vias.extra_clearance
+
+vias: additional clearance in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.vias.thermal
+
+vias: thermal connection pattern.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+thermal = "DIAGONAL"
+# thermal = "ORTHOGONAL"
+# thermal = "FULL_CONTACT"
+# thermal = "EIGHT_WAY"
+# thermal = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.vias.best_fit
+
+vias: choose best-fit thermal contacts.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+best_fit = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.vias.minimum_connections
+
+vias: minimum thermal connections, bounded by the pattern.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.vias.maximum_connections
+
+vias: maximum thermal connections, at least the minimum.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.thermal_width.use_hatch_width
+
+Use hatch line widths for thermals on hatched shapes.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+use_hatch_width = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.thermal_width.use_fixed_width
+
+Use fixed thermal width; otherwise add extra_width to the DRC line width.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+use_fixed_width = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.thermal_width.fixed_width
+
+Stored fixed thermal width in the design unit, including while inactive.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+fixed_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shape_dynamic.thermal_width.extra_width
+
+Stored addition to DRC line width in the design unit, including while inactive.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+extra_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.dynamic
+
+Update fillets and tapers as native connections change.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+dynamic = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.allow_drcs
+
+Allow generated fillets or tapers to cause rule violations.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+allow_drcs = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.curved
+
+Generate curved fillet and taper connections.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+curved = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.unused_nets
+
+Generate fillets and tapers on unused nets.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+unused_nets = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.bond_fingers
+
+Generate fillets on bond fingers when supported by the native editor.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+bond_fingers = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.undrilled_pads
+
+Generate fillets on pads without drills.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+undrilled_pads = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pins.desired_angle
+
+Desired fillet angle at pins, from 0 to 99 integer degrees.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+desired_angle = 60
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pins.maximum_angle
+
+Maximum fillet angle at pins, from 0 to 99 integer degrees.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_angle = 60
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pins.maximum_offset
+
+Maximum fillet offset at pins in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_offset = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pins.minimum_line_width
+
+Minimum connecting line width at pins in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_line_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pins.maximum_line_width
+
+Maximum connecting line width at pins in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_line_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.vias.desired_angle
+
+Desired fillet angle at vias, from 0 to 99 integer degrees.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+desired_angle = 60
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.vias.maximum_angle
+
+Maximum fillet angle at vias, from 0 to 99 integer degrees.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_angle = 60
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.vias.maximum_offset
+
+Maximum fillet offset at vias in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_offset = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.vias.minimum_line_width
+
+Minimum connecting line width at vias in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_line_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.vias.maximum_line_width
+
+Maximum connecting line width at vias in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_line_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.junctions.desired_angle
+
+Desired fillet angle at junctions, from 0 to 99 integer degrees.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+desired_angle = 60
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.junctions.maximum_angle
+
+Maximum fillet angle at junctions, from 0 to 99 integer degrees.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_angle = 60
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.junctions.maximum_offset
+
+Maximum fillet offset at junctions in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_offset = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.junctions.minimum_line_width
+
+Minimum connecting line width at junctions in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_line_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.junctions.maximum_line_width
+
+Maximum connecting line width at junctions in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_line_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pins.enabled
+
+Generate fillets at pins.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+enabled = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.vias.enabled
+
+Generate fillets at vias.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+enabled = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.junctions.enabled
+
+Generate fillets at junctions.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+enabled = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pins.minimum_arc_offset
+
+Minimum curved-connection offset at pins in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_arc_offset = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pins.maximum_arc_offset
+
+Maximum curved-connection offset at pins in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_arc_offset = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.vias.minimum_arc_offset
+
+Minimum curved-connection offset at vias in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_arc_offset = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.vias.maximum_arc_offset
+
+Maximum curved-connection offset at vias in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_arc_offset = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.round.enabled
+
+Generate fillets at round pads.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+enabled = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.round.minimum_size
+
+Minimum size of round pads eligible for fillets, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_size = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.square.enabled
+
+Generate fillets at square pads.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+enabled = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.square.minimum_size
+
+Minimum size of square pads eligible for fillets, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_size = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.rectangular.enabled
+
+Generate fillets at rectangular pads.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+enabled = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.rectangular.minimum_size
+
+Minimum size of rectangular pads eligible for fillets, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_size = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.oblong.enabled
+
+Generate fillets at oblong pads.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+enabled = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.oblong.minimum_size
+
+Minimum size of oblong pads eligible for fillets, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_size = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.octagonal.enabled
+
+Generate fillets at octagonal pads.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+enabled = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.octagonal.minimum_size
+
+Minimum size of octagonal pads eligible for fillets, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_size = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.pads.custom_shape
+
+Generate fillets on shape-defined pads.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+custom_shape = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.taper.enabled
+
+Generate tapers between routed lines.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+enabled = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.taper.angle
+
+Desired taper angle in integer degrees.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+angle = 60
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== fillets.taper.maximum_offset
+
+Maximum taper offset in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum_offset = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== grids.non_etch.origin_x
+
+Editing grid origin on the X axis, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+origin_x = 0
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== grids.non_etch.origin_y
+
+Editing grid origin on the Y axis, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+origin_y = 0
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== grids.non_etch.x_spacing
+
+Editing grid spacing on the X axis, in the design unit. Layer grids also accept an ordered repeating pattern.
+
+Owner: `parameters.toml`. Type: `quantity | sequence`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+x_spacing = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== grids.non_etch.y_spacing
+
+Editing grid spacing on the Y axis, in the design unit. Layer grids also accept an ordered repeating pattern.
+
+Owner: `parameters.toml`. Type: `quantity | sequence`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+y_spacing = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== grids.layers[].origin_x
+
+Editing grid origin on the X axis, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+origin_x = 0
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== grids.layers[].origin_y
+
+Editing grid origin on the Y axis, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+origin_y = 0
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== grids.layers[].x_spacing
+
+Editing grid spacing on the X axis, in the design unit. Layer grids also accept an ordered repeating pattern.
+
+Owner: `parameters.toml`. Type: `quantity | sequence`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+x_spacing = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== grids.layers[].y_spacing
+
+Editing grid spacing on the Y axis, in the design unit. Layer grids also accept an ordered repeating pattern.
+
+Owner: `parameters.toml`. Type: `quantity | sequence`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+y_spacing = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== grids.layers[].layer
+
+Conductor layer whose editing grid is configured.
+
+Owner: `parameters.toml`. Type: `reference`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+layer = "ETCH/TOP"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides
+
+Sparse controls keyed by a declared conductor layer or shared shape group. Each scope has one owner; omitted controls inherit.
+
+Owner: `parameters.toml`. Type: `scoped controls`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+overrides = { "ETCH/TOP" = { minimum_aperture = 0.1 } }
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.partial_hatch_fill
+
+Local partial cross-hatch fill policy for the selected scope.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+partial_hatch_fill = "HIGH"
+# partial_hatch_fill = "OFF"
+# partial_hatch_fill = "LOW"
+# partial_hatch_fill = "MEDIUM"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.artwork_format
+
+Target manufacturing artwork format.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+artwork_format = "GERBER_4X00"
+# artwork_format = "GERBER_6X00"
+# artwork_format = "GERBER_RS274X"
+# artwork_format = "BARCO_DPF"
+# artwork_format = "MDA"
+# artwork_format = "NON_GERBER"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.minimum_aperture
+
+Minimum aperture in the design unit, at least three database units.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+minimum_aperture = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.suppress_below_length
+
+Island-suppression length; its square is the minimum island area.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+suppress_below_length = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.combine_pin_voids_distance
+
+Distance for combined inline-pin voids; explicit zero disables combining.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+combine_pin_voids_distance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.acute_corners
+
+Trim applied to acute dynamic-shape corners.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+acute_corners = "ROUND"
+# acute_corners = "CHAMFERED"
+# acute_corners = "FULL_ROUND"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.delete_antenna_shapes
+
+Delete antenna shapes during dynamic fill.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+delete_antenna_shapes = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.delete_isolated_shapes
+
+Delete isolated islands during dynamic fill.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+delete_isolated_shapes = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.combine_return_path_voids
+
+Combine voids for vias added with Return Path.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+combine_return_path_voids = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.fill_style
+
+Observed fill style; actual shape geometry has its own fill semantics.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+fill_style = "SOLID"
+# fill_style = "XHATCH"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.pad_void_corners
+
+Observed pad-void corner style.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+pad_void_corners = "ROUND"
+# pad_void_corners = "SQUARE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.void_suppressed_pads
+
+Apply dynamic voiding to suppressed pads.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+void_suppressed_pads = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.line_extra_clearance
+
+Line clearance addition in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+line_extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.text_extra_clearance
+
+Text clearance addition in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+text_extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.shape_extra_clearance
+
+Shape clearance addition in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+shape_extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.hatch.border_width
+
+Cross-hatch border width, at least the larger pattern line width.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+border_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.hatch.line_width_1
+
+First hatch pattern line width in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+line_width_1 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.hatch.line_spacing_1
+
+First hatch pattern line spacing in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+line_spacing_1 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.hatch.line_angle_1
+
+First hatch pattern angle in degrees; the Allegro profile preserves millidegrees.
+
+Owner: `parameters.toml`. Type: `angle`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+line_angle_1 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.hatch.line_width_2
+
+Second hatch pattern line width in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+line_width_2 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.hatch.line_spacing_2
+
+Second hatch pattern line spacing in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+line_spacing_2 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.hatch.line_angle_2
+
+Second hatch pattern angle in degrees; the Allegro profile preserves millidegrees.
+
+Owner: `parameters.toml`. Type: `angle`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+line_angle_2 = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.hatch.origin
+
+Cross-hatch origin in the design coordinate frame.
+
+Owner: `parameters.toml`. Type: `point`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+origin = { x = 0, y = 0 }
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.hatch.snap_voids
+
+Attach voids to hatch lines.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+snap_voids = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.pins.clearance
+
+pins: clearance source for dynamic voids.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+clearance = "DRC"
+# clearance = "THERMAL_ANTIPAD"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.pins.extra_clearance
+
+pins: additional clearance in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.pins.thermal
+
+pins: thermal connection pattern.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+thermal = "DIAGONAL"
+# thermal = "ORTHOGONAL"
+# thermal = "FULL_CONTACT"
+# thermal = "EIGHT_WAY"
+# thermal = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.pins.best_fit
+
+pins: choose best-fit thermal contacts.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+best_fit = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.pins.minimum_connections
+
+pins: minimum thermal connections, bounded by the pattern.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+minimum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.pins.maximum_connections
+
+pins: maximum thermal connections, at least the minimum.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+maximum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.smd.clearance
+
+smd: clearance source for dynamic voids.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+clearance = "DRC"
+# clearance = "THERMAL_ANTIPAD"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.smd.extra_clearance
+
+smd: additional clearance in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.smd.thermal
+
+smd: thermal connection pattern.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+thermal = "DIAGONAL"
+# thermal = "ORTHOGONAL"
+# thermal = "FULL_CONTACT"
+# thermal = "EIGHT_WAY"
+# thermal = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.smd.best_fit
+
+smd: choose best-fit thermal contacts.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+best_fit = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.smd.minimum_connections
+
+smd: minimum thermal connections, bounded by the pattern.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+minimum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.smd.maximum_connections
+
+smd: maximum thermal connections, at least the minimum.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+maximum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.vias.clearance
+
+vias: clearance source for dynamic voids.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+clearance = "DRC"
+# clearance = "THERMAL_ANTIPAD"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.vias.extra_clearance
+
+vias: additional clearance in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+extra_clearance = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.vias.thermal
+
+vias: thermal connection pattern.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+thermal = "DIAGONAL"
+# thermal = "ORTHOGONAL"
+# thermal = "FULL_CONTACT"
+# thermal = "EIGHT_WAY"
+# thermal = "NONE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.vias.best_fit
+
+vias: choose best-fit thermal contacts.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+best_fit = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.vias.minimum_connections
+
+vias: minimum thermal connections, bounded by the pattern.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+minimum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.vias.maximum_connections
+
+vias: maximum thermal connections, at least the minimum.
+
+Owner: `parameters.toml`. Type: `integer`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+maximum_connections = 2
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.thermal_width.use_hatch_width
+
+Use hatch line widths for thermals on hatched shapes.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+use_hatch_width = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.thermal_width.use_fixed_width
+
+Use fixed thermal width; otherwise add extra_width to the DRC line width.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+use_fixed_width = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.thermal_width.fixed_width
+
+Stored fixed thermal width in the design unit, including while inactive.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+fixed_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== shapes.overrides.<key>.thermal_width.extra_width
+
+Stored addition to DRC line width in the design unit, including while inactive.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+extra_width = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.side
+
+Probe side of the design.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+side = "TOP"
+# side = "BOTTOM"
+# side = "EITHER"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.method
+
+Native test-point selection method.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+method = "SINGLE"
+# method = "NODE"
+# method = "FLOOD"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.pin_type
+
+Contact category selectable for testing.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+pin_type = "INPUT"
+# pin_type = "OUTPUT"
+# pin_type = "PIN"
+# pin_type = "VIA"
+# pin_type = "POINT"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.allow_under_components
+
+Allow test pads under components.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+allow_under_components = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.auto_insert
+
+Permit automatic test-point generation by subsequent native operations.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+auto_insert = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.bare_board
+
+Test component pins on either side when their pads are present.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+bare_board = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.direct_test
+
+Allow component pins as test points.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+direct_test = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.incremental
+
+Analyze nets without test points; false requests a new test run.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+incremental = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.replace_vias
+
+Allow a subsequent test run to replace vias below the required pad size.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+replace_vias = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.unused_pins
+
+Allow test points on pins without a net.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+unused_pins = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.minimum_spacing
+
+Minimum spacing between test points, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_spacing = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.displacement.minimum
+
+Minimum test-point displacement; zero selects DRC distance.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.displacement.maximum
+
+Maximum test-point displacement, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+maximum = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.grid.x_spacing
+
+Test grid spacing along X, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+x_spacing = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.grid.y_spacing
+
+Test grid spacing along Y, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+y_spacing = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.probes.pad_type
+
+Allowed probe-pad technology.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+pad_type = "SMD"
+# pad_type = "THROUGH"
+# pad_type = "EITHER"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.probes.minimum_size
+
+Minimum probe-pad size, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+minimum_size = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.probes.padstack
+
+Declared native padstack name for test pads; an empty string clears selection.
+
+Owner: `parameters.toml`. Type: `reference`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+padstack = "TEST_PROBE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.probes.via
+
+Declared native through-hole padstack name for test vias; empty clears selection.
+
+Owner: `parameters.toml`. Type: `reference`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+via = "TEST_PROBE"
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.labels.alphabetical
+
+Use alphabetical rather than numerical label extensions.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+alphabetical = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.labels.visible
+
+Show text for each test point.
+
+Owner: `parameters.toml`. Type: `boolean`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+visible = false
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.labels.offset_x
+
+Test label X offset from the pad center, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+offset_x = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.labels.offset_y
+
+Test label Y offset from the pad center, in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+offset_y = 0.1
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== test_preparation.labels.rotation
+
+Test label rotation in quarter turns, measured in degrees.
+
+Owner: `parameters.toml`. Type: `enum`. State: `ABSENT | DEFAULT | VALUE`.
+
+[source,toml]
+----
+rotation = 0
+# rotation = 90
+# rotation = 180
+# rotation = 270
+----
+
+See xref:footprint/parameter-families.adoc[the semantic contract].
+
+== artwork.role
+
+Role of this document; master artwork has one explicit owner.
+
+Owner: `footprint.toml`. Type: `enum`. State: `ARTWORK | SHAPE | FLASH`.
+
+[source,toml]
+----
+role = "SHAPE"
+# role = "ARTWORK"
+# role = "FLASH"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== artwork.master_name
+
+Local native master name; identity remains the document ID.
+
+Owner: `footprint.toml`. Type: `string`. State: `required for masters`.
+
+[source,toml]
+----
+master_name = "PAD_OUTLINE"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== padstack.master
+
+Reference to named artwork geometry. SHAPE derives its extent from the boundary.
+
+Owner: `footprint.sources/padstacks/*.toml`. Type: `identifier-reference`. State: `required for SHAPE and FLASH`.
+
+[source,toml]
+----
+master = "master:outline"
+----
+
+See xref:footprint/padstack-recipes.adoc[the semantic contract].
+
+== artwork.segment_widths
+
+One width per path segment when widths vary. Uniform width remains the ordinary width field.
+
+Owner: `canonical artwork TOML`. Type: `ordered-number-array`. State: `optional`.
+
+[source,toml]
+----
+segment_widths = [0.2, 0, 0.3]
+----
+
+See xref:footprint/geometry.adoc[the semantic contract].
+
+== text_block.number
+
+One-based native text block number, from 1 through 128.
+
+Owner: `parameters.toml`. Type: `integer`. State: `VALUE`.
+
+[source,toml]
+----
+number = 128
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text_block.width
+
+Shared text block width in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `VALUE`.
+
+[source,toml]
+----
+width = 0.8
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text_block.height
+
+Shared text block height in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `VALUE`.
+
+[source,toml]
+----
+height = 1.0
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text_block.line_width
+
+Text stroke width in the design unit.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `VALUE`.
+
+[source,toml]
+----
+line_width = 0.1
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text_block.character_spacing
+
+Character spacing in the design unit; defaults to zero.
+
+Owner: `parameters.toml`. Type: `quantity`. State: `optional`.
+
+[source,toml]
+----
+character_spacing = 0
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== text_block.name
+
+Human label for the numbered text block; checked with the public name getter.
+
+Owner: `parameters.toml`. Type: `string`. State: `optional`.
+
+[source,toml]
+----
+name = "Pin_Numbers"
+----
+
+See xref:footprint/pins-text.adoc[the semantic contract].
+
+== materials.name
+
+Complete named material definitions added or changed from characterized profile defaults; omitted names retain defaults.
+
+Owner: `declared materials source`. Type: `string`. State: `VALUE`.
+
+[source,toml]
+----
+name = "Custom substrate"
+----
+
+See xref:footprint/materials.adoc[the semantic contract].
+
+== materials.models.type
+
+A typed coefficient model with exact ordered rows, its required column shape and applicable enabled/reference-temperature state.
+
+Owner: `declared materials source`. Type: `typed model`. State: `VALUE`.
+
+[source,toml]
+----
+type = "dielectric"
+# type = "metal"
+# type = "thermal"
+# type = "elasticity"
+# type = "cte"
+# type = "anand"
+# type = "modified_anand"
+# type = "darveaux"
+# type = "solomon"
+# type = "tension"
+# type = "compression"
+# type = "max_pressure"
+# type = "effective_strain"
+# type = "max_strain"
+----
+
+See xref:footprint/materials.adoc[the semantic contract].
+
+== materials.removed
+
+Explicit tombstones for named profile-default material tables; a removed name cannot also be defined locally.
+
+Owner: `declared materials source`. Type: `name set`. State: `ABSENT | VALUE`.
+
+[source,toml]
+----
+removed = ["AIR"]
+----
+
+See xref:footprint/materials.adoc[the semantic contract].
+

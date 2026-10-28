@@ -1,0 +1,888 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "plaineda/artwork/1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "units": {
+      "enum": [
+        "mm",
+        "mil",
+        "in",
+        "um"
+      ],
+      "description": "Authoritative source unit. New writers emit units."
+    },
+    "unit": {
+      "enum": [
+        "mm",
+        "mil",
+        "in",
+        "um"
+      ],
+      "description": "Legacy spelling. Readers migrate it to units; writers do not emit it."
+    },
+    "accuracy": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Legacy per-entity identity accepted on input; canonical writers omit it."
+          },
+          "kind": {
+            "enum": [
+              "LINE",
+              "CLINE",
+              "SHAPE",
+              "RECTANGLE",
+              "CIRCLE",
+              "ARC",
+              "VOID"
+            ]
+          },
+          "layer": {
+            "type": "string",
+            "pattern": "^[^/]+/[^/]+$"
+          },
+          "geometry": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "circle"
+                  },
+                  "center": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "radius": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "type",
+                  "center",
+                  "radius"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "path"
+                  },
+                  "closed": {
+                    "type": "boolean"
+                  },
+                  "segments": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100000,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "type": {
+                              "const": "line"
+                            },
+                            "start": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "end": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "start",
+                            "end"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "type": {
+                              "const": "arc"
+                            },
+                            "start": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "end": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "center": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "clockwise": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "start",
+                            "end",
+                            "center",
+                            "clockwise"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "type": {
+                              "const": "cubic"
+                            },
+                            "start": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "end": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "control1": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "control2": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "start",
+                            "end",
+                            "control1",
+                            "control2"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "segments"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "path"
+                  },
+                  "closed": {
+                    "type": "boolean"
+                  },
+                  "segments": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100000,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "line"
+                            },
+                            "to": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "to"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "center": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "clockwise": {
+                              "type": "boolean"
+                            },
+                            "kind": {
+                              "const": "arc"
+                            },
+                            "to": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "to",
+                            "center",
+                            "clockwise"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "control1": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "control2": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            },
+                            "kind": {
+                              "const": "cubic"
+                            },
+                            "to": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "to",
+                            "control1",
+                            "control2"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "start": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "start",
+                  "segments"
+                ]
+              }
+            ]
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0
+          },
+          "filled": {
+            "type": "boolean"
+          },
+          "net": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string",
+            "description": "Legacy flat void owner accepted on input; canonical writers nest voids."
+          },
+          "voids": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "VOID"
+                },
+                "layer": {
+                  "type": "string",
+                  "pattern": "^[^/]+/[^/]+$"
+                },
+                "geometry": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "circle"
+                        },
+                        "center": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        },
+                        "radius": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "center",
+                        "radius"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "path"
+                        },
+                        "closed": {
+                          "type": "boolean"
+                        },
+                        "segments": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 100000,
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "type": {
+                                    "const": "line"
+                                  },
+                                  "start": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "end": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "start",
+                                  "end"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "type": {
+                                    "const": "arc"
+                                  },
+                                  "start": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "end": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "center": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "clockwise": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "start",
+                                  "end",
+                                  "center",
+                                  "clockwise"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "type": {
+                                    "const": "cubic"
+                                  },
+                                  "start": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "end": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "control1": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "control2": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "start",
+                                  "end",
+                                  "control1",
+                                  "control2"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "segments"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "path"
+                        },
+                        "closed": {
+                          "type": "boolean"
+                        },
+                        "segments": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 100000,
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "line"
+                                  },
+                                  "to": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "to"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "center": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "clockwise": {
+                                    "type": "boolean"
+                                  },
+                                  "kind": {
+                                    "const": "arc"
+                                  },
+                                  "to": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "to",
+                                  "center",
+                                  "clockwise"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "control1": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "control2": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "kind": {
+                                    "const": "cubic"
+                                  },
+                                  "to": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "to",
+                                  "control1",
+                                  "control2"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "start": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "start",
+                        "segments"
+                      ]
+                    }
+                  ]
+                },
+                "width": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "filled": {
+                  "type": "boolean"
+                },
+                "net": {
+                  "type": "string"
+                },
+                "properties": {
+                  "type": "object"
+                },
+                "segment_widths": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "voids"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "SHAPE",
+                          "RECTANGLE",
+                          "CIRCLE"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "const": "VOID"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  },
+                  "then": {
+                    "not": {
+                      "required": [
+                        "voids"
+                      ]
+                    }
+                  }
+                }
+              ],
+              "required": [
+                "kind",
+                "geometry"
+              ]
+            }
+          },
+          "properties": {
+            "type": "object"
+          },
+          "segment_widths": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "voids"
+              ]
+            },
+            "then": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "SHAPE",
+                    "RECTANGLE",
+                    "CIRCLE"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "VOID"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "voids"
+                ]
+              }
+            }
+          }
+        ],
+        "required": [
+          "kind",
+          "geometry"
+        ]
+      }
+    },
+    "layer": {
+      "type": "string",
+      "pattern": "^[^/]+/[^/]+$"
+    }
+  },
+  "required": [
+    "schema",
+    "accuracy",
+    "entities"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/drawing.schema.json",
+  "title": "Canonical Footprint artwork",
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "required": [
+            "units"
+          ]
+        },
+        {
+          "required": [
+            "unit"
+          ]
+        }
+      ]
+    },
+    {
+      "if": {
+        "required": [
+          "layer"
+        ]
+      },
+      "else": {
+        "properties": {
+          "entities": {
+            "items": {
+              "required": [
+                "layer"
+              ],
+              "properties": {
+                "voids": {
+                  "items": {
+                    "required": [
+                      "layer"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "id"
+      ]
+    },
+    {
+      "required": [
+        "layer"
+      ]
+    }
+  ]
+}

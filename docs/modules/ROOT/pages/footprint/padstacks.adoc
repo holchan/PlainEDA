@@ -1,0 +1,85 @@
+= Padstacks
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Core distinction
+
+The native padstack `name` is its source key.
+Pins, vias and probe selections use that name; the Footprint or Board declares the recipe through an explicit File/Ref registry.
+Moving the file changes its locator, not its consumers.
+Renaming the recipe requires updating those textual references; `refactor rename SOURCE padstack OLD NEW` previews that edit.
+A stale name fails validation. Legacy recipes may declare an `id` for compatibility, but canonical writers omit it.
+
+The Footprint model distinguishes *authored pad state* from *effective pad state*.
+
+This distinction is mandatory because Allegro can expose an effective pad on a layer even when the native padstack did not author a layer-specific pad there.
+Defaults such as `DEFAULT_INTERNAL` and `DEFAULT_EXTERNAL` can materialize effective behavior.
+
+Treating every observed effective pad as explicitly authored would make round trips unstable and would expand implicit defaults into false authored state.
+
+== Authored pad slots
+
+An authored slot identifies how the native definition expressed the pad:
+
+* explicit named/layer pad;
+* `DEFAULT_INTERNAL`;
+* `DEFAULT_EXTERNAL`;
+* no authored pad.
+
+The schema captures the native selector and pad recipe/primitive required to reproduce it.
+
+== Effective pad slots
+
+Effective slots are observation/derived state used for validation and comparison.
+They can identify provenance such as:
+
+* explicit;
+* default internal;
+* default external;
+* Allegro-derived;
+* none.
+
+Effective state does not automatically serialize back as authored state.
+
+== Pad geometry
+
+The typed pad model must cover the characterized primitive/recipe states and special layers required by supported Package Symbols.
+
+Unknown native pad constructs are not represented as generic dictionaries and hoped to survive.
+They are classified through the capability profile.
+
+== Drill state
+
+Drill semantics are modeled separately from pad geometry.
+Where the public Allegro surface cannot reproduce a persistent drill field, that field is an unsupported capability for build and causes fail-closed behavior when encountered as required authored state.
+
+In particular, fields characterized as observable but without a reliable public write route must not be copied into TOML as if they were supported.
+
+== Span
+
+Padstack span changes use the documented copy/span mechanism rather than mutating unrelated internal fields.
+The builder treats span as a semantic operation in the build plan.
+
+== Properties
+
+Do not assume arbitrary Allegro property assignment is valid for padstacks simply because properties exist elsewhere in the database model.
+The Footprint property subsystem applies only to target kinds supported by the property definition/native API contract.
+
+== Exported `.pad`
+
+A `.pad` file is a native materialization or interchange artifact.
+It may be used in staging or explicit export, but the canonical padstack definition is typed PlainEDA state.
+
+== Dependency integrity
+
+A pin referencing a padstack makes that padstack required semantic state.
+
+If extraction cannot decode the required padstack:
+
+[source,text]
+----
+PADSTACK_REQUIRED_BUT_UNREPRESENTABLE
+----
+
+The extraction transaction fails.
+The pin is never silently removed to permit partial success.

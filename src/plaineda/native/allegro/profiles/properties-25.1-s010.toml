@@ -1,0 +1,167 @@
+# Factory definitions and assignments: Allegro 25.1 S010, mil accuracy1.
+schema = "plaineda/footprint-properties/1"
+
+[[assignments]]
+property = "DEGAS_LAYER_BASED_ENABLED"
+target = "design"
+value = true
+
+[[assignments]]
+property = "DFF_MAX_VIA_ALGN_TOL"
+target = "design"
+value = 0.0
+
+[[assignments]]
+property = "DFF_OVERLAPPED_SOLDERMASK"
+target = "design"
+value = true
+
+[[assignments]]
+property = "DFM_DFLT_VALS_SET"
+target = "design"
+value = true
+
+[[assignments]]
+property = "DP_PHASE_TUNE_ANG_TOL"
+target = "design"
+value = 5.0
+
+[[assignments]]
+property = "DP_PHASE_TUNE_LEN_TOL"
+target = "design"
+value = 0.5
+
+[[assignments]]
+property = "DP_PHASE_TUNE_SPC_TOL"
+target = "design"
+value = 0.1
+
+[[assignments]]
+property = "MAX_RSS_FIBERWEAVE_ANGLE"
+target = "design"
+value = 10.0
+
+[[assignments]]
+property = "MAX_RSS_FIBERWEAVE_IGNORE_LEN"
+target = "design"
+value = 5.0
+
+[[assignments]]
+property = "MECH_PIN_TO_CONDUCTOR_SPACING"
+target = "design"
+value = 8.0
+
+[[assignments]]
+property = "MECH_PIN_TO_MECH_PIN_SPACING"
+target = "design"
+value = 8.0
+
+[[assignments]]
+property = "MINIMUM_LINE_TO_LINE_ANGLE"
+target = "design"
+value = 90.0
+
+[[assignments]]
+property = "MINIMUM_LINE_TO_PAD_ANGLE"
+target = "design"
+value = 90.0
+
+[[assignments]]
+property = "MINIMUM_LINE_TO_SHAPE_ANGLE"
+target = "design"
+value = 90.0
+
+[[assignments]]
+property = "MINIMUM_SHAPE_EDGE_ANGLE"
+target = "design"
+value = 90.0
+
+[[definitions]]
+data_type = "BOOLEAN"
+hidden = true
+name = "DEGAS_LAYER_BASED_ENABLED"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "DESIGN_UNITS"
+hidden = true
+name = "DFF_MAX_VIA_ALGN_TOL"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "BOOLEAN"
+hidden = true
+name = "DFF_OVERLAPPED_SOLDERMASK"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "BOOLEAN"
+hidden = true
+name = "DFM_DFLT_VALS_SET"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "MILDEGREE"
+hidden = true
+name = "DP_PHASE_TUNE_ANG_TOL"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "DESIGN_UNITS"
+hidden = true
+name = "DP_PHASE_TUNE_LEN_TOL"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "DESIGN_UNITS"
+hidden = true
+name = "DP_PHASE_TUNE_SPC_TOL"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "MILDEGREE"
+hidden = true
+name = "MAX_RSS_FIBERWEAVE_ANGLE"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "DESIGN_UNITS"
+hidden = true
+name = "MAX_RSS_FIBERWEAVE_IGNORE_LEN"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "DESIGN_UNITS"
+hidden = false
+name = "MECH_PIN_TO_CONDUCTOR_SPACING"
+objects = ["designs", "layouts", "pins", "symbols"]
+
+[[definitions]]
+data_type = "DESIGN_UNITS"
+hidden = false
+name = "MECH_PIN_TO_MECH_PIN_SPACING"
+objects = ["designs", "layouts", "pins", "symbols"]
+
+[[definitions]]
+data_type = "MILDEGREE"
+hidden = true
+name = "MINIMUM_LINE_TO_LINE_ANGLE"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "MILDEGREE"
+hidden = true
+name = "MINIMUM_LINE_TO_PAD_ANGLE"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "MILDEGREE"
+hidden = true
+name = "MINIMUM_LINE_TO_SHAPE_ANGLE"
+objects = ["designs", "layouts"]
+
+[[definitions]]
+data_type = "MILDEGREE"
+hidden = true
+name = "MINIMUM_SHAPE_EDGE_ANGLE"
+objects = ["designs", "layouts"]

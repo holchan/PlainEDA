@@ -1,0 +1,61 @@
+= Sources and resolution
+:page-category: Architecture
+:page-doc-type: Specification
+
+The declared source graph defines the work. Folders make that graph pleasant to navigate; they do not define membership.
+An owner declares its children. A Unit or Page can be read independently without a parent backreference.
+
+== Four relationships
+
+`Inline<T>` owns a typed value here.
+`File<T>` owns a split source file. It requires a portable relative path; its folder does not establish ownership.
+`Ref<T>` deliberately selects an independently shared source. It can assert a key and schema and select a subresource.
+`Compose<T>` evaluates explicit sources and edits only at supported reusable scopes. Complete artifact roots, including Board, reject composition.
+
+For an owned child, use `file = "units/main.toml"`. For sharing, use `ref`: 
+
+[source,toml]
+----
+ref = "../shared/unit.toml"
+schema = "plaineda/symbol-unit/1"
+id = "main"
+----
+
+[source,toml]
+----
+[[compose]]
+source = "../shared/artwork.toml"
+
+[[compose]]
+[compose.set]
+"entities[body].width" = 0.2
+----
+
+Composition distinguishes omission, explicit value, default reset and deletion. Sources are ordered; advanced filters and selectors are explicit.
+Replacing a selected entity requires its semantic key. Ordinary arrays retain their domain ordering contract.
+Template creation copies owned File children and assets, preserves Ref dependencies, and retains split organization. It creates no new live derivation.
+Cycles, duplicate identities, missing dependencies and equally valid candidates are errors.
+
+== Paths and context
+
+An explicit source path is used as written. Relative references resolve at the declaration that owns them, including inherited references.
+Absolute paths are valid sources. `validate --portable` separately reports absolute dependencies.
+Workspace and Project context are optional. A direct build can start from one artifact file.
+Configuration precedence is CLI, optional Project, optional Workspace/user configuration, then built-in defaults.
+
+A named library provider uses `plaineda-library.toml` with schema `plaineda/library-index/1` and explicit `artifacts` entries containing `id` and `path`.
+An index can point at arbitrary source filenames. A library folder is never scanned to invent semantic membership.
+Explicit CLI providers replace equally named workspace providers. Unqualified matches in multiple providers are ambiguous.
+`symbol:passives/resistor` selects that complete artifact name; the first path component is never a provider.
+`symbol@parts:passives/resistor` explicitly selects provider `parts`. A missing selected provider fails without fallback.
+
+== Operation snapshot
+
+Every operation captures the exact bytes of its declared input closure. Domain services receive resolved immutable values.
+Selecting an artifact through a library records the index used to choose its source, including at the operation's root.
+An unqualified choice also records absent competing indexes, so a new provider match cannot silently introduce ambiguity during the operation.
+Qualifying a reference with a provider excludes unrelated providers from that choice.
+Before publication the operation verifies those digests and its destination generation.
+An unrelated sibling file is outside that closure. An asset actually referenced by the design is inside it.
+A persistent lock is optional; the immutable operation snapshot is mandatory.
+Schema identity, semantic identity, reference, locator and digest have separate roles.

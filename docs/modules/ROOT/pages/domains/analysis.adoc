@@ -1,0 +1,14 @@
+= Analysis
+:page-category: Domains
+:page-doc-type: Specification
+
+Analysis is a family of typed study and solver workflows over immutable design snapshots.
+A report is a generated result, not an Analysis source definition.
+SI, PI, thermal and SPICE integrations retain their solver-specific semantics while sharing Core references, exact input identity and transaction boundaries.
+
+Existing Analysis integration contracts are preserved without adding new domain semantics in this implementation scope.
+Project can coordinate studies across selected designs but is optional context.
+Required external frequency data or other naturally authored assets must be explicitly referenced; a native cache cannot become their only committed source.
+
+This boundary does not imply an implemented solver or complete schema for each study family.
+See xref:developer/support.adoc[Implementation support] for execution coverage.

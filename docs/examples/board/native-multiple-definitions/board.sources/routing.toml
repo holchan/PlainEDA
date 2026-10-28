@@ -1,0 +1,11 @@
+schema = "plaineda/board-routing/1"
+
+[[routes]]
+layer = "TOP"
+net = "NET_A"
+start = [19.8, 19.5]
+width = 0.2
+
+[[routes.segments]]
+kind = "line"
+to = [39.8, 19.5]

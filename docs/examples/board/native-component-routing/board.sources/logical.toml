@@ -1,0 +1,9 @@
+schema = "plaineda/board-logical/1"
+
+[[nets]]
+name = "NET_A"
+pins = ["R1.1"]
+
+[[nets]]
+name = "NET_B"
+pins = ["R1.2"]

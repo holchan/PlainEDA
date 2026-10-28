@@ -1,0 +1,383 @@
+schema = "plaineda/backend-contract/1"
+id = "25.1-2025-s010"
+domain = "footprint"
+backend = "cadence-allegro"
+characterized_release = "25.1-2025 S010"
+
+[[rules]]
+id = "parameter.editing_grids"
+status = "SUPPORTED_EXACT"
+description = "Persist simple non-etch spacings and ordered conductor-layer patterns, with independent X/Y origins, through the public grid API. Validate positive spacing, design-grid representability, physical layer references and nonzero origins within extents before execution. Major spacing is derived from the pattern and checked independently. Reopen and two readable-source generations converge in four units."
+error = "NATIVE_GRID_MISMATCH"
+doc = "footprint/parameter-families.adoc"
+
+[[rules]]
+id = "parameter.fillets"
+status = "SUPPORTED_EXACT"
+description = "Grouped sparse fillet and taper controls preserve all 42 characterized leaves after independent reopen, including inactive lengths, explicit false and zero. Pins, vias, junctions and pad categories have separate owners. Readable-source reconstruction converges in four units. Validate requested and inherited minimum/maximum pairs before the native setter can clamp a companion field; skip unchanged records. Native editor and license availability remain runtime gates."
+error = "INVALID_FILLET_RANGE"
+doc = "footprint/parameter-families.adoc"
+
+[[rules]]
+id = "geometry.analytic_precision"
+status = "CONDITIONAL"
+description = "Read native endpoints and widths on the attested grid while preserving off-grid analytic arc centers and circle radii in shortest decimal binary64 notation. Circular boundaries use the public circle-path constructor. Independent geometry decoding never rounds a genuine endpoint edit into conformance. Analytic literals must represent the required native scalar exactly. A circle-radius deviation may be CANONICALIZED_EQUIVALENT within two binary64 ULPs at the center/radius magnitude, strictly below half a grid step; centers and other semantic state remain exact. Verification reports retain both radii and the bound."
+error = "NATIVE_ANALYTIC_PRECISION_UNSUPPORTED"
+doc = "footprint/comparator.adoc"
+
+[[rules]]
+id = "property.parameter_owner"
+status = "SUPPORTED_EXACT"
+description = "Validate design-level SHAPE_SQUARECORNERS and DYN_SHAPE_IGNORE_PAD_SUPPRESS dictionaries and values against their typed dynamic-shape fields. Classify those redundant assignments without duplicating their definitions in canonical property sources. Per-object overrides remain explicit assignments."
+error = "NATIVE_PARAMETER_PROPERTY_MISMATCH"
+doc = "footprint/parameter-families.adoc"
+
+[[rules]]
+id = "parameter.dynamic_shapes"
+status = "CONDITIONAL"
+description = "Decode the complete global shape record into grouped hatch, pin/SMD/via connection and thermal-width controls. Independent reopen and readable-source reconstruction cover fixed-width mode in four units; complete unchanged presets preserve false controls through guarded no-op plans. Hatch angles require exact millidegrees. Global parameter writes activate fixed thermal-width mode; required writes that would lose DRC mode fail before the setter. XHATCH fill-style creation still needs a faithful native route. Pad-void corners use the documented ROUND/SQUARE alternatives. Layer overrides require their own extraction and inheritance judgment."
+error = "NATIVE_PARAMETER_MISMATCH"
+doc = "footprint/parameter-families.adoc"
+
+[[rules]]
+id = "parameter.static_shapes"
+status = "CONDITIONAL"
+description = "Persist static shape aperture, island-suppression length, splitting, inline-pin voiding, acute-corner trim, six clearance modes and applicable default amounts, pin/via thermals, thermal count and width. Partial hatch fill has one canonical owner and uses the dynamic setter. Independent reopen and readable-source reconstruction cover four units. Enabled static hatch-void snapping is ignored by this setter and fails preflight."
+error = "NATIVE_CAPABILITY_UNAVAILABLE"
+doc = "footprint/parameter-families.adoc"
+
+[[rules]]
+id = "parameter.editing_controls"
+status = "SUPPORTED_EXACT"
+description = "Persist active/alternate layers and typed custom smoothing controls through public setters; compare independent reopen values in mm, mil, in and um. Negative native pad-entry lengths mean unlimited, represented by an omitted canonical minimum. Settings do not execute an editing operation."
+error = "NATIVE_PARAMETER_MISMATCH"
+doc = "footprint/properties-constraints.adoc"
+
+[[rules]]
+id = "property.hidden_discovery"
+status = "CONDITIONAL"
+description = "Read hidden dictionaries by known name. Allegro 25.1 S010 omits unused hidden STRING_ID names from technology exchange and axlDBGetPropDict user enumeration; a native source without a complete authored name list cannot certify exact extraction and fails with NATIVE_HIDDEN_DICTIONARY_UNOBSERVED. Explicit source definitions remain build-verifiable through live named lookup."
+error = "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED"
+doc = "footprint/property-dictionary.adoc"
+
+[[rules]]
+id = "property.predefined_dictionary"
+status = "SUPPORTED_EXACT"
+description = "Reuse existing native definitions only when type, target classes, visibility, units and range pass independent persistence judgment. Design-unit quantities and predefined MILDEGREE angles preserve their physical values."
+error = "NATIVE_PROPERTY_DEFINITION_MISMATCH"
+doc = "footprint/property-dictionary.adoc"
+
+[[rules]]
+id = "property.string_range"
+status = "CONDITIONAL"
+description = "Allegro 25.1 S010 drops non-default numeric range endpoints from STRING property dictionary definitions at independent reopen; build fails closed with NATIVE_PROPERTY_DEFINITION_MISMATCH and the property name. This result is specific to STRING dictionary definitions; other types and native owners require separate evidence."
+error = "NATIVE_PROPERTY_DEFINITION_MISMATCH"
+doc = "footprint/property-dictionary.adoc"
+
+[[rules]]
+id = "runtime.release"
+status = "PROFILE_MATCH"
+description = "Require the characterized Allegro 25.1-2025 S010 runtime and callable fingerprint."
+error = "CAPABILITY_PROFILE_MISMATCH"
+doc = "footprint/allegro25.adoc"
+
+[[rules]]
+id = "build.source_isolation"
+status = "REQUIRED"
+description = "Rebuild must not access the original DRA or hidden source search paths."
+error = "SOURCE_ISOLATION_VIOLATION"
+doc = "concepts/canonicality.adoc"
+
+[[rules]]
+id = "build.package_refdes"
+status = "REQUIRED"
+description = "Compiling a Package Symbol requires explicit reference-designator text. Require a text record on REF DES before native execution; REF* on REF DES/ASSEMBLY_TOP is the usual starting point. The reference remains authored source with an explicit text-block identity. A DRA working drawing can omit it."
+error = "PACKAGE_REFDES_REQUIRED"
+doc = "footprint/pins-text.adoc"
+
+[[rules]]
+id = "geometry.rectangle"
+status = "SUPPORTED_EXACT"
+description = "Preserve native rectangle identity independently from a rectangular true shape."
+error = "SEMANTIC_MISMATCH_AFTER_REOPEN"
+doc = "footprint/geometry.adoc"
+
+[[rules]]
+id = "geometry.true_shape"
+status = "SUPPORTED_EXACT"
+description = "Force true-shape identity where close would otherwise canonicalize a rectangle."
+error = "SEMANTIC_MISMATCH_AFTER_REOPEN"
+doc = "footprint/geometry.adoc"
+
+[[rules]]
+id = "geometry.path_members"
+status = "SUPPORTED_EXACT"
+description = "Compare the complete persisted member and segment state."
+error = "SEMANTIC_MISMATCH_AFTER_REOPEN"
+doc = "footprint/comparator.adoc"
+
+[[rules]]
+id = "geometry.freeform_proxy"
+status = "CONDITIONAL"
+description = "Certify symmetric error after native quantization and reopen."
+error = "CURVE_BOUND_UNPROVEN"
+doc = "footprint/units.adoc"
+
+[[rules]]
+id = "geometry.cline_layer"
+status = "TYPE_SCOPED"
+description = "CLINE requires legal conductive ETCH; reject native conversion into LINE."
+error = "LAYER_KIND_INCOMPATIBLE"
+doc = "footprint/topology.adoc"
+
+[[rules]]
+id = "layer.custom_nonconductor"
+status = "SUPPORTED_EXACT"
+description = "User-defined non-conductor subclasses use a legal create route."
+error = "LAYER_CREATE_UNSUPPORTED"
+doc = "footprint/topology.adoc"
+
+[[rules]]
+id = "net.names"
+status = "OPEN_REGISTRY"
+description = "Names are editable registry references with integrity checks."
+error = "REFERENCE_NET_UNRESOLVED"
+doc = "footprint/topology.adoc"
+
+[[rules]]
+id = "padstack.authored_effective"
+status = "REQUIRED"
+description = "Preserve observable recipes/defaults and classify irrecoverable provenance."
+error = "PADSTACK_PROVENANCE_UNREPRESENTABLE"
+doc = "footprint/padstack-recipes.adoc"
+
+[[rules]]
+id = "padstack.span"
+status = "CONDITIONAL"
+description = "Checked construction derives endpoints from explicit non-NULL conductor pads; copied derived/reference padstacks require a separate implementation."
+error = "PADSTACK_SPAN_INVALID"
+doc = "footprint/padstack-recipes.adoc"
+
+[[rules]]
+id = "padstack.internal_null"
+status = "CONDITIONAL"
+description = "Preserve explicit internal NULL suppression of non-NULL defaults with source-derived Pad Editor XML and transient PAD files. Circular THROUGH_PIN recipes require centered, plated circular drills, circular outer/default regular, antipad and thermal figures, default flags and manufacturing controls, and an optional circular drill symbol. Individual NULL categories compile effective inherited companions without adding authored fields. Internal circular overrides remain explicit. Final DRA reopens without staging resources; independent readback and two readable-source generations check four units. Compiled PSM/PAD output also loads into a fresh board. Other required variants fail preflight."
+error = "NATIVE_CAPABILITY_UNAVAILABLE"
+doc = "footprint/padstack-recipes.adoc"
+
+[[rules]]
+id = "padstack.named_masters"
+status = "TRANSIENT_INPUT"
+description = "SSM/FSM are staging only; final DRA must reopen without them."
+error = "NATIVE_DEPENDENCY_LEAK"
+doc = "footprint/padstack-recipes.adoc"
+
+[[rules]]
+id = "padstack.hole_counter_from_bottom"
+status = "CONDITIONAL"
+description = "The characterized constructor preserves bore-from-bottom=true and sink-from-bottom=false; opposite orientations fail preflight."
+error = "UNSUPPORTED_PERSISTENT_STATE"
+doc = "footprint/capability-boundaries.adoc"
+
+[[rules]]
+id = "padstack.drill_size"
+status = "UNSUPPORTED_NONDEFAULT"
+description = "Do not substitute drillToolSize for independently observed drillSize."
+error = "UNSUPPORTED_PERSISTENT_STATE"
+doc = "footprint/capability-boundaries.adoc"
+
+[[rules]]
+id = "xsection.constraint"
+status = "SUPPORTED_VIA_CREATE"
+description = "Internal layers preserve create-time constraints and their public CONS_SUB_TYPE_ID assignment. External-layer constraints require their own route. Maximum length is 1023."
+error = "XSECTION_CONSTRAINT_INVALID"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "xsection.layer_id"
+status = "CONDITIONAL"
+description = "Native layerId maximum is three characters; longer setter inputs can no-op."
+error = "XSECTION_LAYER_ID_TOO_LONG"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "xsection.material_order"
+status = "REQUIRED"
+description = "Apply material before dielectric/electrical overrides."
+error = "SEMANTIC_MISMATCH_AFTER_REOPEN"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "xsection.conductor"
+status = "DERIVED"
+description = "Derive conductor state from layer type rather than authoring contradictory flags."
+error = "SCHEMA_DERIVED_FIELD_AUTHORED"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "xsection.diff_spacing"
+status = "CONDITIONAL"
+description = "Requires compatible edge-coupling semantics."
+error = "XSECTION_INCOMPATIBLE_FIELDS"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "xsection.negative_suppression"
+status = "CONDITIONAL"
+description = "Reject negative artwork combined with incompatible unused-pad suppression."
+error = "XSECTION_INCOMPATIBLE_FIELDS"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "xsection.fillin_material"
+status = "UNSUPPORTED_NONDEFAULT"
+description = "Non-default state is a silent no-op through characterized Symbol Editor routes."
+error = "UNSUPPORTED_PERSISTENT_STATE"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "xsection.poly_cut_layer"
+status = "UNSUPPORTED_NONDEFAULT"
+description = "Non-default state lacks a faithful public write route."
+error = "UNSUPPORTED_PERSISTENT_STATE"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "xsection.multistackup"
+status = "NOT_APPLICABLE"
+description = "Multi-stackup is outside the DRA Symbol Editor profile."
+error = "NOT_DRA_APPLICABLE"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "xsection.locked"
+status = "EDITOR_STATE"
+description = "Persistent editor flag is not API mutation enforcement."
+error = "SEMANTIC_MISMATCH_AFTER_REOPEN"
+doc = "footprint/layers-xsection.adoc"
+
+[[rules]]
+id = "property.hidden_unused"
+status = "KNOWN_NAMES_ONLY"
+description = "Known hidden unused definitions persist exactly; complete discovery of arbitrary legacy names remains unresolved."
+error = "PROPERTY_DICTIONARY_INCOMPLETE"
+doc = "footprint/property-dictionary.adoc"
+
+[[rules]]
+id = "property.design_target"
+status = "DISTINGUISHED_TARGET"
+description = "Assignment uses list nil; readback uses the actual design object."
+error = "PROPERTY_TARGET_INVALID"
+doc = "footprint/property-dictionary.adoc"
+
+[[rules]]
+id = "property.boolean_presence"
+status = "PRESENCE_ONLY"
+description = "Attaching a native Boolean property with nil still creates presence."
+error = "PROPERTY_BOOLEAN_ENCODING_INVALID"
+doc = "footprint/property-dictionary.adoc"
+
+[[rules]]
+id = "property.string"
+status = "BOUNDED"
+description = "Documented STRING limit 1024 and STRING_ID limit 4096 require native encoding validation."
+error = "PROPERTY_VALUE_TOO_LONG"
+doc = "footprint/property-dictionary.adoc"
+
+[[rules]]
+id = "parameters.design_units"
+status = "DEDICATED_ROUTE"
+description = "Use unit-change API rather than generic axlSetParam for units/accuracy."
+error = "DESIGN_QUANTUM_INVALID"
+doc = "footprint/units.adoc"
+
+[[rules]]
+id = "constraints.samenet_xtalk"
+status = "UNSUPPORTED_NONDEFAULT"
+description = "Known setter path can return success without persisting requested enable state."
+error = "UNSUPPORTED_PERSISTENT_STATE"
+doc = "footprint/constraint-model.adoc"
+
+[[rules]]
+id = "attachments.owned_count"
+status = "LIMIT_ONE"
+description = "At most one owned attachment; no v1 chunking."
+error = "ATTACHMENT_PROTOCOL_INVALID"
+doc = "footprint/attachments.adoc"
+
+[[rules]]
+id = "attachments.binary_input_limit"
+status = "BOUNDED"
+description = "Exact characterized native binary input limit is 512000 bytes."
+error = "ATTACHMENT_TOO_LARGE"
+doc = "footprint/attachment-frame.adoc"
+
+[[rules]]
+id = "attachments.binary_sentinel"
+status = "EXACTLY_ONE_NUL"
+description = "File materialization adds one NUL; remove exactly one and preserve payload NULs."
+error = "ATTACHMENT_SENTINEL_INVALID"
+doc = "footprint/attachment-frame.adoc"
+
+[[rules]]
+id = "attachments.foreign_write"
+status = "FORBIDDEN"
+description = "Never replace or alter attachments PlainEDA does not own."
+error = "ATTACHMENT_OWNERSHIP_VIOLATION"
+doc = "footprint/attachments.adoc"
+
+[[rules]]
+id = "attachments.temp_lifetime"
+status = "COPY_BEFORE_EXIT"
+description = "Copy returned temporary files into owned staging before native process exit."
+error = "ATTACHMENT_PAYLOAD_UNAVAILABLE"
+doc = "footprint/attachment-frame.adoc"
+
+[[rules]]
+id = "step.mapping_store"
+status = "SEPARATE_OPERATIONS"
+description = "Mapping alone does not import/store fresh model geometry."
+error = "STEP_CACHE_NOT_MATERIALIZED"
+doc = "footprint/step-lifecycle.adoc"
+
+[[rules]]
+id = "step.cache_source"
+status = "DERIVED"
+description = "Canonical STEP regenerates native cache; no required private ACIS canonical blob."
+error = "SOURCE_ISOLATION_VIOLATION"
+doc = "footprint/step-lifecycle.adoc"
+
+[[rules]]
+id = "comparison.first_reopen"
+status = "REQUIRED"
+description = "Build presence followed by first-reopen absence is loss."
+error = "SEMANTIC_MISMATCH_AFTER_REOPEN"
+doc = "footprint/comparator.adoc"
+
+[[rules]]
+id = "comparison.independence"
+status = "REQUIRED"
+description = "Comparator cannot derive expected native state through builder internals."
+error = "COMPARE_ORACLE_INVALID"
+doc = "footprint/comparator.adoc"
+
+[[rules]]
+id = "artwork.schema"
+status = "HARD_FAIL"
+description = "Unknown or malformed canonical geometry is rejected before native execution."
+error = "UNKNOWN_SCHEMA"
+doc = "footprint/geometry-source.adoc"
+
+[[rules]]
+id = "parameter.shape_layer_overrides"
+status = "SUPPORTED_SUBSET"
+description = "Preserve the 29 characterized dynamic controls and partial hatch fill on declared conductors and sparse OUTER, INNER_PLANE and INNER_SIGNAL groups. Frozen original records and actual changed-parent witnesses distinguish equal local values from inheritance in an unsaved consultation copy. Independently validate the physical group context and recompute each field verdict. Explicit nil/false and inactive positive widths remain authored state. Reopen and two readable-source generations converge in four units; count limits, zero hatch line widths and minimum-width patterns have native checks. Each scoped hatch pattern owns width, spacing and angle together; incomplete patterns, zero hatch borders and zero thermal-width amounts fail preflight. Inherited companions are checked before proxy assignment."
+error = "NATIVE_SHAPE_INHERITANCE_UNCLASSIFIED"
+doc = "footprint/parameter-families.adoc"
+
+[[rules]]
+id = "parameter.test_preparation"
+status = "SUPPORTED_SUBSET"
+description = "Decode all 24 characterized preferences into grouped sparse controls and explicit canonical padstack selections. Validate the actual 27-field native record, including its artwork header and derived database handles. Reopen and two readable-source generations preserve nonzero/zero amounts, false flags, signed label offsets, quarter-turn label angles and selections in four units. Probe selections must match the active pad type and actual outer conductor coverage; inherited type, side and displacement companions are checked before proxy assignment. Empty strings clear selections without deleting recipes. The SMD selection uses a single-layer recipe; the through selection uses a through-hole recipe with regular pads on both outer conductors. Enabled unused-pin testing and blind test pads still need faithful native routes. These preferences do not generate test points."
+error = "NATIVE_PARAMETER_MISMATCH"
+doc = "footprint/parameter-families.adoc"

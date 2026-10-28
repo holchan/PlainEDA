@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/csets.schema.json",
+  "title": "PlainEDA shared CSet source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "csets"],
+  "properties": {
+    "schema": {"const": "plaineda/constraints/1"},
+    "source": {"type": "string"},
+    "csets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "family"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "family": {"enum": ["physical", "spacing", "same_net", "electrical"]},
+          "rules": {
+            "type": "object",
+            "additionalProperties": {
+              "type": ["string", "number", "boolean", "array"],
+              "items": {"type": "string"}
+            }
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": ["string", "number", "boolean"]
+              },
+              "required": ["names"],
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {"type": "string", "minLength": 1}
+                }
+              },
+              "minProperties": 2
+            }
+          }
+        }
+      }
+    }
+  }
+}

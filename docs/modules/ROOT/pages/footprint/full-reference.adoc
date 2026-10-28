@@ -1,0 +1,61 @@
+= Blank state and FULL reference
+:page-category: Footprint
+:page-doc-type: Specification
+
+PlainEDA separates the semantic blank used by composition from the verbose reference material used by humans and tooling.
+
+== Canonical blank
+
+The canonical blank is the domain-defined semantic zero for a selected schema and capability profile.
+
+It is typed engine state. It is not a checked-in blank `.dra`, and it is not whatever defaults happen to appear in an uncharacterized installation.
+
+A backend MAY generate and observe a native blank to verify that the active runtime still matches the capability profile.
+
+An empty domain source reference can reset composition to this canonical blank when the domain schema permits it.
+
+== FULL reference
+
+The FULL reference is generated documentation, not an artifact input.
+
+It is intentionally verbose and optimized for search, copy/paste, human discovery, and LLM context. Token efficiency is not its primary goal.
+
+For each field it can show information such as:
+
+[source,toml]
+----
+# Field: shape
+# Type: enum
+# State: ABSENT | VALUE
+# Required: no
+# Capability: cadence-allegro/25.1-2025-s010
+shape = "circle"
+# shape = "square"
+# shape = "oblong_x"
+----
+
+The renderer combines:
+
+* schema field definitions;
+* canonical blank state;
+* capability-profile restrictions and defaults;
+* controlled terminology;
+* examples.
+
+A runtime blank alone cannot enumerate every legal alternative. Therefore the FULL reference is generated from the schema/capability registry, not by dumping one blank native database.
+
+== Reference access
+
+The current manual includes xref:reference/full-footprint.adoc[the expanded field lookup].
+It defaults to the complete catalogued detail, including alternatives and state policies.
+There is no `--full` switch required to reveal information.
+
+The xref:architecture/command-contract.adoc[reference command contract] exposes the same material from the selected schema and profile.
+
+The command output is reference text. Editing it can be a convenient starting point, but comments and alternative examples are not canonical state until the resulting source is parsed and validated as an artifact/domain file.
+
+== Templates
+
+A template remains an ordinary artifact or domain source selected by the user.
+
+A FULL reference is not a template, and a blank is not a special artifact type.
