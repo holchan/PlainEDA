@@ -1,0 +1,38 @@
+= Implementation support
+:page-category: Development
+:page-doc-type: Reference
+
+The domain specifications define PlainEDA source behavior. This page summarizes the native workflows that have verified support.
+
+A valid source is not automatically buildable by every CAD adapter. Each native operation checks its capability profile before it changes or publishes a design.
+
+== Choose a workflow
+
+[cols="1,2,2",options="header"]
+|===
+|Integration |Verified workflow |Scope boundary
+|Allegro Footprint
+|Build and extract characterized Footprint states, then reopen and compare the saved result.
+|The tests cover named native families and fixtures. They do not certify every DRA in a customer library. See xref:footprint/capability-boundaries.adoc[Footprint capability boundaries] and xref:footprint/conformance.adoc[Footprint conformance].
+|3ds Max
+|Edit Footprint artwork and named-pad geometry through a guarded Save, Reload, and Validate session.
+|The editor does not edit complete Footprints, Symbols, or Schematics. See xref:footprint/max-extension.adoc[Max editing].
+|Capture
+|Build and extract typed Symbols and Schematics for characterized OLB and DSN routes. Native checks include independent connectivity observations.
+|Each route covers named roles and fixtures. Some grouped text and image forms, short vertex collections, pin-shape caches, and occurrence overrides remain gated. See xref:user/capture-workflow.adoc[Capture workflows] and xref:developer/testing.adoc[Native regression tests].
+|Allegro Board
+|Build and extract the documented Board profile, including TOP/BOTTOM layer overrides for thickness, width, conductivity, SI-ignore and etch factor, one named rigid-flex Zone with a simple closed boundary of at most 512 straight edges, sparse Physical/Spacing/SameNet CSet definitions and direct Net assignments, single-domain Physical/Spacing NetClass membership on named Nets with domain-compatible class-owned Physical/Spacing/SameNet CSet properties, fixed components, visible symbol/pin/net property dictionaries and assignments, directed user-defined DiffPairs with inherited gap, top-level NetGroups, ordered native Buses, unordered direct-net PinPairs retained by membership-only MatchGroups, complete ordered schedules of directly assigned physical pins, a local rectangular TOP SMD recipe on one occurrence pin, and an integrated four-definition, twelve-occurrence route/connectivity fixture.
+|Other typed CSet assignment owners, locks, checker modes, Electrical CSets, typed Board constraint values, target overrides, class tables, regions, authored DiffPair gaps, empty or overlapping NetGroups, empty or overlapping Buses, MatchGroup relative-delay/tolerance values, XNet-owned PinPairs and bridge semantics, partial or rat-T schedules, NoConnect ownership, arbitrary logical-device interfaces, occurrence deletion/recreation closure, broader technology, and other Board features remain gated. See xref:developer/board-native-evidence.adoc[Board native evidence], xref:developer/board-technology-matrix.adoc[Board Technology transport matrix], and xref:developer/board-constraints-matrix.adoc[Board Constraints transport matrix].
+|===
+
+== Read native evidence
+
+Keep these three checks separate:
+
+* **Source validation** confirms that the authored files satisfy their domain contracts.
+* **Native verification** confirms only the semantics observed in the named fixture and runtime.
+* **Corpus verification** requires every selected native input to reconstruct and pass the complete comparison.
+
+A characterization records observed behavior; it does not enable a build route. A protective refusal preserves unsupported work but does not count as a successful reconstruction.
+
+Use the xref:reference/capabilities.adoc[capability reference] for the operation's required profile and the domain pages for the source contract.

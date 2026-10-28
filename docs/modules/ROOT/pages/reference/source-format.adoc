@@ -1,0 +1,7547 @@
+= Source-format reference
+:page-category: Reference
+:page-doc-type: Reference
+
+// Generated from authoritative code or registries by tools/generate_reference.py.
+
+Source schemas: `src/plaineda/footprint/schemas/v1/`.
+Use these keys to write structured Footprint sources. Symbol, Schematic and Board source fields follow in the typed source contracts below; their relationships are documented in xref:reference/capture-sources.adoc[Capture sources].
+Every source example below is a complete file checked by the repository validator.
+Semantic contracts define field meaning; backend profiles define native execution support.
+Required means required in the containing object. Conditional rules still apply.
+Array members use `[]`; `<key>` denotes a declared dynamic map key.
+Unknown fields are rejected in closed objects; TOML has no native null literal.
+See xref:footprint/value-states.adoc[value states] for reset and patch semantics.
+
+== artwork
+
+Schema: `plaineda/footprint-artwork/1`. Source: `src/plaineda/footprint/schemas/v1/artwork.schema.json`.
+Semantic contract: xref:footprint/geometry-source.adoc[artwork].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-artwork/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`documents`
+|array +
+Required
+|Exclusive action: `file`. Exclusive action: `ref`.
+|`documents[].id`
+|string +
+Optional
+|`minLength=1`
+|`documents[].file`
+|string +
+Optional
+|`minLength=1`
+|`documents[].ref`
+|string +
+Optional
+|`minLength=1`
+|`documents[].role`
+|declared variant +
+Optional
+|Alternatives: `"ARTWORK"`, `"SHAPE"`, `"FLASH"`
+|`documents[].name`
+|string +
+Optional
+|`minLength=1`
+|`documents[].layer`
+|string +
+Optional
+|`pattern=^[^/]+/[^/]+$`
+|===
+
+=== Conditional shape rules
+
+Rule on `documents[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "role"
+    ],
+    "properties": {
+      "role": {
+        "enum": [
+          "SHAPE",
+          "FLASH"
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "name",
+      "id"
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "name"
+      ]
+    }
+  }
+}
+----
+
+Rule on `documents[]`:
+
+[source,json]
+----
+{
+  "oneOf": [
+    {
+      "required": [
+        "id"
+      ]
+    },
+    {
+      "required": [
+        "layer"
+      ]
+    }
+  ]
+}
+----
+
+=== Complete source example
+
+Repository path: `docs/examples/board/native-component-fixed/board.sources/footprints/R0402/footprint.sources/artwork.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-artwork/1"
+
+[[documents]]
+file = "artwork/layers/package_geometry/place_bound_top.toml"
+layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+----
+
+== composition
+
+Schema: `plaineda/composition/1`. Source: `src/plaineda/footprint/schemas/v1/composition.schema.json`.
+Semantic contract: xref:footprint/value-states.adoc[composition].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/composition/1"`.
+|`domain`
+|declared variant +
+Required
+|Alternatives: `"design"`, `"parameters"`, `"technology"`, `"properties"`, `"constraints"`, `"pins"`, `"text"`, `"electrical"`, `"artwork"`, `"step"`, `"padstack"`
+|`compose`
+|array +
+Required
+|`minItems=1` Exclusive action: `source`. Exclusive action: `set`. Exclusive action: `default`. Exclusive action: `delete`.
+|`compose[].source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`compose[].include`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`compose[].include[]`
+|string +
+Required
+|`minLength=1`
+|`compose[].exclude`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`compose[].exclude[]`
+|string +
+Required
+|`minLength=1`
+|`compose[].set`
+|object +
+Optional
+|`minProperties=1`
+|`compose[].set.<key>`
+|string / number / boolean / object / array +
+Optional
+|Use the semantic contract for field meaning.
+|`compose[].default`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`compose[].default[]`
+|string +
+Required
+|`minLength=1`
+|`compose[].delete`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`compose[].delete[]`
+|string +
+Required
+|`minLength=1`
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/composition/parameters.toml`.
+
+[source,toml]
+----
+schema = "plaineda/composition/1"
+
+domain = "parameters"
+
+[[compose]]
+source = ""
+
+[[compose]]
+
+[compose.set]
+"display.highlight_color" = 2
+
+[[compose]]
+include = ["text_blocks"]
+source = "company-parameters.toml"
+
+[[compose]]
+
+[compose.set]
+"display.highlight_color" = 7
+----
+
+== constraints
+
+Schema: `plaineda/footprint-constraints/1`. Source: `src/plaineda/footprint/schemas/v1/constraints.schema.json`.
+Semantic contract: xref:footprint/constraint-model.adoc[constraints].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-constraints/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`modes`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`modes[].family`
+|declared variant +
+Required
+|Alternatives: `"Physical"`, `"Spacing"`, `"SameNet"`, `"Electrical"`, `"Assembly"`, `"DFF"`, `"DFA"`, `"DFT"`
+|`modes[].name`
+|string +
+Required
+|`minLength=1`
+|`modes[].value`
+|string / number / boolean +
+Required
+|Use the semantic contract for field meaning.
+|`sets`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`sets[].id`
+|string +
+Required
+|`minLength=1`
+|`sets[].family`
+|declared variant +
+Required
+|Alternatives: `"Physical"`, `"Spacing"`, `"SameNet"`, `"Electrical"`, `"Assembly"`, `"DFF"`, `"DFA"`, `"DFT"`
+|`sets[].name`
+|string +
+Required
+|`minLength=1`
+|`sets[].locked`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`sets[].values`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`sets[].values[].layer`
+|string +
+Optional
+|`minLength=1`
+|`sets[].values[].name`
+|string +
+Required
+|`minLength=1`
+|`sets[].values[].value`
+|string / number / boolean +
+Required
+|Use the semantic contract for field meaning.
+|`assignments`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`assignments[].target`
+|string +
+Required
+|`minLength=1`
+|`assignments[].set`
+|string +
+Required
+|`minLength=1`
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/sections/constraints.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-constraints/1"
+
+assignments = []
+modes = []
+sets = []
+----
+
+== csets
+
+Schema: `plaineda/constraints/1`. Source: `src/plaineda/footprint/schemas/v1/csets.schema.json`.
+Semantic contract: xref:footprint/constraint-model.adoc[csets].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/constraints/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`csets`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`csets[].name`
+|string +
+Required
+|`minLength=1`
+|`csets[].family`
+|declared variant +
+Required
+|Alternatives: `"physical"`, `"spacing"`, `"same_net"`, `"electrical"`
+|`csets[].rules`
+|object +
+Optional
+|Use the semantic contract for field meaning.
+|`csets[].rules.<key>`
+|string / number / boolean / array +
+Optional
+|Use the semantic contract for field meaning.
+|`csets[].layers`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`csets[].layers[].names`
+|array +
+Required
+|`minItems=1` Unique members.
+|`csets[].layers[].names[]`
+|string +
+Required
+|`minLength=1`
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/sections/csets-v1.toml`.
+
+[source,toml]
+----
+schema = "plaineda/constraints/1"
+
+[[csets]]
+family = "physical"
+name = "POWER"
+
+[[csets.layers]]
+names = ["TOP", "BOTTOM"]
+width_min = 0.25
+
+[[csets.layers]]
+names = ["INNER1", "INNER2"]
+neckwidth_min = 0.12
+
+[csets.rules]
+vias = ["V18R8-BGA", "V20R10-BGA"]
+width_min = 0.2
+----
+
+== design
+
+Schema: `plaineda/footprint-design/1`. Source: `src/plaineda/footprint/schemas/v1/design.schema.json`.
+Semantic contract: xref:footprint/units.adoc[design].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-design/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`unit`
+|declared variant +
+Optional
+|Alternatives: `"mm"`, `"mil"`, `"in"`, `"um"`
+|`units`
+|declared variant +
+Optional
+|Alternatives: `"mm"`, `"mil"`, `"in"`, `"um"`
+|`accuracy`
+|integer +
+Required
+|`minimum=0` `maximum=6`
+|`design_type`
+|declared variant +
+Required
+|Alternatives: `"PACKAGE"`, `"SHAPE"`, `"FLASH"`, `"MECHANICAL"`, `"FORMAT"`
+|`extents`
+|object +
+Required
+|Closed object.
+|`extents.min_x`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`extents.min_y`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`extents.max_x`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`extents.max_y`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/smd-pair/footprint.sources/design.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-design/1"
+
+accuracy = 4
+design_type = "PACKAGE"
+units = "mm"
+
+[extents]
+max_x = 10
+max_y = 10
+min_x = -10
+min_y = -10
+----
+
+== drawing
+
+Schema: `plaineda/artwork/1`. Source: `src/plaineda/footprint/schemas/v1/drawing.schema.json`.
+Semantic contract: xref:footprint/geometry-source.adoc[drawing].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/artwork/1"`.
+|`id`
+|string +
+Optional
+|`minLength=1`
+|`units`
+|declared variant +
+Optional
+|Alternatives: `"mm"`, `"mil"`, `"in"`, `"um"`
+|`unit`
+|declared variant +
+Optional
+|Alternatives: `"mm"`, `"mil"`, `"in"`, `"um"`
+|`accuracy`
+|integer +
+Required
+|`minimum=0` `maximum=6`
+|`entities`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`entities[].id`
+|string +
+Optional
+|`minLength=1`
+|`entities[].kind`
+|declared variant +
+Required
+|Alternatives: `"LINE"`, `"CLINE"`, `"SHAPE"`, `"RECTANGLE"`, `"CIRCLE"`, `"ARC"`, `"VOID"`
+|`entities[].layer`
+|string +
+Optional
+|`pattern=^[^/]+/[^/]+$`
+|`entities[].geometry`
+|declared variant +
+Required
+|Use the semantic contract for field meaning.
+|`entities[].width`
+|number +
+Optional
+|`minimum=0`
+|`entities[].filled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`entities[].net`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`entities[].parent`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`entities[].voids`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`entities[].voids[].kind`
+|declared variant +
+Required
+|Exactly `"VOID"`.
+|`entities[].voids[].layer`
+|string +
+Optional
+|`pattern=^[^/]+/[^/]+$`
+|`entities[].voids[].geometry`
+|declared variant +
+Required
+|Use the semantic contract for field meaning.
+|`entities[].voids[].width`
+|number +
+Optional
+|`minimum=0`
+|`entities[].voids[].filled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`entities[].voids[].net`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`entities[].voids[].properties`
+|object +
+Optional
+|Use the semantic contract for field meaning.
+|`entities[].voids[].segment_widths`
+|array +
+Optional
+|`minItems=1`
+|`entities[].voids[].segment_widths[]`
+|number +
+Required
+|`minimum=0`
+|`entities[].properties`
+|object +
+Optional
+|Use the semantic contract for field meaning.
+|`entities[].segment_widths`
+|array +
+Optional
+|`minItems=1`
+|`entities[].segment_widths[]`
+|number +
+Required
+|`minimum=0`
+|`layer`
+|string +
+Optional
+|`pattern=^[^/]+/[^/]+$`
+|===
+
+=== Conditional shape rules
+
+Rule on `entities[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "voids"
+    ]
+  },
+  "then": {
+    "properties": {
+      "kind": {
+        "enum": [
+          "SHAPE",
+          "RECTANGLE",
+          "CIRCLE"
+        ]
+      }
+    }
+  }
+}
+----
+
+Rule on `entities[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "VOID"
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "then": {
+    "not": {
+      "required": [
+        "voids"
+      ]
+    }
+  }
+}
+----
+
+Rule on `entities[].voids[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "voids"
+    ]
+  },
+  "then": {
+    "properties": {
+      "kind": {
+        "enum": [
+          "SHAPE",
+          "RECTANGLE",
+          "CIRCLE"
+        ]
+      }
+    }
+  }
+}
+----
+
+Rule on `entities[].voids[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "VOID"
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "then": {
+    "not": {
+      "required": [
+        "voids"
+      ]
+    }
+  }
+}
+----
+
+=== Complete source example
+
+Repository path: `docs/examples/board/native-component-fixed/board.sources/footprints/R0402/footprint.sources/artwork/layers/package_geometry/place_bound_top.toml`.
+
+[source,toml]
+----
+schema = "plaineda/artwork/1"
+
+accuracy = 4
+layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+units = "mm"
+
+[[entities]]
+filled = true
+kind = "SHAPE"
+
+[entities.geometry]
+closed = true
+start = [-0.8, -0.4]
+type = "path"
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [0.8, -0.4]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [0.8, 0.4]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-0.8, 0.4]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-0.8, -0.4]
+----
+
+== electrical
+
+Schema: `plaineda/footprint-electrical/1`. Source: `src/plaineda/footprint/schemas/v1/electrical.schema.json`.
+Semantic contract: xref:footprint/topology.adoc[electrical].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-electrical/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`nets`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`nets[].id`
+|string +
+Required
+|`minLength=1`
+|`nets[].name`
+|string +
+Required
+|`minLength=1`
+|`relations`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`relations[].id`
+|string +
+Required
+|`minLength=1`
+|`relations[].kind`
+|declared variant +
+Required
+|Exactly `"NET_MEMBERS"`.
+|`relations[].net`
+|string +
+Required
+|`minLength=1`
+|`relations[].members`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`relations[].members[]`
+|string +
+Required
+|`minLength=1`
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/sections/electrical.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-electrical/1"
+
+nets = []
+relations = []
+----
+
+== footprint
+
+Schema: `plaineda/footprint/1`. Source: `src/plaineda/footprint/schemas/v1/footprint.schema.json`.
+Semantic contract: xref:footprint/package-layout.adoc[footprint].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint/1"`.
+|`kind`
+|declared variant +
+Optional
+|Exactly `"footprint"`.
+|`id`
+|string +
+Required
+|`minLength=1`
+|`name`
+|string +
+Required
+|`minLength=1`
+|`requires`
+|object +
+Required
+|Closed object.
+|`requires.allegro_profile`
+|string +
+Required
+|`minLength=1`
+|`domains`
+|object +
+Required
+|Closed object.
+|`domains.design`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.technology`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.materials`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.parameters`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.properties`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.constraints`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.electrical`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.pins`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.text`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.artwork`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.padstacks`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`domains.padstacks[]`
+|declared variant +
+Required
+|Use the semantic contract for field meaning.
+|`domains.step`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/smd-pair/footprint.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint/1"
+
+id = "example:smd-pair"
+name = "SMD pair"
+
+[domains]
+design = "footprint.sources/design.toml"
+padstacks = ["footprint.sources/padstacks/SMD_1_0x1_2.toml"]
+pins = "footprint.sources/pins.toml"
+properties = "footprint.sources/properties.toml"
+
+[requires]
+allegro_profile = "25.1-2025-s010"
+----
+
+== materials
+
+Schema: `plaineda/footprint-materials/1`. Source: `src/plaineda/footprint/schemas/v1/materials.schema.json`.
+Semantic contract: xref:footprint/materials.adoc[materials].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-materials/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`removed`
+|array +
+Optional
+|Unique members.
+|`removed[]`
+|string +
+Required
+|`minLength=1`
+|`materials`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`materials[].name`
+|string +
+Required
+|`minLength=1`
+|`materials[].flags`
+|array +
+Required
+|Unique members.
+|`materials[].flags[]`
+|declared variant +
+Required
+|Exactly `"Used"`.
+|`materials[].thickness`
+|number +
+Optional
+|`minimum=0`
+|`materials[].thickness_unit`
+|declared variant +
+Optional
+|Alternatives: `"mm"`, `"mil"`, `"in"`, `"um"`
+|`materials[].models`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`materials[].models[].type`
+|declared variant +
+Required
+|Alternatives: `"dielectric"`, `"metal"`, `"thermal"`, `"elasticity"`, `"cte"`, `"anand"`, `"modified_anand"`, `"darveaux"`, `"solomon"`, `"tension"`, `"compression"`, `"max_pressure"`, `"effective_strain"`, `"max_strain"`
+|`materials[].models[].rows`
+|array +
+Required
+|`minItems=1`
+|`materials[].models[].rows[]`
+|array +
+Required
+|`minItems=1`
+|`materials[].models[].enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`materials[].models[].reference_temperature`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/materials.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-materials/1"
+
+removed = ["AIR"]
+
+[[materials]]
+flags = []
+name = "Custom substrate"
+
+[[materials.models]]
+rows = [[1000000000, 4.2, 0.02]]
+type = "dielectric"
+----
+
+== padstack
+
+Schema: `plaineda/footprint-padstack/1`. Source: `src/plaineda/footprint/schemas/v1/padstack.schema.json`.
+Semantic contract: xref:footprint/padstack-recipes.adoc[padstack].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-padstack/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`id`
+|string +
+Optional
+|`minLength=1`
+|`name`
+|string +
+Required
+|`minLength=1`
+|`usage`
+|declared variant +
+Required
+|Alternatives: `"SMD"`, `"SURFACE_PIN"`, `"DIE_PAD"`, `"BOND_FINGER"`, `"FIDUCIAL"`, `"THROUGH"`, `"THROUGH_PIN"`, `"THROUGH_VIA"`, `"MECHANICAL"`, `"TOOLING_HOLE"`, `"MOUNTING_HOLE"`, `"SLOT"`, `"BBVIA"`, `"MICRO_VIA"`
+|`drill`
+|object +
+Required
+|Closed object.
+|`drill.kind`
+|declared variant +
+Required
+|Alternatives: `"NONE"`, `"CIRCLE_DRILL"`, `"OVAL_SLOT"`, `"RECTANGLE_SLOT"`, `"SQUARE_DRILL"`
+|`drill.diameter`
+|number +
+Optional
+|`minimum=0`
+|`drill.width`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`drill.height`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`drill.plating`
+|declared variant +
+Optional
+|Alternatives: `"PLATED"`, `"NON_PLATED"`
+|`drill.offset_x`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`drill.offset_y`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`drill.tool_size`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`drill.tolerance`
+|array +
+Optional
+|`minItems=2` `maxItems=2`
+|`drill.tolerance[]`
+|number +
+Required
+|`minimum=0`
+|`drill.tolerance_y`
+|array +
+Optional
+|`minItems=2` `maxItems=2`
+|`drill.tolerance_y[]`
+|number +
+Required
+|`minimum=0`
+|`drill.actual`
+|object +
+Optional
+|Closed object.
+|`drill.actual.diameter`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`drill.actual.width`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`drill.actual.height`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`drill.actual.tolerance`
+|array +
+Optional
+|`minItems=2` `maxItems=2`
+|`drill.actual.tolerance[]`
+|number +
+Required
+|`minimum=0`
+|`drill.actual.tolerance_y`
+|array +
+Optional
+|`minItems=2` `maxItems=2`
+|`drill.actual.tolerance_y[]`
+|number +
+Required
+|`minimum=0`
+|`drill.nonstandard`
+|declared variant +
+Optional
+|Alternatives: `"LASER_DRILL"`, `"PLASMA_DRILL"`, `"PUNCH_DRILL"`, `"PHOTO_DRILL"`, `"COND_INK_DRILL"`, `"WET_DRY_DRILL"`, `"OTHER_DRILL"`
+|`drill.symbol`
+|object +
+Optional
+|Closed object.
+|`drill.symbol.shape`
+|declared variant +
+Required
+|Alternatives: `"NULL"`, `"CIRCLE"`, `"SQUARE"`, `"RECTANGLE"`, `"OBLONG_X"`, `"OBLONG_Y"`, `"HEXAGON"`, `"HEXAGON_X"`, `"HEXAGON_Y"`, `"OCTAGON"`, `"CROSS"`, `"DIAMOND"`, `"TRIANGLE"`, `"TRIANGLE_1"`
+|`drill.symbol.width`
+|number +
+Optional
+|`minimum=0`
+|`drill.symbol.height`
+|number +
+Optional
+|`minimum=0`
+|`drill.symbol.characters`
+|string +
+Optional
+|`maxLength=3`
+|`drill.counter`
+|object +
+Optional
+|Closed object.
+|`drill.counter.kind`
+|declared variant +
+Required
+|Alternatives: `"BORE"`, `"SINK"`
+|`drill.counter.diameter`
+|number +
+Required
+|`exclusiveMinimum=0`
+|`drill.counter.depth`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`drill.counter.angle`
+|integer +
+Optional
+|`minimum=1` `maximum=90`
+|`drill.counter.tolerance`
+|array +
+Optional
+|`minItems=2` `maxItems=2`
+|`drill.counter.tolerance[]`
+|number +
+Required
+|`minimum=0`
+|`drill.counter.from_bottom`
+|boolean +
+Required
+|Use the semantic contract for field meaning.
+|`drill.backdrill`
+|object +
+Optional
+|Closed object.
+|`drill.backdrill.diameter`
+|number +
+Required
+|`exclusiveMinimum=0`
+|`drill.backdrill.symbol`
+|object +
+Required
+|Closed object.
+|`drill.backdrill.symbol.shape`
+|declared variant +
+Required
+|Alternatives: `"NULL"`, `"CIRCLE"`, `"SQUARE"`, `"RECTANGLE"`, `"OBLONG_X"`, `"OBLONG_Y"`, `"HEXAGON"`, `"HEXAGON_X"`, `"HEXAGON_Y"`, `"OCTAGON"`, `"CROSS"`, `"DIAMOND"`, `"TRIANGLE"`, `"TRIANGLE_1"`
+|`drill.backdrill.symbol.width`
+|number +
+Optional
+|`minimum=0`
+|`drill.backdrill.symbol.height`
+|number +
+Optional
+|`minimum=0`
+|`drill.backdrill.symbol.characters`
+|string +
+Optional
+|`maxLength=3`
+|`drill.multidrill`
+|object +
+Optional
+|Closed object.
+|`drill.multidrill.rows`
+|integer +
+Required
+|`minimum=1` `maximum=1000`
+|`drill.multidrill.columns`
+|integer +
+Required
+|`minimum=1` `maximum=1000`
+|`drill.multidrill.clearance_x`
+|number +
+Required
+|`minimum=0`
+|`drill.multidrill.clearance_y`
+|number +
+Required
+|`minimum=0`
+|`drill.multidrill.staggered`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`pads`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`pads[].selector`
+|string +
+Required
+|`minLength=1`
+|`pads[].category`
+|declared variant +
+Required
+|Alternatives: `"REGULAR"`, `"ANTIPAD"`, `"THERMAL"`, `"SOLDERMASK"`, `"PASTEMASK"`, `"KEEPOUT"`, `"MASK"`
+|`pads[].shape`
+|declared variant +
+Required
+|Alternatives: `"NULL"`, `"CIRCLE"`, `"SQUARE"`, `"RECTANGLE"`, `"OCTAGON"`, `"OBLONG_X"`, `"OBLONG_Y"`, `"ROUNDED_RECTANGLE"`, `"CHAMFERED_RECTANGLE"`, `"DONUT"`, `"N_SIDED_POLY"`, `"SHAPE"`, `"FLASH"`
+|`pads[].diameter`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`pads[].width`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`pads[].height`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`pads[].offset_x`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`pads[].offset_y`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`pads[].radius`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`pads[].corners`
+|array +
+Optional
+|`minItems=1` `maxItems=4` Unique members.
+|`pads[].corners[]`
+|declared variant +
+Required
+|Alternatives: `"UR"`, `"UL"`, `"LR"`, `"LL"`
+|`pads[].inside`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`pads[].sides`
+|integer +
+Optional
+|`minimum=6` `maximum=64`
+|`pads[].master`
+|string +
+Optional
+|`minLength=1`
+|`fixed`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`span_locked`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`plural_via`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|===
+
+=== Conditional shape rules
+
+Rule on `drill`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "NONE"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "width"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        },
+        {
+          "required": [
+            "plating"
+          ]
+        },
+        {
+          "required": [
+            "offset_x"
+          ]
+        },
+        {
+          "required": [
+            "offset_y"
+          ]
+        },
+        {
+          "required": [
+            "tolerance_y"
+          ]
+        },
+        {
+          "required": [
+            "actual"
+          ]
+        },
+        {
+          "required": [
+            "nonstandard"
+          ]
+        },
+        {
+          "required": [
+            "counter"
+          ]
+        },
+        {
+          "required": [
+            "backdrill"
+          ]
+        },
+        {
+          "required": [
+            "multidrill"
+          ]
+        }
+      ]
+    }
+  }
+}
+----
+
+Rule on `drill`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "CIRCLE_DRILL"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "diameter",
+      "plating"
+    ],
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "width"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        }
+      ]
+    }
+  }
+}
+----
+
+Rule on `drill`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "kind": {
+        "enum": [
+          "OVAL_SLOT",
+          "RECTANGLE_SLOT"
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "width",
+      "height",
+      "plating"
+    ],
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        }
+      ]
+    }
+  }
+}
+----
+
+Rule on `drill`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "SQUARE_DRILL"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "width",
+      "plating"
+    ],
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        }
+      ]
+    }
+  }
+}
+----
+
+Rule on `drill.symbol`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "NULL"
+      }
+    }
+  },
+  "else": {
+    "required": [
+      "width",
+      "height"
+    ],
+    "properties": {
+      "width": {
+        "exclusiveMinimum": 0
+      },
+      "height": {
+        "exclusiveMinimum": 0
+      }
+    }
+  }
+}
+----
+
+Rule on `drill.counter`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "BORE"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "depth"
+    ],
+    "not": {
+      "required": [
+        "angle"
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "angle"
+    ],
+    "not": {
+      "required": [
+        "depth"
+      ]
+    }
+  }
+}
+----
+
+Rule on `drill.backdrill.symbol`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "NULL"
+      }
+    }
+  },
+  "else": {
+    "required": [
+      "width",
+      "height"
+    ],
+    "properties": {
+      "width": {
+        "exclusiveMinimum": 0
+      },
+      "height": {
+        "exclusiveMinimum": 0
+      }
+    }
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "NULL"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "width"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    }
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "CIRCLE"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "width"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "diameter"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "SQUARE"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "width"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "RECTANGLE"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "width",
+      "height"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "OCTAGON"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "width"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "diameter"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "OBLONG_X"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "width",
+      "height"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "OBLONG_Y"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "width",
+      "height"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "ROUNDED_RECTANGLE"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "width",
+      "height",
+      "radius",
+      "corners"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "CHAMFERED_RECTANGLE"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "width",
+      "height",
+      "radius",
+      "corners"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "DONUT"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "width"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "diameter",
+      "inside"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "N_SIDED_POLY"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "width"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        }
+      ]
+    },
+    "required": [
+      "diameter",
+      "sides"
+    ]
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "shape": {
+        "enum": [
+          "SHAPE",
+          "FLASH"
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "master"
+    ],
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "diameter"
+          ]
+        },
+        {
+          "required": [
+            "radius"
+          ]
+        },
+        {
+          "required": [
+            "corners"
+          ]
+        },
+        {
+          "required": [
+            "inside"
+          ]
+        },
+        {
+          "required": [
+            "sides"
+          ]
+        }
+      ]
+    }
+  },
+  "else": {
+    "not": {
+      "required": [
+        "master"
+      ]
+    }
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "width"
+          ]
+        },
+        {
+          "required": [
+            "height"
+          ]
+        }
+      ]
+    }
+  },
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "SHAPE"
+      }
+    }
+  }
+}
+----
+
+Rule on `pads[]`:
+
+[source,json]
+----
+{
+  "then": {
+    "required": [
+      "width",
+      "height"
+    ]
+  },
+  "if": {
+    "properties": {
+      "shape": {
+        "const": "FLASH"
+      }
+    }
+  }
+}
+----
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/smd-pair/footprint.sources/padstacks/SMD_1_0x1_2.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-padstack/1"
+
+name = "SMD_1_0x1_2"
+usage = "SMD"
+
+[drill]
+kind = "NONE"
+
+[[pads]]
+category = "PASTEMASK"
+height = 1.2
+offset_x = 0
+offset_y = 0
+selector = "PASTEMASK_TOP"
+shape = "RECTANGLE"
+width = 1
+
+[[pads]]
+category = "SOLDERMASK"
+height = 1.3
+offset_x = 0
+offset_y = 0
+selector = "SOLDERMASK_TOP"
+shape = "RECTANGLE"
+width = 1.1
+
+[[pads]]
+category = "REGULAR"
+height = 1.2
+offset_x = 0
+offset_y = 0
+selector = "TOP"
+shape = "RECTANGLE"
+width = 1
+----
+
+== parameters
+
+Schema: `plaineda/footprint-parameters/1`. Source: `src/plaineda/footprint/schemas/v1/parameters.schema.json`.
+Semantic contract: xref:footprint/parameter-families.adoc[parameters].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-parameters/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`display`
+|object +
+Required
+|Closed object.
+|`display.active_layer`
+|string +
+Optional
+|`minLength=1`
+|`display.alternate_layer`
+|string +
+Optional
+|`minLength=1`
+|`display.highlight_color`
+|integer +
+Optional
+|`minimum=0` `maximum=255`
+|`display.layers`
+|object +
+Optional
+|Use the semantic contract for field meaning.
+|`display.layers.<key>`
+|object +
+Optional
+|`minProperties=1` Closed object.
+|`display.palette`
+|object +
+Optional
+|Closed object.
+|`display.palette.background`
+|array +
+Required
+|`minItems=3` `maxItems=3`
+|`display.palette.background[]`
+|integer +
+Required
+|`minimum=0` `maximum=255`
+|`display.palette.colors`
+|array +
+Required
+|`minItems=1` `maxItems=256`
+|`display.palette.colors[]`
+|array +
+Required
+|`minItems=3` `maxItems=3`
+|`smoothing`
+|object +
+Optional
+|Closed object.
+|`smoothing.corner`
+|declared variant +
+Optional
+|Alternatives: `"DEG45"`, `"DEG90"`, `"ARC"`, `"ANY"`
+|`smoothing.fixed_pad_entry`
+|declared variant +
+Optional
+|Alternatives: `"RECTANGULAR"`, `"ALL"`, `"NONE"`
+|`smoothing.iterations`
+|integer +
+Optional
+|`minimum=1`
+|`smoothing.minimum_pad_entry_length`
+|number +
+Optional
+|`minimum=0`
+|`smoothing.allow_electrical_drcs`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes`
+|object +
+Optional
+|Closed object.
+|`shapes.partial_hatch_fill`
+|declared variant +
+Optional
+|Alternatives: `"OFF"`, `"LOW"`, `"MEDIUM"`, `"HIGH"`
+|`shapes.static`
+|object +
+Optional
+|Closed object.
+|`shapes.static.minimum_aperture`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`shapes.static.suppress_below_length`
+|number +
+Optional
+|`minimum=0`
+|`shapes.static.splitting`
+|declared variant +
+Optional
+|Alternatives: `"NO"`, `"YES"`, `"CONFIRM"`
+|`shapes.static.combine_pin_voids`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.static.acute_corners`
+|declared variant +
+Optional
+|Alternatives: `"ROUND"`, `"CHAMFERED"`, `"FULL_ROUND"`
+|`shapes.static.snap_hatch_voids`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.static.pin_clearance`
+|declared variant +
+Optional
+|Alternatives: `"THERMAL_ANTIPAD"`, `"DRC"`, `"DEFAULT"`, `"NONE"`
+|`shapes.static.pin_default_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.static.pin_thermal`
+|declared variant +
+Optional
+|Alternatives: `"DIAGONAL"`, `"ORTHOGONAL"`, `"FULL_CONTACT"`, `"EIGHT_WAY"`
+|`shapes.static.via_thermal`
+|declared variant +
+Optional
+|Alternatives: `"DIAGONAL"`, `"ORTHOGONAL"`, `"FULL_CONTACT"`, `"EIGHT_WAY"`
+|`shapes.static.line_clearance`
+|declared variant +
+Optional
+|Alternatives: `"DRC"`, `"DEFAULT"`, `"NONE"`
+|`shapes.static.line_default_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.static.trace_clearance`
+|declared variant +
+Optional
+|Alternatives: `"DRC"`, `"DEFAULT"`, `"NONE"`
+|`shapes.static.trace_default_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.static.text_clearance`
+|declared variant +
+Optional
+|Alternatives: `"DRC"`, `"DEFAULT"`, `"NONE"`
+|`shapes.static.text_default_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.static.shape_clearance`
+|declared variant +
+Optional
+|Alternatives: `"DRC"`, `"DEFAULT"`, `"NONE"`
+|`shapes.static.shape_default_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.static.rectangle_clearance`
+|declared variant +
+Optional
+|Alternatives: `"DRC"`, `"DEFAULT"`, `"NONE"`
+|`shapes.static.rectangle_default_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.static.thermal_connections`
+|integer +
+Optional
+|`minimum=1` `maximum=8`
+|`shapes.static.thermal_width`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic`
+|object +
+Optional
+|Closed object.
+|`shapes.dynamic.artwork_format`
+|declared variant +
+Optional
+|Alternatives: `"GERBER_4X00"`, `"GERBER_6X00"`, `"GERBER_RS274X"`, `"BARCO_DPF"`, `"MDA"`, `"NON_GERBER"`
+|`shapes.dynamic.minimum_aperture`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`shapes.dynamic.suppress_below_length`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.combine_pin_voids_distance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.acute_corners`
+|declared variant +
+Optional
+|Alternatives: `"ROUND"`, `"CHAMFERED"`, `"FULL_ROUND"`
+|`shapes.dynamic.delete_antenna_shapes`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.delete_isolated_shapes`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.combine_return_path_voids`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.fill_style`
+|declared variant +
+Optional
+|Alternatives: `"SOLID"`, `"XHATCH"`
+|`shapes.dynamic.pad_void_corners`
+|declared variant +
+Optional
+|Alternatives: `"ROUND"`, `"SQUARE"`
+|`shapes.dynamic.void_suppressed_pads`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.line_extra_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.text_extra_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.shape_extra_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.hatch`
+|object +
+Optional
+|Closed object.
+|`shapes.dynamic.hatch.border_width`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.hatch.line_width_1`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.hatch.line_spacing_1`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.hatch.line_angle_1`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.hatch.line_width_2`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.hatch.line_spacing_2`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.hatch.line_angle_2`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.hatch.origin`
+|object +
+Optional
+|Closed object.
+|`shapes.dynamic.hatch.origin.x`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.hatch.origin.y`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.hatch.snap_voids`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.pins`
+|object +
+Optional
+|Closed object.
+|`shapes.dynamic.pins.clearance`
+|declared variant +
+Optional
+|Alternatives: `"DRC"`, `"THERMAL_ANTIPAD"`
+|`shapes.dynamic.pins.extra_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.pins.thermal`
+|declared variant +
+Optional
+|Alternatives: `"DIAGONAL"`, `"ORTHOGONAL"`, `"FULL_CONTACT"`, `"EIGHT_WAY"`, `"NONE"`
+|`shapes.dynamic.pins.best_fit`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.pins.minimum_connections`
+|integer +
+Optional
+|`minimum=1` `maximum=8`
+|`shapes.dynamic.pins.maximum_connections`
+|integer +
+Optional
+|`minimum=1` `maximum=8`
+|`shapes.dynamic.smd`
+|object +
+Optional
+|Closed object.
+|`shapes.dynamic.smd.clearance`
+|declared variant +
+Optional
+|Alternatives: `"DRC"`, `"THERMAL_ANTIPAD"`
+|`shapes.dynamic.smd.extra_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.smd.thermal`
+|declared variant +
+Optional
+|Alternatives: `"DIAGONAL"`, `"ORTHOGONAL"`, `"FULL_CONTACT"`, `"EIGHT_WAY"`, `"NONE"`
+|`shapes.dynamic.smd.best_fit`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.smd.minimum_connections`
+|integer +
+Optional
+|`minimum=1` `maximum=8`
+|`shapes.dynamic.smd.maximum_connections`
+|integer +
+Optional
+|`minimum=1` `maximum=8`
+|`shapes.dynamic.vias`
+|object +
+Optional
+|Closed object.
+|`shapes.dynamic.vias.clearance`
+|declared variant +
+Optional
+|Alternatives: `"DRC"`, `"THERMAL_ANTIPAD"`
+|`shapes.dynamic.vias.extra_clearance`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.vias.thermal`
+|declared variant +
+Optional
+|Alternatives: `"DIAGONAL"`, `"ORTHOGONAL"`, `"FULL_CONTACT"`, `"EIGHT_WAY"`, `"NONE"`
+|`shapes.dynamic.vias.best_fit`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.vias.minimum_connections`
+|integer +
+Optional
+|`minimum=1` `maximum=8`
+|`shapes.dynamic.vias.maximum_connections`
+|integer +
+Optional
+|`minimum=1` `maximum=8`
+|`shapes.dynamic.thermal_width`
+|object +
+Optional
+|Closed object.
+|`shapes.dynamic.thermal_width.use_hatch_width`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.thermal_width.use_fixed_width`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.dynamic.thermal_width.fixed_width`
+|number +
+Optional
+|`minimum=0`
+|`shapes.dynamic.thermal_width.extra_width`
+|number +
+Optional
+|`minimum=0`
+|`shapes.overrides`
+|object +
+Optional
+|Use the semantic contract for field meaning.
+|`shapes.overrides.<key>`
+|object +
+Optional
+|`minProperties=1` Closed object.
+|`text_blocks`
+|array +
+Required
+|Exclusive action: `number`. Exclusive action: `id, index`.
+|`text_blocks[].id`
+|string +
+Optional
+|`minLength=1`
+|`text_blocks[].index`
+|integer +
+Optional
+|`minimum=0` `maximum=127`
+|`text_blocks[].number`
+|integer +
+Optional
+|`minimum=1` `maximum=128`
+|`text_blocks[].width`
+|number +
+Required
+|`exclusiveMinimum=0`
+|`text_blocks[].height`
+|number +
+Required
+|`exclusiveMinimum=0`
+|`text_blocks[].line_width`
+|number +
+Required
+|`minimum=0`
+|`text_blocks[].character_spacing`
+|number +
+Optional
+|`minimum=0`
+|`text_blocks[].line_spacing`
+|number +
+Optional
+|`minimum=0`
+|`text_blocks[].name`
+|string +
+Optional
+|`maxLength=1024`
+|`fillets`
+|object +
+Optional
+|Closed object.
+|`fillets.dynamic`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.allow_drcs`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.curved`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.unused_nets`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.bond_fingers`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.undrilled_pads`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.pins`
+|object +
+Optional
+|Closed object.
+|`fillets.pins.enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.pins.desired_angle`
+|integer +
+Optional
+|`minimum=0` `maximum=99`
+|`fillets.pins.maximum_angle`
+|integer +
+Optional
+|`minimum=0` `maximum=99`
+|`fillets.pins.maximum_offset`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pins.minimum_line_width`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pins.maximum_line_width`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pins.minimum_arc_offset`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pins.maximum_arc_offset`
+|number +
+Optional
+|`minimum=0`
+|`fillets.vias`
+|object +
+Optional
+|Closed object.
+|`fillets.vias.enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.vias.desired_angle`
+|integer +
+Optional
+|`minimum=0` `maximum=99`
+|`fillets.vias.maximum_angle`
+|integer +
+Optional
+|`minimum=0` `maximum=99`
+|`fillets.vias.maximum_offset`
+|number +
+Optional
+|`minimum=0`
+|`fillets.vias.minimum_line_width`
+|number +
+Optional
+|`minimum=0`
+|`fillets.vias.maximum_line_width`
+|number +
+Optional
+|`minimum=0`
+|`fillets.vias.minimum_arc_offset`
+|number +
+Optional
+|`minimum=0`
+|`fillets.vias.maximum_arc_offset`
+|number +
+Optional
+|`minimum=0`
+|`fillets.junctions`
+|object +
+Optional
+|Closed object.
+|`fillets.junctions.enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.junctions.desired_angle`
+|integer +
+Optional
+|`minimum=0` `maximum=99`
+|`fillets.junctions.maximum_angle`
+|integer +
+Optional
+|`minimum=0` `maximum=99`
+|`fillets.junctions.maximum_offset`
+|number +
+Optional
+|`minimum=0`
+|`fillets.junctions.minimum_line_width`
+|number +
+Optional
+|`minimum=0`
+|`fillets.junctions.maximum_line_width`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pads`
+|object +
+Optional
+|Closed object.
+|`fillets.pads.round`
+|object +
+Optional
+|Closed object.
+|`fillets.pads.round.enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.pads.round.minimum_size`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pads.square`
+|object +
+Optional
+|Closed object.
+|`fillets.pads.square.enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.pads.square.minimum_size`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pads.rectangular`
+|object +
+Optional
+|Closed object.
+|`fillets.pads.rectangular.enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.pads.rectangular.minimum_size`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pads.oblong`
+|object +
+Optional
+|Closed object.
+|`fillets.pads.oblong.enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.pads.oblong.minimum_size`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pads.octagonal`
+|object +
+Optional
+|Closed object.
+|`fillets.pads.octagonal.enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.pads.octagonal.minimum_size`
+|number +
+Optional
+|`minimum=0`
+|`fillets.pads.custom_shape`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.taper`
+|object +
+Optional
+|Closed object.
+|`fillets.taper.enabled`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`fillets.taper.angle`
+|integer +
+Optional
+|`minimum=0`
+|`fillets.taper.maximum_offset`
+|number +
+Optional
+|`minimum=0`
+|`grids`
+|object +
+Optional
+|Closed object.
+|`grids.non_etch`
+|object +
+Optional
+|Closed object.
+|`grids.non_etch.origin_x`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`grids.non_etch.origin_y`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`grids.non_etch.x_spacing`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`grids.non_etch.y_spacing`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`grids.layers`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`grids.layers[].layer`
+|string +
+Required
+|`pattern=^ETCH/[^/]+$`
+|`grids.layers[].origin_x`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`grids.layers[].origin_y`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`grids.layers[].x_spacing`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`grids.layers[].y_spacing`
+|declared variant +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation`
+|object +
+Optional
+|Closed object.
+|`test_preparation.side`
+|declared variant +
+Optional
+|Alternatives: `"TOP"`, `"BOTTOM"`, `"EITHER"`
+|`test_preparation.method`
+|declared variant +
+Optional
+|Alternatives: `"SINGLE"`, `"NODE"`, `"FLOOD"`
+|`test_preparation.pin_type`
+|declared variant +
+Optional
+|Alternatives: `"INPUT"`, `"OUTPUT"`, `"PIN"`, `"VIA"`, `"POINT"`
+|`test_preparation.allow_under_components`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.auto_insert`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.bare_board`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.direct_test`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.incremental`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.replace_vias`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.unused_pins`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.minimum_spacing`
+|number +
+Optional
+|`minimum=0`
+|`test_preparation.displacement`
+|object +
+Optional
+|Closed object.
+|`test_preparation.displacement.minimum`
+|number +
+Optional
+|`minimum=0`
+|`test_preparation.displacement.maximum`
+|number +
+Optional
+|`minimum=0`
+|`test_preparation.grid`
+|object +
+Optional
+|Closed object.
+|`test_preparation.grid.x_spacing`
+|number +
+Optional
+|`minimum=0`
+|`test_preparation.grid.y_spacing`
+|number +
+Optional
+|`minimum=0`
+|`test_preparation.probes`
+|object +
+Optional
+|Closed object.
+|`test_preparation.probes.pad_type`
+|declared variant +
+Optional
+|Alternatives: `"SMD"`, `"THROUGH"`, `"EITHER"`
+|`test_preparation.probes.minimum_size`
+|number +
+Optional
+|`minimum=0`
+|`test_preparation.probes.padstack`
+|string +
+Optional
+|`pattern=^[^\x00-\x1f\x7f]*$`
+|`test_preparation.probes.via`
+|string +
+Optional
+|`pattern=^[^\x00-\x1f\x7f]*$`
+|`test_preparation.labels`
+|object +
+Optional
+|Closed object.
+|`test_preparation.labels.alphabetical`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.labels.visible`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.labels.offset_x`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.labels.offset_y`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`test_preparation.labels.rotation`
+|integer +
+Optional
+|Alternatives: `0`, `90`, `180`, `270`
+|===
+
+=== Conditional shape rules
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "pin_default_clearance"
+    ]
+  },
+  "then": {
+    "required": [
+      "pin_clearance"
+    ],
+    "properties": {
+      "pin_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "pin_clearance"
+    ],
+    "properties": {
+      "pin_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "pin_default_clearance"
+    ]
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "line_default_clearance"
+    ]
+  },
+  "then": {
+    "required": [
+      "line_clearance"
+    ],
+    "properties": {
+      "line_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "line_clearance"
+    ],
+    "properties": {
+      "line_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "line_default_clearance"
+    ]
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "trace_default_clearance"
+    ]
+  },
+  "then": {
+    "required": [
+      "trace_clearance"
+    ],
+    "properties": {
+      "trace_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "trace_clearance"
+    ],
+    "properties": {
+      "trace_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "trace_default_clearance"
+    ]
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "text_default_clearance"
+    ]
+  },
+  "then": {
+    "required": [
+      "text_clearance"
+    ],
+    "properties": {
+      "text_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "text_clearance"
+    ],
+    "properties": {
+      "text_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "text_default_clearance"
+    ]
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "shape_default_clearance"
+    ]
+  },
+  "then": {
+    "required": [
+      "shape_clearance"
+    ],
+    "properties": {
+      "shape_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "shape_clearance"
+    ],
+    "properties": {
+      "shape_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "shape_default_clearance"
+    ]
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "rectangle_default_clearance"
+    ]
+  },
+  "then": {
+    "required": [
+      "rectangle_clearance"
+    ],
+    "properties": {
+      "rectangle_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.static`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "rectangle_clearance"
+    ],
+    "properties": {
+      "rectangle_clearance": {
+        "const": "DEFAULT"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "rectangle_default_clearance"
+    ]
+  }
+}
+----
+
+Rule on `shapes.dynamic`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "delete_antenna_shapes"
+    ],
+    "properties": {
+      "delete_antenna_shapes": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "delete_isolated_shapes": {
+        "const": true
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.dynamic.pins`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "thermal"
+    ],
+    "properties": {
+      "thermal": {
+        "not": {
+          "const": "EIGHT_WAY"
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "minimum_connections": {
+        "maximum": 4
+      },
+      "maximum_connections": {
+        "maximum": 4
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.dynamic.smd`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "thermal"
+    ],
+    "properties": {
+      "thermal": {
+        "not": {
+          "const": "EIGHT_WAY"
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "minimum_connections": {
+        "maximum": 4
+      },
+      "maximum_connections": {
+        "maximum": 4
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.dynamic.vias`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "thermal"
+    ],
+    "properties": {
+      "thermal": {
+        "not": {
+          "const": "EIGHT_WAY"
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "minimum_connections": {
+        "maximum": 4
+      },
+      "maximum_connections": {
+        "maximum": 4
+      }
+    }
+  }
+}
+----
+
+Rule on `shapes.overrides.<key>`:
+
+[source,json]
+----
+{
+  "if": {
+    "required": [
+      "delete_antenna_shapes"
+    ],
+    "properties": {
+      "delete_antenna_shapes": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "delete_isolated_shapes": {
+        "const": true
+      }
+    }
+  }
+}
+----
+
+=== Complete source example
+
+Repository path: `docs/examples/board/native-component-fixed/board.sources/footprints/R0402/footprint.sources/parameters.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-parameters/1"
+
+[display]
+
+[[text_blocks]]
+character_spacing = 0.1
+height = 0.5
+line_spacing = 1
+line_width = 0.1
+number = 17
+width = 0.5
+----
+
+== pins
+
+Schema: `plaineda/footprint-pins/1`. Source: `src/plaineda/footprint/schemas/v1/pins.schema.json`.
+Semantic contract: xref:footprint/pins-text.adoc[pins].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-pins/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`pins`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`pins[].id`
+|string +
+Required
+|`minLength=1`
+|`pins[].index`
+|integer +
+Required
+|`minimum=0`
+|`pins[].kind`
+|declared variant +
+Required
+|Alternatives: `"NUMBERED"`, `"MECHANICAL"`
+|`pins[].number`
+|string +
+Optional
+|`minLength=1`
+|`pins[].name`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`pins[].padstack`
+|string +
+Required
+|`minLength=1`
+|`pins[].x`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`pins[].y`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`pins[].rotation`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`pins[].mirrored`
+|boolean +
+Required
+|Use the semantic contract for field meaning.
+|`pins[].presentation`
+|object +
+Optional
+|Closed object.
+|`pins[].presentation.text_block`
+|integer +
+Optional
+|`minimum=1` `maximum=128`
+|`pins[].presentation.offset_x`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`pins[].presentation.offset_y`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`pins[].presentation.rotation`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`pins[].presentation.mirrored`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`pins[].presentation.justify`
+|declared variant +
+Optional
+|Alternatives: `"LEFT"`, `"CENTER"`, `"RIGHT"`
+|`vias`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`vias[].id`
+|string +
+Required
+|`minLength=1`
+|`vias[].index`
+|integer +
+Required
+|`minimum=0`
+|`vias[].padstack`
+|string +
+Required
+|`minLength=1`
+|`vias[].x`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`vias[].y`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`vias[].rotation`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`vias[].mirror`
+|declared variant +
+Optional
+|Alternatives: `"NONE"`, `"BOTH"`, `"GEOMETRY"`, `"LAYERS"`
+|`vias[].net`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|===
+
+=== Conditional shape rules
+
+Rule on `pins[]`:
+
+[source,json]
+----
+{
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "NUMBERED"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "number"
+    ]
+  }
+}
+----
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/smd-pair/footprint.sources/pins.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-pins/1"
+
+[[pins]]
+id = "pin:1"
+index = 0
+kind = "NUMBERED"
+mirrored = false
+number = "1"
+padstack = "SMD_1_0x1_2"
+rotation = 0
+x = -0.95
+y = 0
+
+[[pins]]
+id = "pin:2"
+index = 1
+kind = "NUMBERED"
+mirrored = false
+number = "2"
+padstack = "SMD_1_0x1_2"
+rotation = 0
+x = 0.95
+y = 0
+----
+
+== properties
+
+Schema: `plaineda/footprint-properties/1`. Source: `src/plaineda/footprint/schemas/v1/properties.schema.json`.
+Semantic contract: xref:footprint/property-dictionary.adoc[properties].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-properties/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`definitions`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`definitions[].name`
+|string +
+Required
+|`minLength=1`
+|`definitions[].data_type`
+|declared variant +
+Required
+|Alternatives: `"BOOLEAN"`, `"INTEGER"`, `"REAL"`, `"STRING"`, `"STRING_ID"`, `"DESIGN_UNITS"`, `"ALTITUDE"`, `"CAPACITANCE"`, `"DISTANCE"`, `"ELEC_CONDUCTIVITY"`, `"FAILURE_RATE"`, `"IMPEDANCE"`, `"INDUCTANCE"`, `"LAYER_THICKNESS"`, `"MILDEGREE"`, `"NAME"`, `"NOISE_VOLTAGE"`, `"PERCENTAGE"`, `"PROP_DELAY"`, `"RESISTANCE"`, `"TEMPERATURE"`, `"THERM_CONDUCTANCE"`, `"THERM_CONDUCTIVITY"`, `"THERM_RESISTANCE"`, `"VOLTAGE"`, `"VELOCITY"`, `"SCLASS_INDEX_DBREP_ARRAY"`, `"SCLASS_INDEX_ENUM_ARRAY"`, `"SCLASS_INDEX_VALUE_ARRAY"`
+|`definitions[].objects`
+|array +
+Required
+|`minItems=1` Unique members.
+|`definitions[].objects[]`
+|string +
+Required
+|`minLength=1`
+|`definitions[].hidden`
+|boolean +
+Required
+|Use the semantic contract for field meaning.
+|`definitions[].units`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`definitions[].minimum`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`definitions[].maximum`
+|number +
+Optional
+|Use the semantic contract for field meaning.
+|`assignments`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`assignments[].target`
+|string +
+Required
+|`minLength=1`
+|`assignments[].property`
+|string +
+Required
+|`minLength=1`
+|`assignments[].value`
+|string / number / boolean +
+Required
+|Use the semantic contract for field meaning.
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/smd-pair/footprint.sources/properties.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-properties/1"
+
+[[assignments]]
+property = "PIN_NOTE"
+target = "pin:1"
+value = "First terminal; canonical-format example."
+
+[[definitions]]
+data_type = "STRING"
+hidden = false
+name = "PIN_NOTE"
+objects = ["pins"]
+----
+
+== step
+
+Schema: `plaineda/footprint-step/1`. Source: `src/plaineda/footprint/schemas/v1/step.schema.json`.
+Semantic contract: xref:footprint/step-lifecycle.adoc[step].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-step/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`models`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`models[].id`
+|string +
+Required
+|`minLength=1`
+|`models[].file`
+|string +
+Required
+|`minLength=1`
+|`models[].mapping`
+|declared variant +
+Required
+|Alternatives: `"primary"`, `"alt"`
+|`models[].offset_x`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`models[].offset_y`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`models[].offset_z`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`models[].rotation_x`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`models[].rotation_y`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`models[].rotation_z`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`models[].color`
+|integer +
+Optional
+|`minimum=0` `maximum=255`
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/sections/step.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-step/1"
+
+models = []
+----
+
+== technology
+
+Schema: `plaineda/footprint-technology/1`. Source: `src/plaineda/footprint/schemas/v1/technology.schema.json`.
+Semantic contract: xref:footprint/layers-xsection.adoc[technology].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-technology/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`layers`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`layers[].id`
+|string +
+Optional
+|`minLength=1`
+|`layers[].index`
+|integer +
+Optional
+|`minimum=0`
+|`layers[].name`
+|string +
+Required
+|`minLength=1`
+|`layers[].kind`
+|declared variant +
+Required
+|Alternatives: `"NON_CONDUCTOR"`, `"PAD_MASK"`
+|`stackup`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`stackup[].id`
+|string +
+Optional
+|`minLength=1`
+|`stackup[].index`
+|integer +
+Optional
+|`minimum=0`
+|`stackup[].kind`
+|declared variant +
+Required
+|Alternatives: `"SURFACE"`, `"CONDUCTOR"`, `"PLANE"`, `"DIELECTRIC"`, `"MASK"`
+|`stackup[].name`
+|string +
+Optional
+|`maxLength=47`
+|`stackup[].material`
+|string +
+Required
+|`minLength=1` `maxLength=250`
+|`stackup[].thickness`
+|number +
+Required
+|`minimum=0`
+|`stackup[].tolerance_minus`
+|number +
+Optional
+|`minimum=0`
+|`stackup[].tolerance_plus`
+|number +
+Optional
+|`minimum=0`
+|`stackup[].function`
+|string +
+Optional
+|`minLength=1`
+|`stackup[].label`
+|string +
+Optional
+|`minLength=1` `maxLength=3`
+|`stackup[].manufacturing_group`
+|string +
+Optional
+|`maxLength=255`
+|`stackup[].constraint`
+|string +
+Optional
+|`maxLength=1023`
+|`stackup[].embedded`
+|declared variant +
+Optional
+|Alternatives: `"NOT_EMBEDDED"`, `"BODY_UP"`, `"BODY_DOWN"`, `"PROTRUDING_ALLOWED"`
+|`stackup[].attachment`
+|declared variant +
+Optional
+|Alternatives: `"DIRECT_ATTACH"`, `"INDIRECT_ATTACH"`
+|`stackup[].conductivity`
+|number +
+Optional
+|`minimum=0`
+|`stackup[].dielectric_constant`
+|number +
+Optional
+|`exclusiveMinimum=0`
+|`stackup[].loss_tangent`
+|number +
+Optional
+|`minimum=0`
+|`stackup[].etch_angle`
+|integer +
+Optional
+|`minimum=45` `maximum=315`
+|`stackup[].frequency_table`
+|string +
+Optional
+|`minLength=1`
+|`stackup[].typical_width`
+|number +
+Optional
+|`minimum=0`
+|`stackup[].differential_coupling`
+|declared variant +
+Optional
+|Exactly `"EDGE"`.
+|`stackup[].differential_spacing`
+|number +
+Optional
+|`minimum=0`
+|`stackup[].fill_material`
+|string +
+Optional
+|`minLength=1`
+|`stackup[].negative`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`stackup[].suppress_unused_pins`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`stackup[].suppress_unused_vias`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`stackup[].shield`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`stackup[].ignore_in_analysis`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`stackup[].cut_layer`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`locks`
+|array +
+Optional
+|Unique members.
+|`locks[]`
+|declared variant +
+Required
+|Alternatives: `"LAYER"`, `"VALUE"`
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/footprint/sections/technology.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-technology/1"
+
+layers = []
+----
+
+== text
+
+Schema: `plaineda/footprint-text/1`. Source: `src/plaineda/footprint/schemas/v1/text.schema.json`.
+Semantic contract: xref:footprint/pins-text.adoc[text].
+
+[cols="4,2,4",options="header"]
+|===
+|Source key |Type / presence |Allowed value and constraints
+|`schema`
+|declared variant +
+Required
+|Exactly `"plaineda/footprint-text/1"`.
+|`source`
+|string +
+Optional
+|Use the semantic contract for field meaning.
+|`texts`
+|array +
+Required
+|Use the semantic contract for field meaning.
+|`texts[].id`
+|string +
+Optional
+|`minLength=1`
+|`texts[].index`
+|integer +
+Optional
+|`minimum=0`
+|`texts[].value`
+|string +
+Required
+|Use the semantic contract for field meaning.
+|`texts[].encoding`
+|declared variant +
+Optional
+|Alternatives: `"utf-8"`, `"escaped-bytes"`
+|`texts[].x`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`texts[].y`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`texts[].rotation`
+|number +
+Required
+|Use the semantic contract for field meaning.
+|`texts[].mirrored`
+|boolean +
+Required
+|Use the semantic contract for field meaning.
+|`texts[].layer`
+|string +
+Required
+|`minLength=1`
+|`texts[].text_block`
+|declared variant +
+Required
+|Use the semantic contract for field meaning.
+|`texts[].justify`
+|declared variant +
+Optional
+|Alternatives: `"LEFT"`, `"CENTER"`, `"RIGHT"`
+|===
+
+=== Complete source example
+
+Repository path: `docs/examples/board/native-component-fixed/board.sources/footprints/R0402/footprint.sources/text.toml`.
+
+[source,toml]
+----
+schema = "plaineda/footprint-text/1"
+
+[[texts]]
+justify = "LEFT"
+layer = "REF DES/ASSEMBLY_TOP"
+mirrored = false
+rotation = 0
+text_block = 17
+value = "REF*"
+x = 0
+y = -1
+----
+
+== Typed source contracts
+
+These fields and deterministic defaults are shared with the typed decoders.
+`reference DOMAIN --schema SECTION` for Symbol, Schematic or Board emit `plaineda/source-reference/1` descriptors. They describe source structure; typed validation still checks relationships, mappings and connectivity.
+
+=== Symbol
+
+Source tag: `plaineda/symbol/1`.
+Semantic contract: xref:reference/capture-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`id`
+|string / required
+|Required.
+|`name`
+|string / required
+|Required.
+|`units`
+|array / required
+|Required. Members: `plaineda/symbol-unit/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`role`
+|string / optional
+|deterministic. Decoder default: `"normal"`. Choices: `normal`, `global`, `offpage`, `port`, `titleblock`, `erc`, `bookmark`, `pin-shape`.
+|`reference`
+|string / optional
+|deterministic. Decoder default: `"U"`.
+|`footprint`
+|string / optional
+|deterministic. Decoder default: `""`.
+|`footprint_library`
+|string / optional
+|deterministic. Decoder default: `""`.
+|`homogeneous`
+|boolean / optional
+|deterministic. Decoder default: `true`.
+|`numbering`
+|integer / optional
+|deterministic. Decoder default: `2`.
+|`aliases`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `string`.
+|`properties`
+|table / optional
+|deterministic. Decoder default: `{}`. Members: `Properties`.
+|`mappings`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `PhysicalMapping`.
+|===
+
+=== Unit
+
+Source tag: `plaineda/symbol-unit/1`.
+Semantic contract: xref:reference/capture-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`id`
+|string / required
+|Required.
+|`convert`
+|boolean / optional
+|deterministic. Decoder default: `false`.
+|`views`
+|array / optional
+|legacy combined input. Members: `View`.
+|`pins`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Pin`.
+|`graphics`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Graphic`.
+|`labels`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Label`.
+|`images`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Image`.
+|`groups`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `GraphicGroup`.
+|`properties`
+|table / optional
+|deterministic. Decoder default: `{}`. Members: `Properties`.
+|`displays`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Display`.
+|`color`
+|integer / optional
+|deterministic. Decoder default: `48`.
+|`bounds`
+|array / optional
+|deterministic. Decoder default: `[[0,0],[0,0]]`. Members: `point`.
+|`numbers_visible`
+|boolean / optional
+|deterministic. Decoder default: `true`.
+|`names_visible`
+|boolean / optional
+|deterministic. Decoder default: `true`.
+|`names_rotated`
+|boolean / optional
+|deterministic. Decoder default: `true`.
+|`value`
+|string / optional
+|deterministic. Decoder default: `""`.
+|`reference`
+|string / optional
+|deterministic. Decoder default: `"U"`.
+|`contents`
+|string / optional
+|deterministic. Decoder default: `""`.
+|`contents_library`
+|string / optional
+|deterministic. Decoder default: `""`.
+|`contents_type`
+|integer / optional
+|deterministic. Decoder default: `5`.
+|===
+
+=== Collection
+
+Source tag: `plaineda/collection/1`.
+Semantic contract: xref:reference/capture-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`domain`
+|string / required
+|Required.
+|`symbols`
+|array / required
+|Required. Members: `plaineda/symbol/1`. Relationships: `inline`, `file`, `ref`.
+|`defaults`
+|table / optional
+|deterministic. Decoder default: `{}`. Members: `SymbolDefaults`.
+|===
+
+=== Schematic
+
+Source tag: `plaineda/schematic/1`.
+Semantic contract: xref:reference/capture-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`id`
+|string / required
+|Required.
+|`name`
+|string / required
+|Required.
+|`pages`
+|array / required
+|Required. Members: `plaineda/schematic-page/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`symbols`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `plaineda/symbol/1`. Relationships: `inline`, `file`, `ref`.
+|`root`
+|string / optional
+|deterministic. Decoder default: `"main"`.
+|`defaults`
+|table / optional
+|deterministic. Decoder default: `{}`. Members: `SchematicDefaults`.
+|`properties`
+|table / optional
+|deterministic. Decoder default: `{}`. Members: `Properties`.
+|`occurrence_overrides`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `OccurrenceOverride`.
+|`scenes`
+|array / optional
+|derive one root scene from declared pages. Decoder default: `[]`. Members: `Scene`.
+|===
+
+=== Page
+
+Source tag: `plaineda/schematic-page/1`.
+Semantic contract: xref:reference/capture-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`id`
+|string / required
+|Required.
+|`name`
+|string / required
+|Required.
+|`instances`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Instance`.
+|`wires`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Wire`.
+|`connections`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Connection`.
+|`graphics`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Graphic`.
+|`labels`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Label`.
+|`bus_entries`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `BusEntry`.
+|`images`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Image`.
+|`settings`
+|table / optional
+|deterministic. Decoder default: `{}`. Members: `PageSettings`.
+|`properties`
+|table / optional
+|deterministic. Decoder default: `{}`. Members: `Properties`.
+|`symbols`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `plaineda/symbol/1`. Relationships: `inline`, `file`, `ref`.
+|===
+
+=== Board
+
+Source tag: `plaineda/board/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`id`
+|string / required
+|Required.
+|`name`
+|string / required
+|Required.
+|`units`
+|string / required
+|Required.
+|`accuracy`
+|integer / required
+|Required.
+|`design`
+|table / optional
+|deterministic. Members: `plaineda/board-design/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`technology`
+|table / optional
+|deterministic. Members: `plaineda/board-technology/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`constraints`
+|table / optional
+|deterministic. Members: `plaineda/board-constraints/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`logical`
+|table / optional
+|deterministic. Members: `plaineda/board-logical/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`placement`
+|table / optional
+|deterministic. Members: `plaineda/board-placement/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`routing`
+|table / optional
+|deterministic. Members: `plaineda/board-routing/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`copper`
+|table / optional
+|deterministic. Members: `plaineda/board-copper/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`drawing`
+|table / optional
+|deterministic. Members: `plaineda/board-drawing/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`manufacturing`
+|table / optional
+|deterministic. Members: `plaineda/board-manufacturing/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`properties`
+|table / optional
+|deterministic. Members: `plaineda/board-properties/1`. Relationships: `inline`, `file`, `ref`, `compose`.
+|`footprints`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `plaineda/footprint/1`. Relationships: `inline`, `file`, `ref`.
+|`padstacks`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `plaineda/footprint-padstack/1`. Relationships: `inline`, `file`, `ref`.
+|`module_definitions`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `plaineda/board-module/1`. Relationships: `inline`, `file`, `ref`.
+|`via_structure_definitions`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `plaineda/board-via-structure/1`. Relationships: `inline`, `file`, `ref`.
+|`attachments`
+|array / optional
+|deterministic. Decoder default: `[]`. Members: `Attachment`.
+|===
+
+=== Design
+
+Source tag: `plaineda/board-design/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`origin`
+|value / optional
+|unspecified if absent.
+|`reference`
+|value / optional
+|unspecified if absent.
+|`description`
+|value / optional
+|unspecified if absent.
+|===
+
+=== Technology
+
+Source tag: `plaineda/board-technology/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`layers`
+|value / optional
+|TOP/BOTTOM bootstrap plus explicit additions/overrides. Decoder default: `[]`.
+|`materials`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`stackups`
+|value / optional
+|PRIMARY ordered TOP/BOTTOM unless explicitly overridden. Decoder default: `[]`.
+|`zones`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`shape_dynamic`
+|value / optional
+|unspecified if absent.
+|`shape_static`
+|value / optional
+|unspecified if absent.
+|`dynamic_fillet`
+|value / optional
+|unspecified if absent.
+|`custom_smooth`
+|value / optional
+|unspecified if absent.
+|===
+
+=== Constraints
+
+Source tag: `plaineda/board-constraints/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`sets`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`assignments`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`overrides`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`modes`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`net_classes`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`regions`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`class_tables`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`design_values`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`csets`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|===
+
+=== Logical
+
+Source tag: `plaineda/board-logical/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`nets`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`diff_pairs`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`net_groups`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`pin_pairs`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`match_groups`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`schedules`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`buses`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`xnets`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|===
+
+=== Placement
+
+Source tag: `plaineda/board-placement/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`components`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`modules`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`via_structures`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|===
+
+=== Routing
+
+Source tag: `plaineda/board-routing/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`routes`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`vias`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`via_arrays`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|===
+
+=== Copper
+
+Source tag: `plaineda/board-copper/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`shapes`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|===
+
+=== Drawing
+
+Source tag: `plaineda/board-drawing/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`geometry`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`texts`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|===
+
+=== Manufacturing
+
+Source tag: `plaineda/board-manufacturing/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`films`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`backdrill`
+|value / optional
+|unspecified if absent.
+|`test_preparation`
+|value / optional
+|unspecified if absent.
+|`waivers`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|===
+
+=== Properties
+
+Source tag: `plaineda/board-properties/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`definitions`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`values`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`assignments`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`groups`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|===
+
+=== Module
+
+Source tag: `plaineda/board-module/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`id`
+|value / required
+|Required.
+|`components`
+|value / optional
+|deterministic. Decoder default: `[]`.
+|`logical`
+|value / optional
+|deterministic. Decoder default: `{}`.
+|`routing`
+|value / optional
+|deterministic. Decoder default: `{}`.
+|`copper`
+|value / optional
+|deterministic. Decoder default: `{}`.
+|`drawing`
+|value / optional
+|deterministic. Decoder default: `{}`.
+|===
+
+=== Via-Structure
+
+Source tag: `plaineda/board-via-structure/1`.
+Semantic contract: xref:reference/board-sources.adoc[Source relationships].
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Kind / presence |Default policy and relationships
+|`schema`
+|string / required
+|Required.
+|`id`
+|value / required
+|Required.
+|`logical`
+|value / optional
+|deterministic. Decoder default: `{}`.
+|`routing`
+|value / optional
+|deterministic. Decoder default: `{}`.
+|`copper`
+|value / optional
+|deterministic. Decoder default: `{}`.
+|`drawing`
+|value / optional
+|deterministic. Decoder default: `{}`.
+|===
+
+== Nested authored types
+
+The same descriptor-owned reference exports a finite `types` graph with `plaineda/type-reference/1` structure. Record references name another entry; arrays, tuples and unions retain their member shapes. A `point` is a pair of exact numbers.
+Typed models supply field types and defaults. Source projections describe the authored spelling where it differs from Python representation. Native semantic validation remains a separate gate.
+
+[[type-Alias]]
+=== `Alias`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required. Key: natural.
+|`at`
+|Point
+|Required.
+|`rotation`
+|Integer
+|deterministic. Default: `0`.
+|`color`
+|Integer
+|deterministic. Default: `48`.
+|`font`
+|<<type-Font,Font>>
+|deterministic. Uses <<type-Font,Font>> defaults.
+|===
+
+[[type-AnalysisMode]]
+=== `AnalysisMode`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`family`
+|String
+|Required.
+|`name`
+|String
+|Required.
+|`value`
+|String / Integer / Decimal / Boolean
+|Required.
+|===
+
+[[type-Arc]]
+=== `Arc`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"arc"`
+|Required.
+|`start`
+|Point
+|Required.
+|`end`
+|Point
+|Required.
+|`center`
+|Point
+|Required.
+|`clockwise`
+|Boolean
+|Required.
+|===
+
+[[type-Asset]]
+=== `Asset`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`ref`
+|String
+|Required.
+|`sha256`
+|String
+|Required.
+|`media_type`
+|`"image/bmp"`
+|Required.
+|===
+
+[[type-Attachment]]
+=== `Attachment`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`media_type`
+|String
+|Required.
+|`file`
+|String
+|deterministic.
+|`ref`
+|String
+|deterministic.
+|===
+
+[[type-Backdrill]]
+=== `Backdrill`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`layer_pairs`
+|Array of <<type-BackdrillLayerPair,BackdrillLayerPair>>
+|deterministic. Default: `[]`.
+|`overrides`
+|Array of <<type-BackdrillOverride,BackdrillOverride>>
+|deterministic. Default: `[]`.
+|`maximum_stub`
+|Decimal
+|inherit if absent.
+|`oversize`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-BackdrillLayerPair]]
+=== `BackdrillLayerPair`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`start`
+|String
+|Required.
+|`to`
+|String
+|Required.
+|`must_not_cut`
+|String
+|deterministic. Default: `""`.
+|===
+
+[[type-BackdrillOverride]]
+=== `BackdrillOverride`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`pin`
+|String
+|deterministic. Default: `""`.
+|`via`
+|<<type-ViaLocator,ViaLocator>>
+|inherit if absent.
+|`excluded`
+|Boolean
+|inherit if absent.
+|`connector`
+|Boolean
+|inherit if absent.
+|`maximum_stub`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-BoardBus]]
+=== `BoardBus`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`nets`
+|Array of String
+|Required.
+|===
+
+[[type-BoardPinOverride]]
+=== `BoardPinOverride`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`pin`
+|String
+|Required.
+|`properties`
+|Array of <<type-Property,Property>>
+|deterministic. Default: `[]`.
+|`no_connect`
+|Boolean
+|inherit if absent.
+|`padstack`
+|String
+|inherit if absent.
+|===
+
+[[type-Bus]]
+=== `Bus`
+
+Derived from a named bus expression; not a separate authored table.
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`base`
+|String
+|Required.
+|`indices`
+|Array of Integer
+|Required.
+|===
+
+[[type-BusEntry]]
+=== `BusEntry`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`start`
+|Point
+|Required.
+|`end`
+|Point
+|Required.
+|`properties`
+|Named String values
+|deterministic. Default: `{}`.
+|`displays`
+|Array of <<type-Display,Display>>
+|deterministic. Default: `[]`.
+|===
+
+Legacy `id` is accepted and discarded on decode. Canonical source has no replacement identity; template clone preserves the original text.
+
+[[type-CSet]]
+=== `CSet`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`family`
+|String
+|Required.
+|`rules`
+|Array of <<type-ConstraintRuleValue,ConstraintRuleValue>>
+|deterministic. Default: `[]`.
+|`layers`
+|Array of <<type-CSetLayerGroup,CSetLayerGroup>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-CSetLayerGroup]]
+=== `CSetLayerGroup`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`names`
+|Array of String
+|Required.
+|`rules`
+|Array of <<type-ConstraintRuleValue,ConstraintRuleValue>>
+|Required.
+|===
+
+[[type-Circle]]
+=== `Circle`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"circle"`
+|Required.
+|`center`
+|Point
+|Required.
+|`radius`
+|Decimal
+|Required.
+|===
+
+[[type-ClassTable]]
+=== `ClassTable`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`assignments`
+|Array of <<type-ConstraintAssignment,ConstraintAssignment>>
+|Required.
+|===
+
+[[type-Component]]
+=== `Component`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`refdes`
+|String
+|Required.
+|`footprint`
+|String
+|Required.
+|`at`
+|Point
+|Required.
+|`rotation`
+|Decimal
+|deterministic. Default: `0`.
+|`side`
+|`"top"` / `"bottom"`
+|deterministic. Default: `"top"`.
+|`fixed`
+|Boolean
+|deterministic. Default: `false`.
+|`properties`
+|Array of <<type-Property,Property>>
+|deterministic. Default: `[]`.
+|`pin_overrides`
+|Array of <<type-BoardPinOverride,BoardPinOverride>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-Connection]]
+=== `Connection`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`role`
+|`"global"` / `"offpage"` / `"port"` / `"erc"` / `"bookmark"` / `"titleblock"`
+|Required.
+|`name`
+|String
+|Required. Key: natural.
+|`definition`
+|String / `plaineda/symbol/1` (Inline, File, Ref)
+|Required.
+|`at`
+|Point
+|Required.
+|`rotation`
+|`0` / `90` / `180` / `270`
+|deterministic. Default: `0`.
+|`mirror`
+|Boolean
+|deterministic. Default: `false`.
+|`properties`
+|Named String values
+|deterministic. Default: `{}`.
+|`displays`
+|Array of <<type-Display,Display>>
+|deterministic. Default: `[]`.
+|`color`
+|Integer
+|deterministic. Default: `48`.
+|`electrical`
+|`"input"` / `"bidirectional"` / `"output"` / `"open-collector"` / `"passive"` / `"high-impedance"` / `"open-emitter"` / `"power"`
+|deterministic. Default: `"passive"`.
+|`keep_lower_right`
+|Boolean
+|deterministic. Default: `false`.
+|`page_count`
+|Integer
+|deterministic. Default: `0`.
+|`page_number`
+|Integer
+|deterministic. Default: `0`.
+|===
+
+Legacy `id` is accepted and discarded on decode. Canonical source has no replacement identity; template clone preserves the original text.
+
+[[type-ConstraintAssignment]]
+=== `ConstraintAssignment`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`set`
+|String
+|Required.
+|`target`
+|<<type-Target,Target>>
+|Required.
+|`family`
+|`"physical"` / `"spacing"` / `"same-net"` / `"electrical"`
+|inherit if absent.
+|===
+
+[[type-ConstraintDesignValue]]
+=== `ConstraintDesignValue`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`family`
+|`"physical"` / `"spacing"` / `"same-net"` / `"electrical"`
+|Required.
+|`values`
+|<<type-ConstraintValues,ConstraintValues>>
+|Required.
+|===
+
+[[type-ConstraintOverride]]
+=== `ConstraintOverride`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`target`
+|<<type-Target,Target>>
+|Required.
+|`values`
+|<<type-ConstraintValues,ConstraintValues>>
+|Required.
+|`family`
+|`"physical"` / `"spacing"` / `"same-net"` / `"electrical"`
+|Required.
+|===
+
+[[type-ConstraintRuleValue]]
+=== `ConstraintRuleValue`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`value`
+|String / Integer / Decimal / Boolean / Array of String
+|Required.
+|===
+
+[[type-ConstraintSet]]
+=== `ConstraintSet`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`minimum_width`
+|Decimal
+|inherit if absent.
+|`maximum_width`
+|Decimal
+|inherit if absent.
+|`minimum_spacing`
+|Decimal
+|inherit if absent.
+|`minimum_line_to_pad`
+|Decimal
+|inherit if absent.
+|`maximum_length`
+|Decimal
+|inherit if absent.
+|`minimum_length`
+|Decimal
+|inherit if absent.
+|`maximum_delay`
+|Decimal
+|inherit if absent.
+|`relative_delay`
+|Decimal
+|inherit if absent.
+|`impedance`
+|Decimal
+|inherit if absent.
+|`vias`
+|Array of String
+|inherit if absent.
+|`name`
+|String
+|Required.
+|`family`
+|`"physical"` / `"spacing"` / `"same-net"` / `"electrical"`
+|Required.
+|===
+
+[[type-ConstraintValues]]
+=== `ConstraintValues`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`minimum_width`
+|Decimal
+|inherit if absent.
+|`maximum_width`
+|Decimal
+|inherit if absent.
+|`minimum_spacing`
+|Decimal
+|inherit if absent.
+|`minimum_line_to_pad`
+|Decimal
+|inherit if absent.
+|`maximum_length`
+|Decimal
+|inherit if absent.
+|`minimum_length`
+|Decimal
+|inherit if absent.
+|`maximum_delay`
+|Decimal
+|inherit if absent.
+|`relative_delay`
+|Decimal
+|inherit if absent.
+|`impedance`
+|Decimal
+|inherit if absent.
+|`vias`
+|Array of String
+|inherit if absent.
+|===
+
+[[type-CopperShape]]
+=== `CopperShape`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`net`
+|String
+|Required.
+|`layer`
+|String
+|Required.
+|`boundary`
+|<<type-Geometry,Geometry>> / <<type-Geometry,Geometry>>
+|Required.
+|`kind`
+|`"static"` / `"dynamic"`
+|deterministic. Default: `"static"`.
+|`voids`
+|Array of <<type-Geometry,Geometry>> / <<type-Geometry,Geometry>>
+|deterministic. Default: `[]`.
+|`priority`
+|Integer
+|inherit if absent.
+|`parameters`
+|<<type-ShapePolicy,ShapePolicy>>
+|inherit if absent.
+|`properties`
+|Array of <<type-Property,Property>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-Cubic]]
+=== `Cubic`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"cubic"`
+|Required.
+|`start`
+|Point
+|Required.
+|`control1`
+|Point
+|Required.
+|`control2`
+|Point
+|Required.
+|`end`
+|Point
+|Required.
+|===
+
+[[type-DiffPair]]
+=== `DiffPair`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`positive`
+|String
+|Required.
+|`negative`
+|String
+|Required.
+|`gap`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-Display]]
+=== `Display`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`property`
+|String
+|Required.
+|`at`
+|Point
+|Required.
+|`rotation`
+|`0` / `90` / `180` / `270`
+|deterministic. Default: `0`.
+|`justification`
+|Integer
+|deterministic. Default: `0`.
+|`font`
+|<<type-Font,Font>>
+|deterministic. Uses <<type-Font,Font>> defaults.
+|`color`
+|Integer
+|deterministic. Default: `48`.
+|`mode`
+|`0` / `1` / `2` / `3` / `4`
+|deterministic. Default: `1`.
+|`value_if_present`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-Drawing]]
+=== `Drawing`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`role`
+|`"design-outline"` / `"route-keepin"` / `"route-keepout"` / `"package-keepin"` / `"package-keepout"` / `"via-keepout"` / `"copper-keepout"` / `"drawing"`
+|Required.
+|`geometry`
+|<<type-Geometry,Geometry>> / <<type-Geometry,Geometry>>
+|Required.
+|`layer`
+|String
+|deterministic. Default: `""`.
+|`width`
+|Decimal
+|deterministic. Default: `0`.
+|`fixed`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-DrawingArc]]
+=== `DrawingArc`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"drawing-arc"`
+|Required.
+|`start`
+|Point
+|Required.
+|`end`
+|Point
+|Required.
+|`frame`
+|(Point, Point)
+|Required.
+|`clockwise`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-DrawingLine]]
+=== `DrawingLine`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"line"`
+|Required.
+|`start`
+|Point
+|Required.
+|`end`
+|Point
+|Required.
+|===
+
+[[type-DrawingPolyline]]
+=== `DrawingPolyline`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"polyline"`
+|Required.
+|`points`
+|Array of Point
+|Required.
+|`closed`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-DynamicFilletPolicy]]
+=== `DynamicFilletPolicy`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`enabled`
+|Boolean
+|deterministic. Default: `true`.
+|`radius`
+|Decimal
+|inherit if absent.
+|`maximum_length`
+|Decimal
+|inherit if absent.
+|`minimum_angle`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-EdgeArc]]
+=== `EdgeArc`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`kind`
+|`"arc"`
+|Required.
+|`to`
+|Point
+|Required.
+|`center`
+|Point
+|Required.
+|`clockwise`
+|Boolean
+|Required.
+|===
+
+[[type-EdgeCubic]]
+=== `EdgeCubic`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`kind`
+|`"cubic"`
+|Required.
+|`to`
+|Point
+|Required.
+|`control1`
+|Point
+|Required.
+|`control2`
+|Point
+|Required.
+|===
+
+[[type-EdgeLine]]
+=== `EdgeLine`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`kind`
+|`"line"`
+|Required.
+|`to`
+|Point
+|Required.
+|===
+
+[[type-Ellipse]]
+=== `Ellipse`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"ellipse"`
+|Required.
+|`center`
+|Point
+|Required.
+|`radius_x`
+|Decimal
+|Required.
+|`radius_y`
+|Decimal
+|Required.
+|`rotation`
+|Decimal
+|Required.
+|===
+
+[[type-Film]]
+=== `Film`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`layers`
+|Array of <<type-FilmLayer,FilmLayer>>
+|Required.
+|`mirrored`
+|Boolean
+|deterministic. Default: `false`.
+|`negative`
+|Boolean
+|deterministic. Default: `false`.
+|`rotation`
+|Decimal
+|deterministic. Default: `0`.
+|`scale`
+|Decimal
+|deterministic. Default: `1`.
+|`offset`
+|Point
+|deterministic. Default: `[0,0]`.
+|`undefined_line_width`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-FilmLayer]]
+=== `FilmLayer`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`class_name`
+|String
+|Required.
+|`subclass`
+|String
+|Required.
+|===
+
+[[type-Font]]
+=== `Font`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|deterministic. Default: `"Arial"`.
+|`height`
+|Integer
+|deterministic. Default: `-10`.
+|`width`
+|Integer
+|deterministic. Default: `0`.
+|`weight`
+|Integer
+|deterministic. Default: `400`.
+|`italic`
+|Boolean
+|deterministic. Default: `false`.
+|`charset`
+|Integer
+|deterministic. Default: `0`.
+|`orientation`
+|Integer
+|deterministic. Default: `0`.
+|`escapement`
+|Integer
+|deterministic. Default: `0`.
+|`default`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-GenericGroup]]
+=== `GenericGroup`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`members`
+|Array of <<type-Target,Target>>
+|Required.
+|`vias`
+|Array of <<type-ViaLocator,ViaLocator>>
+|deterministic. Default: `[]`.
+|`shapes`
+|Array of <<type-ShapeLocator,ShapeLocator>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-Geometry]]
+=== `Geometry`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"path"` / `"circle"`
+|Required.
+|`start`
+|Point
+|deterministic.
+|`segments`
+|Array of <<type-GeometryEdge,GeometryEdge>>
+|deterministic.
+|`closed`
+|Boolean
+|deterministic. Default: `false`.
+|`center`
+|Point
+|deterministic.
+|`radius`
+|Decimal
+|deterministic.
+|===
+
+[[type-GeometryEdge]]
+=== `GeometryEdge`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`kind`
+|`"line"` / `"arc"` / `"cubic"`
+|Required.
+|`to`
+|Point
+|Required.
+|`center`
+|Point
+|deterministic.
+|`clockwise`
+|Boolean
+|deterministic.
+|`control1`
+|Point
+|deterministic.
+|`control2`
+|Point
+|deterministic.
+|===
+
+[[type-Graphic]]
+=== `Graphic`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`geometry`
+|<<type-Path,Path>> / <<type-LegacyPath,LegacyPath>> / <<type-Circle,Circle>> / <<type-DrawingLine,DrawingLine>> / <<type-DrawingArc,DrawingArc>> / <<type-DrawingPolyline,DrawingPolyline>> / <<type-Ellipse,Ellipse>> / <<type-Rectangle,Rectangle>>
+|Required.
+|`arc_bounds`
+|Array of Point
+|deterministic. Default: `[]`.
+|`at`
+|Point
+|deterministic. Default: `[0,0]`.
+|`rotation`
+|`0` / `90` / `180` / `270`
+|deterministic. Default: `0`.
+|`name`
+|String
+|deterministic. Default: `""`.
+|`color`
+|Integer
+|deterministic. Default: `48`.
+|`locked`
+|Boolean
+|deterministic. Default: `false`.
+|`style`
+|`"solid"` / `"dash"` / `"dot"` / `"dash-dot"` / `"dash-dot-dot"` / `"default"` / `"unspecified"`
+|deterministic. Default: `"solid"`.
+|`width`
+|Integer
+|deterministic. Default: `0`.
+|`fill`
+|`"solid"` / `"hollow"` / `"hatched"`
+|deterministic. Default: `"hollow"`.
+|`hatch`
+|Integer
+|deterministic. Default: `0`.
+|===
+
+Legacy `id` is accepted and discarded on decode. Canonical source has no replacement identity; template clone preserves the original text.
+
+[[type-GraphicGroup]]
+=== `GraphicGroup`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required. Key: natural.
+|`at`
+|Point
+|deterministic. Default: `[0,0]`.
+|`graphics`
+|Array of <<type-Graphic,Graphic>>
+|deterministic. Default: `[]`.
+|===
+
+Legacy `id` is accepted and discarded on decode. Canonical source has no replacement identity; template clone preserves the original text.
+
+[[type-Image]]
+=== `Image`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`at`
+|Point
+|Required.
+|`bounds`
+|(Point, Point)
+|Required.
+|`asset`
+|<<type-Asset,Asset>>
+|Required.
+|===
+
+Legacy `id` is accepted and discarded on decode. Canonical source has no replacement identity; template clone preserves the original text.
+
+[[type-Instance]]
+=== `Instance`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`reference`
+|String
+|Required. Key: natural.
+|`definition`
+|String / `plaineda/symbol-unit/1` (Inline, File, Ref, Compose) / `plaineda/symbol/1` (Inline, File, Ref)
+|Required.
+|`unit`
+|String
+|Required. Key: reference to Unit.id.
+|`at`
+|Point
+|Required.
+|`view`
+|`"normal"` / `"convert"`
+|deterministic. Default: `"normal"`.
+|`rotation`
+|`0` / `90` / `180` / `270`
+|deterministic. Default: `0`.
+|`mirror`
+|Boolean
+|deterministic. Default: `false`.
+|`primitive`
+|Boolean / `"default"`
+|deterministic. Default: `true`.
+|`contents`
+|String
+|deterministic. Default: `""`.
+|`device`
+|String
+|deterministic. Default: `""`. Key: natural.
+|`properties`
+|Named String values
+|deterministic. Default: `{}`.
+|`displays`
+|Array of <<type-Display,Display>>
+|deterministic. Default: `[]`.
+|`pins`
+|Array of <<type-PinOverride,PinOverride>>
+|deterministic. Default: `[]`.
+|`color`
+|Integer
+|deterministic. Default: `48`.
+|`power_pins_visible`
+|Boolean
+|deterministic. Default: `false`.
+|`name`
+|String
+|deterministic. Default: `""`.
+|`reference_fixed`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-Label]]
+=== `Label`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`content`
+|String
+|Required.
+|`at`
+|Point
+|Required.
+|`rotation`
+|Integer
+|deterministic. Default: `0`.
+|`justification`
+|Integer
+|deterministic. Default: `0`.
+|`font`
+|<<type-Font,Font>>
+|deterministic. Uses <<type-Font,Font>> defaults.
+|`color`
+|Integer
+|deterministic. Default: `48`.
+|`bounds`
+|(Point, Point)
+|inherit if absent.
+|===
+
+Legacy `id` is accepted and discarded on decode. Canonical source has no replacement identity; template clone preserves the original text.
+
+[[type-Layer]]
+=== `Layer`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`function`
+|`"signal"` / `"plane"` / `"dielectric"` / `"solder-mask"` / `"paste-mask"` / `"silkscreen"` / `"mechanical"` / `"coverlay"`
+|deterministic. Default: `"signal"`.
+|`material`
+|String
+|deterministic. Default: `""`.
+|`thickness`
+|Decimal
+|inherit if absent.
+|`width`
+|Decimal
+|inherit if absent.
+|`conductivity`
+|Decimal
+|inherit if absent.
+|`si_ignore`
+|Boolean
+|inherit if absent.
+|`embedded`
+|Boolean
+|inherit if absent.
+|`etch_factor`
+|Decimal
+|inherit if absent.
+|`coupling`
+|Decimal
+|inherit if absent.
+|`spacing`
+|Decimal
+|inherit if absent.
+|`frequency`
+|Decimal
+|inherit if absent.
+|`shield`
+|Boolean
+|inherit if absent.
+|`native_code`
+|Integer
+|inherit if absent.
+|===
+
+[[type-LegacyPath]]
+=== `LegacyPath`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"path"`
+|Required.
+|`segments`
+|Array of <<type-Line,Line>> / <<type-Arc,Arc>> / <<type-Cubic,Cubic>>
+|Required.
+|`closed`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-Line]]
+=== `Line`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"line"`
+|Required.
+|`start`
+|Point
+|Required.
+|`end`
+|Point
+|Required.
+|===
+
+[[type-MatchGroup]]
+=== `MatchGroup`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`pin_pairs`
+|Array of String
+|deterministic. Default: `[]`.
+|`nets`
+|Array of String
+|deterministic. Default: `[]`.
+|`tolerance`
+|Decimal
+|inherit if absent.
+|`target_delay`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-Material]]
+=== `Material`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`dielectric_constant`
+|Decimal
+|inherit if absent.
+|`loss_tangent`
+|Decimal
+|inherit if absent.
+|`conductivity`
+|Decimal
+|inherit if absent.
+|`thermal_conductivity`
+|Decimal
+|inherit if absent.
+|`density`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-ModuleOccurrence]]
+=== `ModuleOccurrence`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`definition`
+|String
+|Required.
+|`at`
+|Point
+|Required.
+|`rotation`
+|Decimal
+|deterministic. Default: `0`.
+|`side`
+|`"top"` / `"bottom"`
+|deterministic. Default: `"top"`.
+|`net_bindings`
+|Array of <<type-NetGroup,NetGroup>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-Net]]
+=== `Net`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`pins`
+|Array of String
+|deterministic. Default: `[]`.
+|`properties`
+|Array of <<type-Property,Property>>
+|deterministic. Default: `[]`.
+|`csets`
+|<<type-NetCSetAssignments,NetCSetAssignments>>
+|deterministic. Uses <<type-NetCSetAssignments,NetCSetAssignments>> defaults.
+|`classes`
+|<<type-NetClassMemberships,NetClassMemberships>>
+|deterministic. Uses <<type-NetClassMemberships,NetClassMemberships>> defaults.
+|===
+
+[[type-NetCSetAssignments]]
+=== `NetCSetAssignments`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`physical`
+|String
+|deterministic. Default: `""`.
+|`spacing`
+|String
+|deterministic. Default: `""`.
+|`same_net`
+|String
+|deterministic. Default: `""`.
+|===
+
+[[type-NetClass]]
+=== `NetClass`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`domain`
+|`"physical"` / `"spacing"` / `"electrical"`
+|Required.
+|`cset`
+|String
+|deterministic. Default: `""`.
+|===
+
+[[type-NetClassMemberships]]
+=== `NetClassMemberships`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`physical`
+|String
+|deterministic. Default: `""`.
+|`spacing`
+|String
+|deterministic. Default: `""`.
+|`electrical`
+|String
+|deterministic. Default: `""`.
+|===
+
+[[type-NetGroup]]
+=== `NetGroup`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`nets`
+|Array of String
+|Required.
+|===
+
+[[type-OccurrenceOverride]]
+=== `OccurrenceOverride`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`path`
+|Array of String
+|Required. Key: alternating Page.id and Instance.key.
+|`properties`
+|<<type-Properties,Properties>>
+|deterministic. Default: `{}`.
+|`pins`
+|Array of <<type-TerminalOccurrenceOverride,TerminalOccurrenceOverride>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-PageSettings]]
+=== `PageSettings`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`border_visible`
+|Integer
+|deterministic. Default: `1`.
+|`color`
+|Integer
+|deterministic. Default: `48`.
+|`font`
+|<<type-PageSettings_font,PageSettings_font>>
+|deterministic. Uses <<type-PageSettings_font,PageSettings_font>> defaults.
+|`grid_references_visible`
+|Integer
+|deterministic. Default: `0`.
+|`height`
+|Integer
+|deterministic. Default: `0`.
+|`horizontal_ascending`
+|Integer
+|deterministic. Default: `1`.
+|`horizontal_char`
+|Integer
+|deterministic. Default: `1`.
+|`horizontal_count`
+|Integer
+|deterministic. Default: `0`.
+|`horizontal_separator_width`
+|Integer
+|deterministic. Default: `0`.
+|`horizontal_style`
+|Integer
+|deterministic. Default: `0`.
+|`horizontal_visible`
+|Integer
+|deterministic. Default: `0`.
+|`horizontal_width`
+|Integer
+|deterministic. Default: `0`.
+|`inner_margin`
+|Array of Decimal
+|deterministic. Default: `[0,0]`.
+|`inner_style`
+|Integer
+|deterministic. Default: `0`.
+|`inner_visible`
+|Integer
+|deterministic. Default: `0`.
+|`inner_width`
+|Integer
+|deterministic. Default: `0`.
+|`label_color`
+|Integer
+|deterministic. Default: `48`.
+|`metric`
+|Integer
+|deterministic. Default: `0`.
+|`outer_margin`
+|Array of Decimal
+|deterministic. Default: `[0,0]`.
+|`outer_style`
+|Integer
+|deterministic. Default: `0`.
+|`outer_visible`
+|Integer
+|deterministic. Default: `1`.
+|`outer_width`
+|Integer
+|deterministic. Default: `0`.
+|`paper_size`
+|String
+|deterministic. Default: `""`.
+|`pin_spacing`
+|Integer
+|deterministic. Default: `100`.
+|`titleblock_visible`
+|Integer
+|deterministic. Default: `0`.
+|`vertical_ascending`
+|Integer
+|deterministic. Default: `1`.
+|`vertical_char`
+|Integer
+|deterministic. Default: `1`.
+|`vertical_count`
+|Integer
+|deterministic. Default: `0`.
+|`vertical_separator_width`
+|Integer
+|deterministic. Default: `0`.
+|`vertical_style`
+|Integer
+|deterministic. Default: `0`.
+|`vertical_visible`
+|Integer
+|deterministic. Default: `0`.
+|`vertical_width`
+|Integer
+|deterministic. Default: `0`.
+|`width`
+|Integer
+|deterministic. Default: `0`.
+|`label_font`
+|<<type-Font,Font>>
+|deterministic.
+|===
+
+[[type-PageSettings_font]]
+=== `PageSettings_font`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`charset`
+|Integer
+|deterministic. Default: `0`.
+|`default`
+|Boolean
+|deterministic. Default: `false`.
+|`escapement`
+|Integer
+|deterministic. Default: `0`.
+|`height`
+|Integer
+|deterministic. Default: `8`.
+|`italic`
+|Boolean
+|deterministic. Default: `false`.
+|`name`
+|String
+|deterministic. Default: `"Arial"`.
+|`orientation`
+|Integer
+|deterministic. Default: `0`.
+|`weight`
+|Integer
+|deterministic. Default: `400`.
+|`width`
+|Integer
+|deterministic. Default: `0`.
+|===
+
+[[type-Path]]
+=== `Path`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"path"`
+|Required.
+|`start`
+|Point
+|Required.
+|`segments`
+|Array of <<type-EdgeLine,EdgeLine>> / <<type-EdgeArc,EdgeArc>> / <<type-EdgeCubic,EdgeCubic>>
+|Required.
+|`closed`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-PhysicalMapping]]
+=== `PhysicalMapping`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`unit`
+|String
+|Required. Key: reference to Unit.id.
+|`numbers`
+|Array of <<type-PinNumber,PinNumber>>
+|deterministic. Default: `[]`.
+|`designator`
+|String
+|deterministic. Default: `""`. Key: natural.
+|`swaps`
+|Array of <<type-PinSwap,PinSwap>>
+|deterministic. Default: `[]`.
+|`excluded`
+|Array of Integer
+|deterministic. Default: `[]`.
+|===
+
+[[type-Pin]]
+=== `Pin`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`id`
+|String
+|Required. Key: referenced.
+|`name`
+|String
+|Required.
+|`position`
+|Integer
+|Required. Key: order.
+|`start`
+|Point
+|Required.
+|`hotspot`
+|Point
+|Required.
+|`electrical`
+|`"input"` / `"bidirectional"` / `"output"` / `"open-collector"` / `"passive"` / `"high-impedance"` / `"open-emitter"` / `"power"`
+|deterministic. Default: `"passive"`.
+|`bus`
+|Boolean
+|deterministic. Default: `false`.
+|`visible`
+|Boolean
+|deterministic. Default: `true`.
+|`long`
+|Boolean
+|deterministic. Default: `true`.
+|`clock`
+|Boolean
+|deterministic. Default: `false`.
+|`dot`
+|Boolean
+|deterministic. Default: `false`.
+|`left_pointing`
+|Boolean
+|deterministic. Default: `false`.
+|`right_pointing`
+|Boolean
+|deterministic. Default: `false`.
+|`net_style`
+|Boolean
+|deterministic. Default: `false`.
+|`no_connect`
+|Boolean
+|deterministic. Default: `false`.
+|`global`
+|Boolean
+|deterministic. Default: `false`.
+|`number_visible`
+|Boolean
+|deterministic. Default: `true`.
+|`properties`
+|Named String values
+|deterministic. Default: `{}`.
+|`displays`
+|Array of <<type-Display,Display>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-PinNumber]]
+=== `PinNumber`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`position`
+|Integer
+|Required. Key: order.
+|`number`
+|String
+|Required.
+|===
+
+[[type-PinOverride]]
+=== `PinOverride`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`pin`
+|String
+|Required. Key: reference to Pin.id.
+|`no_connect`
+|Boolean
+|inherit if absent.
+|`name`
+|String
+|inherit if absent.
+|`number`
+|String
+|inherit if absent.
+|`properties`
+|Named String values
+|deterministic. Default: `{}`.
+|`displays`
+|Array of <<type-Display,Display>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-PinPair]]
+=== `PinPair`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`pins`
+|(String, String)
+|Required.
+|===
+
+[[type-PinSwap]]
+=== `PinSwap`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`position`
+|Integer
+|Required. Key: order.
+|`group`
+|Integer
+|Required.
+|===
+
+[[type-Properties]]
+=== `Properties`
+
+Named properties with text values.
+
+[[type-Property]]
+=== `Property`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`value`
+|String / Decimal / Boolean / Integer
+|Required.
+|===
+
+[[type-PropertyAssignment]]
+=== `PropertyAssignment`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`target`
+|<<type-Target,Target>>
+|Required.
+|`properties`
+|Array of <<type-Property,Property>>
+|Required.
+|===
+
+[[type-PropertyDefinition]]
+=== `PropertyDefinition`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`data_type`
+|String
+|Required.
+|`objects`
+|Array of String
+|Required.
+|`hidden`
+|Boolean
+|deterministic. Default: `false`.
+|`units`
+|String
+|deterministic. Default: `""`.
+|`minimum`
+|Decimal
+|inherit if absent.
+|`maximum`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-Rectangle]]
+=== `Rectangle`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`type`
+|`"rectangle"`
+|Required.
+|`minimum`
+|Point
+|Required.
+|`maximum`
+|Point
+|Required.
+|===
+
+[[type-Region]]
+=== `Region`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`boundary`
+|<<type-Geometry,Geometry>> / <<type-Geometry,Geometry>>
+|Required.
+|`layers`
+|Array of String
+|deterministic. Default: `[]`.
+|===
+
+[[type-Route]]
+=== `Route`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`net`
+|String
+|Required.
+|`layer`
+|String
+|Required.
+|`width`
+|Decimal
+|Required.
+|`start`
+|Point
+|Required.
+|`segments`
+|Array of <<type-RouteEdge,RouteEdge>>
+|Required.
+|`start_pin`
+|String
+|deterministic. Default: `""`.
+|`end_pin`
+|String
+|deterministic. Default: `""`.
+|`start_via`
+|<<type-ViaLocator,ViaLocator>>
+|deterministic.
+|`end_via`
+|<<type-ViaLocator,ViaLocator>>
+|deterministic.
+|`fixed`
+|Boolean
+|deterministic. Default: `false`.
+|`dynamic_fillet`
+|<<type-DynamicFilletPolicy,DynamicFilletPolicy>>
+|deterministic.
+|===
+
+[[type-RouteEdge]]
+=== `RouteEdge`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`kind`
+|`"line"` / `"arc"`
+|Required.
+|`to`
+|Point
+|Required.
+|`center`
+|Point
+|deterministic.
+|`clockwise`
+|Boolean
+|deterministic.
+|`width`
+|Decimal
+|deterministic.
+|`taper`
+|<<type-Taper,Taper>>
+|deterministic.
+|`static_fillet`
+|<<type-StaticFillet,StaticFillet>>
+|deterministic.
+|`route_tab`
+|<<type-RouteTab,RouteTab>>
+|deterministic.
+|`fixed`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-RouteTab]]
+=== `RouteTab`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`graft`
+|String
+|Required.
+|`clip_drawing`
+|String
+|deterministic. Default: `""`.
+|===
+
+[[type-Scene]]
+=== `Scene`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required. Key: natural.
+|`pages`
+|Array of String
+|Required. Key: reference to Page.id.
+|===
+
+[[type-Schedule]]
+=== `Schedule`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`net`
+|String
+|Required.
+|`pins`
+|Array of String
+|Required.
+|===
+
+[[type-SchematicDefaults]]
+=== `SchematicDefaults`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`drawn_primitive`
+|Boolean
+|deterministic. Default: `false`.
+|`field_mappings`
+|Array of <<type-SchematicDefaults_field_mappings_item,SchematicDefaults_field_mappings_item>>
+|deterministic. Default: `[{"index":1,"value":""},{"index":2,"value":""},{"index":3,"value":""},{"index":4,"value":""},{"index":5,"value":""},{"index":6,"value":""},{"index":7,"value":""},{"index":8,"value":""}]`.
+|`fonts`
+|Array of <<type-SchematicDefaults_fonts_item,SchematicDefaults_fonts_item>>
+|deterministic. Default: `[{"index":0,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":1,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":2,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":3,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":4,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":5,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":6,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":7,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":8,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":9,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":10,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":11,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":12,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":13,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":14,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":15,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":16,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":17,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":18,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":19,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":20,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":21,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":22,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":23,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}}]`.
+|`page`
+|<<type-SchematicDefaults_page,SchematicDefaults_page>>
+|deterministic. Uses <<type-SchematicDefaults_page,SchematicDefaults_page>> defaults.
+|`placed_primitive`
+|Boolean
+|deterministic. Default: `true`.
+|===
+
+[[type-SchematicDefaults_field_mappings_item]]
+=== `SchematicDefaults_field_mappings_item`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`index`
+|Integer
+|Required. Key: order.
+|`value`
+|String
+|Required.
+|===
+
+[[type-SchematicDefaults_fonts_item]]
+=== `SchematicDefaults_fonts_item`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`index`
+|Integer
+|Required. Key: order.
+|`style`
+|<<type-SchematicDefaults_fonts_item_style,SchematicDefaults_fonts_item_style>>
+|Required.
+|===
+
+[[type-SchematicDefaults_fonts_item_style]]
+=== `SchematicDefaults_fonts_item_style`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`charset`
+|Integer
+|deterministic. Default: `0`.
+|`default`
+|Boolean
+|deterministic. Default: `false`.
+|`escapement`
+|Integer
+|deterministic. Default: `0`.
+|`height`
+|Integer
+|deterministic. Default: `8`.
+|`italic`
+|Boolean
+|deterministic. Default: `false`.
+|`name`
+|String
+|deterministic. Default: `"Arial"`.
+|`orientation`
+|Integer
+|deterministic. Default: `0`.
+|`weight`
+|Integer
+|deterministic. Default: `400`.
+|`width`
+|Integer
+|deterministic. Default: `0`.
+|===
+
+[[type-SchematicDefaults_page]]
+=== `SchematicDefaults_page`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`ANSIGridRefs`
+|Integer
+|deterministic. Default: `0`.
+|`BorderDisplayed`
+|Integer
+|deterministic. Default: `1`.
+|`BorderPrinted`
+|Integer
+|deterministic. Default: `1`.
+|`GridRefDisplayed`
+|Integer
+|deterministic. Default: `0`.
+|`GridRefPrinted`
+|Integer
+|deterministic. Default: `0`.
+|`HorizontalLabelCount`
+|Integer
+|deterministic. Default: `0`.
+|`HorizontalLabelIsAscending`
+|Integer
+|deterministic. Default: `1`.
+|`HorizontalLabelIsChar`
+|Integer
+|deterministic. Default: `1`.
+|`HorizontalLabelWidth`
+|Integer
+|deterministic. Default: `0`.
+|`IsMetric`
+|Integer
+|deterministic. Default: `0`.
+|`PinToPin`
+|Integer
+|deterministic. Default: `100`.
+|`TitleBlockDisplayed`
+|Integer
+|deterministic. Default: `0`.
+|`TitleBlockPrinted`
+|Integer
+|deterministic. Default: `0`.
+|`VerticalLabelCount`
+|Integer
+|deterministic. Default: `0`.
+|`VerticalLabelIsAscending`
+|Integer
+|deterministic. Default: `1`.
+|`VerticalLabelIsChar`
+|Integer
+|deterministic. Default: `1`.
+|`VerticalLabelWidth`
+|Integer
+|deterministic. Default: `0`.
+|===
+
+[[type-ShapeLocator]]
+=== `ShapeLocator`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`net`
+|String
+|Required.
+|`layer`
+|String
+|Required.
+|`boundary`
+|<<type-Geometry,Geometry>> / <<type-Geometry,Geometry>>
+|Required.
+|===
+
+[[type-ShapePolicy]]
+=== `ShapePolicy`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`clearance`
+|Decimal
+|inherit if absent.
+|`connection`
+|`"direct"` / `"thermal"` / `"none"`
+|inherit if absent.
+|`thermal_gap`
+|Decimal
+|inherit if absent.
+|`thermal_width`
+|Decimal
+|inherit if absent.
+|`thermal_spokes`
+|Integer
+|inherit if absent.
+|`fill`
+|`"solid"` / `"hatched"`
+|inherit if absent.
+|`hatch_pitch`
+|Decimal
+|inherit if absent.
+|`minimum_island_area`
+|Decimal
+|inherit if absent.
+|`remove_islands`
+|Boolean
+|inherit if absent.
+|===
+
+[[type-SmoothSettings]]
+=== `SmoothSettings`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`radius`
+|Decimal
+|inherit if absent.
+|`minimum_angle`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-Stackup]]
+=== `Stackup`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`layers`
+|Array of String
+|Required.
+|===
+
+[[type-StaticFillet]]
+=== `StaticFillet`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`radius`
+|Decimal
+|Required.
+|===
+
+[[type-SymbolDefaults]]
+=== `SymbolDefaults`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`drawn_primitive`
+|Boolean
+|deterministic. Default: `false`.
+|`field_mappings`
+|Array of <<type-SymbolDefaults_field_mappings_item,SymbolDefaults_field_mappings_item>>
+|deterministic. Default: `[{"index":1,"value":""},{"index":2,"value":""},{"index":3,"value":""},{"index":4,"value":""},{"index":5,"value":""},{"index":6,"value":""},{"index":7,"value":""},{"index":8,"value":""}]`.
+|`fonts`
+|Array of <<type-SymbolDefaults_fonts_item,SymbolDefaults_fonts_item>>
+|deterministic. Default: `[{"index":0,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":1,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":2,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":3,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":4,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":5,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":6,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":7,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":8,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":9,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":10,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":11,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":12,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":13,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":14,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":15,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":16,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":17,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":18,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":19,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":20,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":21,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":22,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}},{"index":23,"style":{"charset":0,"default":false,"escapement":0,"height":8,"italic":false,"name":"Arial","orientation":0,"weight":400,"width":0}}]`.
+|`page`
+|<<type-SymbolDefaults_page,SymbolDefaults_page>>
+|deterministic. Uses <<type-SymbolDefaults_page,SymbolDefaults_page>> defaults.
+|`placed_primitive`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-SymbolDefaults_field_mappings_item]]
+=== `SymbolDefaults_field_mappings_item`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`index`
+|Integer
+|Required. Key: order.
+|`value`
+|String
+|Required.
+|===
+
+[[type-SymbolDefaults_fonts_item]]
+=== `SymbolDefaults_fonts_item`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`index`
+|Integer
+|Required. Key: order.
+|`style`
+|<<type-SymbolDefaults_fonts_item_style,SymbolDefaults_fonts_item_style>>
+|Required.
+|===
+
+[[type-SymbolDefaults_fonts_item_style]]
+=== `SymbolDefaults_fonts_item_style`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`charset`
+|Integer
+|deterministic. Default: `0`.
+|`default`
+|Boolean
+|deterministic. Default: `false`.
+|`escapement`
+|Integer
+|deterministic. Default: `0`.
+|`height`
+|Integer
+|deterministic. Default: `8`.
+|`italic`
+|Boolean
+|deterministic. Default: `false`.
+|`name`
+|String
+|deterministic. Default: `"Arial"`.
+|`orientation`
+|Integer
+|deterministic. Default: `0`.
+|`weight`
+|Integer
+|deterministic. Default: `400`.
+|`width`
+|Integer
+|deterministic. Default: `0`.
+|===
+
+[[type-SymbolDefaults_page]]
+=== `SymbolDefaults_page`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`ANSIGridRefs`
+|Integer
+|deterministic. Default: `0`.
+|`BorderDisplayed`
+|Integer
+|deterministic. Default: `1`.
+|`BorderPrinted`
+|Integer
+|deterministic. Default: `1`.
+|`GridRefDisplayed`
+|Integer
+|deterministic. Default: `0`.
+|`GridRefPrinted`
+|Integer
+|deterministic. Default: `0`.
+|`HorizontalLabelCount`
+|Integer
+|deterministic. Default: `0`.
+|`HorizontalLabelIsAscending`
+|Integer
+|deterministic. Default: `1`.
+|`HorizontalLabelIsChar`
+|Integer
+|deterministic. Default: `1`.
+|`HorizontalLabelWidth`
+|Integer
+|deterministic. Default: `0`.
+|`IsMetric`
+|Integer
+|deterministic. Default: `0`.
+|`PinToPin`
+|Integer
+|deterministic. Default: `100`.
+|`TitleBlockDisplayed`
+|Integer
+|deterministic. Default: `0`.
+|`TitleBlockPrinted`
+|Integer
+|deterministic. Default: `0`.
+|`VerticalLabelCount`
+|Integer
+|deterministic. Default: `0`.
+|`VerticalLabelIsAscending`
+|Integer
+|deterministic. Default: `1`.
+|`VerticalLabelIsChar`
+|Integer
+|deterministic. Default: `1`.
+|`VerticalLabelWidth`
+|Integer
+|deterministic. Default: `0`.
+|===
+
+[[type-Taper]]
+=== `Taper`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`end_width`
+|Decimal
+|Required.
+|`length`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-Target]]
+=== `Target`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`net`
+|String
+|deterministic. Default: `""`.
+|`component`
+|String
+|deterministic. Default: `""`.
+|`pin`
+|String
+|deterministic. Default: `""`.
+|`diff_pair`
+|String
+|deterministic. Default: `""`.
+|`net_class`
+|String
+|deterministic. Default: `""`.
+|`region`
+|String
+|deterministic. Default: `""`.
+|`layer`
+|String
+|deterministic. Default: `""`.
+|`match_group`
+|String
+|deterministic. Default: `""`.
+|===
+
+[[type-TerminalOccurrenceOverride]]
+=== `TerminalOccurrenceOverride`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`pin`
+|String
+|Required. Key: reference to Pin.id.
+|`properties`
+|Named String values
+|deterministic. Default: `{}`.
+|`member`
+|Integer
+|inherit if absent.
+|`name`
+|String
+|inherit if absent.
+|`number`
+|String
+|inherit if absent.
+|===
+
+[[type-TestPreparation]]
+=== `TestPreparation`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`top`
+|Boolean
+|inherit if absent.
+|`bottom`
+|Boolean
+|inherit if absent.
+|`minimum_pad`
+|Decimal
+|inherit if absent.
+|`grid`
+|Decimal
+|inherit if absent.
+|`clearance`
+|Decimal
+|inherit if absent.
+|===
+
+[[type-Text]]
+=== `Text`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`text`
+|String
+|Required.
+|`at`
+|Point
+|Required.
+|`layer`
+|String
+|Required.
+|`height`
+|Decimal
+|Required.
+|`rotation`
+|Decimal
+|deterministic. Default: `0`.
+|`width`
+|Decimal
+|deterministic. Default: `0`.
+|`mirrored`
+|Boolean
+|deterministic. Default: `false`.
+|`fixed`
+|Boolean
+|deterministic. Default: `false`.
+|===
+
+[[type-UnitFile]]
+=== `UnitFile`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`file`
+|String
+|Required.
+|`id`
+|String
+|optional expected Unit key.
+|`schema`
+|String
+|optional expected Unit schema.
+|`section`
+|String
+|optional explicit field selection.
+|`convert_file`
+|String
+|optional owned alternate Unit source with convert=true.
+|===
+
+[[type-UnitRef]]
+=== `UnitRef`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`ref`
+|String
+|Required.
+|`id`
+|String
+|optional expected Unit key.
+|`schema`
+|String
+|optional expected Unit schema.
+|`section`
+|String
+|optional explicit field selection.
+|`convert_file`
+|String
+|optional owned alternate Unit source with convert=true.
+|===
+
+[[type-Via]]
+=== `Via`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`net`
+|String
+|Required.
+|`at`
+|Point
+|Required.
+|`padstack`
+|String
+|Required.
+|`from_layer`
+|String
+|deterministic. Default: `""`.
+|`to_layer`
+|String
+|deterministic. Default: `""`.
+|`fixed`
+|Boolean
+|deterministic. Default: `false`.
+|`properties`
+|Array of <<type-Property,Property>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-ViaArray]]
+=== `ViaArray`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`net`
+|String
+|Required.
+|`members`
+|Array of <<type-ViaLocator,ViaLocator>>
+|Required.
+|`pitch`
+|Point
+|inherit if absent.
+|`rows`
+|Integer
+|inherit if absent.
+|`columns`
+|Integer
+|inherit if absent.
+|===
+
+[[type-ViaLocator]]
+=== `ViaLocator`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`at`
+|Point
+|Required.
+|`padstack`
+|String
+|Required.
+|`from_layer`
+|String
+|deterministic. Default: `""`.
+|`to_layer`
+|String
+|deterministic. Default: `""`.
+|===
+
+[[type-ViaStructureOccurrence]]
+=== `ViaStructureOccurrence`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`definition`
+|String
+|Required.
+|`at`
+|Point
+|Required.
+|`net`
+|String
+|Required.
+|`rotation`
+|Decimal
+|deterministic. Default: `0`.
+|`mirror`
+|Boolean
+|deterministic. Default: `false`.
+|`net_bindings`
+|Array of <<type-NetGroup,NetGroup>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-View]]
+=== `View`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|`"normal"` / `"convert"`
+|Required. Key: natural.
+|`pins`
+|Array of <<type-Pin,Pin>>
+|deterministic. Default: `[]`.
+|`graphics`
+|Array of <<type-Graphic,Graphic>>
+|deterministic. Default: `[]`.
+|`labels`
+|Array of <<type-Label,Label>>
+|deterministic. Default: `[]`.
+|`properties`
+|Named String values
+|deterministic. Default: `{}`.
+|`displays`
+|Array of <<type-Display,Display>>
+|deterministic. Default: `[]`.
+|`color`
+|Integer
+|deterministic. Default: `48`.
+|`bounds`
+|(Point, Point)
+|deterministic. Default: `[[0,0],[0,0]]`.
+|`numbers_visible`
+|Boolean
+|deterministic. Default: `true`.
+|`names_visible`
+|Boolean
+|deterministic. Default: `true`.
+|`names_rotated`
+|Boolean
+|deterministic. Default: `true`.
+|`value`
+|String
+|deterministic. Default: `""`.
+|`reference`
+|String
+|deterministic. Default: `"U"`.
+|`contents`
+|String
+|deterministic. Default: `""`.
+|`contents_library`
+|String
+|deterministic. Default: `""`.
+|`contents_type`
+|Integer
+|deterministic. Default: `5`.
+|`images`
+|Array of <<type-Image,Image>>
+|deterministic. Default: `[]`.
+|`groups`
+|Array of <<type-GraphicGroup,GraphicGroup>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-Waiver]]
+=== `Waiver`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`rule`
+|String
+|Required.
+|`participants`
+|Array of <<type-Target,Target>>
+|Required.
+|`reason`
+|String
+|Required.
+|`at`
+|Point
+|inherit if absent.
+|===
+
+[[type-Wire]]
+=== `Wire`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`points`
+|Array of Point
+|Required.
+|`bus`
+|Boolean
+|deterministic. Default: `false`.
+|`name`
+|String
+|deterministic. Default: `""`.
+|`aliases`
+|Array of <<type-Alias,Alias>>
+|deterministic. Default: `[]`.
+|`junctions`
+|Array of Point
+|deterministic. Default: `[]`.
+|`properties`
+|Named String values
+|deterministic. Default: `{}`.
+|`displays`
+|Array of <<type-Display,Display>>
+|deterministic. Default: `[]`.
+|`color`
+|Integer
+|deterministic. Default: `48`.
+|`style`
+|`"solid"` / `"dash"` / `"dot"` / `"dash-dot"` / `"dash-dot-dot"` / `"default"` / `"unspecified"`
+|deterministic. Default: `"default"`.
+|`width`
+|`0` / `1` / `2` / `3`
+|deterministic. Default: `3`.
+|===
+
+Legacy `id` is accepted and discarded on decode. Canonical source has no replacement identity; template clone preserves the original text.
+
+[[type-XNet]]
+=== `XNet`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`name`
+|String
+|Required.
+|`nets`
+|Array of String
+|Required.
+|`bridge_pins`
+|Array of String
+|deterministic. Default: `[]`.
+|===
+
+[[type-Zone]]
+=== `Zone`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`stackup`
+|String
+|Required.
+|`boundary`
+|<<type-Geometry,Geometry>> / <<type-Geometry,Geometry>>
+|Required.
+|`bend_radius`
+|Decimal
+|inherit if absent.
+|`name`
+|String
+|inherit if absent.
+|===
+
+== Source operation capabilities
+
+[cols="2,4,2",options="header"]
+|===
+|Source type |Operations |Native target
+|`footprint`
+|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`, `new`, `build`, `extract`, `edit`
+|.dra
+|`artwork`
+|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`, `edit`
+|Requires Footprint
+|`symbol`
+|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`, `new`, `build`
+|.olb
+|`symbol-collection`
+|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`, `build`, `extract`
+|.olb
+|`unit`
+|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`
+|Requires Symbol
+|`schematic`
+|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`, `new`, `build`, `extract`
+|.dsn
+|`page`
+|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`
+|Requires Schematic
+|`board`
+|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`, `new`, `build`, `extract`
+|.brd
+|===
+

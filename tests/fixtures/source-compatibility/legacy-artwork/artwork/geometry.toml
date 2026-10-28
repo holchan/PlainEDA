@@ -1,0 +1,127 @@
+accuracy = 4
+id = "artwork:basics"
+schema = "plaineda/artwork/1"
+unit = "mm"
+
+[[entities]]
+filled = false
+id = "art:line"
+kind = "LINE"
+layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+net = ""
+parent = ""
+width = 0.1
+
+[entities.geometry]
+closed = false
+type = "path"
+
+[[entities.geometry.segments]]
+end = [-2.0, -2.0]
+start = [-4.0, -4.0]
+type = "line"
+
+[entities.properties]
+
+[[entities]]
+filled = false
+id = "art:arc"
+kind = "ARC"
+layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+net = ""
+parent = ""
+width = 0.1
+
+[entities.geometry]
+closed = false
+type = "path"
+
+[[entities.geometry.segments]]
+center = [0.0, 0.0]
+clockwise = false
+end = [0.0, 2.0]
+start = [2.0, 0.0]
+type = "arc"
+
+[entities.properties]
+
+[[entities]]
+filled = false
+id = "art:circle"
+kind = "CIRCLE"
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+net = ""
+parent = ""
+width = 0.12
+
+[entities.geometry]
+center = [4.0, 4.0]
+radius = 1.0
+type = "circle"
+
+[entities.properties]
+
+[[entities]]
+filled = true
+id = "art:triangle"
+kind = "SHAPE"
+layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+net = ""
+parent = ""
+width = 0.0
+
+[entities.geometry]
+closed = true
+type = "path"
+
+[[entities.geometry.segments]]
+end = [-2.0, 3.0]
+start = [-4.0, 3.0]
+type = "line"
+
+[[entities.geometry.segments]]
+end = [-3.0, 5.0]
+start = [-2.0, 3.0]
+type = "line"
+
+[[entities.geometry.segments]]
+end = [-4.0, 3.0]
+start = [-3.0, 5.0]
+type = "line"
+
+[entities.properties]
+
+[[entities]]
+filled = true
+id = "art:rectangle"
+kind = "RECTANGLE"
+layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+net = ""
+parent = ""
+width = 0.0
+
+[entities.geometry]
+closed = true
+type = "path"
+
+[[entities.geometry.segments]]
+end = [4.0, -4.0]
+start = [2.0, -4.0]
+type = "line"
+
+[[entities.geometry.segments]]
+end = [4.0, -2.0]
+start = [4.0, -4.0]
+type = "line"
+
+[[entities.geometry.segments]]
+end = [2.0, -2.0]
+start = [4.0, -2.0]
+type = "line"
+
+[[entities.geometry.segments]]
+end = [2.0, -4.0]
+start = [2.0, -2.0]
+type = "line"
+
+[entities.properties]

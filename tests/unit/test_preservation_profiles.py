@@ -1,0 +1,135 @@
+"""Foreign payload and aggregate ownership rules fail closed on real unknown members."""
+
+import sys
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.values import EntityId
+from plaineda.native.allegro import foreign_attachments, layer_state, preservation
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
+from plaineda.native.allegro.source_reader import Decoded
+from tests.fixtures.pad_masters import sources
+
+
+class PreservationProfileTests(unittest.TestCase):
+    def test_last_save_provenance_has_bounded_complete_vendor_grammar(self):
+        for payload in (
+            b"allegro 25.1 S010 - 10/15/2026",
+            b"dump_libraries 25.1 S010 - 11/23/2025",
+            b"sym_3d_update 25.1 S010 - 11/23/2025",
+            b"allegro 16.6 S016 - 2/29/2024\r\n",
+            b"dump_libraries 24.1 P001 - 9/4/2024",
+        ):
+            self.assertTrue(foreign_attachments.last_save_provenance(payload))
+        for payload in (
+            b"authored_tool 25.1 S010 - 11/23/2025",
+            b"dump_libraries 24.1 X001 - 9/4/2024",
+            b"dump_libraries 24.1 P001 - 2/29/2025",
+            b"dump_libraries 24.1 P001 - 9/4/2024\0",
+            b"dump_libraries 24.1 P001 - 9/4/2024\nauthored payload",
+            b"dump_libraries 25.1 S010 - 2/29/2025",
+            b"dump_libraries 25.1 S010 - 13/1/2025",
+            b"dump_libraries 25.1 S010 - 11/23/2025\0",
+            b"allegro 25.1 S010 - 10/15/2026\nauthored payload",
+            b"sym_3d_update 25.1 S010 - 11/23/2025\0",
+            b"sym_3d_update 25.1 S010 - 11/23/2025\nauthored payload",
+            b"allegro " + b"2" * 200,
+        ):
+            self.assertFalse(foreign_attachments.last_save_provenance(payload))
+
+    def observation(self):
+        def item(locator, **fields):
+            return NativeObject(locator, Fields(tuple(sorted(fields.items()))), None)
+
+        return Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (
+                item("root", objType="design", drcs=None),
+                item("net", objType="net", branches=(Foreign("branch"),)),
+                item("branch", objType="branch", children=(Foreign("via"),), parent=Foreign("net")),
+                item("via", objType="via", parent=Foreign("branch")),
+            ),
+            (
+                (
+                    "paramLayerGroup",
+                    Fields(
+                        (
+                            ("groupMembers", None),
+                            ("nChildren", 0),
+                            ("objType", "paramLayerGroup"),
+                        )
+                    ),
+                ),
+            ),
+            (Foreign("net"), Foreign("via")),
+            (
+                ("step_mappings", (None, None, None)),
+                ("attachments", None),
+                ("layers", ()),
+                (
+                    "layer_palette",
+                    (
+                        layer_state.profile().palette.background,
+                        layer_state.profile().palette.colors,
+                        len(layer_state.profile().palette.colors),
+                        layer_state.profile().patterns,
+                    ),
+                ),
+            ),
+        )
+
+    def test_named_net_ownership_cannot_swallow_an_unmodeled_via(self):
+        observed = self.observation()
+        decoded = Decoded(sources(), ((EntityId("net:known"), "net"),), ())
+        with patch(
+            "plaineda.native.allegro.automatic_keepouts.verify",
+            return_value=SimpleNamespace(members=()),
+        ):
+            audit = preservation.audit(observed, decoded, observed, (), ())
+            self.assertEqual(
+                {
+                    row.name
+                    for row in audit.surfaces
+                    if row.classification is preservation.Classification.UNSUPPORTED
+                },
+                {"object.net", "object.via", "via.instance_geometry"},
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                audit.require()
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_PRESERVATION_UNAVAILABLE")
+            covered = replace(
+                decoded, locators=decoded.locators + ((EntityId("via:modeled"), "via"),)
+            )
+            self.assertEqual(
+                {
+                    row.name
+                    for row in preservation.audit(observed, covered, observed, (), ()).surfaces
+                    if row.classification is preservation.Classification.UNSUPPORTED
+                },
+                {"via.instance_geometry"},
+            )
+
+    def test_public_audit_requires_complete_live_palette_acquisition(self):
+        observed = self.observation()
+        observed = replace(
+            observed,
+            selected=(),
+            inventory=tuple(item for item in observed.inventory if item[0] != "layer_palette"),
+        )
+        with patch(
+            "plaineda.native.allegro.automatic_keepouts.verify",
+            return_value=SimpleNamespace(members=()),
+        ):
+            audit = preservation.audit(observed, Decoded(sources(), (), ()), observed, (), ())
+        self.assertIs(
+            next(row for row in audit.surfaces if row.name == "display.palette").classification,
+            preservation.Classification.UNSUPPORTED,
+        )

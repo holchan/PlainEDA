@@ -1,0 +1,25 @@
+= Domain boundaries and coverage
+:page-category: Reference
+:page-doc-type: Reference
+
+Public domains and their semantic ownership are stable product boundaries.
+Execution coverage is recorded separately in xref:developer/support.adoc[Implementation support] and its generated inventory.
+A domain name, schema check or protective guard is not evidence of complete native support.
+
+[cols="1,3,3",options="header"]
+|===
+|Domain |Owns |Native boundary
+|Symbol |Reusable logical Units, views, pins, graphics, text, mappings and explicit special roles. |Capture OLB collections and definitions used by DSN.
+|Schematic |Authored Pages, placements, topology, names, hierarchy and sparse occurrence overrides. |Capture DSN.
+|Footprint |Physical library semantics, exact artwork, pad recipes, technology, constraints and required model/assets. |Allegro DRA and compiled library transport.
+|Board |Technology, local/shared Footprints, placement, logical intent, routing, copper, drawings, constraints, manufacturing and classified assets. |Allegro BRD with explicit bounded capability gates.
+|Analysis |Studies and solver boundary over design snapshots. |Existing solver/integration contracts; no new semantics in this scope.
+|===
+
+Project optionally binds designs across domains.
+Workspace optionally supplies storage and providers.
+Neither is required for a source-file build.
+
+Complete native conformance requires independent observation of original authored state, source-isolated rebuild and comparison after save/reopen.
+Later generations must reach a stable canonical result.
+The xref:reference/requirements.adoc[requirement registry] records protecting tests and uncompleted gates without changing the product contract.

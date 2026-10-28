@@ -1,0 +1,886 @@
+"""Convert the typed physical dimensions owned by an extracted Board."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from decimal import Decimal
+
+from plaineda.board import model as m
+from plaineda.core.constraints import convert_cset_lengths
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table
+from plaineda.core.geometry import (
+    Arc,
+    Circle,
+    Cubic,
+    DrawingArc,
+    DrawingGeometry,
+    DrawingLine,
+    DrawingPolyline,
+    Ellipse,
+    Geometry,
+    Line,
+    Path,
+    Point,
+)
+from plaineda.core.source_graph import Inline
+from plaineda.core.values import (
+    LengthConversion,
+    QuantizationPolicy,
+    Units,
+    convert_length,
+    number,
+)
+from plaineda.footprint.constraints import cset_catalog
+from plaineda.footprint.contacts import convert_contact_units
+from plaineda.footprint.sources import Sources
+from plaineda.footprint.unit_conversion import convert_sources_units
+
+POLICY_A = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+
+
+@dataclass(frozen=True)
+class ConvertedBoard:
+    board: m.Board
+    report: tuple[LengthConversion, ...]
+
+    def report_document(self, source: Units, target: Units):
+        from plaineda.core.document import freeze, table
+
+        rows = tuple(
+            table(
+                freeze(
+                    {
+                        "owner": item.owner,
+                        "field": item.field,
+                        "observed": item.observed,
+                        "observed_unit": item.observed_units.name,
+                        "emitted": item.emitted,
+                        "emitted_unit": item.emitted_units.name,
+                        "difference_mm": item.difference_mm,
+                        "quantized": item.quantized,
+                        "quantization_rounding": item.quantization_rounding or "",
+                        "quantization_evidence": item.quantization_evidence or "",
+                    }
+                )
+            )
+            for item in self.report
+        )
+        return table(
+            freeze(
+                {
+                    "schema": "plaineda/length-conversion-report/1",
+                    "source_units": source.name,
+                    "source_accuracy": source.accuracy,
+                    "target_units": target.name,
+                    "target_accuracy": target.accuracy,
+                    "converted_fields": len(rows),
+                    "quantized_fields": sum(item.quantized for item in self.report),
+                    "conversions": rows,
+                }
+            )
+        )
+
+
+class _Conversion:
+    def __init__(self, source: Units, target: Units) -> None:
+        self.source = source
+        self.target = target
+        self.report: list[LengthConversion] = []
+
+    def length(self, value: Decimal, owner: str, field: str) -> Decimal:
+        change = convert_length(
+            value,
+            self.source,
+            self.target,
+            owner=owner,
+            field=field,
+            quantization=POLICY_A,
+        )
+        self.report.append(change)
+        return change.emitted
+
+    def point(self, value: Point, owner: str, field: str = "at") -> Point:
+        return Point(
+            self.length(value.x, owner, field + ".x"),
+            self.length(value.y, owner, field + ".y"),
+        )
+
+    def segment(self, value: Line | Arc | Cubic, owner: str, field: str) -> Line | Arc | Cubic:
+        if isinstance(value, Line):
+            return replace(
+                value,
+                start=self.point(value.start, owner, field + ".start"),
+                end=self.point(value.end, owner, field + ".end"),
+            )
+        if isinstance(value, Arc):
+            return replace(
+                value,
+                start=self.point(value.start, owner, field + ".start"),
+                end=self.point(value.end, owner, field + ".end"),
+                center=self.point(value.center, owner, field + ".center"),
+            )
+        return replace(
+            value,
+            start=self.point(value.start, owner, field + ".start"),
+            control1=self.point(value.control1, owner, field + ".control1"),
+            control2=self.point(value.control2, owner, field + ".control2"),
+            end=self.point(value.end, owner, field + ".end"),
+        )
+
+    def geometry(self, value: Geometry, owner: str, field: str):
+        if isinstance(value, Circle):
+            return replace(
+                value,
+                center=self.point(value.center, owner, field + ".center"),
+                radius=self.length(value.radius, owner, field + ".radius"),
+            )
+        return replace(
+            value,
+            segments=tuple(
+                self.segment(segment, owner, f"{field}.segments[{index}]")
+                for index, segment in enumerate(value.segments)
+            ),
+        )
+
+    def drawing_geometry(self, value: DrawingGeometry, owner: str, field: str):
+        if isinstance(value, Path | Circle):
+            return self.geometry(value, owner, field)
+        if isinstance(value, DrawingLine):
+            return replace(
+                value,
+                start=self.point(value.start, owner, field + ".start"),
+                end=self.point(value.end, owner, field + ".end"),
+            )
+        if isinstance(value, DrawingArc):
+            return replace(
+                value,
+                start=self.point(value.start, owner, field + ".start"),
+                end=self.point(value.end, owner, field + ".end"),
+                frame=tuple(
+                    self.point(point, owner, f"{field}.frame[{index}]")
+                    for index, point in enumerate(value.frame)
+                ),
+            )
+        if isinstance(value, DrawingPolyline):
+            return replace(
+                value,
+                points=tuple(
+                    self.point(point, owner, f"{field}.points[{index}]")
+                    for index, point in enumerate(value.points)
+                ),
+            )
+        if isinstance(value, Ellipse):
+            return replace(
+                value,
+                center=self.point(value.center, owner, field + ".center"),
+                radius_x=self.length(value.radius_x, owner, field + ".radius_x"),
+                radius_y=self.length(value.radius_y, owner, field + ".radius_y"),
+            )
+        return replace(
+            value,
+            minimum=self.point(value.minimum, owner, field + ".minimum"),
+            maximum=self.point(value.maximum, owner, field + ".maximum"),
+        )
+
+
+def _convert_footprint(
+    definition: m.FootprintDefinition, target: Units
+) -> tuple[m.FootprintDefinition, tuple[LengthConversion, ...]]:
+    if not isinstance(definition.relationship, Inline):
+        raise PlainEDAError(
+            "BOARD_SHARED_FOOTPRINT_UNIT_CONVERSION",
+            "Unit conversion cannot rewrite a deliberately shared Footprint source.",
+            definition.id.value,
+            "Extract the Board's embedded Footprint as an owned source before conversion.",
+        )
+    footprint = definition.footprint
+    source = Sources.resolved(footprint)
+    converted = convert_sources_units(source, target, default_quantization=POLICY_A)
+    target_defaults = Sources.empty(footprint.id, footprint.name, target)
+    if converted.sources.design.without("source") != target_defaults.design.without("source"):
+        raise PlainEDAError(
+            "NATIVE_CAPABILITY_UNAVAILABLE",
+            "Board unit conversion changes embedded Footprint design extents, which this native "
+            "Board package route does not yet reconstruct.",
+            f"footprints[id={definition.id.value}].design.extents",
+            "Keep the observed Board units or use a Board with no embedded Footprint definitions.",
+        )
+    documents = dict(converted.sources.documents())
+    section_values = tuple(
+        replace(section, document=documents[section.name]) if section.name in documents else section
+        for section in footprint.sections
+    )
+    recipes = {item.name: item.document(compact=False) for item in converted.sources.padstacks}
+    padstack_values = tuple(
+        replace(section, document=recipes[str(section.document.require("name"))])
+        for section in footprint.padstacks
+    )
+    artwork_values = {item.id: item for item in converted.sources.artworks}
+    artwork_paths = tuple(
+        (path, artwork_values[artwork.id]) for path, artwork in footprint.artworks
+    )
+    result = replace(
+        footprint,
+        sections=section_values,
+        padstacks=padstack_values,
+        artworks=artwork_paths,
+        masters=converted.sources.masters,
+        inputs=(),
+        snapshot=None,
+        manifest_path=None,
+    )
+    rows = tuple(
+        replace(item, owner=f"footprints[id={definition.id.value}].{item.owner}")
+        for item in converted.report
+    )
+    return replace(definition, footprint=result, relationship=Inline(Table())), rows
+
+
+def convert_board_units(board: m.Board, target: Units) -> ConvertedBoard:
+    """Convert classified Board lengths, retaining loss rows and rejecting unknown owners."""
+    source = board.units
+    if source == target:
+        return ConvertedBoard(board, ())
+    if board.module_definitions:
+        raise PlainEDAError(
+            "UNCLASSIFIED_DIMENSIONAL_FIELD",
+            "Module definitions contain nested typed dimensions without a Board conversion "
+            "traversal.",
+            "module_definitions",
+        )
+    if board.via_structure_definitions:
+        raise PlainEDAError(
+            "UNCLASSIFIED_DIMENSIONAL_FIELD",
+            "ViaStructure definitions contain nested typed dimensions without a Board "
+            "conversion traversal.",
+            "via_structure_definitions",
+        )
+    conversion = _Conversion(source, target)
+
+    def locator(value: m.ViaLocator, owner: str, field: str):
+        return replace(value, at=conversion.point(value.at, owner, field + ".at"))
+
+    def dynamic_policy(value: m.DynamicFilletPolicy | None, owner: str, field: str):
+        if value is None:
+            return None
+        return replace(
+            value,
+            radius=(
+                conversion.length(value.radius, owner, field + ".radius")
+                if value.radius is not None
+                else None
+            ),
+            maximum_length=(
+                conversion.length(value.maximum_length, owner, field + ".maximum_length")
+                if value.maximum_length is not None
+                else None
+            ),
+        )
+
+    def shape_policy(value: m.ShapePolicy | None, owner: str, field: str):
+        if value is None:
+            return None
+        if value.minimum_island_area is not None:
+            raise PlainEDAError(
+                "UNCLASSIFIED_DIMENSIONAL_FIELD",
+                "Area-valued Board policies need an area-specific native quantization route.",
+                f"{owner}.{field}.minimum_island_area",
+            )
+        updates = {
+            name: (
+                conversion.length(getattr(value, name), owner, f"{field}.{name}")
+                if getattr(value, name) is not None
+                else None
+            )
+            for name in (
+                "clearance",
+                "thermal_gap",
+                "thermal_width",
+                "hatch_pitch",
+            )
+        }
+        return replace(value, **updates)
+
+    technology = board.technology
+    layers = tuple(
+        replace(
+            layer,
+            thickness=(
+                conversion.length(layer.thickness, f"technology.layers[{layer.name}]", "thickness")
+                if layer.thickness is not None
+                else None
+            ),
+            width=(
+                conversion.length(layer.width, f"technology.layers[{layer.name}]", "width")
+                if layer.width is not None
+                else None
+            ),
+            spacing=(
+                conversion.length(layer.spacing, f"technology.layers[{layer.name}]", "spacing")
+                if layer.spacing is not None
+                else None
+            ),
+        )
+        for layer in technology.layers
+    )
+    zones = tuple(
+        replace(
+            zone,
+            boundary=conversion.geometry(
+                zone.boundary, f"technology.zones[{zone.name or zone.stackup}]", "boundary"
+            ),
+            bend_radius=(
+                conversion.length(
+                    zone.bend_radius,
+                    f"technology.zones[{zone.name or zone.stackup}]",
+                    "bend_radius",
+                )
+                if zone.bend_radius is not None
+                else None
+            ),
+        )
+        for zone in technology.zones
+    )
+    technology = replace(
+        technology,
+        layers=layers,
+        zones=zones,
+        shape_dynamic=shape_policy(technology.shape_dynamic, "technology", "shape_dynamic"),
+        shape_static=shape_policy(technology.shape_static, "technology", "shape_static"),
+        dynamic_fillet=dynamic_policy(technology.dynamic_fillet, "technology", "dynamic_fillet"),
+        custom_smooth=(
+            replace(
+                technology.custom_smooth,
+                radius=(
+                    conversion.length(
+                        technology.custom_smooth.radius, "technology", "custom_smooth.radius"
+                    )
+                    if technology.custom_smooth.radius is not None
+                    else None
+                ),
+            )
+            if technology.custom_smooth is not None
+            else None
+        ),
+    )
+
+    design = replace(
+        board.design,
+        origin=(
+            conversion.point(board.design.origin, "design", "origin")
+            if board.design.origin
+            else None
+        ),
+        reference=(
+            conversion.point(board.design.reference, "design", "reference")
+            if board.design.reference
+            else None
+        ),
+    )
+
+    constraints = board.constraints
+
+    def constraint_values(value: m.ConstraintValues, owner: str, field: str):
+        return replace(
+            value,
+            **{
+                name: (
+                    conversion.length(getattr(value, name), owner, f"{field}.{name}")
+                    if getattr(value, name) is not None
+                    else None
+                )
+                for name in (
+                    "minimum_width",
+                    "maximum_width",
+                    "minimum_spacing",
+                    "minimum_line_to_pad",
+                    "maximum_length",
+                    "minimum_length",
+                )
+            },
+        )
+
+    sets = tuple(
+        constraint_values(item, f"constraints.sets[{item.family}:{item.name}]", "values")
+        for item in constraints.sets
+    )
+    overrides = tuple(
+        replace(
+            item,
+            values=constraint_values(
+                item.values, f"constraints.overrides[{item.family}:{item.target}]", "values"
+            ),
+        )
+        for item in constraints.overrides
+    )
+    design_values = tuple(
+        replace(
+            item,
+            values=constraint_values(item.values, "constraints.design_values", "values"),
+        )
+        for item in constraints.design_values
+    )
+    regions = tuple(
+        replace(
+            item,
+            boundary=conversion.geometry(
+                item.boundary, f"constraints.regions[{item.name}]", "boundary"
+            ),
+        )
+        for item in constraints.regions
+    )
+    if constraints.csets:
+        converted, rows = convert_cset_lengths(
+            constraints.csets,
+            cset_catalog(),
+            source,
+            target,
+            default_quantization=POLICY_A,
+        )
+        conversion.report.extend(replace(item, owner="constraints." + item.owner) for item in rows)
+        constraints = replace(constraints, csets=converted)
+    constraints = replace(
+        constraints,
+        sets=sets,
+        overrides=overrides,
+        design_values=design_values,
+        regions=regions,
+    )
+
+    logical = replace(
+        board.logical,
+        diff_pairs=tuple(
+            replace(
+                pair,
+                gap=(
+                    conversion.length(pair.gap, f"logical.diff_pairs[{pair.name}]", "gap")
+                    if pair.gap is not None
+                    else None
+                ),
+            )
+            for pair in board.logical.diff_pairs
+        ),
+    )
+
+    components = tuple(
+        replace(
+            component,
+            at=conversion.point(component.at, f"placement.components[{component.refdes}]"),
+        )
+        for component in board.placement.components
+    )
+    modules = tuple(
+        replace(
+            occurrence, at=conversion.point(occurrence.at, f"placement.modules[{occurrence.name}]")
+        )
+        for occurrence in board.placement.modules
+    )
+    via_structures = tuple(
+        replace(
+            occurrence,
+            at=conversion.point(
+                occurrence.at, f"placement.via_structures[{occurrence.definition}]"
+            ),
+        )
+        for occurrence in board.placement.via_structures
+    )
+    placement = replace(
+        board.placement, components=components, modules=modules, via_structures=via_structures
+    )
+
+    routes: list[m.Route] = []
+    for route_index, route in enumerate(board.routing.routes):
+        owner = f"routing.routes[index={route_index},net={route.net}]"
+        segments: list[m.RouteSegment] = []
+        for index, item in enumerate(route.segments):
+            field = f"segments[{index}]"
+            taper = (
+                replace(
+                    item.taper,
+                    end_width=conversion.length(
+                        item.taper.end_width, owner, field + ".taper.end_width"
+                    ),
+                    length=(
+                        conversion.length(item.taper.length, owner, field + ".taper.length")
+                        if item.taper.length is not None
+                        else None
+                    ),
+                )
+                if item.taper is not None
+                else None
+            )
+            fillet = (
+                replace(
+                    item.static_fillet,
+                    radius=conversion.length(
+                        item.static_fillet.radius, owner, field + ".static_fillet.radius"
+                    ),
+                )
+                if item.static_fillet is not None
+                else None
+            )
+            segments.append(
+                replace(
+                    item,
+                    geometry=conversion.segment(item.geometry, owner, field + ".geometry"),
+                    width=(
+                        conversion.length(item.width, owner, field + ".width")
+                        if item.width is not None
+                        else None
+                    ),
+                    taper=taper,
+                    static_fillet=fillet,
+                )
+            )
+        routes.append(
+            replace(
+                route,
+                width=conversion.length(route.width, owner, "width"),
+                segments=tuple(segments),
+                start_via=(
+                    locator(route.start_via, owner, "start_via") if route.start_via else None
+                ),
+                end_via=(locator(route.end_via, owner, "end_via") if route.end_via else None),
+                dynamic_fillet=dynamic_policy(route.dynamic_fillet, owner, "dynamic_fillet"),
+            )
+        )
+    vias = tuple(
+        replace(via, at=conversion.point(via.at, f"routing.vias[index={index},net={via.net}]"))
+        for index, via in enumerate(board.routing.vias)
+    )
+    arrays = tuple(
+        replace(
+            array,
+            members=tuple(
+                locator(member, f"routing.via_arrays[{array.name}]", f"members[{index}]")
+                for index, member in enumerate(array.members)
+            ),
+            pitch=(
+                conversion.point(array.pitch, f"routing.via_arrays[{array.name}]", "pitch")
+                if array.pitch is not None
+                else None
+            ),
+        )
+        for array in board.routing.via_arrays
+    )
+    routing = replace(board.routing, routes=tuple(routes), vias=vias, via_arrays=arrays)
+
+    copper = replace(
+        board.copper,
+        shapes=tuple(
+            replace(
+                shape,
+                boundary=conversion.geometry(
+                    shape.boundary, f"copper.shapes[index={index},net={shape.net}]", "boundary"
+                ),
+                voids=tuple(
+                    conversion.geometry(
+                        hole,
+                        f"copper.shapes[index={index},net={shape.net}]",
+                        f"voids[{void_index}]",
+                    )
+                    for void_index, hole in enumerate(shape.voids)
+                ),
+                parameters=shape_policy(
+                    shape.parameters, f"copper.shapes[index={index},net={shape.net}]", "parameters"
+                ),
+            )
+            for index, shape in enumerate(board.copper.shapes)
+        ),
+    )
+
+    drawing = replace(
+        board.drawing,
+        geometry=tuple(
+            replace(
+                item,
+                geometry=conversion.drawing_geometry(
+                    item.geometry, f"drawing.geometry[index={index}]", "geometry"
+                ),
+                width=conversion.length(item.width, f"drawing.geometry[index={index}]", "width"),
+            )
+            for index, item in enumerate(board.drawing.geometry)
+        ),
+        texts=tuple(
+            replace(
+                item,
+                at=conversion.point(item.at, f"drawing.texts[{item.text!r}]"),
+                height=conversion.length(item.height, f"drawing.texts[{item.text!r}]", "height"),
+                width=conversion.length(item.width, f"drawing.texts[{item.text!r}]", "width"),
+            )
+            for item in board.drawing.texts
+        ),
+    )
+
+    films = tuple(
+        replace(
+            item,
+            offset=conversion.point(item.offset, f"manufacturing.films[{item.name}]", "offset"),
+            undefined_line_width=(
+                conversion.length(
+                    item.undefined_line_width,
+                    f"manufacturing.films[{item.name}]",
+                    "undefined_line_width",
+                )
+                if item.undefined_line_width is not None
+                else None
+            ),
+        )
+        for item in board.manufacturing.films
+    )
+    backdrill = board.manufacturing.backdrill
+    if backdrill is not None:
+        backdrill = replace(
+            backdrill,
+            maximum_stub=(
+                conversion.length(backdrill.maximum_stub, "manufacturing.backdrill", "maximum_stub")
+                if backdrill.maximum_stub is not None
+                else None
+            ),
+            oversize=(
+                conversion.length(backdrill.oversize, "manufacturing.backdrill", "oversize")
+                if backdrill.oversize is not None
+                else None
+            ),
+            overrides=tuple(
+                replace(
+                    item,
+                    via=(
+                        locator(item.via, f"manufacturing.backdrill.overrides[{index}]", "via")
+                        if item.via
+                        else None
+                    ),
+                    maximum_stub=(
+                        conversion.length(
+                            item.maximum_stub,
+                            f"manufacturing.backdrill.overrides[{index}]",
+                            "maximum_stub",
+                        )
+                        if item.maximum_stub is not None
+                        else None
+                    ),
+                )
+                for index, item in enumerate(backdrill.overrides)
+            ),
+        )
+    test_preparation = board.manufacturing.test_preparation
+    if test_preparation is not None:
+        test_preparation = replace(
+            test_preparation,
+            **{
+                name: (
+                    conversion.length(
+                        getattr(test_preparation, name), "manufacturing.test_preparation", name
+                    )
+                    if getattr(test_preparation, name) is not None
+                    else None
+                )
+                for name in ("minimum_pad", "grid", "clearance")
+            },
+        )
+    waivers = tuple(
+        replace(
+            item,
+            at=(
+                conversion.point(item.at, f"manufacturing.waivers[{index}]", "at")
+                if item.at
+                else None
+            ),
+        )
+        for index, item in enumerate(board.manufacturing.waivers)
+    )
+    manufacturing = replace(
+        board.manufacturing,
+        films=films,
+        backdrill=backdrill,
+        test_preparation=test_preparation,
+        waivers=waivers,
+    )
+
+    property_definitions = board.properties.definitions
+    properties_by_name = {item.name.casefold(): item for item in property_definitions}
+
+    def property_value(value: m.Property, owner: str) -> m.Property:
+        definition = properties_by_name.get(value.name.casefold())
+        if (
+            definition is None
+            or not definition.units
+            or not isinstance(value.value, int | Decimal)
+            or isinstance(value.value, bool)
+        ):
+            return value
+        units = Units(definition.units, source.accuracy)
+        change = convert_length(
+            number(value.value),
+            units,
+            target,
+            owner=owner,
+            field=f"properties[{value.name}]",
+            quantization=POLICY_A,
+        )
+        conversion.report.append(change)
+        return replace(value, value=change.emitted)
+
+    converted_definitions: list[m.PropertyDefinition] = []
+    for item in property_definitions:
+        if not item.units:
+            converted_definitions.append(item)
+            continue
+        if item.units not in {"mm", "mil", "in", "um"}:
+            raise PlainEDAError(
+                "UNKNOWN_PROPERTY_UNIT",
+                "A Board property unit cannot be converted safely.",
+                f"properties.definitions[{item.name}].units",
+            )
+        units = Units(item.units, source.accuracy)
+
+        def bound(
+            value: Decimal | None,
+            field: str,
+            *,
+            owner: str = f"properties.definitions[{item.name}]",
+            property_units: Units = units,
+        ):
+            if value is None:
+                return None
+            change = convert_length(
+                value, property_units, target, owner=owner, field=field, quantization=POLICY_A
+            )
+            conversion.report.append(change)
+            return change.emitted
+
+        minimum = bound(item.minimum, "minimum")
+        maximum = bound(item.maximum, "maximum")
+        converted_definitions.append(
+            replace(
+                item,
+                minimum=minimum,
+                maximum=maximum,
+                units=target.name,
+            )
+        )
+
+    logical = replace(
+        logical,
+        nets=tuple(
+            replace(
+                net,
+                properties=tuple(
+                    property_value(value, f"logical.nets[{net.name}]")
+                    for value in net.properties
+                ),
+            )
+            for net in logical.nets
+        ),
+    )
+    placement = replace(
+        placement,
+        components=tuple(
+            replace(
+                component,
+                properties=tuple(
+                    property_value(value, f"placement.components[{component.refdes}]")
+                    for value in component.properties
+                ),
+                pin_overrides=tuple(
+                    replace(
+                        override,
+                        properties=tuple(
+                            property_value(
+                                value,
+                                f"placement.components[{component.refdes}].pins[{override.pin}]",
+                            )
+                            for value in override.properties
+                        ),
+                    )
+                    for override in component.pin_overrides
+                ),
+            )
+            for component in placement.components
+        ),
+    )
+    routing = replace(
+        routing,
+        vias=tuple(
+            replace(
+                via,
+                properties=tuple(
+                    property_value(value, f"routing.vias[index={index},net={via.net}]")
+                    for value in via.properties
+                ),
+            )
+            for index, via in enumerate(routing.vias)
+        ),
+    )
+    assignments = tuple(
+        replace(
+            item,
+            properties=tuple(
+                property_value(value, f"properties.assignments[{item.target}]")
+                for value in item.properties
+            ),
+        )
+        for item in board.properties.assignments
+    )
+    properties = replace(
+        board.properties,
+        definitions=tuple(converted_definitions),
+        values=tuple(
+            property_value(value, "properties.values") for value in board.properties.values
+        ),
+        assignments=assignments,
+        groups=tuple(
+            replace(
+                group,
+                vias=tuple(
+                    locator(via, f"properties.groups[{group.name}]", f"vias[{index}]")
+                    for index, via in enumerate(group.vias)
+                ),
+                shapes=tuple(
+                    replace(
+                        shape,
+                        boundary=conversion.geometry(
+                            shape.boundary,
+                            f"properties.groups[{group.name}].shapes[{index}]",
+                            "boundary",
+                        ),
+                    )
+                    for index, shape in enumerate(group.shapes)
+                ),
+            )
+            for group in board.properties.groups
+        ),
+    )
+
+    padstacks, _, _, raw_contact_rows = convert_contact_units(
+        board.padstacks, (), (), source, target, default_quantization=POLICY_A
+    )
+    contact_rows: tuple[LengthConversion, ...] = raw_contact_rows
+    conversion.report.extend(
+        replace(item, owner="padstacks." + item.owner) for item in contact_rows
+    )
+
+    footprints: list[m.FootprintDefinition] = []
+    for definition in board.footprints:
+        converted, rows = _convert_footprint(definition, target)
+        footprints.append(converted)
+        conversion.report.extend(rows)
+
+    result = replace(
+        board,
+        units=target,
+        design=design,
+        technology=technology,
+        constraints=constraints,
+        logical=logical,
+        placement=placement,
+        routing=routing,
+        copper=copper,
+        drawing=drawing,
+        manufacturing=manufacturing,
+        properties=properties,
+        footprints=tuple(footprints),
+        padstacks=padstacks,
+    )
+    return ConvertedBoard(result, tuple(conversion.report))

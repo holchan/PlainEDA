@@ -1,0 +1,18 @@
+schema = "plaineda/board/1"
+
+accuracy = 4
+id = "through-via-board"
+name = "Through-via board"
+units = "mm"
+
+[logical]
+file = "board.sources/logical.toml"
+schema = "plaineda/board-logical/1"
+
+[[padstacks]]
+file = "board.sources/padstacks/BOARD_THROUGH.toml"
+schema = "plaineda/footprint-padstack/1"
+
+[routing]
+file = "board.sources/routing.toml"
+schema = "plaineda/board-routing/1"

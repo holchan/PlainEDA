@@ -1,0 +1,104 @@
+= Get started
+:page-category: Getting started
+:page-doc-type: Tutorial
+
+Run PlainEDA from an explicit source file or use a workspace for convenient storage and providers.
+A workspace has the same format inside a checkout and beside an installed distribution.
+
+== Open a portable checkout
+
+Open a terminal in the checkout:
+
+[source,shell]
+----
+python plaineda.py
+python plaineda.py status
+----
+
+The launcher prepares a private Python environment under the checkout's `.plaineda/runtime/`.
+It executes this checkout's source and preserves the terminal's working directory.
+Opening it without arguments presents a terminal menu.
+
+Python 3.13 or later must be available.
+No manual environment activation or dependency installation is needed for workspace operations.
+
+== Work from a source file
+
+[source,shell]
+----
+python plaineda.py validate docs/examples/footprint/blank/footprint.toml
+python plaineda.py graph docs/examples/footprint/blank/footprint.toml
+----
+
+No project or workspace is required.
+Continue with xref:user/capture-workflow.adoc[Symbols and Schematics] for OLB and DSN source workflows.
+
+== Create an optional workspace
+
+The portable checkout includes `workspace/plaineda.toml`.
+To create a separate workspace, run:
+
+[source,shell]
+----
+python plaineda.py init my-workspace --name "My workspace"
+----
+
+The directory must be empty or already contain a valid PlainEDA workspace.
+Repeating initialization preserves the existing identity and configuration.
+
+An installed distribution exposes the command directly:
+
+[source,shell]
+----
+plaineda init my-workspace --name "My workspace"
+plaineda --workspace my-workspace status
+----
+
+See xref:start/installation.adoc[Installed use] for packaging and xref:start/portable.adoc[Portable use] for relocation and runtime details.
+
+== Inspect and open the manual
+
+`status` validates the workspace manifest and displays its identity, locations, and library mounts.
+It does not certify design semantics or inspect a native CAD session.
+
+Use `python plaineda.py docs` or the installed `plaineda docs` to open the bundled manual.
+Keep the serving terminal open while reading.
+
+== Create a Footprint
+
+[source,shell]
+----
+python plaineda.py footprint new "SMD pair"
+python plaineda.py inspect footprint@local:smd-pair
+python plaineda.py validate footprint@local:smd-pair
+----
+
+The blank package contains its manifest and `footprint.sources/design.toml`.
+Add sections as the design needs them, or use a template with artwork and contacts already declared.
+Use `reference footprint --schema SECTION` to discover fields and `--blank SECTION` for deterministic defaults.
+Continue with xref:user/footprint-workflow.adoc[the Footprint workflow].
+
+== Try the artwork example
+
+In a portable checkout, create a working copy of the included example and build it in Allegro:
+
+[source,shell]
+----
+python plaineda.py footprint new "Artwork demo" --template docs/examples/footprint/artwork-basics
+python plaineda.py validate footprint@local:artwork-demo
+python plaineda.py build footprint@local:artwork-demo
+----
+
+The example contains a line, arc, circle, filled triangle, and rectangular placement boundary.
+The command reports the saved `.dra` location after checking it in an independent Allegro process.
+An installed and licensed Allegro instance is required for native operations.
+See xref:developer/support.adoc[Implementation support] for the supported native scope.
+
+== Organize your work
+
+* Put reusable Symbols and Footprints in the workspace library.
+* Put Schematics and Boards in the design area.
+* Use Project definitions to bind designs together.
+* Keep native working copies separate from canonical sources.
+
+Continue with xref:user/workspaces.adoc[Workspaces], xref:user/git.adoc[Version control], and xref:user/native-editing.adoc[Native editing].

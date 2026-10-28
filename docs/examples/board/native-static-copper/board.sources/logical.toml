@@ -1,0 +1,7 @@
+schema = "plaineda/board-logical/1"
+
+[[nets]]
+name = "BOTTOM_NET"
+
+[[nets]]
+name = "TOP_NET"

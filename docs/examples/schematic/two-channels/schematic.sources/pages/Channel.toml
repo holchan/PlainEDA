@@ -1,0 +1,16 @@
+schema = "plaineda/schematic-page/1"
+
+id = "channel"
+name = "Channel"
+
+[[connections]]
+at = [0, 0]
+definition = "input-port"
+name = "IN"
+role = "port"
+
+[[instances]]
+at = [0, 0]
+definition = "resistor"
+reference = "R1"
+unit = "main"

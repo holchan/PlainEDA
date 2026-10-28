@@ -1,0 +1,1426 @@
+= Footprint field catalog
+:page-category: Reference
+:page-doc-type: Reference
+
+// Generated from authoritative code or registries by tools/generate_reference.py.
+
+The catalog contains 333 known field concepts.
+It records semantic ownership and field meaning. Native execution coverage is maintained separately in xref:developer/support.adoc[Implementation support].
+Use xref:reference/full-footprint.adoc[the expanded lookup] for copyable examples and alternatives.
+
+== footprint.toml
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`artifact.id`
+|identifier +
+VALUE
+|Explicit source key, independent of native name and source path. Renaming updates selected textual references. xref:footprint/package-layout.adoc[Contract]
+|`artifact.name`
+|string +
+VALUE
+|Human-readable artifact name. xref:footprint/package-layout.adoc[Contract]
+|`artifact.schema`
+|schema-id +
+VALUE
+|Versioned canonical format identity. xref:footprint/package-layout.adoc[Contract]
+|`artifact.requires`
+|profile-reference +
+VALUE
+|Required runtime contract, separate from implementation status. xref:footprint/package-layout.adoc[Contract]
+|`artwork.role`
+|enum +
+ARTWORK \| SHAPE \| FLASH
+|Role of this document; master artwork has one explicit owner. xref:footprint/padstack-recipes.adoc[Contract]
+|`artwork.master_name`
+|string +
+required for masters
+|Local native master name; identity remains the document ID. xref:footprint/padstack-recipes.adoc[Contract]
+|===
+
+== design.toml
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`design.unit`
+|enum +
+VALUE
+|Native design unit before coordinate construction. xref:footprint/units.adoc[Contract]
+|`design.accuracy`
+|integer +
+VALUE
+|Decimal accuracy under the selected runtime profile. xref:footprint/units.adoc[Contract]
+|`design.extents`
+|ordered-box +
+VALUE
+|Valid coordinate region, set before geometry. xref:footprint/units.adoc[Contract]
+|`design.design_type`
+|enum +
+VALUE
+|Package Symbol context for the first Footprint backend. xref:footprint/units.adoc[Contract]
+|===
+
+== technology.toml
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`layer.id`
+|identifier +
+ABSENT \| DEFAULT \| VALUE
+|Stable layer identity. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.index`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|Semantic ordering where the layer stack has order. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.name`
+|registry-string +
+ABSENT \| DEFAULT \| VALUE
+|User/native name; not a universal closed enum. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.kind`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Physical stackup kind or separate drawing-layer kind. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.material`
+|registry-string +
+ABSENT \| DEFAULT \| VALUE
+|Material assignment precedes electrical overrides. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.thickness`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Layer thickness in the declared unit. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.label`
+|bounded-string +
+ABSENT \| DEFAULT \| VALUE
+|Native ID is limited to three characters in the characterized route. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.manufacturing_group`
+|string +
+ABSENT \| DEFAULT \| VALUE
+|Manufacturing group name; preserves native text. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.typical_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Type-scoped conductor width. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.ignore_in_analysis`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Exclude the conductor from analysis. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.differential_coupling`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Differential coupling mode required by spacing. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.differential_spacing`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Requires compatible edge-coupling mode. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.conductivity`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Electrical conductivity in mho/cm, independent of the drawing coordinate unit. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.etch_angle`
+|integer-angle +
+ABSENT \| DEFAULT \| VALUE
+|Conductor etch angle in degrees, from 45 through 135 or 225 through 315. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.constraint`
+|string +
+ABSENT \| DEFAULT \| VALUE
+|Constructor-time field; characterized length limit 1023. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.negative`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Incompatible with characterized unused-pad suppression. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.shield`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Type-scoped; characterized PLANE case. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.frequency_table`
+|asset-reference +
+ABSENT \| DEFAULT \| VALUE
+|External referenced source must be resolvable. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.dielectric_constant`
+|decimal +
+ABSENT \| DEFAULT \| VALUE
+|Typed dielectric electrical state. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.loss_tangent`
+|decimal +
+ABSENT \| DEFAULT \| VALUE
+|Typed dielectric loss state. xref:footprint/layers-xsection.adoc[Contract]
+|`technology.locks`
+|set +
+ABSENT \| DEFAULT \| VALUE
+|Persistent XSection editor locks; these do not enforce public API mutation restrictions. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.conductor`
+|derived-boolean +
+ABSENT \| DEFAULT \| VALUE
+|Derived from layer type, not independently authored. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.fill_material`
+|unsupported-nondefault +
+ABSENT \| DEFAULT \| VALUE
+|Non-default state hard-fails for the profile. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.cut_layer`
+|unsupported-nondefault +
+ABSENT \| DEFAULT \| VALUE
+|Non-default state hard-fails for the profile. xref:footprint/layers-xsection.adoc[Contract]
+|`technology.layers`
+|ordered-records +
+ABSENT \| DEFAULT \| VALUE
+|Custom drawing subclasses and registered user pad-mask layers. xref:footprint/layers-xsection.adoc[Contract]
+|`technology.stackup`
+|ordered-records +
+ABSENT \| DEFAULT \| VALUE
+|Physical layers ordered by explicit index, enclosed by two surfaces. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.function`
+|contextual-string +
+ABSENT \| DEFAULT \| VALUE
+|Physical role consistent with its layer kind; mask names and functions are distinct. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.tolerance_minus`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Negative thickness tolerance magnitude in the design unit. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.tolerance_plus`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Positive thickness tolerance magnitude in the design unit. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.suppress_unused_pins`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Suppress unused pin pads on a compatible internal conductor. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.suppress_unused_vias`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Suppress unused via pads on a compatible internal conductor. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.embedded`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Embedded-component layer mode. xref:footprint/layers-xsection.adoc[Contract]
+|`layer.attachment`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Attachment mode for an embedded-component layer. xref:footprint/layers-xsection.adoc[Contract]
+|===
+
+== canonical artwork TOML
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`geometry.id`
+|identifier +
+ABSENT \| VALUE
+|Stable serialized identity; runtime copies reconcile at export. xref:footprint/geometry-source.adoc[Contract]
+|`geometry.kind`
+|enum +
+ABSENT \| VALUE
+|Native semantic kind, independent of visible contour. xref:footprint/geometry-source.adoc[Contract]
+|`geometry.layer`
+|contextual-registry +
+ABSENT \| VALUE
+|Layer validity depends on kind and technology. xref:footprint/geometry-source.adoc[Contract]
+|`geometry.net`
+|registry-reference +
+ABSENT \| VALUE
+|Editable net association on selectable geometry. xref:footprint/geometry-source.adoc[Contract]
+|`geometry.width`
+|quantity +
+ABSENT \| VALUE
+|Semantic width, not viewport thickness. xref:footprint/geometry-source.adoc[Contract]
+|`geometry.fill`
+|boolean +
+ABSENT \| VALUE
+|Closed geometry fill semantics. xref:footprint/geometry-source.adoc[Contract]
+|`geometry.void_parent`
+|entity-reference +
+ABSENT \| VALUE
+|Explicit compatible shape parent. xref:footprint/geometry-source.adoc[Contract]
+|`geometry.properties`
+|typed-assignments +
+ABSENT \| VALUE
+|Assignments travel with selectable artwork. xref:footprint/geometry-source.adoc[Contract]
+|`geometry.curve`
+|typed-geometry +
+ABSENT \| VALUE
+|Exact line, arc, circle and cubic data stays in structured text. xref:footprint/geometry-source.adoc[Contract]
+|`artwork.segment_widths`
+|ordered-number-array +
+optional
+|One width per path segment when widths vary. Uniform width remains the ordinary width field. xref:footprint/geometry.adoc[Contract]
+|===
+
+== pins.toml
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`pin.id`
+|identifier +
+field-specific
+|Stable pin entity identity. xref:footprint/pins-text.adoc[Contract]
+|`pin.index`
+|integer +
+field-specific
+|Explicit semantic order. xref:footprint/pins-text.adoc[Contract]
+|`pin.number`
+|string +
+field-specific
+|Preserve textual identity such as 01. xref:footprint/pins-text.adoc[Contract]
+|`pin.name`
+|string +
+field-specific
+|Name is distinct from number and displayed text. xref:footprint/pins-text.adoc[Contract]
+|`pin.kind`
+|enum +
+field-specific
+|Numbered and mechanical pin classes remain distinct. xref:footprint/pins-text.adoc[Contract]
+|`pin.padstack`
+|reference +
+field-specific
+|Required native padstack name from the explicit registry; failure never drops the pin. xref:footprint/pins-text.adoc[Contract]
+|`pin.position`
+|coordinate +
+field-specific
+|Exact decimal location in design units. xref:footprint/pins-text.adoc[Contract]
+|`pin.rotation`
+|angle +
+field-specific
+|Explicit orientation. xref:footprint/pins-text.adoc[Contract]
+|`pin.mirrored`
+|boolean +
+field-specific
+|Do not collapse absent to false without field policy. xref:footprint/pins-text.adoc[Contract]
+|`pin.test_point`
+|type-scoped-state +
+field-specific
+|Distinct from displayed pin text and drill state. xref:footprint/pins-text.adoc[Contract]
+|`pin.start_end`
+|layer-span +
+field-specific
+|Layer semantics reference technology. xref:footprint/pins-text.adoc[Contract]
+|`pin.presentation.text_block`
+|integer +
+optional
+|One-based native text block number for pin-number presentation; default 1. xref:footprint/pins-text.adoc[Contract]
+|`pin.presentation.offset`
+|coordinate +
+optional
+|Pin-number text offset in design axes; default zero. xref:footprint/pins-text.adoc[Contract]
+|`pin.presentation.rotation`
+|angle +
+optional
+|Absolute pin-number text rotation in degrees; default zero. xref:footprint/pins-text.adoc[Contract]
+|`pin.presentation.mirrored`
+|boolean +
+optional
+|Number text mirroring independent of physical pin; default false. xref:footprint/pins-text.adoc[Contract]
+|`pin.presentation.justify`
+|enum +
+optional
+|Pin-number text alignment; default CENTER. xref:footprint/pins-text.adoc[Contract]
+|===
+
+== text.toml
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`text.value`
+|UTF-8 string +
+field-specific
+|Whitespace and supported characters are preserved. xref:footprint/pins-text.adoc[Contract]
+|`text.position`
+|coordinate +
+field-specific
+|Position is structured source, not authoritative viewport text. xref:footprint/pins-text.adoc[Contract]
+|`text.rotation`
+|angle +
+field-specific
+|Normalize native orientation explicitly. xref:footprint/pins-text.adoc[Contract]
+|`text.mirrored`
+|boolean +
+field-specific
+|Pass and compare actual mirror state. xref:footprint/pins-text.adoc[Contract]
+|`text.layer`
+|layer-reference +
+field-specific
+|Legal native text target layer. xref:footprint/pins-text.adoc[Contract]
+|`text.text_block`
+|integer +
+field-specific
+|One-based native text block number selected by standalone text. xref:footprint/pins-text.adoc[Contract]
+|`text.justify`
+|enum +
+field-specific
+|Horizontal text alignment. xref:footprint/pins-text.adoc[Contract]
+|===
+
+== footprint.sources/padstacks/*.toml
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`padstack.name`
+|identifier +
+field-specific
+|Native padstack name and canonical key, referenced by pins, vias and probe settings. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.usage`
+|contextual-enum +
+field-specific
+|Native usage must persist in the target context. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.span`
+|layer-pair +
+field-specific
+|Use the characterized copy/span route. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.selector`
+|layer-or-default +
+field-specific
+|Explicit conductor or registered mask name, internal default, or characterized special selector. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.category`
+|enum +
+field-specific
+|Semantic pad category. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.figure`
+|variant +
+field-specific
+|Variant owns its legal dimensions. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.diameter`
+|quantity +
+field-specific
+|Positive circle dimension. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.size`
+|coordinate-size +
+field-specific
+|Rectangle/slot dimensions retain axis meaning. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.offset`
+|coordinate +
+field-specific
+|Figure offset distinct from drill offset. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.authored_origin`
+|classified-provenance +
+field-specific
+|Preserve only native-observable provenance. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.plural_via`
+|boolean +
+field-specific
+|Plural-via behavior for THROUGH, THROUGH_PIN or THROUGH_VIA; defaults to false. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.fixed`
+|boolean +
+field-specific
+|Disable native unused-pad suppression for this padstack; defaults to false. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.kind`
+|enum +
+field-specific
+|Typed hole geometry. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.diameter`
+|quantity +
+field-specific
+|Finished hole diameter, not tool identifier. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.tool_size`
+|string +
+field-specific
+|Native tool identifier; not interchangeable with drillSize. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.plating`
+|enum +
+field-specific
+|Only characterized persistent alternatives are accepted. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.tolerance`
+|magnitude-pair +
+field-specific
+|Positive and negative tolerance magnitudes, in that order. Basic inactive tolerance preferences can remain explicit on a NONE drill. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.offset`
+|coordinate +
+field-specific
+|Hole offset distinct from pad offset. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.multidrill`
+|structured-grid +
+field-specific
+|Bounded row/column layout. Repeated positions require positive clearance on that axis; a single row or column may retain an explicit zero spacing. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.counter.from_bottom`
+|unsupported-nondefault +
+field-specific
+|Counter-hole orientation requires a preserving native route for the selected kind. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.size`
+|unsupported-nondefault +
+field-specific
+|Independent drillSize cannot be replaced by drillToolSize. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.radius`
+|quantity +
+field-specific
+|Corner radius for rounded or chamfered rectangles. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.corners`
+|corner-set +
+field-specific
+|Selected corners, independently preserved. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.inside`
+|quantity +
+field-specific
+|Inner diameter of a donut. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.sides`
+|integer +
+field-specific
+|Even regular-polygon side count from 6 to 64. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.actual`
+|typed-hole +
+field-specific
+|Actual drilled or routed dimensions and tolerances. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.symbol`
+|typed-symbol +
+field-specific
+|Manufacturing symbol dimensions and up to three characters. NULL can retain stored dimensions and characters. Equal-sided RECTANGLE remains a rectangular symbol. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.counter`
+|variant +
+field-specific
+|Counterbore depth or countersink angle with explicit side. xref:footprint/padstack-recipes.adoc[Contract]
+|`drill.backdrill`
+|typed-hole +
+field-specific
+|Secondary hole diameter and its manufacturing symbol. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.span_locked`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Native Boolean span lock; defaults to false. xref:footprint/padstack-recipes.adoc[Contract]
+|`padstack.master`
+|identifier-reference +
+required for SHAPE and FLASH
+|Reference to named artwork geometry. SHAPE derives its extent from the boundary. xref:footprint/padstack-recipes.adoc[Contract]
+|===
+
+== properties.toml / canonical artwork TOML
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`property.name`
+|registry-string +
+field-specific
+|Definition name distinct from assignment target. xref:footprint/property-dictionary.adoc[Contract]
+|`property.data_type`
+|enum +
+field-specific
+|Use native dataType; never infer from one value. MILDEGREE values are expressed in degrees. Characterized predefined indexed arrays use their public literal assignment syntax. xref:footprint/property-dictionary.adoc[Contract]
+|`property.objects`
+|target-class-set +
+field-specific
+|Allowed native target classes. xref:footprint/property-dictionary.adoc[Contract]
+|`property.hidden`
+|boolean +
+field-specific
+|Hidden unused definitions remain semantic state. xref:footprint/property-dictionary.adoc[Contract]
+|`property.range`
+|optional-endpoints +
+field-specific
+|Missing endpoint means unbounded, not zero. xref:footprint/property-dictionary.adoc[Contract]
+|`property.units`
+|string +
+field-specific
+|Optional units label with native type rules. xref:footprint/property-dictionary.adoc[Contract]
+|`property.assignment`
+|typed-target-value +
+field-specific
+|Artwork assignments belong in canonical artwork TOML. xref:footprint/property-dictionary.adoc[Contract]
+|===
+
+== constraints.toml / parameters.toml
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`constraint.family`
+|enum +
+field-specific
+|Family-scoped set and mode semantics. xref:footprint/properties-constraints.adoc[Contract]
+|`constraint.set`
+|typed-definition +
+field-specific
+|CSet/ECSet identity and values are separate facts. xref:footprint/properties-constraints.adoc[Contract]
+|`constraint.assignment`
+|reference +
+field-specific
+|Target assignment with referential integrity. xref:footprint/properties-constraints.adoc[Contract]
+|`constraint.mode`
+|typed-value +
+field-specific
+|Non-null native return does not prove persistence. xref:footprint/properties-constraints.adoc[Contract]
+|`constraint.values`
+|ordered-values +
+field-specific
+|Preserve order where the family makes it semantic. xref:footprint/properties-constraints.adoc[Contract]
+|`parameter.family`
+|typed-family +
+field-specific
+|No raw .prm as canonical authority. xref:footprint/properties-constraints.adoc[Contract]
+|`parameter.highlight_color`
+|integer +
+field-specific
+|Highlight palette index; requires a checked native palette route. xref:footprint/properties-constraints.adoc[Contract]
+|===
+
+== parameters.toml
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`parameter.active_layer`
+|layer-reference +
+optional
+|Active editing layer; omission leaves the native preset unchanged. xref:footprint/properties-constraints.adoc[Contract]
+|`parameter.alternate_layer`
+|layer-reference +
+optional
+|Alternate editing layer; omission leaves the native preset unchanged. xref:footprint/properties-constraints.adoc[Contract]
+|`smoothing.corner`
+|enum +
+optional
+|Corner style for subsequent smoothing; default DEG45. xref:footprint/properties-constraints.adoc[Contract]
+|`smoothing.fixed_pad_entry`
+|enum +
+optional
+|Pad-entry scope that smoothing must preserve; default RECTANGULAR. xref:footprint/properties-constraints.adoc[Contract]
+|`smoothing.iterations`
+|integer +
+optional
+|Maximum smoothing iterations, at least one; default 10. xref:footprint/properties-constraints.adoc[Contract]
+|`smoothing.minimum_pad_entry_length`
+|quantity +
+optional
+|Minimum pad-entry length in design units; omitted means unlimited, zero is explicit. xref:footprint/properties-constraints.adoc[Contract]
+|`smoothing.allow_electrical_drcs`
+|boolean +
+optional
+|Permit electrical rule violations during subsequent smoothing; default false. xref:footprint/properties-constraints.adoc[Contract]
+|`shapes.partial_hatch_fill`
+|enum +
+optional
+|Shared partial cross-hatch fill policy, with one canonical owner for static and dynamic shapes. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.minimum_aperture`
+|quantity +
+optional
+|Minimum fill aperture in design units; at least three native database units. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.suppress_below_length`
+|quantity +
+optional
+|Length whose square defines the small-island suppression area; not an area value. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.splitting`
+|enum +
+optional
+|Allow shape splitting on subsequent voiding. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.combine_pin_voids`
+|boolean +
+optional
+|Combine inline-pin voids instead of voiding each pin independently. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.acute_corners`
+|enum +
+optional
+|Trim style for acute corners. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.snap_hatch_voids`
+|boolean +
+optional
+|Static hatch-void snapping; true requires a working native write route. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.pin_clearance`
+|enum +
+optional
+|Pin clearance source; DEFAULT requires a nonnegative pin_default_clearance. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.pin_default_clearance`
+|quantity +
+optional
+|Pin clearance amount in design units, present only with DEFAULT mode. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.pin_thermal`
+|enum +
+optional
+|Static-pin thermal relief pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.via_thermal`
+|enum +
+optional
+|Static-via thermal relief pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.line_clearance`
+|enum +
+optional
+|Line clearance source; DEFAULT requires line_default_clearance. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.line_default_clearance`
+|quantity +
+optional
+|Line clearance amount in design units, present only with DEFAULT mode. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.trace_clearance`
+|enum +
+optional
+|Routed-trace clearance source; DEFAULT requires trace_default_clearance. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.trace_default_clearance`
+|quantity +
+optional
+|Routed-trace clearance amount in design units, present only with DEFAULT mode. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.text_clearance`
+|enum +
+optional
+|Text clearance source; DEFAULT requires text_default_clearance. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.text_default_clearance`
+|quantity +
+optional
+|Text clearance amount in design units, present only with DEFAULT mode. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.shape_clearance`
+|enum +
+optional
+|Shape clearance source; DEFAULT requires shape_default_clearance. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.shape_default_clearance`
+|quantity +
+optional
+|Shape clearance amount in design units, present only with DEFAULT mode. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.rectangle_clearance`
+|enum +
+optional
+|Filled-rectangle clearance source; DEFAULT requires rectangle_default_clearance. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.rectangle_default_clearance`
+|quantity +
+optional
+|Filled-rectangle clearance amount in design units, present only with DEFAULT mode. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.thermal_connections`
+|integer +
+optional
+|Maximum thermal connections, from one to eight. xref:footprint/parameter-families.adoc[Contract]
+|`shape_static.thermal_width`
+|quantity +
+optional
+|Thermal connection width in design units; explicit zero selects the DRC line width. xref:footprint/parameter-families.adoc[Contract]
+|`text_block.line_spacing`
+|quantity +
+optional
+|Line spacing in the design unit; defaults to the block height. xref:footprint/pins-text.adoc[Contract]
+|`shape_dynamic.artwork_format`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Target manufacturing artwork format. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.minimum_aperture`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum aperture in the design unit, at least three database units. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.suppress_below_length`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Island-suppression length; its square is the minimum island area. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.combine_pin_voids_distance`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Distance for combined inline-pin voids; explicit zero disables combining. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.acute_corners`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Trim applied to acute dynamic-shape corners. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.delete_antenna_shapes`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Delete antenna shapes during dynamic fill. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.delete_isolated_shapes`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Delete isolated islands during dynamic fill. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.combine_return_path_voids`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Combine voids for vias added with Return Path. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.fill_style`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Observed fill style; actual shape geometry has its own fill semantics. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.pad_void_corners`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Observed pad-void corner style. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.void_suppressed_pads`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Apply dynamic voiding to suppressed pads. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.line_extra_clearance`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Line clearance addition in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.text_extra_clearance`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Text clearance addition in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.shape_extra_clearance`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Shape clearance addition in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.hatch.border_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Cross-hatch border width, at least the larger pattern line width. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.hatch.line_width_1`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|First hatch pattern line width in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.hatch.line_spacing_1`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|First hatch pattern line spacing in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.hatch.line_angle_1`
+|angle +
+ABSENT \| DEFAULT \| VALUE
+|First hatch pattern angle in degrees; the Allegro profile preserves millidegrees. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.hatch.line_width_2`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Second hatch pattern line width in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.hatch.line_spacing_2`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Second hatch pattern line spacing in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.hatch.line_angle_2`
+|angle +
+ABSENT \| DEFAULT \| VALUE
+|Second hatch pattern angle in degrees; the Allegro profile preserves millidegrees. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.hatch.origin`
+|point +
+ABSENT \| DEFAULT \| VALUE
+|Cross-hatch origin in the design coordinate frame. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.hatch.snap_voids`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Attach voids to hatch lines. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.pins.clearance`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|pins: clearance source for dynamic voids. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.pins.extra_clearance`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|pins: additional clearance in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.pins.thermal`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|pins: thermal connection pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.pins.best_fit`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|pins: choose best-fit thermal contacts. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.pins.minimum_connections`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|pins: minimum thermal connections, bounded by the pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.pins.maximum_connections`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|pins: maximum thermal connections, at least the minimum. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.smd.clearance`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|smd: clearance source for dynamic voids. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.smd.extra_clearance`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|smd: additional clearance in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.smd.thermal`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|smd: thermal connection pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.smd.best_fit`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|smd: choose best-fit thermal contacts. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.smd.minimum_connections`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|smd: minimum thermal connections, bounded by the pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.smd.maximum_connections`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|smd: maximum thermal connections, at least the minimum. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.vias.clearance`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|vias: clearance source for dynamic voids. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.vias.extra_clearance`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|vias: additional clearance in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.vias.thermal`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|vias: thermal connection pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.vias.best_fit`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|vias: choose best-fit thermal contacts. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.vias.minimum_connections`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|vias: minimum thermal connections, bounded by the pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.vias.maximum_connections`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|vias: maximum thermal connections, at least the minimum. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.thermal_width.use_hatch_width`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Use hatch line widths for thermals on hatched shapes. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.thermal_width.use_fixed_width`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Use fixed thermal width; otherwise add extra_width to the DRC line width. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.thermal_width.fixed_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Stored fixed thermal width in the design unit, including while inactive. xref:footprint/parameter-families.adoc[Contract]
+|`shape_dynamic.thermal_width.extra_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Stored addition to DRC line width in the design unit, including while inactive. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.dynamic`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Update fillets and tapers as native connections change. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.allow_drcs`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Allow generated fillets or tapers to cause rule violations. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.curved`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate curved fillet and taper connections. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.unused_nets`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets and tapers on unused nets. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.bond_fingers`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets on bond fingers when supported by the native editor. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.undrilled_pads`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets on pads without drills. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pins.desired_angle`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|Desired fillet angle at pins, from 0 to 99 integer degrees. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pins.maximum_angle`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|Maximum fillet angle at pins, from 0 to 99 integer degrees. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pins.maximum_offset`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum fillet offset at pins in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pins.minimum_line_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum connecting line width at pins in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pins.maximum_line_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum connecting line width at pins in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.vias.desired_angle`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|Desired fillet angle at vias, from 0 to 99 integer degrees. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.vias.maximum_angle`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|Maximum fillet angle at vias, from 0 to 99 integer degrees. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.vias.maximum_offset`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum fillet offset at vias in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.vias.minimum_line_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum connecting line width at vias in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.vias.maximum_line_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum connecting line width at vias in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.junctions.desired_angle`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|Desired fillet angle at junctions, from 0 to 99 integer degrees. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.junctions.maximum_angle`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|Maximum fillet angle at junctions, from 0 to 99 integer degrees. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.junctions.maximum_offset`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum fillet offset at junctions in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.junctions.minimum_line_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum connecting line width at junctions in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.junctions.maximum_line_width`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum connecting line width at junctions in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pins.enabled`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets at pins. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.vias.enabled`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets at vias. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.junctions.enabled`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets at junctions. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pins.minimum_arc_offset`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum curved-connection offset at pins in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pins.maximum_arc_offset`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum curved-connection offset at pins in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.vias.minimum_arc_offset`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum curved-connection offset at vias in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.vias.maximum_arc_offset`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum curved-connection offset at vias in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.round.enabled`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets at round pads. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.round.minimum_size`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum size of round pads eligible for fillets, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.square.enabled`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets at square pads. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.square.minimum_size`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum size of square pads eligible for fillets, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.rectangular.enabled`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets at rectangular pads. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.rectangular.minimum_size`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum size of rectangular pads eligible for fillets, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.oblong.enabled`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets at oblong pads. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.oblong.minimum_size`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum size of oblong pads eligible for fillets, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.octagonal.enabled`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets at octagonal pads. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.octagonal.minimum_size`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum size of octagonal pads eligible for fillets, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.pads.custom_shape`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate fillets on shape-defined pads. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.taper.enabled`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Generate tapers between routed lines. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.taper.angle`
+|integer +
+ABSENT \| DEFAULT \| VALUE
+|Desired taper angle in integer degrees. xref:footprint/parameter-families.adoc[Contract]
+|`fillets.taper.maximum_offset`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum taper offset in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`grids.non_etch.origin_x`
+|quantity +
+ABSENT \| VALUE
+|Editing grid origin on the X axis, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`grids.non_etch.origin_y`
+|quantity +
+ABSENT \| VALUE
+|Editing grid origin on the Y axis, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`grids.non_etch.x_spacing`
+|quantity \| sequence +
+ABSENT \| VALUE
+|Editing grid spacing on the X axis, in the design unit. Layer grids also accept an ordered repeating pattern. xref:footprint/parameter-families.adoc[Contract]
+|`grids.non_etch.y_spacing`
+|quantity \| sequence +
+ABSENT \| VALUE
+|Editing grid spacing on the Y axis, in the design unit. Layer grids also accept an ordered repeating pattern. xref:footprint/parameter-families.adoc[Contract]
+|`grids.layers[].origin_x`
+|quantity +
+ABSENT \| VALUE
+|Editing grid origin on the X axis, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`grids.layers[].origin_y`
+|quantity +
+ABSENT \| VALUE
+|Editing grid origin on the Y axis, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`grids.layers[].x_spacing`
+|quantity \| sequence +
+ABSENT \| VALUE
+|Editing grid spacing on the X axis, in the design unit. Layer grids also accept an ordered repeating pattern. xref:footprint/parameter-families.adoc[Contract]
+|`grids.layers[].y_spacing`
+|quantity \| sequence +
+ABSENT \| VALUE
+|Editing grid spacing on the Y axis, in the design unit. Layer grids also accept an ordered repeating pattern. xref:footprint/parameter-families.adoc[Contract]
+|`grids.layers[].layer`
+|reference +
+ABSENT \| VALUE
+|Conductor layer whose editing grid is configured. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides`
+|scoped controls +
+ABSENT \| VALUE
+|Sparse controls keyed by a declared conductor layer or shared shape group. Each scope has one owner; omitted controls inherit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.partial_hatch_fill`
+|enum +
+ABSENT \| VALUE
+|Local partial cross-hatch fill policy for the selected scope. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.artwork_format`
+|enum +
+ABSENT \| VALUE
+|Target manufacturing artwork format. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.minimum_aperture`
+|quantity +
+ABSENT \| VALUE
+|Minimum aperture in the design unit, at least three database units. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.suppress_below_length`
+|quantity +
+ABSENT \| VALUE
+|Island-suppression length; its square is the minimum island area. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.combine_pin_voids_distance`
+|quantity +
+ABSENT \| VALUE
+|Distance for combined inline-pin voids; explicit zero disables combining. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.acute_corners`
+|enum +
+ABSENT \| VALUE
+|Trim applied to acute dynamic-shape corners. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.delete_antenna_shapes`
+|boolean +
+ABSENT \| VALUE
+|Delete antenna shapes during dynamic fill. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.delete_isolated_shapes`
+|boolean +
+ABSENT \| VALUE
+|Delete isolated islands during dynamic fill. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.combine_return_path_voids`
+|boolean +
+ABSENT \| VALUE
+|Combine voids for vias added with Return Path. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.fill_style`
+|enum +
+ABSENT \| VALUE
+|Observed fill style; actual shape geometry has its own fill semantics. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.pad_void_corners`
+|enum +
+ABSENT \| VALUE
+|Observed pad-void corner style. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.void_suppressed_pads`
+|boolean +
+ABSENT \| VALUE
+|Apply dynamic voiding to suppressed pads. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.line_extra_clearance`
+|quantity +
+ABSENT \| VALUE
+|Line clearance addition in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.text_extra_clearance`
+|quantity +
+ABSENT \| VALUE
+|Text clearance addition in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.shape_extra_clearance`
+|quantity +
+ABSENT \| VALUE
+|Shape clearance addition in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.hatch.border_width`
+|quantity +
+ABSENT \| VALUE
+|Cross-hatch border width, at least the larger pattern line width. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.hatch.line_width_1`
+|quantity +
+ABSENT \| VALUE
+|First hatch pattern line width in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.hatch.line_spacing_1`
+|quantity +
+ABSENT \| VALUE
+|First hatch pattern line spacing in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.hatch.line_angle_1`
+|angle +
+ABSENT \| VALUE
+|First hatch pattern angle in degrees; the Allegro profile preserves millidegrees. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.hatch.line_width_2`
+|quantity +
+ABSENT \| VALUE
+|Second hatch pattern line width in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.hatch.line_spacing_2`
+|quantity +
+ABSENT \| VALUE
+|Second hatch pattern line spacing in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.hatch.line_angle_2`
+|angle +
+ABSENT \| VALUE
+|Second hatch pattern angle in degrees; the Allegro profile preserves millidegrees. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.hatch.origin`
+|point +
+ABSENT \| VALUE
+|Cross-hatch origin in the design coordinate frame. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.hatch.snap_voids`
+|boolean +
+ABSENT \| VALUE
+|Attach voids to hatch lines. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.pins.clearance`
+|enum +
+ABSENT \| VALUE
+|pins: clearance source for dynamic voids. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.pins.extra_clearance`
+|quantity +
+ABSENT \| VALUE
+|pins: additional clearance in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.pins.thermal`
+|enum +
+ABSENT \| VALUE
+|pins: thermal connection pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.pins.best_fit`
+|boolean +
+ABSENT \| VALUE
+|pins: choose best-fit thermal contacts. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.pins.minimum_connections`
+|integer +
+ABSENT \| VALUE
+|pins: minimum thermal connections, bounded by the pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.pins.maximum_connections`
+|integer +
+ABSENT \| VALUE
+|pins: maximum thermal connections, at least the minimum. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.smd.clearance`
+|enum +
+ABSENT \| VALUE
+|smd: clearance source for dynamic voids. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.smd.extra_clearance`
+|quantity +
+ABSENT \| VALUE
+|smd: additional clearance in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.smd.thermal`
+|enum +
+ABSENT \| VALUE
+|smd: thermal connection pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.smd.best_fit`
+|boolean +
+ABSENT \| VALUE
+|smd: choose best-fit thermal contacts. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.smd.minimum_connections`
+|integer +
+ABSENT \| VALUE
+|smd: minimum thermal connections, bounded by the pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.smd.maximum_connections`
+|integer +
+ABSENT \| VALUE
+|smd: maximum thermal connections, at least the minimum. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.vias.clearance`
+|enum +
+ABSENT \| VALUE
+|vias: clearance source for dynamic voids. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.vias.extra_clearance`
+|quantity +
+ABSENT \| VALUE
+|vias: additional clearance in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.vias.thermal`
+|enum +
+ABSENT \| VALUE
+|vias: thermal connection pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.vias.best_fit`
+|boolean +
+ABSENT \| VALUE
+|vias: choose best-fit thermal contacts. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.vias.minimum_connections`
+|integer +
+ABSENT \| VALUE
+|vias: minimum thermal connections, bounded by the pattern. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.vias.maximum_connections`
+|integer +
+ABSENT \| VALUE
+|vias: maximum thermal connections, at least the minimum. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.thermal_width.use_hatch_width`
+|boolean +
+ABSENT \| VALUE
+|Use hatch line widths for thermals on hatched shapes. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.thermal_width.use_fixed_width`
+|boolean +
+ABSENT \| VALUE
+|Use fixed thermal width; otherwise add extra_width to the DRC line width. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.thermal_width.fixed_width`
+|quantity +
+ABSENT \| VALUE
+|Stored fixed thermal width in the design unit, including while inactive. xref:footprint/parameter-families.adoc[Contract]
+|`shapes.overrides.<key>.thermal_width.extra_width`
+|quantity +
+ABSENT \| VALUE
+|Stored addition to DRC line width in the design unit, including while inactive. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.side`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Probe side of the design. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.method`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Native test-point selection method. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.pin_type`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Contact category selectable for testing. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.allow_under_components`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Allow test pads under components. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.auto_insert`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Permit automatic test-point generation by subsequent native operations. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.bare_board`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Test component pins on either side when their pads are present. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.direct_test`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Allow component pins as test points. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.incremental`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Analyze nets without test points; false requests a new test run. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.replace_vias`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Allow a subsequent test run to replace vias below the required pad size. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.unused_pins`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Allow test points on pins without a net. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.minimum_spacing`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum spacing between test points, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.displacement.minimum`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum test-point displacement; zero selects DRC distance. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.displacement.maximum`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Maximum test-point displacement, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.grid.x_spacing`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Test grid spacing along X, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.grid.y_spacing`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Test grid spacing along Y, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.probes.pad_type`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Allowed probe-pad technology. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.probes.minimum_size`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Minimum probe-pad size, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.probes.padstack`
+|reference +
+ABSENT \| DEFAULT \| VALUE
+|Declared native padstack name for test pads; an empty string clears selection. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.probes.via`
+|reference +
+ABSENT \| DEFAULT \| VALUE
+|Declared native through-hole padstack name for test vias; empty clears selection. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.labels.alphabetical`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Use alphabetical rather than numerical label extensions. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.labels.visible`
+|boolean +
+ABSENT \| DEFAULT \| VALUE
+|Show text for each test point. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.labels.offset_x`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Test label X offset from the pad center, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.labels.offset_y`
+|quantity +
+ABSENT \| DEFAULT \| VALUE
+|Test label Y offset from the pad center, in the design unit. xref:footprint/parameter-families.adoc[Contract]
+|`test_preparation.labels.rotation`
+|enum +
+ABSENT \| DEFAULT \| VALUE
+|Test label rotation in quarter turns, measured in degrees. xref:footprint/parameter-families.adoc[Contract]
+|`text_block.number`
+|integer +
+VALUE
+|One-based native text block number, from 1 through 128. xref:footprint/pins-text.adoc[Contract]
+|`text_block.width`
+|quantity +
+VALUE
+|Shared text block width in the design unit. xref:footprint/pins-text.adoc[Contract]
+|`text_block.height`
+|quantity +
+VALUE
+|Shared text block height in the design unit. xref:footprint/pins-text.adoc[Contract]
+|`text_block.line_width`
+|quantity +
+VALUE
+|Text stroke width in the design unit. xref:footprint/pins-text.adoc[Contract]
+|`text_block.character_spacing`
+|quantity +
+optional
+|Character spacing in the design unit; defaults to zero. xref:footprint/pins-text.adoc[Contract]
+|`text_block.name`
+|string +
+optional
+|Human label for the numbered text block; checked with the public name getter. xref:footprint/pins-text.adoc[Contract]
+|===
+
+== step/models.toml
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`step.file`
+|asset-reference +
+field-specific
+|Canonical STEP asset; cache remains derived. xref:footprint/step-lifecycle.adoc[Contract]
+|`step.mapping`
+|enum +
+field-specific
+|Primary and alternative mappings remain distinct. xref:footprint/step-lifecycle.adoc[Contract]
+|`step.offset`
+|coordinate-3d +
+field-specific
+|Explicit unit-aware mapping translation. xref:footprint/step-lifecycle.adoc[Contract]
+|`step.rotation`
+|angle-3d +
+field-specific
+|Axis/order semantics are profile-defined. xref:footprint/step-lifecycle.adoc[Contract]
+|`step.color`
+|native-color-state +
+field-specific
+|Default normalization is explicit, not guessed. xref:footprint/step-lifecycle.adoc[Contract]
+|===
+
+== declared materials source
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`materials.name`
+|string +
+VALUE
+|Complete named material definitions added or changed from characterized profile defaults; omitted names retain defaults. xref:footprint/materials.adoc[Contract]
+|`materials.models.type`
+|typed model +
+VALUE
+|A typed coefficient model with exact ordered rows, its required column shape and applicable enabled/reference-temperature state. xref:footprint/materials.adoc[Contract]
+|`materials.removed`
+|name set +
+ABSENT \| VALUE
+|Explicit tombstones for named profile-default material tables; a removed name cannot also be defined locally. xref:footprint/materials.adoc[Contract]
+|===
+

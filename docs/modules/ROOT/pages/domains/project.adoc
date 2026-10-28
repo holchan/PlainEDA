@@ -1,0 +1,17 @@
+= Optional Project orchestration
+:page-category: Domains
+:page-doc-type: Specification
+
+Project groups selected design artifacts and explicit cross-domain relationships.
+It is optional orchestration data, not another CAD domain or geometry engine.
+A supported independent Symbol, Schematic, Footprint or Board builds directly from its source path without a Project.
+
+Project is a small orchestration boundary for explicit artifact selections and build targets.
+Cross-domain Schematic-to-Board bindings belong here if implemented later; neither engine requires the other.
+Board inheritance, automatic net binding, variants, studies and solver execution are not active Project features.
+Directory names never create relationships.
+The orchestration layer reuses Core resolution, immutable snapshots, dependency ordering and publication.
+It does not own a private native-cache decoder or another semantic model.
+
+Detailed execution availability belongs to xref:developer/support.adoc[Implementation support].
+A responsibility boundary does not justify an empty placeholder directory or an invented source format.

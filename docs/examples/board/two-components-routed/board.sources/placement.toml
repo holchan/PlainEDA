@@ -1,0 +1,11 @@
+schema = "plaineda/board-placement/1"
+
+[[components]]
+at = [10, 2]
+footprint = "r0402"
+refdes = "R1"
+
+[[components]]
+at = [20, 4]
+footprint = "connector-2"
+refdes = "J1"

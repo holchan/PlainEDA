@@ -1,0 +1,40 @@
+= STEP
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Source model
+
+The canonical 3D source is an external STEP file or a resolved canonical STEP asset.
+
+The Allegro-embedded 3D representation is a native cache/materialization.
+It must not become the only copy of the source geometry after successful extraction.
+
+== Mapping
+
+The Footprint semantic model stores the association between the Footprint and STEP source plus the characterized placement/mapping state required to reproduce the native 3D association.
+
+The mapping is text-based canonical state.
+The STEP payload remains STEP.
+
+== Build
+
+The Allegro adapter stages the STEP source and invokes the supported 3D update/materialization path to populate the native cache.
+
+Build success requires both:
+
+* native association/materialization success; and
+* reopen observation of the mapping/state covered by the capability profile.
+
+== Extraction
+
+If a native Footprint contains a supported STEP association, extraction must materialize or recover the external STEP source into canonical assets according to the characterized backend contract.
+
+If the native file exposes only an opaque cache for which no supported lossless source recovery exists, the capability profile determines whether the state can be preserved opaquely or must fail extraction.
+The implementation must not label an unverifiable approximation as the original STEP source.
+
+== Geometry comparison
+
+STEP conformance does not require byte-identical STEP serialization when the extraction route necessarily rewrites neutral-file syntax.
+The domain comparator must use the defined STEP semantic subset/geometry identity contract plus mapping state.
+
+Model comparison preserves the Footprint's declared STEP reference, transforms and required geometry independently of the native cache encoding.

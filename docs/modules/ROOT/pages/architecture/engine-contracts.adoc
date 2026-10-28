@@ -1,0 +1,94 @@
+= Engine and adapter contracts
+:page-category: Architecture
+:page-doc-type: Specification
+
+These contracts define the typed semantic and execution boundaries.
+Core owns shared value types; each domain owns its semantic types.
+
+== Values crossing the boundary
+
+[cols="2,3,3",options="header"]
+|===
+|Value |Contains |Excludes
+|Artifact identity |Kind, stable ID, schema identity, and human name |Session dbids and machine paths as identity
+|Committed package |Manifest, domain resources, declared assets, and dependency references |Implicit fallback to the original native file
+|Resolved artifact |Immutable domain state and verified dependency closure |Unapplied composition operations or unresolved names
+|Runtime profile |Product, version/fingerprint, capability contract, and selected acquisition routes |A claim that every loaded API is supported
+|Observation bundle |Typed observed values, acquisition context, field classifications, and evidence of completeness |An assumption that every readable field is authored
+|Extraction candidate |One or more validated canonical artifacts and proposed reference/lock changes |Publication as a side effect of decoding
+|Build plan |Ordered semantic operations, declared requirements, inputs, outputs, and verification obligations |Executable script strings as the public semantic model
+|Comparison report |Per-field outcomes, allowed normalization, mismatches, and unobservable state |A single success bit that hides missing coverage
+|Execution result |Validated staged products, diagnostics, and publication eligibility |Unverified native outputs presented as committed results
+|===
+
+== Domain engine
+
+Loading and serialization implement the domain schema.
+Validation establishes local invariants before resolution and complete invariants after resolution.
+Composition consumes ordered operations and produces domain state.
+Planning consumes resolved immutable state and a selected capability profile.
+Decoding consumes an observation bundle, never live vendor objects.
+Comparison evaluates independently acquired observations under explicit equivalence rules.
+
+The engine reports the exact additional dependency candidates discovered during extraction.
+It does not quietly publish them into an arbitrary shared library.
+Cross-domain work uses explicit application services without importing another engine's private decoder.
+
+== Native port
+
+The native port accepts typed operations and returns typed observations/results.
+Its implementation owns process launch, vendor call generation, native temporary files, return normalization, timeout, cancellation, and handle lifetime.
+It translates native errors into structured diagnostics while retaining useful vendor context.
+
+A port call that modifies staged native state is allowed during execution.
+A plan, reference lookup, or semantic validation must not launch a native process unexpectedly.
+Acquisition that needs a temporary export declares that behavior explicitly and preserves the source.
+
+Vendor implementation types must not escape into Core or a domain model.
+Strings that happen to contain SKILL or native paths do not become generic extension points in the semantic API.
+
+=== Capture
+
+`plaineda.native.capture.port.CapturePort` is the public boundary for Symbol and Schematic engines.
+The application selects a runtime through `connect`; engines receive the selected port and do not discover runtimes or import adapter internals.
+The shared `symbol.model.Library` value owns collection semantics.
+
+Planning writes and decodes a constructed native plan before execution.
+Materialization writes only staged native artifacts.
+A separate observation reopens the resulting library or design.
+Schematic publication additionally requires independent Dbo topology and FlatNet occurrence checks against the resolved source.
+The public port preserves these checks as separate operations, so a successful write cannot substitute for observation or approve publication.
+Core snapshots and grouped publication continue to guard inputs, previous outputs and rollback.
+
+== Application operations
+
+`plaineda.application` defines immutable operation requests, results, source types and the capability registry.
+Domain-owned application modules provide their loaders, builders, extractors, creation and editing services.
+Complete artifacts and subresources register separate capabilities. A Unit or Page can be inspected without pretending it is a buildable complete native design.
+The CLI parses arguments once, invokes the selected typed service and formats its result.
+
+Application services coordinate Core resolution/publication and the domain/native workflow.
+Source snapshots, destination ownership, independent observation and rollback remain required at their existing boundaries.
+A service rejects incomplete output, stale inputs, lock changes or failed conformance; it does not repair semantics to make a result publishable.
+No separate orchestration package is required.
+
+== Comparison outcomes
+
+`EXACT` means the observed fact satisfies the requested semantic contract after the allowed representation normalization.
+`CANONICALIZED_EQUIVALENT` means a documented backend equivalence rule accounts for the difference; the report names that rule.
+`MISMATCH` means a semantic obligation is violated.
+`UNOBSERVABLE` means the observer cannot establish the required fact.
+
+Required `MISMATCH` or `UNOBSERVABLE` outcomes prevent publication.
+An optional diagnostic observation can be unavailable only when the profile explicitly classifies it outside the required equivalence relation.
+Coverage is reported alongside comparison outcomes.
+Two missing values do not establish preservation when the requested state was present.
+
+== Test seams
+
+Use fake ports to prove deterministic planning, transaction rollback, cancellation, and diagnostic propagation.
+Use adversarial observation bundles to prove the comparator rejects loss.
+Use real native processes to prove persistence, clean-room reconstruction, and runtime capability.
+These are separate kinds of evidence; a successful fake cannot approve native compatibility.
+
+See xref:developer/implementation-order.adoc[Adding a capability] and xref:architecture/pipelines.adoc[Pipeline stages].

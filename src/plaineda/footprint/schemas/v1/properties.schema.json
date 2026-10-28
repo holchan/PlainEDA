@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/properties.schema.json",
+  "title": "PlainEDA properties candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "definitions",
+    "assignments"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-properties/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "definitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data_type": {
+            "enum": [
+              "BOOLEAN",
+              "INTEGER",
+              "REAL",
+              "STRING",
+              "STRING_ID",
+              "DESIGN_UNITS",
+              "ALTITUDE",
+              "CAPACITANCE",
+              "DISTANCE",
+              "ELEC_CONDUCTIVITY",
+              "FAILURE_RATE",
+              "IMPEDANCE",
+              "INDUCTANCE",
+              "LAYER_THICKNESS",
+              "MILDEGREE",
+              "NAME",
+              "NOISE_VOLTAGE",
+              "PERCENTAGE",
+              "PROP_DELAY",
+              "RESISTANCE",
+              "TEMPERATURE",
+              "THERM_CONDUCTANCE",
+              "THERM_CONDUCTIVITY",
+              "THERM_RESISTANCE",
+              "VOLTAGE",
+              "VELOCITY",
+              "SCLASS_INDEX_DBREP_ARRAY",
+              "SCLASS_INDEX_ENUM_ARRAY",
+              "SCLASS_INDEX_VALUE_ARRAY"
+            ]
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "units": {
+            "type": "string"
+          },
+          "minimum": {
+            "type": "number"
+          },
+          "maximum": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "data_type",
+          "objects",
+          "hidden"
+        ]
+      }
+    },
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "property": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "property",
+          "value"
+        ]
+      }
+    }
+  }
+}

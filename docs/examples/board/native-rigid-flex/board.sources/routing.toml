@@ -1,0 +1,23 @@
+schema = "plaineda/board-routing/1"
+
+[[routes]]
+layer = "TOP"
+net = "SIG_A"
+start = [10, 10]
+width = 0.2
+
+[[routes.segments]]
+kind = "line"
+to = [20, 10]
+
+[[routes.segments]]
+center = [20, 15]
+clockwise = false
+kind = "arc"
+to = [25, 15]
+width = 0.3
+
+[[routes.segments]]
+kind = "line"
+to = [30, 15]
+width = 0.4

@@ -1,0 +1,111 @@
+"""Authored Board comparison, excluding source labels and native identity noise."""
+
+from dataclasses import replace
+
+from plaineda.board import constraints as board_constraints
+from plaineda.board.model import Board, BoardTechnology, Layer
+from plaineda.board.source import data
+from plaineda.core.comparison import Change
+from plaineda.core.comparison import compare as differences
+from plaineda.core.document import Table, freeze
+
+
+def technology_state(value: BoardTechnology, defaults: BoardTechnology) -> BoardTechnology:
+    """Equal live bootstrap values have no independent authored-presence semantics."""
+    baseline = {layer.name: layer for layer in defaults.layers}
+    layers: list[Layer] = []
+    for layer in value.layers:
+        default = baseline.get(layer.name)
+        if default is not None:
+            layer = replace(
+                layer,
+                **{
+                    field: None
+                    for field in (
+                        "thickness",
+                        "width",
+                        "conductivity",
+                        "si_ignore",
+                        "etch_factor",
+                    )
+                    if getattr(default, field) is not None
+                    and getattr(layer, field) == getattr(default, field)
+                },
+            )
+        if layer.name not in {"TOP", "BOTTOM"} or layer != Layer(layer.name):
+            layers.append(layer)
+    return replace(value, layers=tuple(layers))
+
+
+def _constraint_assignment_signature(board: Board) -> tuple[tuple[object, ...], ...]:
+    declared = {
+        (item.family.value, item.name) for item in board.constraints.sets
+    } | {
+        (item.family.replace("_", "-"), item.name) for item in board.constraints.csets
+    }
+    selectors = (
+        "net",
+        "component",
+        "pin",
+        "diff_pair",
+        "net_class",
+        "region",
+        "layer",
+        "match_group",
+    )
+    result: list[tuple[object, ...]] = []
+    for assignment in board.constraints.assignments:
+        matches = {
+            family
+            for family, name in declared
+            if name == assignment.set
+            and (assignment.family is None or family == assignment.family.value)
+        }
+        family = next(iter(matches)) if len(matches) == 1 else (
+            assignment.family.value if assignment.family is not None else ""
+        )
+        target = tuple(
+            (name, getattr(assignment.target, name))
+            for name in selectors
+            if getattr(assignment.target, name)
+        )
+        result.append((family, assignment.set, target))
+    return tuple(sorted(result))
+
+
+def state(board: Board, technology_defaults: BoardTechnology | None = None) -> Table:
+    # Root id/name identify a source artifact, not the native design filename.
+    # Relocated builds must not differ solely because their output was renamed.
+    # They remain in source.data and therefore in source digests/public source diff.
+    if technology_defaults is not None:
+        board = replace(board, technology=technology_state(board.technology, technology_defaults))
+    cset_signature = freeze(board_constraints.signature(board))
+    value = data(board).without("id", "name")
+    constraints = value.get("constraints")
+    if isinstance(constraints, Table):
+        remaining = constraints.without("csets", "assignments")
+        if not remaining.without("schema").entries:
+            value = value.without("constraints")
+        else:
+            value = value.with_field("constraints", remaining)
+    value = value.with_field("constraint_cset_signature", cset_signature)
+    value = value.with_field(
+        "constraint_assignment_signature", freeze(_constraint_assignment_signature(board))
+    )
+    if board.footprints:
+        value = value.with_field(
+            "footprints",
+            tuple(
+                Table(
+                    (("id", definition.id.value), ("state", definition.footprint.definition_state))
+                )
+                for definition in sorted(board.footprints, key=lambda item: item.id.value)
+            ),
+        )
+    return value
+
+
+def compare(
+    expected: Board, actual: Board, *, technology_defaults: BoardTechnology | None = None
+) -> tuple[Change, ...]:
+    return differences(state(expected, technology_defaults), state(actual, technology_defaults))

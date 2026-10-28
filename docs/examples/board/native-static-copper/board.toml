@@ -1,0 +1,18 @@
+schema = "plaineda/board/1"
+
+accuracy = 4
+id = "static-copper-voids"
+name = "Static copper with voids"
+units = "mm"
+
+[copper]
+file = "board.sources/copper.toml"
+schema = "plaineda/board-copper/1"
+
+[logical]
+file = "board.sources/logical.toml"
+schema = "plaineda/board-logical/1"
+
+[routing]
+file = "board.sources/routing.toml"
+schema = "plaineda/board-routing/1"

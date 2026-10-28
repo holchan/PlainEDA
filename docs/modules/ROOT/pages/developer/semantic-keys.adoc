@@ -1,0 +1,246 @@
+= Semantic keys and identity audit
+:page-category: Development
+:page-doc-type: Reference
+
+An authored key identifies a source object in its explicit scope. Textual references must change when that key changes.
+A native number, drawing name, ordinal or presentation value is a separate fact; matching spelling does not make it an alias.
+No lookup uses a hidden historical identity to repair a stale reference.
+
+This audit classifies the current public source models and their identity-bearing relationships.
+The implementation inventory records outstanding migrations separately from this classification.
+Generic composition selectors are never sufficient evidence that an additional ID is necessary.
+
+== Categories and evidence
+
+* *Natural*: a semantic name/key, including a closed enumeration used as a selector.
+* *Referenced*: a source key selected by another authored field.
+* *Order*: an independent ordinal, numeric mapping or authored sequence.
+* *Observation*: adapter/runtime identity, excluded from authored source.
+* *Redundant*: no independent native fact or authored relationship justifies the extra identity.
+* *Unknown*: independence has not been established; retain or refuse the affected native surface until characterized.
+
+The tables name the consuming fields and the source edits required by a semantic rename.
+For split sources these mean their declaring files, including expected-ID assertions in File/Ref aliases.
+The same operation on an inline record edits its owner. Deliberately shared declarations require explicit selection.
+
+Evidence is the executable model/codec and independent comparison contract, not an assertion that every native corpus case passes.
+`footprint/package.py::validate_state` checks cross-domain targets;
+`native/allegro/{contacts,technology,textblocks,electrical}.py` preserve native facts;
+`symbol/model.py` and `schematic/model.py` validate Capture source relationships;
+`native/capture/semantics.py` distinguishes local selectors from observed facts.
+Source paths in this paragraph are relative to `src/plaineda/`.
+
+== Footprint
+
+[cols="6,5,10,10",options="header"]
+|===
+|Field |Category |Consumers and rename edits |Independence / decision
+|Footprint.id |Natural |External expected-ID assertions; update explicitly selected consumers. Library alias is separate. |Root source identity; not the native drawing basename.
+|Footprint.name |Natural |Native drawing name; not an alias for id. |Authored native output name; changing it is a product edit.
+|Ordinary Artwork.layer |Natural |Artwork index documents.layer and the leaf layer; update both when renaming a declared layer. |Exact CLASS/SUBCLASS; canonical source has no additional document ID.
+|Master Artwork.id |Referenced |Master index documents.id and pad.master. |Independent SHAPE/FLASH source key; not the ordinary ETCH/TOP layer selector.
+  |Entity.id |Legacy input only; omitted by canonical Artwork writers |Legacy void.parent and property.target can be migrated only while the referenced source ID still resolves one owner. Canonical void ownership is nested; properties travel with the Artwork occurrence. Per-entity constraint targets are refused until a natural owner is observable. |An Artwork occurrence has no canonical per-entity key. New Allegro Footprint builds omit `PLAINEDA_ENTITY_ID`, `PLAINEDA_STATE_V1` and state parts for unowned occurrences; temporary source aliases bind selected properties and relations through observed layer, typed semantic fields, geometry and containment. Independent save/reopen and source-only generation two cover an unowned shape/void pair, two geometrically identical filled shapes with distinct direct owner properties and distinct nested voids, a layer-keyed move, and cubic source compiled to native lines without a curve-only identity or attachment. A swapped-void-owner adversary is rejected. Canonical cubic controls remain in source; the native source reader reports saved primitives, while full extraction remains subject to the independent preservation audit. QuickView characterization includes filled ETCH circles and circular void boundaries with exact color and fill alpha. Terminal retraces that would be reduced and ambiguous single-arc `LINE` paths remain refused. Legacy markers and curve attachments remain read-only compatibility inputs.
+|Padstack.id |Legacy input only |Explicit legacy references remain readable. |Omitted by canonical writers; private adapter locators are not authored identity.
+|Padstack.name |Natural |Pin/Via.padstack; test_preparation.probes.padstack/via; Board routing, arrays, endpoint and manufacturing locators; natural assignment targets. |Native recipe name is the canonical key. Rename its declared textual consumers together.
+|Pin.id |Referenced |Electrical relation.members, property.target, constraint.target. |Retain as the source key those references select. New native builds use it as an in-memory construction/verification alias and do not persist it as `PLAINEDA_ENTITY_ID`; physical pin facts bind the reopened owner. Equivalent pins with different external target signatures are refused when the native view cannot distinguish them.
+|Pin.index |Order |Native pin construction order and observation catalog. |An index edit reorders native pins without changing their source keys or labels.
+|Pin.number |Natural |Native logical pin number and package interface. |An authored number, not a source key; a mechanical contact has none. Do not assume universal uniqueness.
+|Pin.name |Natural |Separate authored logical contact name. |Independent of pin.number and pin.id. Allegro's physical pin name denotes its padstack; this adapter refuses nonempty Pin.name until a separate native owner is proved.
+|Via.id |Referenced |Property.target, constraint.target. |Source object key; no logical pin number.
+|Via.index |Order |Native via observation/construction order. |Do not renumber during key rename.
+|DrawingLayer.id/index |Legacy input only |Compatibility input; no canonical consumer needs the pair. |Canonical source omits both. Drawing membership uses exact native names.
+|DrawingLayer.name |Natural |Artwork/Text.layer; display active/alternate layers, appearance keys and natural assignment targets. |Actual CLASS/SUBCLASS selection.
+|PhysicalLayer.id/index |Legacy input only |Compatibility ordering and target input. |Canonical source omits both; physical array order preserves the stackup sequence.
+|PhysicalLayer.name |Natural |ETCH/name geometry, display, grid and shape-override scopes; pad selectors; constraint value.layer. |Named native conductor/mask selection; unnamed dielectric/surface records do not invent a name. The ordered stackup keeps unnamed positions distinct.
+|Text.id |Referenced; legacy input otherwise |Property.target and constraint.target only when they select a text object. Canonical writers retain the key only for those assignments. |No per-occurrence key is needed for standalone presentation equality; multiplicity is compared as a multiset. Preserve a key when it carries an independent owner relationship.
+|Text.index |Legacy input only |Compatibility decoding; canonical source array order is retained. |No independent native text ordering fact has been established. Standalone presentation comparison ignores native enumeration order.
+|TextBlock.id |Referenced |Text.text_block. |Source reference, distinct from numeric pin-text selection.
+|TextBlock.index |Order |Pin.text.text_block uses the native numeric block number. |Independent native index; key rename leaves it untouched.
+|TextBlock.name |Natural |Native userDefined text-block label. |Independent native label; not id or index.
+|Material.name |Natural |Stackup.material/fill_material; material baseline removals select baseline names. |Case-insensitive library key and native material name.
+|Material model.kind |Natural |One model per material/model kind. |Closed model-type key; no free rename.
+|Property definition.name |Natural |Property assignment.property. |Case-insensitive dictionary key; arbitrary user property text is not a reference.
+|Constraint definition.id |Referenced |Constraint assignment.set; generic target namespace. |Source definition key; separate from native family/name.
+|Constraint definition.name |Natural |Native family/name dictionary; scoped by family. |Independent native CSet name, not source id.
+|Constraint value.name |Natural |Native parameter within definition/layer. |Closed/backend-defined parameter key; free rename can change meaning and is not inferred.
+|Constraint mode.name |Natural |Native mode within family. |Backend-defined setting key; not object identity.
+|Net.id |Referenced |Electrical relation.net; generic property/constraint target namespace. |Source net key.
+|Net.name |Natural |Artwork.net, Via.net; native net name. |Independent uppercase logical name; changing id does not change name.
+|Electrical relation.id |Unknown |Generic property/constraint targets; relation.net and relation.members. |The source supports keyed targets, but the Allegro reader synthesizes one pin relation from each observed net. In Allegro 25.1 S010, `axlDBAssignNet` returned success for a standalone DRA pin, but save and independent reopen retained `pin.net = nil` and an empty named net; this is not a persistence route. A source refactor updates both typed target kinds without changing net or pin membership. Whether `net.id` can replace relation.id, and how merged paths behave, remain unproved.
+|STEP model.id |Referenced |Resolved asset/resource binding and generic target namespace. |Keep one explicit model-to-asset association; file digest is not identity.
+|PadMaster.name |Natural |Native master name in the artwork index. |Independent SHAPE/FLASH basename; pad.master selects the artwork id.
+|===
+
+== Symbol and shared drawing values
+
+[cols="6,5,10,10",options="header"]
+|===
+|Field |Category |Consumers and rename edits |Independence / decision
+|Symbol.id |Referenced |Schematic Instance/Connection.definition and expected-ID assertions. |Source definition key; independent of native name/library alias.
+|Symbol.name |Natural |Native role/name lookup and library aliases. |Actual native definition name; not source id.
+|Symbol.aliases[] |Natural |Native alternate library lookup names. |Explicit authored aliases, never automatic historical key rescue.
+|Symbol.reference |Natural |Default native package-reference prefix. |Independent template/default text; not an instance reference.
+|Unit.id |Referenced |PhysicalMapping.unit, Schematic Instance.unit and File/Ref expected IDs. |Local source selector, not native physical designator.
+|View.name |Natural |Instance.view. |Closed `normal`/`convert` semantic role; not an arbitrary display name.
+|Unit source.convert |Natural |The explicitly declared representation scene. |True selects Convert; absent/false selects Normal. File suffix has no semantic authority; the internal model still uses Unit.views.
+|View.reference |Natural |View's native default reference prefix. |Independent from Symbol.reference and each placed instance.
+|Pin.id |Referenced |Instance.pins[].pin and terminal occurrence override.pin for the selected Unit/view. |Keep as an explicit local source selector. It is distinct from native pin position, displayed name, and physical package number; Capture resolves native occurrence data by position and the selector spelling itself is not a native field.
+|Pin.position |Order |PhysicalMapping.numbers/swaps/excluded. |Native logical position; not Pin.id, displayed name or package number.
+|Pin.name |Natural |Electrical bus/member names and interface naming. |Independent native logical name, possibly a bus expression.
+|PhysicalMapping.numbers position/number |Order |Position-to-physical-number map. |Separate native facts; a pin-key rename changes neither.
+|PhysicalMapping.swaps/excluded positions |Order |Native pin-group/exclusion selections. |Positions reference the numeric interface, not textual Pin.id.
+|PhysicalMapping.designator |Natural |Native multipart device identity. |Distinct from Unit.id and placed package reference.
+|Graphic.id |Removed from canonical authored source |Legacy input accepts and discards the field; templates preserve authored text. |The typed Graphic has no persistent selector. Geometry, presentation, natural drawing name and structural membership carry semantics; duplicate drawings retain their multiplicity.
+|GraphicGroup.id |Removed from canonical authored source |Legacy input accepts and discards the field; templates preserve authored text. |The group retains its native name, placement and nested membership. No hidden persistent selector replaces the removed field.
+|Label.id |Removed from canonical authored source |Legacy input accepts and discards the field; templates preserve authored text. |Content, placement, font, bounds and presentation carry the text semantics. No replacement identity is serialized.
+|Image.id |Removed from canonical authored source |Legacy input accepts and discards the field; templates preserve authored text. |Asset reference, digest, bytes, placement and bounds carry semantics. Runtime bitmap aliases remain private and are never authored identity.
+|Graphic.name |Natural |Native Page drawing-instance name. |Independent authored name/placement; not Graphic.id. Unsupported Symbol placement remains refused.
+|GraphicGroup.name |Natural |Native drawing group name. |Independent from its nested membership and source selector.
+|===
+
+== Schematic
+
+[cols="6,5,10,10",options="header"]
+|===
+|Field |Category |Consumers and rename edits |Independence / decision
+|Schematic.id |Natural |External expected-ID assertions inside an explicitly selected closure. |Root source identity; independent of native design name.
+|Schematic.name |Natural |Native design name. |Independent authored name, not id.
+|Page.id |Referenced |Scene.pages and even segments of occurrence paths; File/Ref assertions. |Local key; no assumption that it equals Page.name or scene name.
+|Page.name |Natural |Native page name within the design. |Native observed name; renaming the source key leaves it unchanged.
+|Scene.name |Natural |Schematic.root; instance.contents or inherited View.contents. |Hierarchy scene key. An omitted root is the explicit default `main`, not a Page key.
+|Instance.reference |Natural |Odd occurrence path segments, together with optional device. |Native package reference. Multipart devices share a package reference; rename the package consistently in the selected Page.
+|Instance.device |Natural |Part of Instance.key and occurrence selectors. |Independent physical device designator; not Unit.id.
+|Instance.name |Natural |Native placed-part name. |Independent native text; not the package reference.
+|Wire.id |Removed from canonical authored source |Legacy input accepts and discards the field; templates preserve text. |Geometry, names, junctions and bus/member semantics carry meaning. Connectivity and diagnostics derive current Page-scoped positions; native splitting and merging do not create persistent source identity.
+|Wire.name |Natural |Native signal/net naming. |Independent authored electrical text; not Wire.id.
+|Connection.id |Removed from canonical authored source |Legacy input accepts and discards the field; templates preserve text. |Role, electrical name, definition and placement carry semantics. Diagnostics and connectivity derive a Page-scoped collection position without storing it.
+|Connection.name |Natural |Port/global/off-page/bus electrical interface. |Independent native connection name.
+|BusEntry.id |Removed from canonical authored source |Legacy input accepts and discards the field; templates preserve text. |Endpoints and properties define the entry. Diagnostics use the current Page and collection position; no persistent replacement identity is stored.
+|Alias.name |Natural |Named electrical interface at a geometric location. |Independent signal name; repeated names can intentionally connect.
+|Bus.name/base/indices |Natural / Order |Parsed bus interface and member names. |Derived expression structure; do not add a second persistent bus identity.
+|OccurrenceOverride.path |Referenced |Page/instance key pairs at each hierarchy level. |Explicit semantic selector; it is not an opaque native occurrence handle.
+|PinOverride.pin; TerminalOccurrenceOverride.pin |Referenced |Selected definition/Unit/view Pin.id. |Overrides name/number are separate authored values, including explicit empty values.
+|===
+
+== Board
+
+[cols="2,1,4,4",options="header"]
+|===
+|Field |Class |Consumers |Decision
+|Board.id |Referenced |Explicit complete-source relationships and library selection. |Root source key; not a native layout DBID.
+|Layer.name |Natural |Stackup layers, routes, via spans, copper, drawing/text layers, constraint targets/regions, ETCH film selections and backdrill layer pairs. |Rename declared typed consumers; preserve matching literal text.
+|Material.name / Stackup.name |Natural |Layer.material / Zone.stackup. |Named technology relationships; stackup layer order is semantic.
+|FootprintDefinition.id |Referenced |Component.footprint, including Module-local components. |The shared Footprint root key, not a second Board-only identity. Renames selected through either role update the same declaration and consumers.
+|Component.refdes |Natural |Net pins, schedules, PinPairs, XNet bridge pins, route endpoints, backdrill pins and typed property/constraint/waiver targets. |Local to its Board or reusable Module definition.
+|Net.name |Natural |Pin membership, logical groups/pairs/schedules, routing, copper and typed targets. |Module/ViaStructure local nets are separate scopes; matching spelling does not join them.
+|ConstraintSet.family/name |Natural |Typed assignments, class-table assignments. |Family disambiguates repeated names; resolved inherited values are derived.
+|Module/ViaStructure definition.id |Referenced |Occurrence.definition. |Reusable semantic definition key; occurrence transforms and net bindings remain separate authored facts.
+|Route / Via / CopperShape |Structural |Net/layer/geometry, endpoint assertions, structural via/shape locators and multiplicity. |No authored UUID, path/segment ID, Branch/Tee handle or enumeration identity.
+|Route segments / stackup layers / schedule pins |Order |Owning route, stackup or schedule. |Independent authored sequence; canonical routing may repartition native paths without inventing keys.
+|Film.name / GenericGroup.name |Natural |Named manufacturing output / authored typed membership. |Names identify roles; regenerated outputs and runtime handles are not source identity.
+|Attachment.name |Natural |Explicit owned asset or shared Ref. |Classified exact bytes; filename and location do not establish semantic ownership.
+|===
+
+The rename command currently binds Board roots, layer/net/component keys and shared Footprint definition keys.
+Other declared named relationships validate normally but do not acquire an implicit free-form rename route.
+Structural query indices address canonical inspected collections and are not serialized identity.
+Board TOP/BOTTOM conductors and PRIMARY membership are model defaults. Semantic rename edits an authored declaration and its selected consumers; an omitted bootstrap name has no source field to rename.
+
+=== Artwork native matching
+
+Ordinary Artwork documents use their declared CLASS/SUBCLASS layer as the natural key. The native source comparator matches entity collections by semantic fields and multiplicity, without depending on per-entity adapter IDs or collection order. A void remains grouped with the shape that owns it, so assigning the same void geometry to another shape is a mismatch.
+
+Geometry must match exactly except for normalization routes with separate native evidence, such as the bounded circle-radius binary64 roundoff. The native gate independently reopens an unowned filled shape with two voids, verifies their parent links from the shape's native void list and rebuilds the extracted source in generation two without per-entity markers or catalog IDs. External property/constraint owners and exact-geometry recovery still require separate identity evidence.
+
+Exact occurrence multisets use a direct comparison. When native normalization requires matching alternative candidates, the comparison bounds both candidate checks and graph traversal; exceeding either limit reports `NATIVE_MATCH_COMPLEXITY` instead of assuming a correspondence. This limit applies to one artwork comparison, including its owned voids.
+
+=== Standalone text presentation matching
+
+The Allegro presentation comparator checks the multiset of exact content bytes, native text-block number, layer, alignment, mirror, rotation and position. Duplicate texts remain separate occurrences; native handles and `Text.id` do not select the multiset comparison pairs. A repeated reference to one native object cannot count as two occurrences.
+
+New builds do not persist standalone text IDs as `PLAINEDA_ENTITY_ID`; the writer uses temporary source aliases and binds reopened text owners from presentation and text-block facts. The native gate rebuilds and independently reopens two and three identical texts without source `id/index` or native identity properties. Equivalent texts with different external target signatures remain refused when their native presentation cannot distinguish the selected owner; broader native property-owner coverage remains incomplete.
+
+[[board-component-facts]]
+=== Component facts and ownership
+
+A physical package occurrence and its logical device interface carry different facts.
+Component placement, Footprint geometry and named-net membership do not determine logical terminal names, electrical usage, swap rules or function-specific properties.
+The native adapter's bounded G1/MODEL transport supplies the characterized physical route; an arbitrary device requires its independent authored logical facts to be represented and reconstructed.
+
+[cols="3,2,5",options="header"]
+|===
+|Native fact |Classification |PlainEDA owner and boundary
+|Component refdes; symbol position, rotation, side and fixed state |Authored |Component occurrence. Native execution follows the bounded profile; a transform probe alone does not certify source reconstruction.
+|Package pins, pad recipes, text and local artwork |Authored |The shared Footprint definition. Occurrence coordinates derive from this content and the Component transform.
+|Physical pin number and named-net relation |Authored |Footprint physical terminal plus `BoardLogical.nets[].pins`, selected by refdes and pin number. Geometry does not infer net membership.
+|Device identity/class and logical terminal interface |Authored logical intent |Additional logical-device ownership is required for arbitrary native devices. The bounded transport is not a lossless substitute for these facts.
+|Function terminal name and physical pin binding |Authored mapping |Logical interface to physical terminal. A logical name such as A or SDA is independent of a Footprint pin number.
+|Function pin electrical use and swap code |Authored logical intent |Logical terminal policy. Equal geometry or matching net names do not determine it; nondefault native policy remains gated.
+|Properties on a device definition, logical function or physical occurrence |Authored on a specific owner |Preserve the declared scope. Flattening all assignments onto Component would lose ownership and inheritance; unimplemented scopes remain refused.
+|Compdef/funcdef/function/functionPin containers and their reciprocal memberships |Materialization |The adapter constructs the native structures from supported semantic facts. They do not introduce corresponding canonical document types.
+|The characterized single G1/MODEL function's allocated TF-n name |Derived transport numbering |Component plus slot owns the function in this exact profile. Other names and device forms remain unclassified by that rule.
+|F-n names observed in imported logical devices |Unknown identity semantics |Their stability under movement does not prove they are disposable. Retain them in observation and refuse unsupported reconstruction.
+|Absolute pin positions, transformed pad outlines, bounds and mirror presentation |Derived geometry |Footprint plus occurrence transform; compare independently measured native results.
+|DBIDs, property-list pointers and read-only session flags |Transient observation |Native evidence only. Complete property values remain independently observed.
+|Unacquired room/group, constraints or multifunction relationships |Unknown in the scoped probe |Require their own acquisition and semantic owner before generalizing support.
+|===
+
+A scoped native probe covers a passive, an IC and an IO connector, with 32 physical terminals.
+Fresh observations after movement, quarter-turn rotation and mirroring preserve their logical device records, package definitions and named-net relations; the independently measured terminal positions follow each transform. The maintained xref:developer/testing.adoc#board-component-characterization[component characterization tool] reproduces this acquisition, records every acquired field and identifies relations outside its scope. It retains original fixed state and requires explicit disposable unfixing before editing a fixed component copy.
+The connector's FIXED state is recorded before preparing an unfixed disposable baseline. The original BRD remains unchanged.
+These three devices each have one function. They do not establish complete multifunction semantics or whole-Board lossless acquisition.
+
+The source schema remains unchanged for the pin/net bridge: its existing Component, Footprint and Net relationships already express that route.
+Additional logical device facts remain an explicit support gap, with no opaque native payload or invented canonical owner to conceal it.
+
+== Separate identity investigations
+
+These investigations are separate from source-layout convergence. The existing keys and VOID structure remain intact until the corresponding evidence is complete.
+
+Ordinary Artwork uses its exact CLASS/SUBCLASS as the document key. The index asserts `layer` and an explicit File/Ref locator; canonical leaves carry the same layer without a document ID.
+Duplicate layer declarations and mismatched leaves fail. An empty selected layer retains its scope.
+Named SHAPE/FLASH masters keep their independent key and native name. Entity.id, VOID.parent, property targets and constraint targets remain separate relationships.
+
+Legacy document IDs and expected-ID assertions remain readable. Canonical export groups ordinary geometry by layer; moving a file changes only its locator.
+Max uses the exact source and owner for selection and a transient scene token for coexistence. Its source digest and complete input snapshot still guard Save.
+The native catalog binds ordinary entity membership to the layer and reads changed geometry from the native artifact.
+
+The Pin identity audits retain authored keys only where source relationships require them:
+
+Symbol `Pin.id` remains a view-local selector for instance and terminal occurrence overrides; native pin position, visible labels and physical mapping remain separate facts. The selector spelling itself is not a native field.
+
+Footprint `Pin.id` remains necessary because electrical membership, properties and constraints refer to it, including for mechanical contacts without number/name labels. `Pin.index` controls native pin order independently. A source-isolated Allegro probe independently reopened and rebuilt a numbered and a mechanical contact: changing the numbered contact's value and swapping the two indices preserved both source keys and the property target. Unit refactor coverage updates typed references on key rename without changing index or labels. This probe does not establish duplicate native number behavior, nonempty logical `Pin.name`, or native electrical/constraint assignment routes; those surfaces remain refused or separately gated.
+
+Artwork entity identity is not a document key. The semantic comparator pairs entity multisets without IDs or sequence order, preserves exact multiplicity and assigns each void to its matched shape owner. Source refactor updates `Void.parent`, property targets and constraint targets when a referenced entity key changes. New Allegro builds omit private IDs and catalog rows for ordinary unowned layer-scoped occurrences; an independent reopen and source-only generation-two gate moves a circle by its natural layer and confirms the extracted presentation. A filled shape and its two voids also reopen, recover both parent links through native containment and rebuild from extracted sources in generation two without markers or catalog IDs. IDs remain when an external owner relation selects either endpoint, for legacy document scope or exact/ambiguous geometry recovery. Keep `Entity.id` for relationships that select an object, including geometrically identical objects; do not replace it with geometry or a native DBID. Native split/merge interventions and native entity property/constraint edits remain outside these gates.
+
+The remaining identity investigation covers Footprint relation identity and structural paths:
+
+[cols="2,5,5",options="header"]
+|===
+|Ticket |Question and required consumers |Acceptance evidence
+|Footprint electrical relation identity |Does relation.id preserve any native fact beyond its named net, typed members and structural paths? Audit pin membership, merged paths, property/constraint targets, source edits and native catalog consumers separately from Pin.id. |Prove independent native membership and path acquisition, causal split/merge and net edits, relocation and source-isolated generations. Keep unresolved assignment semantics refused; do not replace the key with an invented UUID.
+|===
+
+Generic composition selectors and transient editor transport are not evidence that a persistent authored ID is necessary.
+
+Footprint stackup objects use their unique physical-layer name and ordered position as native selectors. New Allegro builds do not persist `PLAINEDA_ENTITY_ID` on cross-section layers. After the verifier confirms the complete stackup and order, it binds any legacy property/constraint owner reference to the corresponding live layer in memory. A 25.1 source-isolated gate covers a legacy layer constraint, an independent reopen and a second generation; marker-free xsections also survive the named custom-layer and companion-layer gate.
+
+== Relationship assertions and exclusions
+
+File/Ref `id` asserts the referenced document's root key. A `section` selector selects a field only after that root assertion.
+Library `artifacts[].id` is an explicit logical name (`domain:path`); it is independent of the target's root `id` and native `name`.
+Provider qualification selects an index and must survive alias rename. Library membership does not establish ownership of the target.
+Composition source expected IDs and selected paths are textual references; a generic string replacement is not a safe refactor route.
+
+The following candidates from the implementation inventory are not additional authored identities:
+
+* Footprint `Sources.id/name`, package `Section.name/path`, `Asset.id/path`, and `artwork_context.Context.name` are resolved projections/helpers. Asset.id repeats the STEP resource key; it does not introduce another source field.
+* Footprint Pin/Via/Text.position are coordinates, not indices. Their source x/y fields are geometry.
+* `PadstackChoice.id` is the optional typed reference underlying a probe-selection string, not a new declaration.
+* Symbol Font.name selects an installed typeface; it is authored presentation, not object identity.
+* Schematic ResolvedPin.name/number, Connectivity.Net.id and FlatConnectivity.FlatNet.id are derived observations. Generated net ordinals are never emitted as authored hidden identity.
+* PinOverride/TerminalOccurrenceOverride.name/number are literal sparse overrides; renaming a source key must not rewrite their contents by spelling.
+* Native DBIDs, XML object IDs, transport handles, operation IDs and Max session handles are *Observation* keys. They belong to adapters/runtime evidence, not canonical authored identity.
+
+Removed selectors remain accepted only at the compatibility decoder boundary. Canonical writers never emit them.
+Unknown relation identity is bounded to its unresolved native assignment semantics; it is not permission to infer or repair those semantics.

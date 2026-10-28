@@ -1,0 +1,17 @@
+id = "legacy-label-symbol"
+name = "LegacyLabel"
+schema = "plaineda/symbol/1"
+
+[[units]]
+id = "main"
+schema = "plaineda/symbol-unit/1"
+
+[[units.views]]
+name = "normal"
+bounds = [[0, 0], [100, 100]]
+
+[[units.views.labels]]
+id = "legacy-label"
+content = "Source"
+at = [0, 20]
+bounds = [[0, 20], [40, 30]]

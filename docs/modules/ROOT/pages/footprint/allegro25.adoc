@@ -1,0 +1,101 @@
+= Allegro 25.1 adapter contract
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Backend boundary
+
+The initial Footprint backend targets Cadence Allegro 25.1 Package Symbol databases through supported public automation/database interfaces and documented command-line/native utilities required by the workflow.
+
+For Footprint semantics, GUI click/pick/form automation is not part of the production build/extract contract.
+
+== Runtime fingerprint
+
+Before a destructive or publishing operation, the adapter validates the active runtime against the capability profile.
+The fingerprint includes the Allegro version information and the availability/behavioral prerequisites required by the profile.
+
+A mismatch fails closed unless a separately characterized compatible profile is selected.
+
+== Environment
+
+The adapter constructs a local runtime environment from project/tool installation discovery.
+Users should not need to permanently edit machine-wide environment variables merely to make a relocated project work.
+
+Canonical artifacts never store absolute project installation paths.
+Temporary native search paths can be absolute after runtime resolution because they exist only in staging.
+
+== Database truth
+
+Persistent semantic state is observed through the Allegro database/API surface appropriate to the capability.
+Extracta and native export utilities can participate where they are the documented/characterized route, but their text output is decoded into typed state rather than stored as canonical truth.
+
+== Native handle normalization
+
+Creation APIs can return values such as:
+
+[source,text]
+----
+dbid
+(dbid status)
+list of dbids
+nil / status combinations
+----
+
+The adapter wraps each native function in a typed result normalizer.
+Downstream builder code receives one explicit representation and does not reinterpret raw SKILL return shape.
+
+== Design root
+
+Native APIs that use a distinguished representation for the design root are wrapped by an explicit `DesignRoot` target variant.
+The domain/build code never passes raw `nil` and hopes the called API interprets it as the design.
+
+== Primitive creation
+
+Primitive-specific semantic identity determines constructor selection.
+
+For rectangular place-bound geometry, rectangle semantics are created deliberately.
+For a true shape that is geometrically rectangular, the builder uses the shape construction path that forces shape identity.
+
+When an open/close operation can replace the native object, the adapter returns the final object handle and all later property assignment targets that final handle.
+
+== Transactions and save
+
+Database mutations use appropriate transaction boundaries where the API supports them.
+Native database save/reopen is managed by the adapter runner, not hidden inside domain model code.
+
+An adapter command must not invoke interactive commands from a context where the vendor runtime forbids nested interactive commands.
+
+== Attachments
+
+`axlCreateAttachment`/`axlGetAttachment` behavior is wrapped by the attachment subsystem.
+The adapter respects the native ownership warning: it never creates or replaces attachments it does not own.
+The runtime maximum is queried through the native control surface rather than hard-coded as a universal value, while the Allegro 25.1 profile records the characterized 512000-byte contract.
+
+== XSection
+
+XSection state is decoded into typed layer/technology semantics.
+The adapter exposes only characterized writable operations in build plans.
+Fields that are readable but lack a supported public write route remain capability limitations rather than being silently ignored.
+
+== Padstacks
+
+Padstack materialization uses characterized public operations for creation/export/copy/span behavior.
+Authored defaults and effective pads remain distinct across the adapter boundary.
+
+== Parameters and constraints
+
+Parameter families use the appropriate native setter/creator route.
+Constraint sets and assignments are handled through the constraint API/data model instead of treating `ecsets` as an opaque serialized blob.
+
+== Characterized release
+
+The primary characterization baseline for the v1 Footprint profile is Allegro `25.1-2025 S010`.
+A broader `25.1` family label is not permission to assume behavioral compatibility with every ISR.
+The adapter checks the capability fingerprint before relying on the profile.
+
+For the frozen artwork compiler contract, required callable primitives include `axlPathLine`, circular-arc path construction, and native circle creation.
+The characterized runtime did not expose native public Bezier/Spline/NURBS create/path functions used by the Footprint plan.
+Accordingly, a new build compiles authored cubic segments to native line segments with a certified error bound. The default budget is four native grid quanta; `--curve-tolerance` selects a different budget in source units. A budget that cannot be certified on the selected grid is refused.
+The canonical source retains the authored controls. The native source reader reports the saved line primitives and does not invent a cubic parameterization; new builds do not emit a private curve carrier or curve-only occurrence identity.
+The independent native-preservation audit now classifies generated QuickView previews only when their complete supported payload matches the native observation: circles and grid-exact horizontal or sloped line proxies on Package Geometry, plus filled ETCH circles and circular void boundaries with the characterized translucent fill. Layer color, fill, multiplicity, units, accuracy, family, pin count, and generated labels must match exactly. The native curve gate passes public extraction and a second source-only build/extraction cycle. Extracted files contain the saved lines; the original canonical files keep their authored Cubic controls. Vertical preview strokes and unsupported primitives remain fail-closed.
+Other projections that would lose authored semantics, including a terminal retrace or an ambiguous single-arc `LINE`, remain refused.
+If a future runtime adds or removes a fingerprinted capability, PlainEDA stops for re-characterization rather than silently changing compiler behavior.

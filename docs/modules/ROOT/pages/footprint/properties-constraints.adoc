@@ -1,0 +1,132 @@
+= Properties, parameters, and constraints
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Three different systems
+
+Properties, parameters, and constraints are separate semantic systems.
+They must not be collapsed into one generic key/value map simply because all three can look like named values in native diagnostics.
+
+== Property definitions
+
+A property definition includes the native semantic information required to validate assignments, such as value type, units/category where applicable, and legal target classes.
+
+Property definitions are distinct from property assignments.
+A comparator can therefore distinguish "definition missing" from "assignment missing".
+
+== Property assignments
+
+Assignments target semantic entities or the design root according to the property's legal target contract.
+Native target normalization occurs inside the adapter.
+
+The Allegro adapter must explicitly handle design-root semantics rather than treating a null object list as equivalent to the design target.
+
+Properties are attached to final created objects after native constructors that can return a replacement object on close/canonicalization.
+
+== Visible and hidden properties
+
+Visibility in a GUI property list is not the definition of semantic existence.
+The observation path must include supported hidden/native property state where the capability contract requires it.
+
+== Parameters
+
+Parameters are typed by parameter family.
+The domain does not treat a vendor `.prm` export as canonical source.
+
+A `.prm` file can be a useful native staging or diagnostic representation, but production state is decoded into typed semantic fields and rebuilt through the documented setter/creation route for the relevant parameter family.
+
+This prevents a text export format from becoming an accidental API and prevents build behavior from depending on undocumented file-order side effects.
+
+=== Editing controls
+
+`parameters.toml` keeps editing preferences beside the design's text-block definitions.
+Layer choices use the same class/subclass names as artwork:
+
+[source,toml]
+----
+[display]
+active_layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+alternate_layer = "ETCH/BOTTOM"
+
+[smoothing]
+corner = "ARC"
+fixed_pad_entry = "ALL"
+iterations = 7
+minimum_pad_entry_length = 1.25
+allow_electrical_drcs = false
+----
+
+Lengths use the Footprint's declared unit.
+Omit `minimum_pad_entry_length` for unlimited pad entry; zero remains an explicit zero-length setting.
+Within a supplied smoothing table, omitted fields select `DEG45`, `RECTANGULAR`, 10 iterations and electrical DRC prevention.
+Omitting the entire smoothing table leaves the native preset unchanged.
+
+The adapter sets these controls through public parameter APIs and compares the persisted values after reopen.
+They configure subsequent editing operations; reconstruction does not execute a smoothing operation or change existing geometry.
+
+== Constraints
+
+Constraints are represented by semantic domain and assignment structure, not as an opaque dump of `ecsets`.
+
+The model distinguishes constraint-set identity, membership/assignment, and values required by the supported Footprint scope.
+
+Constraint operations that can create missing native sets as a side effect are planned explicitly.
+The adapter must not accidentally create a cset merely because lookup and mutation were conflated.
+
+== Unsupported writable fields
+
+Some native structures expose fields that can be read through database objects but do not have a characterized public write route of equivalent semantics.
+
+Observable does not mean reproducible.
+Such fields are classified in the capability profile and trigger fail-closed behavior when they are required authored state.
+
+Examples can include selected XSection/manufacturing/signal-integrity fields and padstack drill variants, depending on runtime profile.
+The generated capability table is the authority for exact field status.
+
+== Allegro 25.1 characterized parameter families
+
+The runtime census exposed parameter families including:
+
+* `paramDesign`;
+* `paramDisplay`;
+* `paramTextBlock`;
+* `paramTextGroup`;
+* `paramLayer`;
+* `paramLayerGroup`;
+* `paramLayerSet`;
+* `artwork` and film state;
+* `testprep`;
+* `fillet`;
+* `shapeStatic`;
+* `shapeDynamic`;
+* `shapeDynamicLayer`;
+* `customSmooth`.
+
+This enumeration is runtime surface, not an instruction to serialize every field as authored state.
+Each field still requires semantic classification.
+
+Design units/accuracy use the dedicated database unit-change route rather than treating `paramDesign` as a generic `axlSetParam` record.
+
+Characterized persistent parameter state includes text blocks, shape static/dynamic fields, custom smoothing, selected fillet fields, test-prep state, and artwork film state.
+Documented fields that the runtime rejects or ignores remain capability exceptions rather than being promoted because they appear in documentation.
+
+== Constraint families
+
+The characterized `.dra` Symbol Editor constraint surface includes persistent behavior across:
+
+* Physical;
+* Spacing;
+* SameNet;
+* Electrical;
+* Assembly;
+* DFF;
+* DFA;
+* DFT.
+
+The canonical model distinguishes global/design mode and value state from CSet/ECSet objects, assignments, locks, deletion/tombstones, and ordered values where ordering is semantic.
+
+`genericCset` observed in runtime enumeration is not treated as an additional authored public constraint family without a corresponding public model.
+
+Known capability exceptions remain explicit. For example, a setter that reports success while `SameNetXtalkEnabled` remains absent after immediate readback and reopen is a silent-noop/unsupported capability, not supported state.
+
+Class-table creation and other features documented as unavailable in Symbol Editor are `NOT_DRA_APPLICABLE` rather than generic Footprint failures.

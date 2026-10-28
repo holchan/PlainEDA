@@ -1,0 +1,691 @@
+"""Board source packages: strict typed sections and explicitly declared source closure.
+
+``data`` is resolved authored state for comparison/digests, not a relocation plan.
+``write_source`` writes real owned packages and preserves deliberate shared Refs.
+The caller owns staging/publication; this module never replaces a destination tree.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from dataclasses import fields, is_dataclass, replace
+from pathlib import Path
+from typing import cast
+
+from plaineda.board import model as m
+from plaineda.board._codec import decode, encode, sort_rows
+from plaineda.board.capabilities import Feature
+from plaineda.core.constraints import cset_from_document
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, Value, digest, dumps, freeze, sequence, table, text
+from plaineda.core.package_layout import PackageLayout
+from plaineda.core.source_clone import clone
+from plaineda.core.source_encoding import filenames
+from plaineda.core.source_graph import File, Inline, Ref, Resolved, SourceGraph, source
+from plaineda.core.values import EntityId, Units, integer
+from plaineda.footprint.contacts import Padstack, PadstackRef, padstack_registry
+from plaineda.footprint.package import read as read_footprint
+from plaineda.footprint.sources import Sources, clone_document
+from plaineda.footprint.test_preparation import PadstackChoice
+
+
+def layout(path: Path) -> PackageLayout:
+    return PackageLayout.source(path)
+
+
+def blank(
+    name: str = "BlankBoard", identity: str = "blank-board", unit: str = "mm", accuracy: int = 4
+) -> Table:
+    value = m.Board(EntityId(identity), name, Units(unit, accuracy))
+    return data(value)
+
+
+def section_schema(name: str) -> str:
+    return f"plaineda/board-{name.replace('_', '-')}/1"
+
+
+def section_data(name: str, value: object) -> Table:
+    return _section_encoded(value).with_field("schema", section_schema(name))
+
+
+def _section_encoded(value: object) -> Table:
+    if isinstance(value, m.BoardTechnology):
+        value = replace(
+            value,
+            layers=tuple(
+                layer
+                for layer in value.layers
+                if layer.name not in {"TOP", "BOTTOM"} or layer != m.Layer(layer.name)
+            ),
+            stackups=tuple(
+                stack
+                for stack in value.stackups
+                if stack != m.Stackup("PRIMARY", ("TOP", "BOTTOM"))
+            ),
+        )
+    if isinstance(value, m.BoardRouting):
+        from plaineda.board.routing import normalize
+
+        value = replace(
+            value, routes=normalize(value.routes, barriers=frozenset(via.at for via in value.vias))
+        )
+    document = table(encode(value))
+    if isinstance(value, m.BoardConstraints) and value.csets:
+        document = document.with_field("csets", tuple(cset.document() for cset in value.csets))
+    return document
+
+
+def _section(name: str, document: Table) -> object:
+    if document.get("schema") != section_schema(name):
+        raise PlainEDAError("SOURCE_DOMAIN_MISMATCH", "Wrong Board section schema.", name)
+    content = document.without("schema")
+    if name == "constraints" and content.get("csets") is not None:
+        csets = tuple(cset_from_document(table(row)) for row in sequence(content.get("csets")))
+        decoded = decode(m.BoardConstraints, content.without("csets"))
+        return replace(decoded, csets=csets)
+    return decode(m.SECTIONS[name], content)
+
+
+def from_data(
+    document: Table,
+    *,
+    footprints: tuple[m.FootprintDefinition, ...] = (),
+    attachments: tuple[m.Attachment, ...] = (),
+) -> m.Board:
+    """Decode resolved section tables; external definitions/assets require graph resolution."""
+    if document.get("schema") != m.SCHEMA:
+        raise PlainEDAError("SOURCE_DOMAIN_MISMATCH", "Expected plaineda/board/1.")
+    allowed = {member.name for member in fields(m.Board)} - {"units", "source_bindings"}
+    allowed |= {"schema", "unit", "units", "accuracy"}
+    extra = {key for key, _ in document.entries} - allowed
+    if extra:
+        raise PlainEDAError("UNKNOWN_AUTHORED_FIELD", ", ".join(sorted(extra)), "Board")
+    if document.get("footprints") and not footprints:
+        raise PlainEDAError(
+            "BOARD_DEFINITIONS_REQUIRE_RESOLUTION",
+            "Resolve Footprint relationships with source.load before decoding.",
+        )
+    if document.get("attachments") and not attachments:
+        raise PlainEDAError(
+            "BOARD_ASSETS_REQUIRE_RESOLUTION",
+            "Resolve authored attachment bytes with source.load before decoding.",
+        )
+    kwargs: dict[str, object] = {}
+    for name in m.SECTIONS:
+        selected = document.get(name)
+        if selected is not None:
+            kwargs[name] = _section(name, table(selected))
+    for name, kind in (
+        ("module_definitions", m.ModuleDefinition),
+        ("via_structure_definitions", m.ViaStructureDefinition),
+    ):
+        kwargs[name] = tuple(
+            decode(kind, table(row).without("schema")) for row in sequence(document.get(name, ()))
+        )
+    kwargs["padstacks"] = tuple(
+        Padstack.read(table(row)) for row in sequence(document.get("padstacks", ()))
+    )
+    legacy_unit = document.get("unit")
+    authored_units = document.get("units")
+    if (legacy_unit is None) == (authored_units is None):
+        raise PlainEDAError(
+            "INVALID_BOARD_UNITS",
+            "Specify exactly one of 'units' or the legacy 'unit' field.",
+            "units",
+        )
+    construct = cast(Callable[..., m.Board], m.Board)
+    unit_name = authored_units if authored_units is not None else legacy_unit
+    value = construct(
+        EntityId(text(document.require("id"))),
+        text(document.require("name")),
+        Units(text(unit_name), integer(document.require("accuracy"))),
+        footprints=footprints,
+        attachments=attachments,
+        **kwargs,
+    )
+    return _padstack_names(
+        value,
+        registry=padstack_registry(
+            value.padstacks,
+            documents=tuple(table(row) for row in sequence(document.get("padstacks", ()))),
+        ),
+        strict=True,
+    )
+
+
+def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
+    graph = graph or SourceGraph()
+    path = path.resolve()
+    if path.is_dir():
+        path /= "board.toml"
+    document = graph.resolve_table(path, expected_schema=m.SCHEMA, allow_compose=False)
+    resolved = document
+    refs: list[tuple[str, str, Ref, Path]] = []
+    for name in m.SECTIONS:
+        row = document.get(name)
+        if row is not None:
+            relationship = table(row)
+            # Reusable section composition is explicit; complete Board roots never compose.
+            declared = source(relationship)
+            selected = graph.resolve_table(
+                declared,
+                owner=graph.owner(relationship, path),
+                expected_schema=section_schema(name),
+            )
+            resolved = resolved.with_field(name, selected)
+            if isinstance(declared, Ref):
+                refs.append((name, "", declared, graph.owner(selected, path)))
+    definitions: list[m.FootprintDefinition] = []
+    for raw in sequence(document.get("footprints", ())):
+        row = table(raw)
+        selected = source(row)
+        if not isinstance(selected, File | Ref | Inline):
+            raise PlainEDAError(
+                "COMPOSITION_SCOPE_UNSUPPORTED", "Whole Footprint definitions do not compose."
+            )
+        if isinstance(selected, File | Ref) and selected.section:
+            raise PlainEDAError(
+                "BOARD_SELECTED_DEFINITION_UNSUPPORTED",
+                "A Footprint definition must select a complete source root "
+                "with its own semantic key.",
+            )
+        owner = graph.owner(row, path)
+        manifest = graph.resolve_table(
+            selected, owner=owner, expected_schema="plaineda/footprint/1", allow_compose=False
+        )
+        context = graph.owner(manifest, owner)
+        footprint = read_footprint(context, graph=graph, manifest=manifest)
+        definitions.append(m.FootprintDefinition(footprint.id, footprint, selected))
+    for name, schema in (
+        ("padstacks", "plaineda/footprint-padstack/1"),
+        ("module_definitions", section_schema("module")),
+        ("via_structure_definitions", section_schema("via-structure")),
+    ):
+        values: list[Table] = []
+        for raw in sequence(document.get(name, ())):
+            row = table(raw)
+            declared = source(row)
+            if isinstance(declared, File | Ref) and declared.section:
+                raise PlainEDAError(
+                    "BOARD_SELECTED_DEFINITION_UNSUPPORTED",
+                    "Reusable Board definitions must select complete source roots.",
+                )
+            selected = graph.resolve_table(
+                declared,
+                owner=graph.owner(row, path),
+                expected_schema=schema,
+                allow_compose=False,
+            )
+            values.append(selected)
+            if isinstance(declared, Ref):
+                refs.append(
+                    (
+                        name,
+                        text(selected.require("name" if name == "padstacks" else "id")),
+                        declared,
+                        graph.owner(selected, path),
+                    )
+                )
+        resolved = resolved.with_field(name, tuple(values) if values else None)
+    attachments: list[m.Attachment] = []
+    for raw in sequence(document.get("attachments", ())):
+        row = table(raw)
+        if {key for key, _ in row.entries} - {"name", "media_type", "file", "ref"} or bool(
+            row.get("file")
+        ) == bool(row.get("ref")):
+            raise PlainEDAError(
+                "BOARD_INVALID_ATTACHMENT",
+                "An authored attachment selects one owned file or explicit Ref.",
+            )
+        form = "file" if row.get("file") is not None else "ref"
+        locator = text(row.require(form))
+        if form == "file":
+            File(locator)  # Validate the shared portable relationship grammar.
+        owner = graph.owner(row, path)
+        asset = graph.locator(locator, owner)
+        payload = graph.read_bytes(asset)
+        graph.record(str(owner), str(asset), "asset" if form == "file" else "ref")
+        attachments.append(
+            m.Attachment(
+                text(row.require("name")),
+                text(row.require("media_type")),
+                payload,
+                asset.name,
+                (locator if "@" in locator else str(asset)) if form == "ref" else "",
+            )
+        )
+    board = from_data(resolved, footprints=tuple(definitions), attachments=tuple(attachments))
+    binding_values = _binding_values(board) if refs else {}
+    board = replace(
+        board,
+        source_bindings=tuple(
+            m.SourceBinding(
+                scope,
+                key,
+                relationship,
+                target,
+                digest(canonical_value(binding_values[scope, key])),
+            )
+            for scope, key, relationship, target in refs
+        ),
+    )
+    canonical = data(board)
+    return Resolved(board, canonical, digest(canonical), graph.snapshot(), ())
+
+
+def canonical_value(value: Value, context: str = "", owner: str = "") -> Value:
+    """Collection ordering is explicit; segment, stackup and schedule order is semantic."""
+    if context == "state" and owner == "footprints":
+        return value  # Footprint canonical semantics belong to its shared codec.
+    if isinstance(value, Table):
+        return Table(
+            tuple((key, canonical_value(selected, key, context)) for key, selected in value.entries)
+        )
+    if isinstance(value, tuple):
+        rows = tuple(canonical_value(row, context, owner) for row in value)
+        # All Board record collections are set-like except these semantic sequences.
+        semantic = (
+            context == "segments"
+            or context == "layers"
+            and owner == "stackups"
+            or context == "csets"
+            and owner == "constraints"
+            or context == "layers"
+            and owner == "csets"
+            or context == "names"
+            and owner == "layers"
+            or context == "pins"
+            and owner == "schedules"
+            or context == "nets"
+            and owner in {"buses", "xnets"}
+            or context == "bridge_pins"
+            and owner == "xnets"
+        )
+        # Coordinate pairs, control-point arrays and polygon vertices are geometry.
+        if semantic or not rows or not isinstance(rows[0], Table | str):
+            return rows
+        return sort_rows(rows)
+    return value
+
+
+def _padstack_names(
+    board: m.Board, *, registry: dict[str, Padstack] | None = None, strict: bool = False
+) -> m.Board:
+    registry = padstack_registry(board.padstacks) if registry is None else registry
+
+    def visit(value: object) -> object:
+        if isinstance(value, m.Via | m.ViaLocator):
+            recipe = registry.get(value.padstack)
+            if recipe is None and strict:
+                raise PlainEDAError(
+                    "BOARD_UNDECLARED_PADSTACK",
+                    "Use a declared native padstack name.",
+                    value.padstack,
+                )
+            return replace(value, padstack=recipe.name) if recipe is not None else value
+        if isinstance(value, PadstackChoice):
+            recipe = registry.get(value.id.value) if value.id is not None else None
+            return replace(value, id=PadstackRef(recipe.name)) if recipe is not None else value
+        if isinstance(value, tuple):
+            return tuple(visit(item) for item in cast(tuple[object, ...], value))
+        if (
+            is_dataclass(value)
+            and not isinstance(value, type)
+            and type(value).__module__ == m.__name__
+        ):
+            changes = {member.name: visit(getattr(value, member.name)) for member in fields(value)}
+            return replace(value, **changes)
+        return value
+
+    return cast(m.Board, visit(board))
+
+
+def _canonical_csets(board: m.Board) -> m.Board:
+    from plaineda.board.validation import normalized_csets
+
+    csets = normalized_csets(board)
+    if csets and csets != board.constraints.csets:
+        return replace(board, constraints=replace(board.constraints, csets=csets))
+    return board
+
+
+def data(board: m.Board) -> Table:
+    board = _canonical_csets(_padstack_names(board))
+    fields_: list[tuple[str, Value]] = [
+        ("schema", m.SCHEMA),
+        ("id", board.id.value),
+        ("name", board.name),
+        ("units", board.units.name),
+        ("accuracy", board.units.accuracy),
+    ]
+    for name in m.SECTIONS:
+        encoded = _section_encoded(getattr(board, name))
+        if encoded.entries:
+            fields_.append((name, encoded.with_field("schema", section_schema(name))))
+    if board.footprints:
+        fields_.append(
+            (
+                "footprints",
+                tuple(
+                    Table(
+                        (
+                            ("id", definition.id.value),
+                            ("state", definition.footprint.semantic_state),
+                        )
+                    )
+                    for definition in board.footprints
+                ),
+            )
+        )
+    for name in ("padstacks", "module_definitions", "via_structure_definitions"):
+        selected = cast(tuple[object, ...], getattr(board, name))
+        if selected:
+            fields_.append((name, tuple(encode(row) for row in selected)))
+    if board.attachments:
+        fields_.append(
+            (
+                "attachments",
+                tuple(
+                    table(
+                        freeze(
+                            {
+                                "name": attachment.name,
+                                "media_type": attachment.media_type,
+                                "sha256": hashlib.sha256(attachment.payload).hexdigest(),
+                            }
+                        )
+                    )
+                    for attachment in board.attachments
+                ),
+            )
+        )
+    return table(canonical_value(Table(tuple(sorted(fields_)))))
+
+
+def write_source(board: m.Board, path: Path) -> Path:
+    """Write a caller-owned package candidate with only nonempty explicit section Files."""
+    board = _canonical_csets(_padstack_names(board))
+    if any(
+        binding.scope == "padstacks"
+        and binding.key not in {recipe.name for recipe in board.padstacks}
+        for binding in board.source_bindings
+    ):
+        raise PlainEDAError(
+            "BOARD_SHARED_SOURCE_CHANGED",
+            "Edit or remove the explicit shared padstack relationship before changing its key.",
+            "padstacks",
+        )
+    path = path.resolve()
+    if path.suffix.lower() != ".toml":
+        path /= "board.toml"
+    if path.exists():
+        raise PlainEDAError(
+            "DESTINATION_EXISTS", "Source writing requires fresh caller-owned staging.", str(path)
+        )
+    package = layout(path)
+    root = blank(board.name, board.id.value, board.units.name, board.units.accuracy)
+    bindings = {(binding.scope, binding.key): binding for binding in board.source_bindings}
+    for name in m.SECTIONS:
+        selected = _section_encoded(getattr(board, name))
+        reference = _shared(bindings, name, "", selected)
+        if reference is not None:
+            root = root.with_field(name, reference)
+            continue
+        if not selected.entries:
+            continue
+        child = package.child(name + ".toml")
+        _write(child, table(canonical_value(selected)).with_field("schema", section_schema(name)))
+        root = root.with_field(
+            name,
+            Table(
+                (
+                    ("file", child.relative_to(path.parent).as_posix()),
+                    ("schema", section_schema(name)),
+                )
+            ),
+        )
+    definitions: list[Table] = []
+    definition_names = filenames(
+        tuple((definition.id.value, definition.id.value) for definition in board.footprints)
+    )
+    for definition in sorted(board.footprints, key=lambda item: item.id.value):
+        relationship = definition.relationship
+        if isinstance(relationship, Ref):
+            # Keep the explicit provider locator; never deduce it from equal content.
+            locator = relationship.locator
+            if (
+                "@" not in locator
+                and not Path(locator).is_absolute()
+                and definition.footprint.manifest_path is not None
+            ):
+                locator = str(definition.footprint.manifest_path)
+            definitions.append(
+                Table(
+                    tuple(
+                        sorted(
+                            (
+                                ("id", definition.id.value),
+                                ("ref", locator),
+                                ("schema", "plaineda/footprint/1"),
+                            )
+                        )
+                    )
+                )
+            )
+            continue
+        child_root = package.child("footprints") / Path(definition_names[definition.id.value]).stem
+        footprint = definition.footprint
+        manifest = footprint.manifest_path
+        if manifest is not None and footprint.snapshot is not None:
+            footprint.snapshot.verify()
+            graph = SourceGraph()
+            copied = clone(
+                graph,
+                manifest,
+                child_root / "footprint.toml",
+                identity=footprint.id.value,
+                name=footprint.name,
+                rewrite_document=clone_document,
+                snapshot=footprint.snapshot,
+                root_document=footprint.manifest if isinstance(relationship, Inline) else None,
+            )
+            copied.write(child_root)
+        else:
+            child_root.parent.mkdir(parents=True, exist_ok=True)
+            Sources.resolved(footprint).stage(child_root)
+        definitions.append(
+            Table(
+                tuple(
+                    sorted(
+                        (
+                            (
+                                "file",
+                                (child_root / "footprint.toml").relative_to(path.parent).as_posix(),
+                            ),
+                            ("id", definition.id.value),
+                            ("schema", "plaineda/footprint/1"),
+                        )
+                    )
+                )
+            )
+        )
+    if definitions:
+        root = root.with_field("footprints", tuple(definitions))
+    for name, kind in (
+        ("padstacks", "padstack"),
+        ("module_definitions", "module"),
+        ("via_structure_definitions", "via-structure"),
+    ):
+        entries: list[Table] = []
+        collection = cast(tuple[object, ...], getattr(board, name))
+        rows = tuple(table(encode(item)) for item in collection)
+        key_field = "name" if name == "padstacks" else "id"
+        names = filenames(
+            tuple((text(row.require(key_field)), text(row.require(key_field))) for row in rows)
+        )
+        for row in rows:
+            identity = text(row.require(key_field))
+            schema = (
+                "plaineda/footprint-padstack/1" if name == "padstacks" else section_schema(kind)
+            )
+            reference = _shared(bindings, name, identity, row)
+            if reference is not None:
+                entries.append(reference)
+                continue
+            child = package.child(name) / names[identity]
+            _write(child, row.with_field("schema", schema))
+            entries.append(
+                Table(
+                    tuple(
+                        sorted(
+                            (
+                                ("file", child.relative_to(path.parent).as_posix()),
+                                ("schema", schema),
+                            )
+                        )
+                    )
+                )
+            )
+            if name != "padstacks":
+                entries[-1] = entries[-1].with_field("id", identity)
+        if entries:
+            root = root.with_field(name, tuple(entries))
+    attachments: list[Table] = []
+    for attachment in sorted(board.attachments, key=lambda item: item.name):
+        row = Table((("media_type", attachment.media_type), ("name", attachment.name)))
+        if attachment.reference:
+            row = row.with_field("ref", attachment.reference)
+        else:
+            child = (
+                package.child("assets")
+                / hashlib.sha256(attachment.payload).hexdigest()[:16]
+                / attachment.filename
+            )
+            child.parent.mkdir(parents=True, exist_ok=True)
+            child.write_bytes(attachment.payload)
+            row = row.with_field("file", child.relative_to(path.parent).as_posix())
+        attachments.append(row)
+    if attachments:
+        root = root.with_field("attachments", tuple(attachments))
+    _write(path, root)
+    return path
+
+
+def _write(path: Path, document: Table) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dumps(document), encoding="utf-8", newline="\n")
+
+
+def _binding_values(board: m.Board) -> dict[tuple[str, str], Value]:
+    board = _padstack_names(board)
+    result: dict[tuple[str, str], Value] = {
+        (name, ""): _section_encoded(getattr(board, name)) for name in m.SECTIONS
+    }
+    for scope in ("padstacks", "module_definitions", "via_structure_definitions"):
+        for value in cast(tuple[object, ...], getattr(board, scope)):
+            row = table(encode(value))
+            result[scope, text(row.require("name" if scope == "padstacks" else "id"))] = row
+    return result
+
+
+def _shared(
+    bindings: dict[tuple[str, str], m.SourceBinding], scope: str, key: str, selected: Value
+) -> Table | None:
+    binding = bindings.get((scope, key))
+    if binding is None:
+        return None
+    if digest(canonical_value(selected)) != binding.digest:
+        raise PlainEDAError(
+            "BOARD_SHARED_SOURCE_CHANGED",
+            "The resolved shared value changed without an explicit relationship edit.",
+            scope,
+            "Edit the shared source deliberately or replace its Ref with owned source.",
+        )
+    relationship = binding.relationship
+    locator = relationship.locator
+    if "@" not in locator and not Path(locator).is_absolute():
+        locator = str(binding.target)
+    row = Table((("ref", locator),))
+    if relationship.identity:
+        row = row.with_field("id", relationship.identity)
+    if relationship.schema:
+        row = row.with_field("schema", relationship.schema)
+    if relationship.section:
+        row = row.with_field("section", ".".join(relationship.section))
+    return row
+
+
+def required_features(board: m.Board) -> tuple[Feature, ...]:
+    result = {Feature.BLANK}
+    if board.design != m.BoardDesign():
+        result.add(Feature.DESIGN)
+    if board.padstacks or board.module_definitions or board.via_structure_definitions:
+        result.add(Feature.DEFINITIONS)
+    if board.via_structure_definitions:
+        result.add(Feature.VIA_STRUCTURE)
+    for name, feature in (
+        ("technology", Feature.TECHNOLOGY),
+        ("logical", Feature.LOGICAL),
+        ("placement", Feature.PLACEMENT),
+        ("routing", Feature.ROUTING),
+        ("drawing", Feature.DRAWING),
+        ("manufacturing", Feature.MANUFACTURING),
+    ):
+        if (
+            bool(_section_encoded(board.technology).entries)
+            if name == "technology"
+            else getattr(board, name) != m.SECTIONS[name]()
+        ):
+            result.add(feature)
+    constraint_model = replace(board.constraints, csets=(), net_classes=())
+    if constraint_model != m.BoardConstraints():
+        result.add(Feature.CONSTRAINTS)
+    if board.constraints.csets:
+        result.add(Feature.CONSTRAINT_CSETS)
+    if board.constraints.net_classes:
+        result.add(Feature.NET_CLASSES)
+    if any(
+        net.csets.physical or net.csets.spacing or net.csets.same_net
+        for net in board.logical.nets
+    ):
+        result.add(Feature.CONSTRAINT_ASSIGNMENTS)
+    if board.properties.definitions or any(
+        component.properties
+        or any(override.properties for override in component.pin_overrides)
+        for component in board.placement.components
+    ):
+        result.add(Feature.PROPERTY_DICTIONARY)
+    if board.properties.values or board.properties.assignments or board.properties.groups:
+        result.add(Feature.PROPERTIES)
+    if board.footprints:
+        result.add(Feature.PLACEMENT)
+    if board.technology.zones:
+        result.add(Feature.RIGID_FLEX)
+    if board.manufacturing.backdrill is not None:
+        result.add(Feature.BACKDRILL)
+    if board.attachments:
+        result.add(Feature.ATTACHMENTS)
+    if board.placement.modules:
+        result.add(Feature.MODULE)
+    if board.placement.via_structures:
+        result.add(Feature.VIA_STRUCTURE)
+    if board.routing.via_arrays:
+        result.add(Feature.VIA_ARRAY)
+    if board.technology.dynamic_fillet is not None:
+        result.add(Feature.DYNAMIC_FILLET)
+    for route in board.routing.routes:
+        if route.dynamic_fillet is not None:
+            result.add(Feature.DYNAMIC_FILLET)
+        for segment in route.segments:
+            if segment.taper is not None:
+                result.add(Feature.TAPER)
+            if segment.static_fillet is not None:
+                result.add(Feature.STATIC_FILLET)
+            if segment.route_tab is not None:
+                result.add(Feature.ROUTE_TAB)
+    for shape in board.copper.shapes:
+        result.add(
+            Feature.COPPER_STATIC if shape.kind == m.ShapeKind.STATIC else Feature.COPPER_DYNAMIC
+        )
+    return tuple(sorted(result))

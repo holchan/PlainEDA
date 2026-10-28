@@ -1,0 +1,90 @@
+= Workspaces
+:page-category: Using PlainEDA
+:page-doc-type: Guide
+
+A workspace is the portable home of designs, libraries, projects, and analysis definitions.
+It optionally supplies storage configuration and library providers; source-file operations work independently.
+
+== Default organization
+
+[source,text]
+----
+workspace/
+  plaineda.toml
+  plaineda.lock.toml       # optional saved resolution choice
+  library/
+    symbol/
+    footprint/
+  design/
+    schematic/
+    board/
+  project/
+  analysis/
+  native/                # CAD working copies
+  .plaineda/             # local operational state
+----
+
+`init` writes the manifest and workspace-specific Git ignore policy, then creates the authoring directories.
+Git does not preserve empty directories; a clone can contain only the manifest and populated locations.
+Native and operational directories appear when their operations need them.
+An empty workspace has no fabricated dependency lock.
+
+== Create in the workspace
+
+[source,shell]
+----
+plaineda footprint new Connector
+plaineda symbol new Resistor
+plaineda schematic new Amplifier
+----
+
+Names select readable subdirectories under `library/footprint/`, `library/symbol/` and `design/schematic/`.
+Footprint and Symbol creation publish the new source and its local library membership together.
+Schematic creation writes an independent design.
+Configured workspace paths apply equally to all four design domains.
+Use `--output PATH` to choose a different destination explicitly; that choice does not register library membership automatically.
+A read-only library mount refuses creation into its storage.
+Outside a workspace, supply `--output`.
+
+== Projects and libraries
+
+A workspace can contain several projects.
+A project binds selected designs and study definitions; it does not own the shared library's lifetime.
+An independent Footprint or Symbol remains usable without creating a project first.
+
+Shared library artifacts have stable identities.
+Private dependencies extracted from a design remain scoped to that design until explicitly promoted.
+Equal names alone do not authorize deduplication or substitution.
+
+Use a declared library reference wherever a command selects source:
+
+[source,shell]
+----
+plaineda footprint new Connector
+plaineda validate footprint@local:connector
+plaineda edit footprint@local:connector --max
+plaineda build footprint@local:connector --output native/connector.dra
+----
+
+`local` selects the workspace's local provider.
+Use `--library parts=PATH` to select an additional provider without creating a workspace.
+Membership is explicit in `plaineda-library.toml`; an artifact can retain its own filename.
+See xref:architecture/resolution.adoc[Sources and resolution] for the index format and ambiguity rules.
+
+== Portable workspace context
+
+The manifest stores paths, a display name and optional named library mounts; it has no workspace UUID.
+The built-in `local` provider points to `paths.library` and is synthesized in memory.
+Older manifests that contain a workspace ID and an explicit `local` mount remain readable.
+Artifact identities remain independent of workspace paths, display names, Git branches, and native runtime handles.
+
+Creating another workspace uses `init` in a new location.
+Creating independent artifacts requires explicit clone semantics rather than hand-editing their IDs.
+
+== Configuration ownership
+
+`plaineda.toml` describes shared workspace organization.
+`plaineda.lock.toml` can record an explicitly saved dependency closure. Every operation captures a concrete immutable resolution snapshot without requiring that file.
+Native installation paths and personal preferences belong to local runtime configuration.
+
+See xref:reference/configuration.adoc[Configuration] for exact manifest keys and xref:user/git.adoc[Version control] for tracking policy.

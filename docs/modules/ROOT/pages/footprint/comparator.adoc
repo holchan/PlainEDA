@@ -1,0 +1,89 @@
+= Semantic comparator
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Independence
+
+The comparator is a separate implementation path.
+It may share immutable model types and universally valid normalization utilities, but it must not call builder functions to derive the expected result of builder actions.
+
+This prevents one wrong assumption from making both producer and judge agree incorrectly.
+
+== Observation model
+
+The comparator produces a `SemanticState` observation from a native Footprint.
+The observation contains only classified semantic state plus explicitly tagged diagnostic/native metadata.
+
+Session handles and temporary paths never participate in semantic equality.
+Writing an implicit pin-presentation default explicitly does not change its effective semantics.
+An explicit edit to that presentation remains a difference.
+
+== Equality classes
+
+Comparison reports at least:
+
+`EXACT`:: Canonical semantic states match exactly after allowed representation normalization.
+
+`CANONICALIZED_EQUIVALENT`:: A documented backend canonicalization changed representation but stayed within the capability's equivalence relation.
+
+`MISMATCH`:: Required semantic state differs.
+
+`UNOBSERVABLE`:: The comparator could not observe state required to judge the capability. This is a test/harness failure, not success.
+
+== Presence invariant
+
+If an entity/state is successfully created and present before save, but is absent on first reopen, the result is a mismatch unless the capability explicitly classifies the state as transient.
+
+The following reasoning is forbidden:
+
+[source,text]
+----
+BUILD present
+R1 absent
+R2 absent
+therefore R1 == R2 -> stable
+----
+
+Stability after loss is not preservation.
+
+== Identity reacquisition
+
+Reopen observations cannot rely on session dbids.
+They reacquire entities through semantic/natively persistent identity channels appropriate to the capability.
+
+A persistent marker used for a test is only valid if that marker itself is proven to persist on the target object class.
+The comparator must not infer object disappearance when the real failure is marker loss.
+
+== Geometry
+
+Geometry comparison uses complete semantic primitives/segments and explicit relationships.
+Bounding box, object count, or first-member snapshots are diagnostics, not sufficient proof for full-path equality.
+
+Where a documented split/merge equivalence applies, the comparator considers the complete member set under that equivalence.
+
+== Numeric tolerance
+
+Tolerance derives from the native unit/quantization contract and the semantic capability.
+It is not one global arbitrary epsilon.
+Native endpoints and widths follow their drawing-grid contract.
+Analytic arc centers and circle radii can retain more precision than that grid.
+Their shortest decimal representation preserves the observed native binary64 value; the reader does not snap them to nearby drawing coordinates.
+
+The Allegro 25.1 profile permits a reported circle-radius normalization during reconstruction.
+Its bound is two binary64 ULPs at the magnitude of the circle's center and radius, and must remain below half a drawing-grid step.
+The center must match exactly; this equivalence does not apply to moved centers, arc endpoints, widths or other semantic fields.
+The reader retains the persisted value.
+The build result and `verification.toml` record `CANONICALIZED_EQUIVALENT`, the entity, both radii and the bound.
+A radius change beyond that bound is a mismatch.
+Native circle construction also uses a grid-constrained point on the circumference.
+Changing units or accuracy can change that point and produce a radius deviation larger than scalar roundoff.
+Such a deviation fails the persistence gate and preserves the existing destination.
+Readable extraction retains the geometry actually observed in the selected native unit and accuracy.
+
+Exact discrete state, identifiers, enum values, hashes, authored/default flags, and payload bytes are compared exactly.
+Geometric coordinates can use a rigorously defined quantum-aware tolerance where exact native equality is not the semantic contract.
+
+== Attachments
+
+PlainEDA-owned binary attachments compare canonical bytes after exactly-one-sentinel normalization.
+Foreign runtime/cache attachment changes are included or excluded according to explicit classification, not filename pattern alone.

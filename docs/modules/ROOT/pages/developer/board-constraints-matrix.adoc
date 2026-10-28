@@ -1,0 +1,19 @@
+= Board Constraints transport matrix
+:page-category: Development
+:page-doc-type: Reference
+
+This matrix inventories typed Board constraint values, targets, declarations, assignments, overrides, modes, classes, regions, and tables alongside the bounded native routes enabled in Allegro.
+
+== Classification
+
+`BoardConstraints.csets` has a bounded direct API route for sparse Physical, Spacing, and SameNet CSet definitions. `BoardConstraints.assignments` also supports assigning one of those declared sets to a uniquely named net through its native generic constraint property. The independent reader preserves definition and assignment ownership separately; the native gate proves save/reopen, a live CSet value edit, extraction, and source-only generation two. Six of 77 rows have bounded direct API routes; all other rows remain `unsupported`.
+
+TCFX, DCFX, PRM, and direct API calls are possible adapter transports, not canonical PlainEDA sources. Generated constraint files and private attachments must remain materializations. A future route must inspect the exact Board owner after a native edit and fresh reopen, separately record authored explicit values and effective inherited results, and rebuild from source without the original native design.
+
+== Field inventory
+
+The attached TSV enumerates each `ConstraintValues` field for each Board family and each directly declared field in the surrounding Board Constraints model. Units that are not explicit in the source model remain marked unresolved until an independent native probe establishes their scale and precision.
+
+link:{attachmentsdir}/developer/board-constraints-transport.tsv[Download the complete Board Constraints transport matrix]
+
+The unit test checks complete field coverage, one row per family and value field, and the six promoted CSet and named-net assignment fields. Footprint CSet evidence is not used as Board proof; see `tests/native/test_board_constraints.py` for the Board gate.

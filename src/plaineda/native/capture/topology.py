@@ -1,0 +1,461 @@
+"""Independent Dbo electrical membership and transformed pin observations."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import Point
+from plaineda.core.values import number
+from plaineda.native.capture.mapping import device_for
+from plaineda.native.capture.runtime import Runtime, quoted
+from plaineda.schematic.connectivity import compile as compile_connectivity
+from plaineda.schematic.connectivity import contains, resolve_pins
+from plaineda.schematic.model import Schematic, symbol_for, wire_selector
+from plaineda.schematic.spans import merged, overlap
+from plaineda.symbol.model import Unit
+
+
+@dataclass(frozen=True)
+class NativePin:
+    scene: str
+    page: str
+    reference: str
+    position: int
+    name: str
+    number: str
+    at: Point
+    group: int
+    no_connect: bool
+    primitive: bool
+    device: str = ""
+    excluded: bool = False
+
+
+@dataclass(frozen=True)
+class NativeWire:
+    scene: str
+    page: str
+    start: Point
+    end: Point
+    group: int
+    effective_name: str
+    authored_name: str
+    computed_name: str
+    non_group_override: bool
+    bus: bool = False
+
+
+@dataclass(frozen=True)
+class NativeMember:
+    scene: str
+    page: str
+    start: Point
+    end: Point
+    index: int
+    group: int
+    effective_name: str
+    authored_name: str
+    computed_name: str
+    non_group_override: bool
+
+
+@dataclass(frozen=True)
+class NativeReference:
+    scene: str
+    page: str
+    reference: str
+    device: str
+    fixed: bool
+
+
+@dataclass(frozen=True)
+class Observation:
+    pins: tuple[NativePin, ...]
+    wires: tuple[NativeWire, ...]
+    members: tuple[NativeMember, ...] = ()
+    references: tuple[NativeReference, ...] = ()
+
+
+def decode(output: str) -> Observation:
+    if len(output) > 32 * 1024 * 1024:
+        raise PlainEDAError("NATIVE_OBSERVATION_LIMIT", "Topology facts exceed 32 MiB.")
+    groups: dict[str, int] = {"": 0}
+    pins: list[NativePin] = []
+    wires: list[NativeWire] = []
+    legacy_wires: set[int] = set()
+    members: list[NativeMember] = []
+    references: list[NativeReference] = []
+
+    def group(value: str) -> int:
+        if value not in groups:
+            groups[value] = len(groups)
+        return groups[value]
+
+    def flag(value: str) -> bool:
+        if value not in {"0", "1"}:
+            raise ValueError("Invalid native boolean")
+        return value == "1"
+
+    for line in output.splitlines():
+        if not line.startswith("PLAINEDA_FACT\t"):
+            continue
+        raw = line.split("\t")
+        try:
+            row = [bytes.fromhex(field).decode("utf-8", "strict") for field in raw[2:]]
+            if raw[1] == "REFERENCE" and len(row) == 5:
+                references.append(NativeReference(row[0], row[1], row[2], row[3], flag(row[4])))
+            elif raw[1] == "PIN" and len(row) == 13:
+                pins.append(
+                    NativePin(
+                        row[0],
+                        row[1],
+                        row[2],
+                        int(row[3]),
+                        row[4],
+                        row[5],
+                        Point(number(row[6]), number(row[7])),
+                        group(row[8]),
+                        flag(row[9]),
+                        flag(row[10]),
+                        row[11],
+                        flag(row[12]),
+                    )
+                )
+            elif raw[1] == "WIRE" and len(row) in {11, 12}:
+                if len(row) == 11:
+                    legacy_wires.add(len(wires))
+                wires.append(
+                    NativeWire(
+                        row[0],
+                        row[1],
+                        Point(number(row[2]), number(row[3])),
+                        Point(number(row[4]), number(row[5])),
+                        group(row[6]),
+                        row[7],
+                        row[8],
+                        row[9],
+                        flag(row[10]),
+                        flag(row[11]) if len(row) == 12 else False,
+                    )
+                )
+            elif raw[1] == "MEMBER" and len(row) == 12:
+                members.append(
+                    NativeMember(
+                        row[0],
+                        row[1],
+                        Point(number(row[2]), number(row[3])),
+                        Point(number(row[4]), number(row[5])),
+                        int(row[6]),
+                        group(row[7]),
+                        row[8],
+                        row[9],
+                        row[10],
+                        flag(row[11]),
+                    )
+                )
+            else:
+                raise ValueError("Unknown topology fact or arity")
+        except (ValueError, UnicodeError) as exc:
+            raise PlainEDAError("INVALID_NATIVE_OBSERVATION", "Invalid topology frame.") from exc
+    # Older proof frames identify bus class by an independently observed member
+    # collection. Current transport also emits the native wire object's class.
+    bus_spans = {(member.scene, member.page, member.start, member.end) for member in members}
+    return Observation(
+        tuple(pins),
+        tuple(
+            replace(wire, bus=True)
+            if index in legacy_wires and (wire.scene, wire.page, wire.start, wire.end) in bus_spans
+            else wire
+            for index, wire in enumerate(wires)
+        ),
+        tuple(members),
+        tuple(references),
+    )
+
+
+def observe(native: Path, runtime: Runtime, directory: Path) -> Observation:
+    script = f"set pe_native {quoted(native.resolve())}\n" + Path(__file__).with_suffix(
+        ".tcl"
+    ).read_text(encoding="utf-8")
+    return decode(runtime.run(script, directory))
+
+
+def verify(value: Schematic, observed: Observation) -> None:
+    """Compare native pin positions/numbers and net partitions, without XML compiler feedback."""
+    memberships = {page: scene.name for scene in value.memberships for page in scene.pages}
+    pages = {(memberships[page.id], page.name): page for page in value.pages}
+    expected = compile_connectivity(value)
+    expected_pins = {
+        (
+            memberships[pin.page],
+            next(page.name for page in value.pages if page.id == pin.page),
+            pin.instance,
+            pin.pin,
+        ): pin
+        for page in value.pages
+        for instance in page.instances
+        for pin in resolve_pins(
+            page, instance, symbol_for(instance, value.definitions), include_excluded=True
+        )
+    }
+    facts: dict[tuple[str, str, str, str], NativePin] = {}
+    for pin in observed.pins:
+        page = pages.get((pin.scene, pin.page))
+        if page is None:
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH", "Native pin belongs to an undeclared Page."
+            )
+        instance = next(
+            (
+                instance
+                for instance in page.instances
+                if instance.reference == pin.reference
+                and device_for(
+                    symbol_for(instance, value.definitions), instance.unit, instance.device
+                )
+                == pin.device
+            ),
+            None,
+        )
+        if instance is None:
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH", "Native instance is undeclared.", pin.reference
+            )
+        symbol = symbol_for(instance, value.definitions)
+        view = next(
+            view
+            for unit in symbol.units
+            if unit.id == instance.unit
+            for view in unit.views
+            if view.name == instance.view
+        )
+        definition = next(
+            (
+                definition
+                for definition in view.pins
+                if (
+                    definition.name == pin.name
+                    if isinstance(instance.definition, Unit)
+                    else definition.position == pin.position
+                )
+            ),
+            None,
+        )
+        if definition is None:
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH", "Native pin position is undeclared.", pin.reference
+            )
+        key = (pin.scene, pin.page, instance.key, definition.id)
+        if key in facts:
+            raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Duplicate native pin fact.")
+        facts[key] = pin
+    if facts.keys() != expected_pins.keys():
+        raise PlainEDAError(
+            "NATIVE_TOPOLOGY_MISMATCH", "Native pin inventory differs from resolved interfaces."
+        )
+    for key, pin in expected_pins.items():
+        actual = facts[key]
+        if (actual.at, actual.name, actual.number, actual.no_connect, actual.excluded) != (
+            pin.at,
+            pin.name,
+            pin.number,
+            pin.no_connect,
+            pin.excluded,
+        ):
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH",
+                "Native pin coordinate, number, NoConnect or device membership differs.",
+                "/".join(key),
+            )
+
+    # Native SchematicNet groups compare the partition of actual pin membership.
+    # An unconnected pin has no native group and is its own singleton.
+    def label(pin_page: str, reference: str, pin: str) -> tuple[str, str, str, str]:
+        return (
+            memberships[pin_page],
+            next(page.name for page in value.pages if page.id == pin_page),
+            reference,
+            pin,
+        )
+
+    target = {
+        frozenset(
+            (
+                *[label(pin.page, pin.instance, pin.pin) for pin in net.pins],
+                *[label(page, "@wire", wire) for page, wire in net.wires],
+            )
+        )
+        for net in expected.nets
+        if net.pins or net.wires
+    }
+    target.update(frozenset((label(pin.page, pin.instance, pin.pin),)) for pin in expected.dangling)
+    native_groups: dict[object, set[tuple[str, str, str, str]]] = {}
+    for key, pin in facts.items():
+        if pin.no_connect or pin.excluded:
+            continue
+        native_groups.setdefault(pin.group or key, set()).add(key)
+    wire_facts: dict[tuple[str, str], list[NativeWire]] = {}
+    for fact in observed.wires:
+        page = pages.get((fact.scene, fact.page))
+        candidates = (
+            []
+            if page is None
+            else [
+                (wire_selector(index), clipped)
+                for index, wire in enumerate(page.wires)
+                if wire.bus == fact.bus
+                for first, last in zip(wire.points, wire.points[1:], strict=False)
+                if (clipped := overlap((fact.start, fact.end), (first, last))) is not None
+            ]
+        )
+        if not candidates or merged(tuple(span for _, span in candidates)) != merged(
+            ((fact.start, fact.end),)
+        ):
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH", "Native wire does not select one authored path."
+            )
+        if page is None:
+            raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Native wire Page is missing.")
+        for selector, clipped in candidates:
+            wire_facts.setdefault((page.id, selector), []).append(
+                replace(
+                    fact,
+                    start=clipped[0],
+                    end=clipped[1],
+                )
+            )
+            key = label(page.id, "@wire", selector)
+            native_groups.setdefault(fact.group or key, set()).add(key)
+    for page in value.pages:
+        for index, wire in enumerate(page.wires):
+            selector = wire_selector(index)
+            pieces = wire_facts.get((page.id, selector), [])
+            if not pieces or any(
+                not any(contains(piece.start, piece.end, point) for piece in pieces)
+                for point in wire.points
+            ):
+                raise PlainEDAError(
+                    "NATIVE_TOPOLOGY_MISMATCH",
+                    "Native wire coverage is incomplete.",
+                    f"{page.id}/{selector}",
+                )
+            # Every authored straight span must be covered continuously; endpoint
+            # coincidence alone cannot conceal a missing middle segment.
+            for first, last in zip(wire.points, wire.points[1:], strict=False):
+                x_axis = first.x != last.x
+                low, high = sorted((first.x, last.x) if x_axis else (first.y, last.y))
+                intervals = sorted(
+                    tuple(
+                        sorted(
+                            (piece.start.x, piece.end.x) if x_axis else (piece.start.y, piece.end.y)
+                        )
+                    )
+                    for piece in pieces
+                    if contains(first, last, piece.start) and contains(first, last, piece.end)
+                )
+                cursor = low
+                for begin, end in intervals:
+                    if begin > cursor:
+                        break
+                    cursor = max(cursor, end)
+                if cursor != high:
+                    raise PlainEDAError(
+                        "NATIVE_TOPOLOGY_MISMATCH",
+                        "Native wire has a gap or extra extent.",
+                        f"{page.id}/{selector}",
+                    )
+    member_facts: dict[tuple[str, str], dict[int, NativeMember]] = {}
+    for fact in observed.members:
+        page = pages.get((fact.scene, fact.page))
+        candidates = (
+            []
+            if page is None
+            else [
+                wire_selector(index)
+                for index, wire in enumerate(page.wires)
+                if wire.bus
+                and any(
+                    overlap((fact.start, fact.end), (first, last)) is not None
+                    for first, last in zip(wire.points, wire.points[1:], strict=False)
+                )
+            ]
+        )
+        if page is None or not candidates:
+            raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Native bus member owner differs.")
+        for selector in candidates:
+            selected = member_facts.setdefault((page.id, selector), {})
+            previous = selected.get(fact.index)
+            if previous is not None and (
+                previous.group,
+                previous.effective_name,
+                previous.authored_name,
+            ) != (fact.group, fact.effective_name, fact.authored_name):
+                raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Split bus member facts disagree.")
+            selected[fact.index] = fact
+    member_targets: dict[str, set[tuple[str, str, str, str]]] = {}
+    authored_wires = {
+        (page.id, wire_selector(index)): wire
+        for page in value.pages
+        for index, wire in enumerate(page.wires)
+    }
+    for net in expected.nets:
+        for page_key, wire_key in net.wires:
+            wire = authored_wires[page_key, wire_key]
+            if not wire.bus:
+                continue
+            selected = member_facts.pop((page_key, wire_key), {})
+            if set(selected) != set(range(len(net.bus_members))):
+                raise PlainEDAError(
+                    "NATIVE_TOPOLOGY_MISMATCH",
+                    "Native bus width differs.",
+                    f"{page_key}/{wire_key}: {len(selected)} != {len(net.bus_members)}",
+                )
+            for index, member in enumerate(net.bus_members):
+                scalar = next(
+                    n
+                    for n in expected.nets
+                    if member in n.names and not n.bus_members and n.scope == net.scope
+                )
+                fact = selected[index]
+                if (
+                    fact.effective_name not in scalar.names
+                    or fact.computed_name not in scalar.names
+                    or fact.authored_name
+                ):
+                    raise PlainEDAError(
+                        "NATIVE_TOPOLOGY_MISMATCH",
+                        "Native bus member name differs.",
+                        repr((page_key, wire_key, index, scalar.names, fact)),
+                    )
+                key = label(page_key, "@member/" + wire_key, str(index))
+                member_targets.setdefault(scalar.id, set()).add(key)
+                native_groups.setdefault(fact.group or key, set()).add(key)
+    for scalar_id, keys in member_targets.items():
+        scalar = next(net for net in expected.nets if net.id == scalar_id)
+        attached = next(
+            (
+                group
+                for group in target
+                if any(label(p.page, p.instance, p.pin) in group for p in scalar.pins)
+                or any(label(p, "@wire", w) in group for p, w in scalar.wires)
+            ),
+            frozenset[tuple[str, str, str, str]](),
+        )
+        target.discard(attached)
+        target.add(attached | keys)
+    if member_facts:
+        raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Native bus member inventory differs.")
+    actual = {frozenset(group) for group in native_groups.values()}
+    if actual != target:
+        raise PlainEDAError(
+            "NATIVE_TOPOLOGY_MISMATCH",
+            "Native pin net membership differs from compiled topology.",
+            repr(
+                {
+                    "expected_only": [sorted(g) for g in target - actual][:2],
+                    "native_only": [sorted(g) for g in actual - target][:2],
+                }
+            ),
+        )

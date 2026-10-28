@@ -1,0 +1,869 @@
+"""Sparse owned constraint tables, fixed defaults and independent native readback."""
+
+from dataclasses import dataclass
+from decimal import Decimal, localcontext
+from functools import lru_cache
+from pathlib import Path
+
+from plaineda.core.constraints import (
+    ConstraintRuleSpec,
+    NormalizedCSet,
+    RuleType,
+    normalize_cset,
+)
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Scalar, Table, load, sequence, table, text
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.constraints import (
+    CONSTRAINTS_SCHEMA,
+    Assignment,
+    Constraints,
+    Definition,
+    Mode,
+    Value,
+    cset_catalog,
+)
+from plaineda.native.allegro import metadata
+from plaineda.native.allegro.contacts import numeric, related
+from plaineda.native.allegro.identities import entity_identity
+from plaineda.native.allegro.observation import Foreign, NativeValue, Observation
+from plaineda.native.allegro.skill import literal, string
+
+# Observed defaults of the attested 25.1 S010 fresh symbol profile. Presence of
+# an explicit equal-to-default request is carried separately, never inferred.
+DEFAULT_MODES = {
+    "Minimum_Line_Width": "on",
+    "Maximum_Line_Width": "on",
+    **{
+        name: "off"
+        for name in (
+            "Relative_Propagation_Delay",
+            "Propagation_Delay",
+            "Maximum_Via_Count",
+            "Match_Via_Count",
+            "Maximum_Via_Stub_Length",
+            "Maximum_Layer_Transition_Count",
+            "Maximum_Stub_Length",
+            "Parallelism",
+            "Impedance",
+            "Maximum_Crosstalk",
+            "Maximum_Peak_Crosstalk",
+            "Maximum_Exposed_Length",
+            "Total_Etch_Length",
+            "Differential_Pair_Primary_Gap",
+            "LayerSet_group",
+            "Impedance_Fanout_Max_Length",
+            "Max_Ignored_Reference_Path_Deviation_Length",
+            "Maximum_RSS_Fiber_Weave_Length",
+        )
+    },
+}
+GENERIC_FAMILIES = {
+    "Physical": ("physical", "axlCNSSetPhysical", "axlCNSPhysicalModeSet"),
+    "Spacing": ("spacing", "axlCNSSetSpacing", "axlCNSSpacingModeSet"),
+    "SameNet": ("sameNet", "axlCNSSetSameNet", "axlCNSSameNetModeSet"),
+}
+CSET_FAMILIES = {
+    "physical": "Physical",
+    "spacing": "Spacing",
+    "same_net": "SameNet",
+}
+DEFAULT_UNITS = Units("mm", 4)
+ASSIGNMENT_PROPERTIES = {
+    "Electrical": "ELECTRICAL_CONSTRAINT_SET",
+    "Physical": "PHYSICAL_CONSTRAINT_SET",
+    "Spacing": "SPACING_CONSTRAINT_SET",
+    "SameNet": "SAME_NET_SPACING_CONSTRAINT_SET",
+}
+
+
+@lru_cache(maxsize=1)
+def profile() -> Table:
+    document = load(Path(__file__).parent / "profiles/constraints-25.1-s010.toml")
+    if (
+        document.get("schema") != "plaineda/allegro-constraint-defaults/1"
+        or document.get("profile") != "25.1-2025-s010"
+        or document.get("unit") != "mm"
+    ):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_PROFILE_UNAVAILABLE", "Unknown constraint profile defaults."
+        )
+    return document
+
+
+def default_values(family: str, layer: str, units: Units) -> dict[str, Scalar]:
+    owner = next(
+        (
+            table(row)
+            for row in sequence(profile().require("families"))
+            if table(row).get("family") == family
+        ),
+        None,
+    )
+    if owner is None:
+        raise PlainEDAError("NATIVE_CONSTRAINT_PROFILE_UNAVAILABLE", "Unknown constraint family.")
+    top_only = {text(name) for name in sequence(owner.require("top_only"))}
+    result: dict[str, Scalar] = {}
+    for raw in sequence(owner.require("values")):
+        row = table(raw)
+        name = text(row.require("name"))
+        value = row.require("value")
+        if name in top_only and layer != "TOP":
+            continue
+        if isinstance(value, int | Decimal) and not isinstance(value, bool):
+            value = Units("mm", 4).convert(Decimal(value), units).quantize(units.quantum)
+        if isinstance(value, Table | tuple):
+            raise PlainEDAError("INVALID_NATIVE_CONSTRAINT_PROFILE", "Invalid profile coefficient.")
+        result[name] = value
+    return result
+
+
+def generic_modes() -> dict[tuple[str, str], Scalar]:
+    result: dict[tuple[str, str], Scalar] = {}
+    for raw in sequence(profile().require("modes")):
+        row = table(raw)
+        value = row.require("value")
+        if isinstance(value, Table | tuple):
+            raise PlainEDAError("INVALID_NATIVE_CONSTRAINT_PROFILE", "Invalid mode default.")
+        result[(text(row.require("family")), text(row.require("name")))] = value
+    return result
+
+
+@dataclass(frozen=True)
+class Decoded:
+    state: Constraints
+    locators: tuple[tuple[EntityId, str], ...] = ()
+
+
+def _normalized_csets(
+    state: Constraints,
+    units: Units,
+    layers: tuple[str, ...],
+    eligible_layers: tuple[str, ...],
+) -> tuple[NormalizedCSet, ...]:
+    ordered = tuple(dict.fromkeys(layers))
+    if len(ordered) != len(layers):
+        raise PlainEDAError("DUPLICATE_STACKUP_LAYER", "Stackup layer names must be unique.")
+    eligible = set(eligible_layers)
+    order = {name: index for index, name in enumerate(ordered)}
+    if not eligible <= set(ordered):
+        raise PlainEDAError(
+            "INVALID_CONSTRAINT_PROFILE", "Eligible layers are outside the stackup."
+        )
+    catalog = cset_catalog()
+    normalized: list[NormalizedCSet] = []
+    for index, cset in enumerate(state.csets):
+        if cset.family not in CSET_FAMILIES:
+            raise PlainEDAError(
+                "NATIVE_CAPABILITY_UNAVAILABLE",
+                "This Allegro slice supports Physical, Spacing, and SameNet CSet values only.",
+                f"csets[{index}].family",
+            )
+        selected = normalize_cset(
+            cset,
+            catalog,
+            layers=ordered,
+            eligible_layers=eligible,
+            layer_order=order,
+            cset_index=index,
+        )
+        for rule in (*selected.global_rules, *selected.common_rules):
+            _validate_grid_value(catalog.find(cset.family, rule.name), rule.value, units, index)
+        for _, rules in selected.layer_rules:
+            for rule in rules:
+                _validate_grid_value(catalog.find(cset.family, rule.name), rule.value, units, index)
+        normalized.append(selected)
+    return tuple(normalized)
+
+
+def _validate_grid_value(
+    spec: ConstraintRuleSpec, value: Scalar | tuple[str, ...], units: Units, index: int
+) -> None:
+    if spec.value_type is not RuleType.LENGTH:
+        return
+    if isinstance(value, bool) or not isinstance(value, int | Decimal):
+        raise PlainEDAError("INVALID_RULE_TYPE", "A length rule needs an exact number.", spec.name)
+    with localcontext() as context:
+        context.prec = 160
+        if Decimal(value) % units.quantum:
+            raise PlainEDAError(
+                "VALUE_OFF_GRID",
+                "Constraint value is not representable at the design accuracy.",
+                f"csets[{index}].{spec.name}={value} {units.name}",
+                "Change the authored value or extract at a grid that represents it.",
+            )
+
+
+def _native_rule_value(name: str, value: Scalar | tuple[str, ...]) -> Scalar:
+    if name == "vias":
+        if not isinstance(value, tuple):
+            raise PlainEDAError("INVALID_RULE_TYPE", "The via rule must be an ordered name list.")
+        return "VIA:" + ":".join(value) + ":" if value else ""
+    if isinstance(value, tuple):
+        raise PlainEDAError(
+            "INVALID_RULE_TYPE", "Only the via rule accepts an ordered name list.", name
+        )
+    return value
+
+
+def _generic_cset_plan(
+    state: Constraints,
+    units: Units,
+    layers: tuple[str, ...],
+    eligible_layers: tuple[str, ...],
+) -> tuple[str, ...]:
+    normalized = _normalized_csets(state, units, layers, eligible_layers)
+    catalog = cset_catalog()
+    result: list[str] = []
+    for value in normalized:
+        family = CSET_FAMILIES[value.source.family]
+        native_family = GENERIC_FAMILIES[family][0]
+        if value.source.name != "DEFAULT":
+            result.append(
+                f"(unless (axlCNSCreate '{native_family} {string(value.source.name)} nil) "
+                '(error "CONSTRAINT_CREATE_FAILED"))'
+            )
+    for normalized_cset in normalized:
+        family = CSET_FAMILIES[normalized_cset.source.family]
+        native_family, _, _ = GENERIC_FAMILIES[family]
+        cset_name = string(normalized_cset.source.name)
+        for rule in normalized_cset.global_rules:
+            spec = catalog.find(normalized_cset.source.family, rule.name)
+            value = _native_rule_value(rule.name, rule.value)
+            if spec.empty_list_strategy == "delete_members_then_verify" and value == "":
+                result.extend(
+                    (
+                        f"(foreach pedaViaName ({spec.member_list_api} {cset_name}) "
+                        f"(unless ({spec.member_delete_api} {cset_name} pedaViaName) "
+                        '(error "CONSTRAINT_VIA_DELETE_FAILED")))',
+                        f"(unless (equal ({spec.query_api} {cset_name} "
+                        f'"{spec.api_layer}" \'{spec.native_name}) "") '
+                        '(error "CONSTRAINT_VIA_CLEAR_FAILED"))',
+                    )
+                )
+            else:
+                result.append(
+                    f"(unless ({spec.setter_api} {cset_name} "
+                    f"\"{spec.api_layer}\" '{spec.native_name} "
+                    f"{literal(value)}) (error \"CONSTRAINT_VALUE_FAILED\"))"
+                )
+        for layer in layers:
+            for rule in normalized_cset.values_for(layer):
+                spec = catalog.find(normalized_cset.source.family, rule.name)
+                result.append(
+                    f"(unless ({spec.setter_api} {cset_name} {string(layer)} "
+                    f"'{spec.native_name} "
+                    f"{literal(_native_rule_value(rule.name, rule.value))}) "
+                    '(error "CONSTRAINT_VALUE_FAILED"))'
+                )
+    return tuple(result)
+
+
+def plan(
+    state: Constraints,
+    *,
+    units: Units = DEFAULT_UNITS,
+    layers: tuple[str, ...] = ("TOP", "BOTTOM"),
+    eligible_layers: tuple[str, ...] = ("TOP", "BOTTOM"),
+) -> tuple[str, ...]:
+    if state.source_schema == "plaineda/constraints/1":
+        return _generic_cset_plan(state, units, layers, eligible_layers)
+    if any(
+        item.family not in {"Electrical", *GENERIC_FAMILIES}
+        for item in state.definitions + state.modes
+    ):
+        raise PlainEDAError(
+            "NATIVE_CAPABILITY_UNAVAILABLE",
+            "This constraint family needs its authored inheritance reader.",
+        )
+    result: list[str] = []
+    # Physical/Spacing/SameNet creation copies DEFAULT as an independent table
+    # snapshot. Create all named definitions before changing authored DEFAULT.
+    for definition in state.definitions:
+        if definition.family in GENERIC_FAMILIES and definition.name != "DEFAULT":
+            family = GENERIC_FAMILIES[definition.family][0]
+            result.append(
+                f"(unless (axlCNSCreate '{family} {string(definition.name)} nil) "
+                '(error "CONSTRAINT_CREATE_FAILED"))'
+            )
+    for definition in state.definitions:
+        if definition.family in GENERIC_FAMILIES:
+            family, setter, _ = GENERIC_FAMILIES[definition.family]
+            for value in definition.values:
+                if not value.layer or value.name not in default_values(
+                    definition.family, value.layer, Units("mm", 4)
+                ):
+                    raise PlainEDAError(
+                        "NATIVE_CAPABILITY_UNAVAILABLE",
+                        "Generic constraints need a known explicit layer and constraint key.",
+                        value.name,
+                    )
+                if definition.family == "Physical" and value.name == "vias" and value.value == "":
+                    # The public setter rejects an empty colon-separated list.
+                    # Delete its current members through the dedicated API and
+                    # require exact readback, including an already-empty list.
+                    name = string(definition.name)
+                    result.extend(
+                        (
+                            f"(foreach pedaViaName (axlCnsGetViaList {name}) "
+                            f"(unless (axlCnsDeleteVia {name} pedaViaName) "
+                            '(error "CONSTRAINT_VIA_DELETE_FAILED")))',
+                            f"(unless (equal (axlCNSGetPhysical {name} "
+                            f'{string(value.layer)} \'vias) "") '
+                            '(error "CONSTRAINT_VIA_CLEAR_FAILED"))',
+                        )
+                    )
+                    continue
+                result.append(
+                    f"(unless ({setter} {string(definition.name)} {string(value.layer)} "
+                    f"'{value.name} {literal(value.value)}) "
+                    '(error "CONSTRAINT_VALUE_FAILED"))'
+                )
+            if definition.locked:
+                result.append(
+                    f"(unless (axlCNSCsetLock '{family} {string(definition.name)} t) "
+                    '(error "CONSTRAINT_LOCK_FAILED"))'
+                )
+            continue
+        if any(value.layer for value in definition.values):
+            raise PlainEDAError(
+                "NATIVE_CAPABILITY_UNAVAILABLE",
+                "Electrical CSet values are not generic layer controls.",
+            )
+        result.extend(
+            (
+                f"(setq pedaConstraint (axlCNSEcsetCreate {string(definition.name)}))",
+                '(unless pedaConstraint (error "CONSTRAINT_CREATE_FAILED"))',
+            )
+        )
+        result.append(
+            f"(setarray pedaEntities {string(definition.id.value)} pedaConstraint)"
+        )
+        for value in definition.values:
+            result.append(
+                f"(unless (axlCNSEcsetValueSet pedaConstraint {string(value.name)} "
+                f'{literal(value.value)}) (error "CONSTRAINT_VALUE_FAILED"))'
+            )
+        if definition.locked:
+            result.append(
+                f"(unless (axlCNSCsetLock 'electrical {string(definition.name)} t) "
+                '(error "CONSTRAINT_LOCK_FAILED"))'
+            )
+    for mode in state.modes:
+        if mode.family in GENERIC_FAMILIES:
+            if (mode.family, mode.name) not in generic_modes() or mode.value not in {
+                "on",
+                "off",
+                "batch",
+            }:
+                raise PlainEDAError(
+                    "NATIVE_CAPABILITY_UNAVAILABLE", "Unknown generic constraint mode.", mode.name
+                )
+            setter = GENERIC_FAMILIES[mode.family][2]
+            result.append(
+                f"(unless ({setter} {string(mode.name)} {literal(mode.value)}) "
+                '(error "CONSTRAINT_MODE_FAILED"))'
+            )
+            continue
+        if mode.name not in DEFAULT_MODES or mode.value not in {"on", "off", "batch"}:
+            raise PlainEDAError(
+                "NATIVE_CAPABILITY_UNAVAILABLE", "Uncharacterized Electrical mode.", mode.name
+            )
+        result.append(
+            f"(unless (axlCNSEcsetModeSet {string(mode.name)} {literal(mode.value)}) "
+            '(error "CONSTRAINT_MODE_FAILED"))'
+        )
+    return tuple(result)
+
+
+def assignments_plan(state: Constraints) -> tuple[str, ...]:
+    if state.source_schema == "plaineda/constraints/1":
+        return ()
+    definitions = {definition.id: definition for definition in state.definitions}
+    result: list[str] = []
+    for assignment in state.assignments:
+        definition = definitions[assignment.definition]
+        property_name = ASSIGNMENT_PROPERTIES.get(definition.family)
+        if property_name is None:
+            raise PlainEDAError(
+                "NATIVE_CAPABILITY_UNAVAILABLE", "Unknown constraint assignment family."
+            )
+        result.append(
+            f"(unless (axlDBAddProp (arrayref pedaEntities {string(assignment.target)}) "
+            f"(list (list {string(property_name)} {string(definition.name)}))) "
+            '(error "CONSTRAINT_ASSIGNMENT_FAILED"))'
+        )
+    return tuple(result)
+
+
+def read_generic(
+    observed: Observation, units: Units
+) -> tuple[tuple[Definition, ...], tuple[Mode, ...]]:
+    inventory = dict(observed.inventory)
+    raw = inventory.get("generic_constraints")
+    if raw is None:
+        return (), ()
+    if (
+        not isinstance(raw, tuple)
+        or len(raw) != 3
+        or inventory.get("generic_cset_names") is not None
+    ):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_UNCLASSIFIED",
+            "Generic constraint inventory is incomplete or contains an unmodeled domain.",
+        )
+    frame = metadata.read(observed)
+    identities = (
+        {(family, name): identity for family, name, identity in frame.catalog.constraint_sets}
+        if frame
+        else {}
+    )
+    presence: set[tuple[str, str, str, str]] = (
+        set(frame.catalog.constraint_values) if frame else set()
+    )
+    consumed: set[tuple[str, str, str, str]] = set()
+    definitions: list[Definition] = []
+    seen: set[tuple[str, str]] = set()
+    seen_families: set[str] = set()
+    for family_row in raw:
+        if (
+            not isinstance(family_row, tuple)
+            or len(family_row) != 2
+            or not isinstance(family_row[0], str)
+            or not isinstance(family_row[1], tuple)
+        ):
+            raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid generic family record.")
+        family = next(
+            (name for name, entry in GENERIC_FAMILIES.items() if entry[0] == family_row[0]), ""
+        )
+        if not family or family in seen_families:
+            raise PlainEDAError(
+                "INVALID_NATIVE_CONSTRAINT", "Duplicated or unknown generic family."
+            )
+        seen_families.add(family)
+        for cset in family_row[1]:
+            if (
+                not isinstance(cset, tuple)
+                or len(cset) != 3
+                or not isinstance(cset[0], str)
+                or cset[1] not in (True, None)
+                or not isinstance(cset[2], tuple)
+            ):
+                raise PlainEDAError(
+                    "INVALID_NATIVE_CONSTRAINT", "Invalid generic definition record."
+                )
+            name, locked, layers = cset
+            assert isinstance(name, str) and isinstance(layers, tuple)
+            if (family, name) in seen:
+                raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Duplicate generic definition.")
+            seen.add((family, name))
+            values: list[Value] = []
+            layer_names: set[str] = set()
+            for scope in layers:
+                if (
+                    not isinstance(scope, tuple)
+                    or len(scope) != 2
+                    or not isinstance(scope[0], str)
+                    or not isinstance(scope[1], tuple)
+                    or scope[0] in layer_names
+                ):
+                    raise PlainEDAError(
+                        "INVALID_NATIVE_CONSTRAINT", "Invalid generic layer record."
+                    )
+                layer, rows = scope
+                assert isinstance(layer, str) and isinstance(rows, tuple)
+                layer_names.add(layer)
+                expected = default_values(family, layer, units)
+                observed_keys: set[str] = set()
+                for row in rows:
+                    if (
+                        not isinstance(row, tuple)
+                        or len(row) != 2
+                        or not isinstance(row[0], str)
+                        or row[0] in observed_keys
+                        or row[0] not in expected
+                    ):
+                        raise PlainEDAError(
+                            "NATIVE_CONSTRAINT_UNCLASSIFIED",
+                            "Unknown or duplicated generic constraint key.",
+                        )
+                    key, value = row
+                    assert isinstance(key, str)
+                    observed_keys.add(key)
+                    if value is None and isinstance(expected[key], bool):
+                        value = False
+                    elif (
+                        isinstance(value, int | Decimal)
+                        and not isinstance(value, bool)
+                        and isinstance(expected[key], Decimal)
+                    ):
+                        value = numeric(value, units)
+                    if not isinstance(value, str | int | Decimal | bool) or type(value) is not type(
+                        expected[key]
+                    ):
+                        raise PlainEDAError(
+                            "NATIVE_CONSTRAINT_UNCLASSIFIED",
+                            "Unknown generic constraint value type.",
+                            key,
+                        )
+                    witness = (family, name, layer, key)
+                    if value != expected[key] or witness in presence:
+                        values.append(Value(key, value, layer))
+                    if witness in presence:
+                        consumed.add(witness)
+                if observed_keys != set(expected):
+                    raise PlainEDAError(
+                        "NATIVE_CONSTRAINT_UNCLASSIFIED", "Incomplete generic constraint key set."
+                    )
+            if values or locked is True or name != "DEFAULT" or (family, name) in identities:
+                definitions.append(
+                    Definition(
+                        identities.get(
+                            (family, name), EntityId("constraint:" + family.lower() + ":" + name)
+                        ),
+                        family,
+                        name,
+                        tuple(values),
+                        locked is True,
+                    )
+                )
+    if consumed != presence or not set(identities) <= seen:
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_PRESENCE_MISMATCH",
+            "Generic presence or identity witnesses have missing native targets.",
+        )
+    modes: list[Mode] = []
+    raw_modes = inventory.get("generic_constraint_modes")
+    if not isinstance(raw_modes, tuple):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_INVENTORY_MISSING", "Generic mode inventory is incomplete."
+        )
+    defaults = generic_modes()
+    explicit_modes: set[tuple[str, str]] = set(frame.catalog.constraint_modes) if frame else set()
+    seen_modes: set[tuple[str, str]] = set()
+    for owner in raw_modes:
+        if (
+            not isinstance(owner, tuple)
+            or len(owner) != 2
+            or not isinstance(owner[0], str)
+            or not isinstance(owner[1], tuple)
+        ):
+            raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid generic mode family.")
+        family, rows = owner
+        assert isinstance(family, str) and isinstance(rows, tuple)
+        for row in rows:
+            if (
+                not isinstance(row, tuple)
+                or len(row) != 2
+                or not isinstance(row[0], str)
+                or row[1] not in {"on", "off", "batch"}
+            ):
+                raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid generic mode.")
+            key = family, row[0]
+            if key not in defaults or key in seen_modes:
+                raise PlainEDAError(
+                    "NATIVE_CONSTRAINT_UNCLASSIFIED", "Unknown or repeated generic mode."
+                )
+            seen_modes.add(key)
+            value = row[1]
+            assert isinstance(value, str)
+            if value != defaults[key] or key in explicit_modes:
+                modes.append(Mode(family, row[0], value))
+    if seen_modes != set(defaults):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_UNCLASSIFIED", "Generic mode set differs from the profile."
+        )
+    return tuple(definitions), tuple(modes)
+
+
+def read(
+    observed: Observation, units: Units, owner_locators: tuple[tuple[EntityId, str], ...] = ()
+) -> Decoded:
+    inventory = dict(observed.inventory)
+    records = inventory.get("electrical_constraints")
+    owners = related(observed.object(observed.root).attributes.get("ecsets"), observed)
+    if records is None and not owners:
+        records = ()
+    if not isinstance(records, tuple) or len(records) != len(owners):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_INVENTORY_MISSING", "Electrical CSet inventory is incomplete."
+        )
+    definitions: list[Definition] = []
+    locators: list[tuple[EntityId, str]] = []
+    names: set[str] = set()
+    for record in records:
+        if not isinstance(record, tuple) or len(record) != 4 or not isinstance(record[0], Foreign):
+            raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid Electrical CSet record.")
+        locator, name, locked, raw_values = record
+        assert isinstance(locator, Foreign)
+        if not isinstance(name, str) or name.casefold() in names or locked not in (True, None):
+            raise PlainEDAError(
+                "INVALID_NATIVE_CONSTRAINT", "Invalid Electrical CSet identity or lock."
+            )
+        native = observed.object(locator.representation)
+        if native not in owners or native.attributes.get("name") != name:
+            raise PlainEDAError(
+                "NATIVE_CONSTRAINT_OWNER_MISMATCH", "Electrical CSet owner differs."
+            )
+        identity = EntityId(entity_identity(native) or ("constraint:" + name))
+        values: list[Value] = []
+        for row in raw_values if isinstance(raw_values, tuple) else ():
+            if not isinstance(row, tuple) or len(row) != 2 or not isinstance(row[0], str):
+                raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid Electrical CSet value.")
+            value: NativeValue = row[1]
+            if isinstance(value, Decimal):
+                value = numeric(value, units)
+            if not isinstance(value, str | int | Decimal | bool):
+                raise PlainEDAError(
+                    "NATIVE_CONSTRAINT_UNCLASSIFIED", "Non-scalar constraint state.", row[0]
+                )
+            values.append(Value(row[0], value))
+        if raw_values is not None and not isinstance(raw_values, tuple):
+            raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid constraint value membership.")
+        definitions.append(
+            Definition(
+                identity,
+                "Electrical",
+                name,
+                tuple(sorted(values, key=lambda item: item.name)),
+                locked is True,
+            )
+        )
+        locators.append((identity, locator.representation))
+        names.add(name.casefold())
+    raw_modes = inventory.get("electrical_constraint_modes")
+    modes: list[Mode] = []
+    frame = metadata.read(observed)
+    explicit: set[tuple[str, str]] = set(frame.catalog.constraint_modes) if frame else set()
+    seen: set[str] = set()
+    for row in raw_modes if isinstance(raw_modes, tuple) else ():
+        if (
+            not isinstance(row, tuple)
+            or len(row) != 2
+            or not isinstance(row[0], str)
+            or row[0] in seen
+        ):
+            raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid mode record.")
+        name, value = row
+        assert isinstance(name, str)
+        if (
+            name not in DEFAULT_MODES
+            or not isinstance(value, str)
+            or value not in {"on", "off", "batch"}
+        ):
+            raise PlainEDAError("NATIVE_CONSTRAINT_UNCLASSIFIED", "Unknown Electrical mode.", name)
+        seen.add(name)
+        if value != DEFAULT_MODES[name] or ("Electrical", name) in explicit:
+            modes.append(Mode("Electrical", name, value))
+    if raw_modes is not None and seen != set(DEFAULT_MODES):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_UNCLASSIFIED", "Electrical mode set differs from the profile."
+        )
+    definitions.sort(key=lambda item: item.name)
+    modes.sort(key=lambda item: item.name)
+    generic_definitions, generic_mode_values = read_generic(observed, units)
+    all_definitions = [*definitions, *generic_definitions]
+    owners = {locator: identity for identity, locator in owner_locators}
+    assignments: list[Assignment] = []
+    for item in observed.objects:
+        if item.properties is not None and not isinstance(item.properties, tuple):
+            raise PlainEDAError(
+                "INVALID_NATIVE_CONSTRAINT", "Constraint properties must be associations."
+            )
+        for row in item.properties or ():
+            if not isinstance(row, tuple) or len(row) != 2 or not isinstance(row[0], str):
+                raise PlainEDAError(
+                    "INVALID_NATIVE_CONSTRAINT", "Invalid constraint property record."
+                )
+            family = next(
+                (
+                    family
+                    for family, name in ASSIGNMENT_PROPERTIES.items()
+                    if name == row[0].upper()
+                ),
+                "",
+            )
+            if not family:
+                continue
+            if (
+                item.attributes.get("objType") != "net"
+                or item.locator not in owners
+                or not isinstance(row[1], str)
+            ):
+                raise PlainEDAError(
+                    "NATIVE_CONSTRAINT_ASSIGNMENT_UNCLASSIFIED",
+                    "A CSet assignment needs a typed logical net owner.",
+                )
+            name = row[1]
+            definition = next(
+                (
+                    definition
+                    for definition in all_definitions
+                    if definition.family == family and definition.name == name
+                ),
+                None,
+            )
+            if definition is None and name == "DEFAULT" and family in GENERIC_FAMILIES:
+                definition = Definition(
+                    EntityId("constraint:" + family.lower() + ":DEFAULT"), family, "DEFAULT"
+                )
+                all_definitions.append(definition)
+            if definition is None:
+                raise PlainEDAError(
+                    "NATIVE_CONSTRAINT_REFERENCE_MISSING", "Assigned native CSet is absent.", name
+                )
+            assignments.append(Assignment(owners[item.locator].value, definition.id))
+    return Decoded(
+        Constraints(tuple(all_definitions), tuple(assignments), (*modes, *generic_mode_values)),
+        tuple(locators),
+    )
+
+
+def _generic_signature(definitions: tuple[Definition, ...]) -> tuple[tuple[object, ...], ...]:
+    return tuple(
+        sorted(
+            (
+                definition.family,
+                definition.name,
+                definition.locked,
+                tuple(
+                    (value.layer, value.name, value.value)
+                    for value in sorted(definition.values, key=lambda item: (item.layer, item.name))
+                ),
+            )
+            for definition in definitions
+            if definition.family in GENERIC_FAMILIES
+        )
+    )
+
+
+def _cset_signature(
+    state: Constraints,
+    units: Units,
+    layers: tuple[str, ...],
+    eligible_layers: tuple[str, ...],
+) -> tuple[tuple[object, ...], ...]:
+    normalized = _normalized_csets(state, units, layers, eligible_layers)
+    result: list[tuple[object, ...]] = []
+    for value in normalized:
+        family = CSET_FAMILIES[value.source.family]
+        values: list[tuple[str, str, Scalar]] = []
+        for rule in value.global_rules:
+            native_value = _native_rule_value(rule.name, rule.value)
+            baseline = default_values(family, "TOP", units)
+            if rule.name not in baseline:
+                raise PlainEDAError(
+                    "NATIVE_CONSTRAINT_PROFILE_UNAVAILABLE", "CSet rule has no native baseline."
+                )
+            if native_value != baseline[rule.name]:
+                values.append(("TOP", rule.name, native_value))
+        for layer in layers:
+            baseline = default_values(family, layer, units)
+            for rule in value.values_for(layer):
+                native_value = _native_rule_value(rule.name, rule.value)
+                if rule.name not in baseline:
+                    raise PlainEDAError(
+                        "NATIVE_CONSTRAINT_PROFILE_UNAVAILABLE",
+                        "CSet layer rule has no native baseline.",
+                        rule.name,
+                    )
+                if native_value != baseline[rule.name]:
+                    values.append((layer, rule.name, native_value))
+        if values or value.source.name != "DEFAULT":
+            result.append(
+                (
+                    family,
+                    value.source.name,
+                    False,
+                    tuple(sorted(values, key=lambda item: (item[0], item[1]))),
+                )
+            )
+    return tuple(sorted(result))
+
+
+def cset_signature(
+    state: Constraints,
+    units: Units,
+    *,
+    layers: tuple[str, ...],
+    eligible_layers: tuple[str, ...],
+) -> tuple[tuple[object, ...], ...]:
+    """Expose the profile-canonical semantic signature to other native domains."""
+    if state.source_schema != CONSTRAINTS_SCHEMA:
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_SCHEMA_MISMATCH", "Expected the shared CSet v1 schema."
+        )
+    return _cset_signature(state, units, layers, eligible_layers)
+
+
+def verify(
+    state: Constraints,
+    observed: Observation,
+    units: Units,
+    locators: tuple[tuple[EntityId, str], ...] = (),
+    *,
+    layers: tuple[str, ...] = ("TOP", "BOTTOM"),
+    eligible_layers: tuple[str, ...] = ("TOP", "BOTTOM"),
+) -> tuple[tuple[EntityId, str], ...]:
+    actual = read(observed, units, locators)
+    if state.source_schema == CONSTRAINTS_SCHEMA:
+        if actual.state.assignments or actual.state.modes or any(
+            item.family not in GENERIC_FAMILIES for item in actual.state.definitions
+        ):
+            raise PlainEDAError(
+                "NATIVE_CONSTRAINT_MISMATCH",
+                "Reopened native constraints contain state outside the CSet v1 source.",
+            )
+        if _generic_signature(actual.state.definitions) != _cset_signature(
+            state, units, layers, eligible_layers
+        ):
+            raise PlainEDAError(
+                "NATIVE_CONSTRAINT_MISMATCH", "Reopened CSet v1 state differs from its source."
+            )
+        return actual.locators
+    expected = Constraints(
+        tuple(sorted(state.definitions, key=lambda item: item.name)),
+        state.assignments,
+        tuple(sorted(state.modes, key=lambda item: item.name)),
+    )
+
+    def semantic_signature(value: Constraints) -> tuple[object, ...]:
+        definitions = {item.id: (item.family, item.name) for item in value.definitions}
+        return (
+            tuple(
+                sorted(
+                    (
+                        item.family,
+                        item.name,
+                        item.locked,
+                        tuple(
+                            sorted((entry.layer, entry.name, entry.value) for entry in item.values)
+                        ),
+                    )
+                    for item in value.definitions
+                )
+            ),
+            tuple(
+                sorted(
+                    (item.target, definitions[item.definition]) for item in value.assignments
+                )
+            ),
+            tuple(sorted((item.family, item.name, item.value) for item in value.modes)),
+        )
+
+    if semantic_signature(actual.state) != semantic_signature(expected):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_MISMATCH", "Reopened authored constraint state differs."
+        )
+    actual_locator_by_name = {
+        (definition.family, definition.name): locator
+        for definition in actual.state.definitions
+        if definition.family == "Electrical"
+        for identity, locator in actual.locators
+        if identity == definition.id
+    }
+    return tuple(
+        (definition.id, actual_locator_by_name[(definition.family, definition.name)])
+        for definition in expected.definitions
+        if definition.family == "Electrical"
+    )

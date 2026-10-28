@@ -1,0 +1,18 @@
+schema = "plaineda/board-routing/1"
+
+[[routes]]
+layer = "BOTTOM"
+net = "NET_A"
+start = [20.2, 19.5]
+width = 0.2
+
+[[routes.segments]]
+kind = "line"
+to = [25.2, 19.5]
+
+[[vias]]
+at = [25.2, 19.5]
+from_layer = "TOP"
+net = "NET_A"
+padstack = "BOARD_THROUGH"
+to_layer = "BOTTOM"

@@ -1,0 +1,1487 @@
+"""Board source closure, semantic references, sparse state and deterministic packages."""
+
+from __future__ import annotations
+
+import shutil
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+
+from plaineda.board import model as m
+from plaineda.board import source
+from plaineda.board._codec import decode, encode
+from plaineda.board.capabilities import Feature
+from plaineda.board.comparison import compare
+from plaineda.board.contracts import CONTRACTS
+from plaineda.board.reference import provide
+from plaineda.board.routing import normalize
+from plaineda.commands.refactor import prepare
+from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, canonical_json, dumps, freeze, sequence, table
+from plaineda.core.geometry import Arc, Circle, Line, Point
+from plaineda.core.geometry import Path as GeometryPath
+from plaineda.core.resolution import EMPTY_RESOLVER
+from plaineda.core.source_graph import SourceGraph
+from plaineda.core.source_reference import ReferenceRequest
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.contacts import Drill, Pad, Padstack
+from plaineda.footprint.package import read as read_footprint
+from tests.fixtures.board_component import component_board, component_sources
+from tests.support import temporary_directory
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def P(x, y):
+    return Point(D(x), D(y))
+
+
+def technology() -> m.BoardTechnology:
+    return m.BoardTechnology(
+        layers=(m.Layer("TOP"), m.Layer("BOTTOM")),
+        stackups=(m.Stackup("PRIMARY", ("TOP", "BOTTOM")),),
+    )
+
+
+def board(**kwargs):
+    return m.Board(EntityId("test-board"), "Test board", Units("mm", 4), **kwargs)
+
+
+def write(path, document):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dumps(document), encoding="utf-8")
+
+
+class BoardSourceTests(unittest.TestCase):
+    def test_blank_has_only_numeric_contract_and_source_labels(self):
+        value = source.blank()
+        self.assertEqual(
+            {key for key, _ in value.entries}, {"schema", "id", "name", "units", "accuracy"}
+        )
+        self.assertEqual(source.data(source.from_data(value)), value)
+        self.assertEqual(source.required_features(source.from_data(value)), (Feature.BLANK,))
+
+    def test_pin_pair_source_uses_unordered_terminal_identity(self):
+        with temporary_directory() as root:
+            authored = replace(
+                component_board(root),
+                logical=m.BoardLogical(
+                    nets=(m.Net("NET_A", ("R1.1", "R1.2")),),
+                    pin_pairs=(m.PinPair(("R1.2", "R1.1")),),
+                    match_groups=(m.MatchGroup("MG_PIN", ("R1.1:R1.2",)),),
+                ),
+            )
+            manifest = source.write_source(authored, root / "board.toml")
+            loaded = source.load(manifest).value
+            self.assertEqual(loaded.logical, authored.logical)
+            logical = (root / "board.sources" / "logical.toml").read_text(encoding="utf-8")
+            self.assertIn('pins = ["R1.1", "R1.2"]', logical)
+            self.assertIn('pin_pairs = ["R1.1:R1.2"]', logical)
+            self.assertNotIn("start_pin", logical)
+            self.assertNotIn("end_pin", logical)
+
+    def test_property_dictionary_declarations_have_a_design_owner(self):
+        definitions = (
+            m.PropertyDefinition("BOARD_NOTE", "STRING", ("symbols",)),
+            m.PropertyDefinition("BOARD_COUNT", "INTEGER", ("symbols",)),
+            m.PropertyDefinition("BOARD_UNUSED", "STRING", ("symbols",)),
+        )
+        authored = board(properties=m.BoardProperties(definitions=definitions))
+        document = source.data(authored)
+        decoded = source.from_data(document)
+        self.assertEqual(decoded, authored)
+        self.assertEqual(
+            source.required_features(decoded),
+            (Feature.BLANK, Feature.PROPERTY_DICTIONARY),
+        )
+        self.assertEqual(
+            tuple(item.name for item in decoded.properties.definitions),
+            ("BOARD_COUNT", "BOARD_NOTE", "BOARD_UNUSED"),
+        )
+        with temporary_directory() as root:
+            path = source.write_source(authored, root / "board.toml")
+            self.assertEqual(source.load(path).value, authored)
+
+    def test_layer_conductivity_roundtrips_as_an_exact_board_owned_value(self):
+        authored = board(
+            technology=m.BoardTechnology(
+                layers=(m.Layer("TOP", conductivity=D("580000.5")),)
+            )
+        )
+        document = source.data(authored)
+        technology_section = table(document.require("technology"))
+        (raw_layer,) = sequence(technology_section.require("layers"))
+        self.assertEqual(table(raw_layer).require("conductivity"), D("580000.5"))
+        reopened = source.from_data(document)
+        self.assertEqual(reopened.technology, authored.technology)
+        self.assertEqual(source.data(reopened), document)
+
+    def test_layer_etch_factor_roundtrips_as_a_unitless_board_owned_value(self):
+        authored = board(
+            technology=m.BoardTechnology(
+                layers=(m.Layer("TOP", etch_factor=D("120")),)
+            )
+        )
+        document = source.data(authored)
+        technology_section = table(document.require("technology"))
+        (raw_layer,) = sequence(technology_section.require("layers"))
+        self.assertEqual(table(raw_layer).require("etch_factor"), D("120"))
+        reopened = source.from_data(document)
+        self.assertEqual(reopened.technology, authored.technology)
+        self.assertEqual(source.data(reopened), document)
+
+    def test_component_occurrence_assignments_roundtrip_with_dictionary_requirements(self):
+        with temporary_directory() as root:
+            authored = component_board(root, 2)
+            first, second = authored.placement.components
+            definitions = (
+                m.PropertyDefinition("BOARD_NOTE", "STRING", ("symbols",)),
+                m.PropertyDefinition("BOARD_COUNT", "INTEGER", ("symbols",)),
+            )
+            authored = replace(
+                authored,
+                properties=m.BoardProperties(definitions=definitions),
+                placement=m.BoardPlacement(
+                    (
+                        replace(
+                            first,
+                            properties=(
+                                m.Property("BOARD_NOTE", "assembly"),
+                                m.Property("BOARD_COUNT", 12),
+                            ),
+                        ),
+                        second,
+                    )
+                ),
+            )
+            self.assertIn(Feature.PROPERTY_DICTIONARY, source.required_features(authored))
+            path = source.write_source(authored, root / "authored/board.toml")
+            loaded = source.load(path).value
+            self.assertEqual(compare(authored, loaded), ())
+            self.assertEqual(
+                tuple(
+                    (item.name, item.value)
+                    for item in loaded.placement.components[0].properties
+                ),
+                (("BOARD_COUNT", 12), ("BOARD_NOTE", "assembly")),
+            )
+
+    def test_pin_occurrence_assignments_roundtrip_with_dictionary_requirements(self):
+        with temporary_directory() as root:
+            authored = component_board(root, 2)
+            first, second = authored.placement.components
+            definitions = (m.PropertyDefinition("BOARD_PIN_NOTE", "STRING", ("pins",)),)
+            local_recipe = replace(
+                component_sources().padstacks[0],
+                id=EntityId("BOARD_LOCAL_PAD"),
+                name="BOARD_LOCAL_PAD",
+            )
+            first = replace(
+                first,
+                pin_overrides=(
+                    m.PinOverride(
+                        "2",
+                        properties=(m.Property("BOARD_PIN_NOTE", "terminal"),),
+                        padstack=local_recipe.name,
+                    ),
+                ),
+            )
+            authored = replace(
+                authored,
+                padstacks=(local_recipe,),
+                properties=m.BoardProperties(definitions=definitions),
+                placement=m.BoardPlacement((first, second)),
+            )
+            self.assertIn(Feature.PROPERTY_DICTIONARY, source.required_features(authored))
+            path = source.write_source(authored, root / "authored/board.toml")
+            loaded = source.load(path).value
+            self.assertEqual(compare(authored, loaded), ())
+            self.assertEqual(
+                loaded.placement.components[0].pin_overrides,
+                (
+                    m.PinOverride(
+                        "2",
+                        properties=(m.Property("BOARD_PIN_NOTE", "terminal"),),
+                        padstack="BOARD_LOCAL_PAD",
+                    ),
+                ),
+            )
+
+    def test_property_dictionary_rejects_duplicate_casefold_names_and_system_names(self):
+        first = m.PropertyDefinition("Board_Tag", "STRING", ("symbols",))
+        duplicate = m.PropertyDefinition("BOARD_TAG", "INTEGER", ("symbols",))
+        with self.assertRaises(PlainEDAError):
+            board(properties=m.BoardProperties(definitions=(first, duplicate)))
+        with self.assertRaises(PlainEDAError):
+            m.PropertyDefinition("PLAINEDA_INTERNAL", "STRING", ("symbols",))
+        with self.assertRaises(PlainEDAError):
+            m.PropertyDefinition("FIXED", "STRING", ("symbols",))
+
+    def test_native_property_dictionary_slice_refuses_uncharacterized_targets(self):
+        from plaineda.native.allegro.board.property_dictionary import plan
+
+        supported = m.PropertyDefinition("BOARD_NOTE", "STRING", ("symbols",))
+        self.assertTrue(plan((supported,)))
+        pin_scoped = m.PropertyDefinition("BOARD_PIN_NOTE", "STRING", ("pins",))
+        self.assertTrue(plan((pin_scoped,)))
+        net_scoped = m.PropertyDefinition("BOARD_NET_NOTE", "STRING", ("nets",))
+        self.assertTrue(plan((net_scoped,)))
+        unsupported = m.PropertyDefinition("BOARD_NOTE", "STRING", ("vias",))
+        with self.assertRaises(PlainEDAError) as caught:
+            plan((unsupported,))
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_PROPERTY_DEFINITION_UNSUPPORTED")
+
+    def test_net_property_source_roundtrip_keeps_definition_assignment_and_membership_owners(self):
+        definition = m.PropertyDefinition("BOARD_NET_NOTE", "STRING", ("nets",))
+        authored = board(
+            logical=m.BoardLogical(
+                (
+                    m.Net("NET_A", properties=(m.Property("BOARD_NET_NOTE", "supply"),)),
+                    m.Net("NET_EMPTY"),
+                )
+            ),
+            properties=m.BoardProperties(definitions=(definition,)),
+        )
+        with temporary_directory() as directory:
+            path = source.write_source(authored, Path(directory) / "board.toml")
+            restored = source.load(path).value
+            self.assertEqual(compare(authored, restored), ())
+            self.assertEqual(
+                restored.logical.nets[0].properties,
+                (m.Property("BOARD_NET_NOTE", "supply"),),
+            )
+            self.assertEqual(restored.logical.nets[1].pins, ())
+
+    def test_legacy_singular_unit_is_read_and_rewritten_canonically(self):
+        legacy = source.blank().without("units").with_field("unit", "mil")
+        migrated = source.data(source.from_data(legacy))
+        self.assertEqual(migrated.get("units"), "mil")
+        self.assertIsNone(migrated.get("unit"))
+        with self.assertRaises(PlainEDAError):
+            source.from_data(legacy.with_field("units", "mm"))
+
+    def test_board_csets_use_shared_model_and_canonical_source_shape(self):
+        authored = CSet(
+            "POWER",
+            "physical",
+            rules=(ConstraintRule("width_min", D("0.20")),),
+            layers=(CSetLayerGroup(("TOP", "BOTTOM"), (ConstraintRule("width_min", D("0.25")),)),),
+        )
+        value = board(
+            technology=technology(),
+            constraints=m.BoardConstraints(csets=(authored,)),
+        )
+        document = source.data(value)
+        raw_constraints = table(document.require("constraints"))
+        (raw_cset,) = sequence(raw_constraints.require("csets"))
+        self.assertEqual(table(raw_cset).require("rules"), table(freeze({"width_min": D("0.20")})))
+        reopened = source.from_data(document)
+        self.assertEqual(reopened.constraints.csets, (authored,))
+        self.assertEqual(source.data(reopened), document)
+        self.assertIn(Feature.CONSTRAINT_CSETS, source.required_features(value))
+        self.assertNotIn(Feature.CONSTRAINTS, source.required_features(value))
+
+    def test_board_cset_comparison_expands_layer_groups_and_drops_native_default(self):
+        base = board(technology=technology())
+        grouped = replace(
+            base,
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "DEFAULT",
+                        "physical",
+                        layers=(
+                            CSetLayerGroup(
+                                ("TOP", "BOTTOM"),
+                                (ConstraintRule("width_min", D("0.25")),),
+                            ),
+                        ),
+                    ),
+                )
+            ),
+        )
+        common = replace(
+            base,
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "DEFAULT",
+                        "physical",
+                        rules=(ConstraintRule("width_min", D("0.25")),),
+                    ),
+                )
+            ),
+        )
+        self.assertEqual(compare(grouped, common), ())
+
+        from plaineda.native.allegro.constraints import default_values
+
+        native_default = default_values("Physical", "TOP", Units("mm", 4))["width_min"]
+        explicit_default = replace(
+            base,
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "DEFAULT",
+                        "physical",
+                        rules=(ConstraintRule("width_min", native_default),),
+                    ),
+                )
+            ),
+        )
+        self.assertEqual(compare(explicit_default, base), ())
+
+    def test_board_cset_explicit_layer_conflict_fails_validation(self):
+        conflict = CSet(
+            "POWER",
+            "physical",
+            layers=(
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.25")),)),
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.25")),)),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            board(
+                technology=technology(),
+                constraints=m.BoardConstraints(csets=(conflict,)),
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "CONSTRAINT_LAYER_CONFLICT")
+
+    def test_typed_board_constraint_assignment_and_set_roundtrip(self):
+        authored = m.ConstraintSet(
+            "POWER", m.ConstraintFamily.PHYSICAL, minimum_width=D("0.20")
+        )
+        value = board(
+            technology=technology(),
+            logical=m.BoardLogical(nets=(m.Net("VCORE"),)),
+            constraints=m.BoardConstraints(
+                assignments=(
+                    m.ConstraintAssignment(
+                        "POWER", m.Target(net="VCORE"), m.ConstraintFamily.PHYSICAL
+                    ),
+                ),
+                sets=(authored,),
+            ),
+        )
+        reopened = source.from_data(source.data(value))
+        self.assertEqual(reopened.constraints.assignments, value.constraints.assignments)
+        self.assertEqual(reopened.constraints.sets, value.constraints.sets)
+
+    def test_net_cset_assignment_is_family_scoped_when_name_is_shared(self):
+        authored = CSet(
+            "POWER",
+            "physical",
+            rules=(ConstraintRule("width_min", D("0.20")),),
+        )
+        implicit = board(
+            technology=technology(),
+            logical=m.BoardLogical(
+                nets=(m.Net("VCORE", csets=m.NetCSetAssignments(physical="POWER")),)
+            ),
+            constraints=m.BoardConstraints(
+                csets=(authored, CSet("POWER", "spacing")),
+            ),
+        )
+        raw_logical = table(source.data(implicit).require("logical"))
+        (raw_net,) = sequence(raw_logical.require("nets"))
+        self.assertEqual(
+            table(table(raw_net).require("csets")).require("physical"), "POWER"
+        )
+        reopened = source.from_data(source.data(implicit))
+        self.assertEqual(reopened.logical, implicit.logical)
+        self.assertEqual(compare(implicit, reopened), ())
+        self.assertIn(Feature.CONSTRAINT_ASSIGNMENTS, source.required_features(implicit))
+
+        no_assignment = replace(
+            implicit,
+            logical=replace(implicit.logical, nets=(m.Net("VCORE"),)),
+        )
+        self.assertNotEqual(compare(implicit, no_assignment), ())
+
+    def test_net_cset_assignment_must_reference_its_declared_family(self):
+        physical = CSet(
+            "POWER",
+            "physical",
+            rules=(ConstraintRule("width_min", D("0.20")),),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            board(
+                technology=technology(),
+                logical=m.BoardLogical(
+                    nets=(m.Net("VCORE", csets=m.NetCSetAssignments(spacing="POWER")),)
+                ),
+                constraints=m.BoardConstraints(csets=(physical,)),
+            )
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_DANGLING_CONSTRAINT_REFERENCE"
+        )
+
+    def test_generic_cset_assignment_cannot_use_the_generic_constraint_target_record(self):
+        with self.assertRaises(PlainEDAError) as caught:
+            board(
+                logical=m.BoardLogical(nets=(m.Net("VCORE"),)),
+                constraints=m.BoardConstraints(
+                    assignments=(m.ConstraintAssignment("POWER", m.Target(net="VCORE")),),
+                    csets=(CSet("POWER", "physical"),),
+                ),
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_CSET_NET_OWNER_REQUIRED")
+
+    def test_cset_rename_without_updating_net_owner_is_rejected(self):
+        authored = board(
+            technology=technology(),
+            logical=m.BoardLogical(
+                nets=(m.Net("VCORE", csets=m.NetCSetAssignments(physical="POWER")),)
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "POWER",
+                        "physical",
+                        rules=(ConstraintRule("width_min", D("0.20")),),
+                    ),
+                )
+            ),
+        )
+        stale_reference = source.data(authored)
+        constraints = table(stale_reference.require("constraints"))
+        csets = sequence(constraints.require("csets"))
+        renamed_cset = table(csets[0]).with_field("name", "SUPPLY")
+        stale_constraints = constraints.with_field("csets", (renamed_cset, *csets[1:]))
+        stale_reference = stale_reference.with_field("constraints", stale_constraints)
+
+        with self.assertRaises(PlainEDAError) as caught:
+            source.from_data(stale_reference)
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_DANGLING_CONSTRAINT_REFERENCE"
+        )
+
+    def test_cset_rename_updates_owner_local_net_reference(self):
+        authored = board(
+            technology=technology(),
+            logical=m.BoardLogical(
+                nets=(m.Net("VCORE", csets=m.NetCSetAssignments(physical="POWER")),)
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "POWER",
+                        "physical",
+                        rules=(ConstraintRule("width_min", D("0.20")),),
+                    ),
+                )
+            ),
+        )
+        with temporary_directory() as root:
+            path = source.write_source(authored, root / "board.toml")
+            plan, validate = prepare(
+                path, "board-cset-physical", "POWER", "SUPPLY", EMPTY_RESOLVER
+            )
+            plan.apply(root / "state", validate)
+            changed = source.load(path).value
+            self.assertEqual(changed.constraints.csets[0].name, "SUPPLY")
+            self.assertEqual(changed.logical.nets[0].csets.physical, "SUPPLY")
+
+    def test_net_class_rename_updates_net_owned_membership(self):
+        authored = board(
+            technology=technology(),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "VCORE",
+                        classes=m.NetClassMemberships(physical="POWER_RAILS"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                net_classes=(
+                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL),
+                )
+            ),
+        )
+        with temporary_directory() as root:
+            path = source.write_source(authored, root / "board.toml")
+            plan, validate = prepare(
+                path, "board-net-class", "POWER_RAILS", "SUPPLY_RAILS", EMPTY_RESOLVER
+            )
+            plan.apply(root / "state", validate)
+            changed = source.load(path).value
+            self.assertEqual(changed.constraints.net_classes[0].name, "SUPPLY_RAILS")
+            self.assertEqual(changed.logical.nets[0].classes.physical, "SUPPLY_RAILS")
+
+    def test_blank_writer_creates_one_file_and_no_empty_bundle(self):
+        with temporary_directory() as root:
+            path = source.write_source(source.from_data(source.blank()), root / "board.toml")
+            self.assertEqual(list(root.iterdir()), [path])
+            self.assertEqual(source.load(path).document, source.blank())
+
+    def test_split_sections_have_file_edges_and_relocate_without_workspace(self):
+        value = board(
+            technology=technology(),
+            logical=m.BoardLogical((m.Net("GND"),)),
+            routing=m.BoardRouting(
+                (
+                    m.Route(
+                        "GND", "TOP", D("0.1"), (m.RouteSegment(Line(P("10", "2"), P("11", "2"))),)
+                    ),
+                )
+            ),
+        )
+        with temporary_directory() as root:
+            path = source.write_source(value, root / "first" / "board.toml")
+            resolved = source.load(path)
+            self.assertEqual(compare(value, resolved.value), ())
+            edges = resolved.snapshot.edges
+            self.assertEqual(sum(edge.relationship == "file" for edge in edges), 2)
+            self.assertEqual(
+                resolved.value.routing.routes[0].segments[0].geometry.start, P("10", "2")
+            )
+            shutil.move(path.parent, root / "relocated")
+            self.assertEqual(
+                source.load(root / "relocated" / "board.toml").document, resolved.document
+            )
+
+    def test_unknown_root_and_nested_fields_fail(self):
+        for document, location in (
+            (source.blank().with_field("native_dbid", "0x99"), "Board"),
+            (
+                source.blank().with_field(
+                    "design", table(freeze({"schema": source.section_schema("design"), "zoom": 3}))
+                ),
+                "BoardDesign",
+            ),
+        ):
+            with self.subTest(location=location), self.assertRaises(PlainEDAError) as caught:
+                source.from_data(document)
+            self.assertEqual(caught.exception.diagnostic.code, "UNKNOWN_AUTHORED_FIELD")
+            self.assertEqual(caught.exception.diagnostic.location, location)
+
+    def test_complete_root_composition_refuses(self):
+        with temporary_directory() as root:
+            write(root / "base.toml", source.blank())
+            write(root / "board.toml", table(freeze({"compose": [{"source": "base.toml"}]})))
+            with self.assertRaises(PlainEDAError) as caught:
+                source.load(root / "board.toml")
+            self.assertEqual(caught.exception.diagnostic.code, "COMPOSITION_SCOPE_UNSUPPORTED")
+
+    def test_explicit_reusable_section_composition_resolves_and_snapshots(self):
+        with temporary_directory() as root:
+            write(
+                root / "base.toml",
+                source.section_data("design", m.BoardDesign(description="original")),
+            )
+            relationship = table(
+                freeze(
+                    {
+                        "compose": [{"source": "base.toml"}],
+                        "schema": source.section_schema("design"),
+                    }
+                )
+            )
+            write(root / "board.toml", source.blank().with_field("design", relationship))
+            loaded = source.load(root / "board.toml")
+            self.assertEqual(loaded.value.design.description, "original")
+            self.assertTrue(any(edge.relationship == "compose" for edge in loaded.snapshot.edges))
+
+    def test_default_absent_and_explicit_false_empty_remain_distinct(self):
+        first = board(
+            technology=replace(technology(), shape_dynamic=m.ShapePolicy(remove_islands=False))
+        )
+        second = board(technology=replace(technology(), shape_dynamic=m.ShapePolicy()))
+        self.assertTrue(compare(first, second))
+        constraint = m.ConstraintSet("clear", m.ConstraintFamily.PHYSICAL, vias=())
+        self.assertEqual(table(encode(constraint)).require("vias"), ())
+        self.assertEqual(decode(m.ConstraintSet, table(encode(constraint))), constraint)
+
+    def test_closed_enums_reject_unknown_values_and_boolean_numeric_confusion(self):
+        for document in (
+            table(freeze({"name": "TOP", "function": "MAGIC"})),
+            table(freeze({"name": "TOP", "thickness": True})),
+            table(freeze({"name": "TOP", "native_code": True})),
+        ):
+            with self.assertRaises(PlainEDAError):
+                decode(m.Layer, document)
+
+    def test_property_types_and_false_empty_are_preserved(self):
+        for value in (False, 0, D("1.25"), ""):
+            prop = m.Property("AuthorValue", value)
+            decoded = decode(m.Property, table(encode(prop)))
+            self.assertEqual(type(decoded.value), type(value))
+            self.assertEqual(decoded.value, value)
+        for key in ("DBID", "PLAINEDA_CACHE", "BACKDRILL_EXCLUDE", "CLIP_DRAWING"):
+            with self.assertRaises(PlainEDAError):
+                m.Property(key, "forbidden duplicate authority")
+
+    def test_duplicate_natural_keys_and_dangling_technology_fail(self):
+        with self.assertRaises(PlainEDAError):
+            board(logical=m.BoardLogical((m.Net("N"), m.Net("N"))))
+        with self.assertRaises(PlainEDAError):
+            m.BoardTechnology(layers=(m.Layer("TOP"), m.Layer("TOP")))
+        with self.assertRaises(PlainEDAError):
+            m.BoardTechnology(layers=(m.Layer("TOP", material="unknown"),))
+        with self.assertRaises(PlainEDAError):
+            m.BoardTechnology(layers=(m.Layer("TOP"),), stackups=(m.Stackup("main", ("missing",)),))
+        with self.assertRaises(PlainEDAError):
+            m.BoardTechnology(zones=(m.Zone("missing", Circle(P("0", "0"), D(1))),))
+
+    def test_zone_closed_boundary_and_semantic_stackup_order(self):
+        with self.assertRaises(PlainEDAError):
+            m.Zone("PRIMARY", GeometryPath((Line(P("0", "0"), P("1", "0")),)))
+        first = board(technology=technology())
+        second = board(
+            technology=replace(technology(), stackups=(m.Stackup("PRIMARY", ("BOTTOM", "TOP")),))
+        )
+        self.assertTrue(compare(first, second))
+
+    def test_route_width_override_features_and_arcs_round_trip(self):
+        document = table(
+            freeze(
+                {
+                    "net": "N",
+                    "layer": "TOP",
+                    "width": D("0.2"),
+                    "start": [D("10"), D("2")],
+                    "segments": [
+                        {"kind": "line", "to": [D("11"), D("2")]},
+                        {
+                            "kind": "line",
+                            "to": [D("12"), D("2")],
+                            "width": D("0.3"),
+                            "taper": {"end_width": D("0.2")},
+                            "route_tab": {"graft": "Type=PF2", "clip_drawing": "clip-A"},
+                        },
+                        {
+                            "kind": "arc",
+                            "to": [D("13"), D("3")],
+                            "center": [D("12"), D("3")],
+                            "clockwise": False,
+                        },
+                    ],
+                }
+            )
+        )
+        route = decode(m.Route, document)
+        self.assertEqual(decode(m.Route, table(encode(route))), route)
+        self.assertEqual(route.segments[1].width, D("0.3"))
+        self.assertEqual(route.segments[1].route_tab.clip_drawing, "clip-A")
+
+    def test_route_normalization_merges_only_unmanaged_equal_width_lines(self):
+        raw = {
+            "net": "N",
+            "layer": "TOP",
+            "width": D("0.2"),
+            "start": [0, 0],
+            "segments": [
+                {"kind": "line", "to": [1, 0]},
+                {"kind": "line", "to": [2, 0]},
+                {"kind": "line", "to": [3, 0], "width": D("0.3")},
+            ],
+        }
+        route = normalize((decode(m.Route, table(freeze(raw))),))[0]
+        self.assertEqual(len(route.segments), 2)
+        self.assertEqual(route.segments[0].geometry.end, P("2", "0"))
+        for key, value in (
+            ("route_tab", {"graft": "A"}),
+            ("static_fillet", {"radius": D("0.1")}),
+            ("fixed", True),
+        ):
+            changed = {
+                **raw,
+                "segments": [
+                    {"kind": "line", "to": [1, 0], key: value},
+                    {"kind": "line", "to": [2, 0]},
+                ],
+            }
+            self.assertEqual(len(decode(m.Route, table(freeze(changed))).segments), 2)
+
+    def test_route_invalid_geometry_and_off_grid_refuse(self):
+        with self.assertRaises(PlainEDAError):
+            decode(
+                m.Route,
+                table(
+                    freeze(
+                        {
+                            "net": "N",
+                            "layer": "TOP",
+                            "width": 1,
+                            "start": [0, 0],
+                            "segments": [{"kind": "line", "to": [0, 0]}],
+                        }
+                    )
+                ),
+            )
+        with self.assertRaises(PlainEDAError):
+            board(
+                technology=technology(),
+                logical=m.BoardLogical((m.Net("N"),)),
+                routing=m.BoardRouting(
+                    (
+                        m.Route(
+                            "N",
+                            "TOP",
+                            D("0.00001"),
+                            (m.RouteSegment(Line(P("0", "0"), P("1", "0"))),),
+                        ),
+                    )
+                ),
+            )
+
+    def test_dangling_routes_net_and_layer_refuse(self):
+        route = m.Route("N", "TOP", D("0.1"), (m.RouteSegment(Line(P("0", "0"), P("1", "0"))),))
+        for selected_route, values in (
+            (route, {"technology": technology()}),
+            (replace(route, layer="UNDECLARED"), {"logical": m.BoardLogical((m.Net("N"),))}),
+        ):
+            with self.assertRaises(PlainEDAError):
+                board(routing=m.BoardRouting((selected_route,)), **values)
+
+    def test_dynamic_copper_has_authored_policy_and_no_generated_fill(self):
+        shape = m.CopperShape(
+            "GND",
+            "TOP",
+            Circle(P("10", "2"), D(2)),
+            m.ShapeKind.DYNAMIC,
+            (Circle(P("10", "2"), D("0.5")),),
+            parameters=m.ShapePolicy(clearance=D("0.2"), connection=m.Connection.THERMAL),
+        )
+        value = board(
+            technology=technology(),
+            logical=m.BoardLogical((m.Net("GND"),)),
+            copper=m.BoardCopper((shape,)),
+        )
+        with temporary_directory() as root:
+            self.assertEqual(
+                source.load(source.write_source(value, root / "board.toml")).document,
+                source.data(value),
+            )
+        self.assertIn(Feature.COPPER_DYNAMIC, source.required_features(value))
+        self.assertNotIn("generated", canonical_json(source.data(value)))
+
+    def test_constraint_definition_assignment_and_override_are_separate(self):
+        value = board(
+            logical=m.BoardLogical((m.Net("GND"),)),
+            constraints=m.BoardConstraints(
+                sets=(m.ConstraintSet("P", m.ConstraintFamily.PHYSICAL, minimum_width=D("0.2")),),
+                assignments=(m.ConstraintAssignment("P", m.Target(net="GND")),),
+                overrides=(
+                    m.ConstraintOverride(
+                        m.Target(net="GND"),
+                        m.ConstraintValues(vias=(), minimum_width=D("0.15")),
+                        m.ConstraintFamily.PHYSICAL,
+                    ),
+                ),
+            ),
+        )
+        with temporary_directory() as root:
+            self.assertEqual(
+                source.load(source.write_source(value, root / "board.toml")).document,
+                source.data(value),
+            )
+        with self.assertRaises(PlainEDAError):
+            replace(
+                value,
+                constraints=replace(
+                    value.constraints,
+                    assignments=(m.ConstraintAssignment("MISSING", m.Target(net="GND")),),
+                ),
+            )
+
+    def test_same_cset_name_across_families_requires_explicit_assignment_family(self):
+        constraints = m.BoardConstraints(
+            sets=(
+                m.ConstraintSet("DEFAULT", m.ConstraintFamily.PHYSICAL),
+                m.ConstraintSet("DEFAULT", m.ConstraintFamily.SPACING),
+            ),
+            assignments=(m.ConstraintAssignment("DEFAULT", m.Target(net="N")),),
+        )
+        with self.assertRaises(PlainEDAError):
+            board(logical=m.BoardLogical((m.Net("N"),)), constraints=constraints)
+        board(
+            logical=m.BoardLogical((m.Net("N"),)),
+            constraints=replace(
+                constraints,
+                assignments=(
+                    m.ConstraintAssignment(
+                        "DEFAULT", m.Target(net="N"), m.ConstraintFamily.PHYSICAL
+                    ),
+                ),
+            ),
+        )
+
+    def test_generic_group_is_setlike_and_does_not_create_ownership(self):
+        logical = m.BoardLogical((m.Net("N"), m.Net("M")))
+        first = board(
+            logical=logical,
+            properties=m.BoardProperties(
+                groups=(m.GenericGroup("G", (m.Target(net="N"), m.Target(net="M"))),)
+            ),
+        )
+        second = replace(
+            first,
+            properties=m.BoardProperties(
+                groups=(m.GenericGroup("G", tuple(reversed(first.properties.groups[0].members))),)
+            ),
+        )
+        self.assertEqual(compare(first, second), ())
+
+    def test_capability_requirements_cover_advanced_semantics(self):
+        value = board(
+            technology=replace(technology(), dynamic_fillet=m.DynamicFilletPolicy(enabled=False)),
+            module_definitions=(m.ModuleDefinition(EntityId("module")),),
+            placement=m.BoardPlacement(modules=(m.ModuleOccurrence("M", "module", P("0", "0")),)),
+            design=m.BoardDesign(description=""),
+        )
+        required = source.required_features(value)
+        for feature in (
+            Feature.BLANK,
+            Feature.DESIGN,
+            Feature.DEFINITIONS,
+            Feature.MODULE,
+            Feature.DYNAMIC_FILLET,
+        ):
+            self.assertIn(feature, required)
+
+    def test_authored_attachment_bytes_survive_relocation_and_fixed_point(self):
+        value = board(
+            attachments=(
+                m.Attachment("fab-note", "application/octet-stream", b"A\0B\0", "note.bin"),
+            )
+        )
+        with temporary_directory() as root:
+            first = source.write_source(value, root / "first" / "board.toml")
+            loaded = source.load(first)
+            self.assertEqual(loaded.value.attachments[0].payload, b"A\0B\0")
+            second = source.write_source(loaded.value, root / "second" / "board.toml")
+            self.assertEqual(source.load(second).document, loaded.document)
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            self.assertTrue(any(edge.relationship == "asset" for edge in loaded.snapshot.edges))
+
+    def test_asset_filename_path_escape_is_rejected(self):
+        for filename in ("../escape.bin", "sub/file.bin", "CON"):
+            with self.assertRaises(PlainEDAError):
+                m.Attachment("note", "application/octet-stream", b"x", filename)
+
+    def test_snapshot_detects_changed_section_and_asset(self):
+        value = board(
+            design=m.BoardDesign(description="A"),
+            attachments=(m.Attachment("note", "text/plain", b"x", "a.txt"),),
+        )
+        with temporary_directory() as root:
+            loaded = source.load(source.write_source(value, root / "board.toml"))
+            (root / "board.sources" / "design.toml").write_text(
+                'schema = "plaineda/board-design/1"\ndescription = "B"\n', encoding="utf-8"
+            )
+            with self.assertRaises(PlainEDAError):
+                loaded.snapshot.verify()
+
+    def test_source_labels_change_digest_but_not_native_semantics(self):
+        first = source.from_data(source.blank())
+        second = replace(first, id=EntityId("renamed"), name="Renamed")
+        self.assertNotEqual(source.data(first), source.data(second))
+        self.assertEqual(compare(first, second), ())
+
+    def test_all_reference_sections_export_closed_finite_type_graph(self):
+        for contract in CONTRACTS:
+            with self.subTest(section=contract.section):
+                first = provide(ReferenceRequest(schema=contract.schema))
+                self.assertEqual(first, provide(ReferenceRequest(schema=contract.section)))
+                self.assertEqual(first.require("schema"), contract.schema)
+                self.assertNotIn("manifest_path", canonical_json(first))
+                self.assertNotIn('"snapshot"', canonical_json(first))
+
+    def test_checked_examples_parse_and_converge(self):
+        examples = sorted((ROOT / "docs" / "examples" / "board").glob("*/board.toml"))
+        self.assertGreaterEqual(len(examples), 4)
+        for example in examples:
+            with self.subTest(example=example.parent.name), temporary_directory() as root:
+                loaded = source.load(example)
+                first = source.write_source(loaded.value, root / "first" / "board.toml")
+                second = source.write_source(
+                    source.load(first).value, root / "second" / "board.toml"
+                )
+                self.assertEqual(source.load(first).document, source.load(second).document)
+                self.assertEqual(first.read_bytes(), second.read_bytes())
+
+    def test_owned_and_shared_footprints_use_shared_loader_without_external_search(self):
+        with temporary_directory() as root:
+            fp = root / "local" / "footprint.toml"
+            shutil.copytree(ROOT / "docs/examples/footprint/smd-pair", fp.parent)
+            footprint = read_footprint(fp)
+            for form in ("file", "ref"):
+                path = root / (form + ".toml")
+                relation = table(
+                    freeze(
+                        {
+                            form: "local/footprint.toml",
+                            "id": footprint.id.value,
+                            "schema": "plaineda/footprint/1",
+                        }
+                    )
+                )
+                write(path, source.blank().with_field("footprints", (relation,)))
+                loaded = source.load(path)
+                self.assertEqual(
+                    loaded.value.footprints[0].footprint.semantic_state, footprint.semantic_state
+                )
+                self.assertTrue(
+                    any(
+                        edge.relationship == form and Path(edge.target) == fp
+                        for edge in loaded.snapshot.edges
+                    )
+                )
+                rebuilt = source.write_source(
+                    loaded.value, root / (form + "-written") / "board.toml"
+                )
+                self.assertEqual(source.load(rebuilt).document, loaded.document)
+
+    def test_inline_footprint_uses_same_decoder_and_writes_owned_file(self):
+        with temporary_directory() as root:
+            shutil.copytree(ROOT / "docs/examples/footprint/smd-pair", root / "local")
+            fp = root / "local" / "footprint.toml"
+            original = read_footprint(fp)
+            # Its section locators remain relative to its declaring source.
+            path = root / "local" / "board.toml"
+            write(
+                path,
+                source.blank().with_field("footprints", (Table((("inline", original.manifest),)),)),
+            )
+            loaded = source.load(path)
+            self.assertEqual(
+                loaded.value.footprints[0].footprint.semantic_state, original.semantic_state
+            )
+            staged = source.write_source(loaded.value, root / "written" / "board.toml")
+            self.assertEqual(source.load(staged).document, loaded.document)
+
+    def test_component_pin_membership_and_endpoint_assertions_validate(self):
+        footprint = read_footprint(ROOT / "docs/examples/footprint/smd-pair")
+        definition = m.FootprintDefinition(footprint.id, footprint)
+        value = board(
+            footprints=(definition,),
+            placement=m.BoardPlacement((m.Component("R1", footprint.id.value, P("10", "2")),)),
+            logical=m.BoardLogical((m.Net("GND", ("R1.1",)),)),
+        )
+        with self.assertRaises(PlainEDAError):
+            replace(value, logical=m.BoardLogical((m.Net("GND", ("R1.999",)),)))
+        with self.assertRaises(PlainEDAError):
+            replace(
+                value, logical=m.BoardLogical((m.Net("GND", ("R1.1",)), m.Net("VCC", ("R1.1",))))
+            )
+        with self.assertRaises(PlainEDAError):
+            replace(
+                value,
+                technology=technology(),
+                routing=m.BoardRouting(
+                    (
+                        m.Route(
+                            "GND",
+                            "TOP",
+                            D("0.1"),
+                            (m.RouteSegment(Line(P("0", "0"), P("1", "0"))),),
+                            start_pin="R1.1",
+                        ),
+                    )
+                ),
+            )
+
+    def test_missing_footprint_and_wrong_expected_identity_refuse(self):
+        with self.assertRaises(PlainEDAError):
+            board(placement=m.BoardPlacement((m.Component("R1", "missing", P("0", "0")),)))
+        with temporary_directory() as root:
+            fp = ROOT / "docs/examples/footprint/smd-pair/footprint.toml"
+            write(
+                root / "board.toml",
+                source.blank().with_field(
+                    "footprints",
+                    (
+                        table(
+                            freeze(
+                                {"ref": str(fp), "id": "WRONG", "schema": "plaineda/footprint/1"}
+                            )
+                        ),
+                    ),
+                ),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                source.load(root / "board.toml")
+            self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_ID_MISMATCH")
+
+    def test_unrelated_files_never_expand_closure(self):
+        with temporary_directory() as root:
+            path = source.write_source(board(), root / "board.toml")
+            before = source.load(path)
+            write(root / "unrelated.toml", source.blank("Unrelated", "other"))
+            after = source.load(path)
+            self.assertEqual(before.snapshot, after.snapshot)
+
+    def test_reference_board_and_capture_names_do_not_collide(self):
+        from plaineda.schematic.reference import provide as schematic_reference
+
+        exported = table(provide(ReferenceRequest(schema="board")).require("types"))
+        old = table(schematic_reference(ReferenceRequest(schema="schematic")).require("types"))
+        self.assertIsNotNone(exported.get("BoardBus"))
+        self.assertIsNotNone(exported.get("BoardPinOverride"))
+        self.assertIsNone(exported.get("Bus"))
+        self.assertIsNone(exported.get("PinOverride"))
+        self.assertIsNotNone(old.get("Bus"))
+        self.assertIsNotNone(old.get("PinOverride"))
+
+    def test_route_partition_and_reverse_direction_do_not_change_physical_semantics(self):
+        first = m.Route("N", "TOP", D("0.2"), (m.RouteSegment(Line(P("0", "0"), P("3", "0"))),))
+        split = (
+            m.Route("N", "TOP", D("0.2"), (m.RouteSegment(Line(P("1", "0"), P("0", "0"))),)),
+            m.Route("N", "TOP", D("0.2"), (m.RouteSegment(Line(P("3", "0"), P("1", "0"))),)),
+        )
+        value = board(
+            technology=technology(),
+            logical=m.BoardLogical((m.Net("N"),)),
+            routing=m.BoardRouting((first,)),
+        )
+        self.assertEqual(compare(value, replace(value, routing=m.BoardRouting(split))), ())
+        with temporary_directory() as root:
+            path = source.write_source(
+                replace(value, routing=m.BoardRouting(split)), root / "board.toml"
+            )
+            self.assertEqual(source.load(path).document, source.data(value))
+
+    def test_branch_junction_preserves_three_routes_without_authored_nodes(self):
+        routes = tuple(
+            m.Route("N", "TOP", D("0.2"), (m.RouteSegment(Line(P("1", "0"), end)),))
+            for end in (P("0", "0"), P("2", "0"), P("1", "1"))
+        )
+        result = normalize(routes)
+        self.assertEqual(len(result), 3)
+        self.assertEqual(sum(len(route.segments) for route in result), 3)
+        self.assertEqual(normalize(tuple(reversed(routes))), result)
+
+    def test_coincident_route_multiplicity_and_arc_winding_survive(self):
+        route = m.Route("N", "TOP", D("0.2"), (m.RouteSegment(Line(P("0", "0"), P("1", "0"))),))
+        duplicated = normalize((route, route))
+        self.assertEqual(sum(len(item.segments) for item in duplicated), 2)
+        arc = m.Route(
+            "N",
+            "TOP",
+            D("0.2"),
+            (m.RouteSegment(Arc(P("0", "0"), P("1", "1"), P("0", "1"), False)),),
+        )
+        reverse_arc = m.Route(
+            "N",
+            "TOP",
+            D("0.2"),
+            (m.RouteSegment(Arc(P("1", "1"), P("0", "0"), P("0", "1"), True)),),
+        )
+        self.assertEqual(normalize((arc,)), normalize((reverse_arc,)))
+
+    def test_normalization_preserves_via_and_explicit_endpoint_barriers(self):
+        route = m.Route(
+            "N",
+            "TOP",
+            D("0.2"),
+            (
+                m.RouteSegment(Line(P("0", "0"), P("1", "0"))),
+                m.RouteSegment(Line(P("1", "0"), P("2", "0"))),
+            ),
+        )
+        self.assertEqual(len(normalize((route,))[0].segments), 1)
+        self.assertEqual(len(normalize((route,), barriers=frozenset({P("1", "0")}))), 2)
+        protected = replace(route, start_pin="U1.1")
+        self.assertEqual(normalize((protected,)), (protected,))
+
+    def test_route_normalization_preserves_width_changes_in_single_readable_chain(self):
+        route = m.Route(
+            "N",
+            "TOP",
+            D("0.2"),
+            (
+                m.RouteSegment(Line(P("0", "0"), P("1", "0"))),
+                m.RouteSegment(Line(P("1", "0"), P("2", "0"))),
+                m.RouteSegment(Line(P("2", "0"), P("3", "0")), width=D("0.3")),
+            ),
+        )
+        normalized = normalize((route,))
+        self.assertEqual(len(normalized), 1)
+        self.assertEqual(len(normalized[0].segments), 2)
+        self.assertEqual(normalized[0].width, D("0.2"))
+        self.assertEqual(normalized[0].segments[1].width, D("0.3"))
+
+    def test_vias_arrays_and_manufacturing_round_trip_without_derived_results(self):
+        zero = P("0", "0")
+        recipe = Padstack(
+            EntityId("via:through"),
+            "THROUGH",
+            "THROUGH_VIA",
+            Drill("CIRCLE_DRILL", D("0.3"), D("0.3"), "PLATED", zero),
+            (
+                Pad("TOP", "REGULAR", "CIRCLE", D("0.6"), D("0.6"), zero),
+                Pad("BOTTOM", "REGULAR", "CIRCLE", D("0.6"), D("0.6"), zero),
+            ),
+        )
+        positions = (P("10", "2"), P("11", "2"))
+        vias = tuple(m.Via("GND", at, recipe.id.value, "TOP", "BOTTOM") for at in positions)
+        locators = tuple(m.ViaLocator(at, recipe.id.value, "TOP", "BOTTOM") for at in positions)
+        value = board(
+            technology=technology(),
+            logical=m.BoardLogical((m.Net("GND"),)),
+            padstacks=(recipe,),
+            routing=m.BoardRouting(
+                vias=vias, via_arrays=(m.ViaArray("stitch", "GND", locators, rows=1, columns=2),)
+            ),
+            manufacturing=m.BoardManufacturing(
+                films=(m.Film("Top copper", (m.FilmLayer("ETCH", "TOP"),), mirrored=True),),
+                backdrill=m.Backdrill(
+                    layer_pairs=(m.BackdrillLayerPair("TOP", "BOTTOM"),),
+                    overrides=(
+                        m.BackdrillOverride(via=locators[0], excluded=False, maximum_stub=D("0.2")),
+                    ),
+                    maximum_stub=D("0.3"),
+                ),
+                test_preparation=m.TestPreparation(top=True, bottom=False, grid=D("0.5")),
+                waivers=(
+                    m.Waiver(
+                        "spacing", (m.Target(net="GND"),), "Approved fixture", at=positions[0]
+                    ),
+                ),
+            ),
+        )
+        with temporary_directory() as root:
+            loaded = source.load(source.write_source(value, root / "board.toml"))
+            self.assertEqual(loaded.document, source.data(value))
+            second = source.load(source.write_source(loaded.value, root / "second" / "board.toml"))
+            self.assertEqual(second.document, loaded.document)
+        required = source.required_features(value)
+        for feature in (
+            Feature.DEFINITIONS,
+            Feature.VIA_ARRAY,
+            Feature.MANUFACTURING,
+            Feature.BACKDRILL,
+        ):
+            self.assertIn(feature, required)
+        self.assertNotIn("actual", canonical_json(source.data(value)))
+
+    def test_padstack_names_follow_every_typed_board_via_reference_and_rename(self):
+        zero, end = P("0", "0"), P("2", "0")
+        recipe = Padstack(
+            EntityId("legacy:pad"),
+            "THROUGH",
+            "THROUGH_VIA",
+            Drill("CIRCLE_DRILL", D("0.3"), D("0.3"), "PLATED", zero),
+            (),
+        )
+        locators = tuple(m.ViaLocator(at, recipe.id.value, "TOP", "BOTTOM") for at in (zero, end))
+        value = board(
+            technology=technology(),
+            padstacks=(recipe,),
+            logical=m.BoardLogical((m.Net("GND"),)),
+            routing=m.BoardRouting(
+                routes=(
+                    m.Route(
+                        "GND",
+                        "TOP",
+                        D("0.2"),
+                        (m.RouteSegment(Line(zero, end)),),
+                        start_via=locators[0],
+                        end_via=locators[1],
+                    ),
+                ),
+                vias=tuple(
+                    m.Via("GND", at, recipe.id.value, "TOP", "BOTTOM") for at in (zero, end)
+                ),
+                via_arrays=(m.ViaArray("array", "GND", locators),),
+            ),
+            manufacturing=m.BoardManufacturing(
+                backdrill=m.Backdrill(
+                    overrides=(m.BackdrillOverride(via=locators[0], excluded=True),)
+                )
+            ),
+            properties=m.BoardProperties(groups=(m.GenericGroup("vias", (), vias=locators),)),
+        )
+        with temporary_directory() as root:
+            path = source.write_source(value, root / "first" / "board.toml")
+            loaded = source.load(path)
+            self.assertEqual(loaded.value.routing.vias[0].padstack, "THROUGH")
+            self.assertNotIn("legacy:pad", canonical_json(loaded.document))
+            second = source.load(source.write_source(loaded.value, root / "second" / "board.toml"))
+            self.assertEqual(second.document, loaded.document)
+            plan, validate = prepare(path, "padstack", "THROUGH", "RENAMED", EMPTY_RESOLVER)
+            plan.apply(root / "state", validate)
+            changed = source.load(path).value
+            self.assertEqual(changed.padstacks[0].name, "RENAMED")
+            self.assertTrue(all(v.padstack == "RENAMED" for v in changed.routing.vias))
+            self.assertEqual(changed.routing.routes[0].start_via.padstack, "RENAMED")
+            self.assertEqual(changed.routing.routes[0].end_via.padstack, "RENAMED")
+            self.assertTrue(
+                all(v.padstack == "RENAMED" for v in changed.routing.via_arrays[0].members)
+            )
+            self.assertEqual(changed.manufacturing.backdrill.overrides[0].via.padstack, "RENAMED")
+            self.assertTrue(all(v.padstack == "RENAMED" for v in changed.properties.groups[0].vias))
+
+    def test_duplicate_vias_preserve_multiplicity_but_ambiguous_locator_refuses(self):
+        zero = P("0", "0")
+        recipe = Padstack(
+            EntityId("v"),
+            "V",
+            "THROUGH_VIA",
+            Drill("CIRCLE_DRILL", D("0.3"), D("0.3"), "PLATED", zero),
+            (),
+        )
+        via = m.Via("GND", P("1", "1"), "v")
+        value = board(
+            technology=technology(),
+            logical=m.BoardLogical((m.Net("GND"),)),
+            padstacks=(recipe,),
+            routing=m.BoardRouting(vias=(via, via)),
+        )
+        self.assertEqual(len(value.routing.vias), 2)
+        with self.assertRaises(PlainEDAError):
+            replace(
+                value,
+                routing=replace(
+                    value.routing,
+                    via_arrays=(m.ViaArray("ambiguous", "GND", (m.ViaLocator(via.at, "v"),)),),
+                ),
+            )
+
+    def test_module_and_viastructure_definitions_are_owned_typed_source_not_native_bytes(self):
+        value = board(
+            technology=technology(),
+            logical=m.BoardLogical((m.Net("PWR"),)),
+            module_definitions=(m.ModuleDefinition(EntityId("channel:A")),),
+            via_structure_definitions=(
+                m.ViaStructureDefinition(
+                    EntityId("transition:1"), logical=m.BoardLogical((m.Net("local"),))
+                ),
+            ),
+            placement=m.BoardPlacement(
+                modules=(m.ModuleOccurrence("CHANNEL_A", "channel:A", P("10", "2")),),
+                via_structures=(m.ViaStructureOccurrence("transition:1", P("11", "2"), "PWR"),),
+            ),
+        )
+        with temporary_directory() as root:
+            loaded = source.load(source.write_source(value, root / "board.toml"))
+            self.assertEqual(source.data(value), loaded.document)
+            self.assertGreaterEqual(
+                sum(edge.relationship == "file" for edge in loaded.snapshot.edges), 4
+            )
+        self.assertIn(Feature.MODULE, source.required_features(value))
+        self.assertIn(Feature.VIA_STRUCTURE, source.required_features(value))
+        with self.assertRaises(PlainEDAError):
+            replace(
+                value,
+                placement=replace(
+                    value.placement,
+                    modules=(m.ModuleOccurrence("BAD", "not-declared", P("0", "0")),),
+                ),
+            )
+
+    def test_shape_group_membership_selects_authored_geometry_without_shape_ids(self):
+        shape = m.CopperShape("GND", "TOP", Circle(P("10", "2"), D(2)))
+        locator = m.ShapeLocator("GND", "TOP", shape.boundary)
+        value = board(
+            technology=technology(),
+            logical=m.BoardLogical((m.Net("GND"),)),
+            copper=m.BoardCopper((shape,)),
+            properties=m.BoardProperties(groups=(m.GenericGroup("pour", (), shapes=(locator,)),)),
+        )
+        with temporary_directory() as root:
+            self.assertEqual(
+                source.load(source.write_source(value, root / "board.toml")).document,
+                source.data(value),
+            )
+        with self.assertRaises(PlainEDAError):
+            replace(value, copper=m.BoardCopper((shape, shape)))
+
+    def test_shared_sections_including_empty_and_padstacks_keep_deliberate_refs(self):
+        with temporary_directory() as root:
+            write(
+                root / "shared" / "design.toml",
+                source.section_data("design", m.BoardDesign(description="shared")),
+            )
+            write(
+                root / "shared" / "technology.toml",
+                source.section_data("technology", m.BoardTechnology()),
+            )
+            recipe = read_footprint(ROOT / "docs/examples/footprint/smd-pair").padstacks[0].document
+            write(root / "shared" / "pad.toml", recipe)
+            original = (
+                source.blank()
+                .with_field(
+                    "design",
+                    table(
+                        freeze(
+                            {"ref": "shared/design.toml", "schema": source.section_schema("design")}
+                        )
+                    ),
+                )
+                .with_field(
+                    "technology",
+                    table(
+                        freeze(
+                            {
+                                "ref": "shared/technology.toml",
+                                "schema": source.section_schema("technology"),
+                            }
+                        )
+                    ),
+                )
+                .with_field(
+                    "padstacks",
+                    (
+                        table(
+                            freeze(
+                                {
+                                    "ref": "shared/pad.toml",
+                                    "schema": "plaineda/footprint-padstack/1",
+                                }
+                            )
+                        ),
+                    ),
+                )
+            )
+            write(root / "board.toml", original)
+            loaded = source.load(root / "board.toml")
+            output = source.write_source(loaded.value, root / "written" / "board.toml")
+            written = source.load(output)
+            self.assertEqual(loaded.document, written.document)
+            self.assertEqual(len(written.value.source_bindings), 3)
+            from plaineda.core.document import load as load_document
+
+            declaration = load_document(output)
+            self.assertIsNotNone(table(declaration.require("technology")).get("ref"))
+            self.assertFalse((output.parent / "board.sources").exists())
+            with self.assertRaises(PlainEDAError) as caught:
+                source.write_source(
+                    replace(
+                        loaded.value, design=m.BoardDesign(description="mutated resolved value")
+                    ),
+                    root / "bad" / "board.toml",
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_SHARED_SOURCE_CHANGED")
+
+    def test_local_constraint_override_needs_no_invented_set_name(self):
+        value = board(
+            logical=m.BoardLogical((m.Net("DATA"),)),
+            constraints=m.BoardConstraints(
+                overrides=(
+                    m.ConstraintOverride(
+                        m.Target(net="DATA"),
+                        m.ConstraintValues(minimum_width=D("0.125"), vias=()),
+                        m.ConstraintFamily.PHYSICAL,
+                    ),
+                ),
+                design_values=(
+                    m.ConstraintDesignValue(
+                        m.ConstraintFamily.SPACING, m.ConstraintValues(minimum_spacing=D("0.15"))
+                    ),
+                ),
+            ),
+        )
+        with temporary_directory() as root:
+            path = source.write_source(value, root / "board.toml")
+            document = (root / "board.sources" / "constraints.toml").read_text(encoding="utf-8")
+            self.assertNotIn("name =", document)
+            self.assertIn("minimum_width = 0.125", document)
+            loaded = source.load(path)
+            self.assertEqual(loaded.document, source.data(value))
+            exported = table(provide(ReferenceRequest(schema="constraints")).require("types"))
+            fields = canonical_json(exported.require("ConstraintValues"))
+            self.assertNotIn('"name":"name"', fields)
+
+    def test_operational_source_binding_metadata_is_not_an_authored_field(self):
+        for name in ("source_bindings", "bindings"):
+            with self.assertRaises(PlainEDAError) as caught:
+                source.from_data(source.blank().with_field(name, ()))
+            self.assertEqual(caught.exception.diagnostic.code, "UNKNOWN_AUTHORED_FIELD")
+
+    def test_source_scope_keeps_cached_reads_and_nested_scope_without_sibling_prefix(self):
+        with temporary_directory() as root:
+            for name in ("a", "b", "c"):
+                write(root / (name + ".toml"), table(freeze({"value": name})))
+            graph = SourceGraph()
+            graph.document(root / "a.toml")
+            with graph.scope() as parent:
+                graph.document(root / "b.toml")
+                with graph.scope() as child:
+                    graph.document(root / "a.toml")
+                    graph.record(str(root / "b.toml"), str(root / "a.toml"), "ref")
+                graph.document(root / "c.toml")
+            self.assertEqual({item.path.name for item in graph.snapshot(child).inputs}, {"a.toml"})
+            self.assertEqual(
+                {item.path.name for item in graph.snapshot(parent).inputs},
+                {"a.toml", "b.toml", "c.toml"},
+            )
+            self.assertEqual(len(graph.snapshot(child).edges), 1)
+            self.assertEqual(len(graph.snapshot().inputs), 3)
+            write(root / "b.toml", table(freeze({"value": "changed middle"})))
+            with self.assertRaises(PlainEDAError):
+                graph.snapshot(parent)
+
+    def test_shared_footprint_loader_captures_own_closure_without_prior_sibling_inputs(self):
+        with temporary_directory() as root:
+            for name in ("first", "second"):
+                shutil.copytree(ROOT / "docs/examples/footprint/smd-pair", root / name)
+            graph = SourceGraph()
+            first_manifest = graph.resolve_table(root / "first" / "footprint.toml")
+            first = read_footprint(root / "first", graph=graph, manifest=first_manifest)
+            second_manifest = graph.resolve_table(root / "second" / "footprint.toml")
+            second = read_footprint(root / "second", graph=graph, manifest=second_manifest)
+            self.assertTrue(all(path.is_relative_to(root / "first") for path, _ in first.inputs))
+            self.assertTrue(all(path.is_relative_to(root / "second") for path, _ in second.inputs))
+            self.assertEqual(len(first.inputs), len(second.inputs))
+            self.assertEqual(len(graph.snapshot().inputs), len(first.inputs) + len(second.inputs))
+            next(section.path for section in second.sections if section.name == "pins").write_text(
+                'schema="changed"', encoding="utf-8"
+            )
+            with self.assertRaises(PlainEDAError):
+                second.snapshot.verify()
+
+    def test_inline_footprint_writer_preserves_nested_shared_ref_and_excludes_board_siblings(self):
+        with temporary_directory() as root:
+            shutil.copytree(ROOT / "docs/examples/footprint/smd-pair", root / "local")
+            original = read_footprint(root / "local")
+            domains = table(original.manifest.require("domains")).with_field(
+                "pins",
+                table(
+                    freeze(
+                        {
+                            "ref": "footprint.sources/pins.toml",
+                            "schema": "plaineda/footprint-pins/1",
+                        }
+                    )
+                ),
+            )
+            manifest = original.manifest.with_field("domains", domains)
+            write(
+                root / "local" / "unrelated-design.toml",
+                source.section_data("design", m.BoardDesign(description="Board owned sibling")),
+            )
+            root_document = (
+                source.blank()
+                .with_field(
+                    "design",
+                    table(
+                        freeze(
+                            {
+                                "file": "unrelated-design.toml",
+                                "schema": source.section_schema("design"),
+                            }
+                        )
+                    ),
+                )
+                .with_field("footprints", (Table((("inline", manifest),)),))
+            )
+            write(root / "local" / "board.toml", root_document)
+            loaded = source.load(root / "local" / "board.toml")
+            target = source.write_source(loaded.value, root / "written" / "board.toml")
+            rebuilt = source.load(target)
+            self.assertEqual(loaded.document, rebuilt.document)
+            footprint = rebuilt.value.footprints[0].footprint
+            pins = table(table(footprint.manifest.require("domains")).require("pins"))
+            self.assertIsNotNone(pins.get("ref"))
+            self.assertFalse((footprint.root / "footprint.sources/pins.toml").exists())
+            self.assertFalse((footprint.root / "unrelated-design.toml").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

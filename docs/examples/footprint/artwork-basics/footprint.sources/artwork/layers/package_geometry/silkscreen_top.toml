@@ -1,0 +1,14 @@
+schema = "plaineda/artwork/1"
+
+accuracy = 4
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+units = "mm"
+
+[[entities]]
+kind = "CIRCLE"
+width = 0.12
+
+[entities.geometry]
+center = [4, 4]
+radius = 1
+type = "circle"

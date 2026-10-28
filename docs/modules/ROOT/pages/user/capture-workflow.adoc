@@ -1,0 +1,118 @@
+= Symbols and Schematics
+:page-category: Using PlainEDA
+:page-doc-type: How-to
+
+Use a Symbol for reusable library definitions and a Schematic for placed, connected scenes.
+TOML is their committed source.
+Capture provides native OLB and DSN materializations and a visual native editing surface.
+
+== Create source
+
+[source,shell]
+----
+plaineda symbol new Resistor --output resistor.toml
+plaineda schematic new Amplifier --output amplifier.toml
+plaineda validate resistor.toml
+plaineda inspect amplifier.toml
+----
+
+These commands work without a workspace or project.
+Inside a workspace, omit `--output` to create a registered Symbol under the local library or a Schematic under the design directory.
+In a checkout, use `python plaineda.py` in place of `plaineda`.
+Creation writes a minimal typed source, including an empty logical Unit or Page.
+Choose a simple name; source keys are stable semantic names.
+Use `--id` when an existing naming convention calls for a particular semantic source key.
+
+Consult a minimal source without creating files:
+
+[source,shell]
+----
+plaineda reference symbol --blank symbol
+plaineda reference symbol --blank unit
+plaineda reference schematic --blank schematic
+plaineda reference schematic --blank page
+----
+
+The blanks use the same definitions as creation.
+A Unit or Page is independently valid; reference it from its owner when assembling a larger definition.
+Build the complete Symbol when its physical mapping is needed for an OLB.
+Use `reference symbol --schema symbol` or `reference schematic --schema page` for machine-readable field descriptors.
+The descriptors and generated xref:reference/source-format.adoc[source reference] share the field/default contracts used by typed validation.
+Use `inspect SOURCE` for a human summary, `inspect SOURCE --json` for the resolved state and xref:reference/capture-sources.adoc[Capture sources] to explore the structure.
+
+== Reuse a template
+
+[source,shell]
+----
+plaineda symbol new "Precision resistor" --template resistor.toml --output precision-resistor.toml
+plaineda schematic new "Amplifier variant" --template amplifier.toml --output amplifier-variant.toml
+----
+
+A template copies owned content and assets with a new root key and name.
+Owned Unit, Page and private Symbol files retain their organization; shared `Ref` dependencies keep their original targets.
+Editing or removing private template files does not affect the copy. Editing an intentional shared definition affects both.
+
+Owned children and assets use the adjacent `<name>.sources/` bundle, including conventional `symbol.toml`, `schematic.toml` and `collection.toml` manifests.
+A one-Unit Symbol stays inline. A Schematic with at most one Page and no reusable Symbol definitions stays inline; larger designs split Pages and private definitions.
+The same layout policy serves creation, native extraction, canonical writing and template destinations.
+
+A template preserves its authored internal organization, comments, spacing, numeric spelling and line endings; only the new identity, name and required locators change.
+Source and children are validated and published together with conflict guards.
+
+== Inspect dependencies
+
+[source,shell]
+----
+plaineda graph amplifier.toml
+plaineda refs amplifier.toml
+plaineda validate amplifier.toml --portable
+plaineda diff amplifier.toml reviewed-amplifier.toml
+----
+
+`graph` shows declared dependency relationships and concrete content digests.
+`refs` labels owned files, shared references and composition sources separately.
+Ordinary validation accepts absolute source references; `--portable` adds a portability check.
+`diff` compares resolved semantic state and returns a nonzero status when changes exist.
+
+A Schematic explicitly declares its Pages and Symbol definitions.
+A Symbol explicitly declares its Units.
+Use inline content for a small definition, `file` for an owned split child and `ref` for a shared definition. Whole Symbols and Schematics are copied rather than composed.
+See xref:reference/capture-sources.adoc[source relationships].
+
+== Extract native edits
+
+[source,shell]
+----
+plaineda extract parts.olb --output extracted-parts
+plaineda extract amplifier.dsn --output extracted-amplifier
+----
+
+Symbol extraction returns `extracted-parts/collection.toml`, with its declared Symbol files.
+Schematic extraction returns `extracted-amplifier/schematic.toml`, with declared Page and private Symbol sources.
+These names are useful defaults; references establish the actual ownership.
+Private Symbol snapshots preserve the definition used by the design instead of silently substituting a similarly named library part.
+
+Review the extracted source before committing it.
+Keep native working files until their edits are accounted for.
+An unsupported required field causes a refusal, preserving the destination.
+See xref:user/native-editing.adoc[native edit reconciliation] for divergent source and native changes.
+
+== Build native output
+
+[source,shell]
+----
+plaineda build extracted-parts/collection.toml --output reviewed-parts.olb
+plaineda build extracted-amplifier/schematic.toml --output reviewed-amplifier.dsn
+----
+
+An installed licensed Capture runtime is required.
+Use `--cadence-root PATH` to select an installation and `--timeout SECONDS` to bound a native operation.
+Output is staged, saved, independently reopened and compared before publication.
+Use `--replace` only when deliberately replacing an existing output whose edits are already accounted for.
+
+The native adapter's XML is temporary transport.
+It is neither a source to commit nor an additional authoring workflow.
+Max artwork sessions apply to Footprints; Symbol and Schematic visual edits use Capture and explicit extraction.
+
+The xref:domains/symbol.adoc[Symbol] and xref:domains/schematic.adoc[Schematic] contracts define stable semantics.
+The xref:developer/support.adoc[implementation support matrix] records which native surfaces have actual execution evidence.

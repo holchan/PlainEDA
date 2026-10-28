@@ -1,0 +1,20 @@
+schema = "plaineda/composition/1"
+
+domain = "parameters"
+
+[[compose]]
+source = ""
+
+[[compose]]
+
+[compose.set]
+"display.highlight_color" = 2
+
+[[compose]]
+include = ["text_blocks"]
+source = "company-parameters.toml"
+
+[[compose]]
+
+[compose.set]
+"display.highlight_color" = 7

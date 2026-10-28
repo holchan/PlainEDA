@@ -1,0 +1,32 @@
+schema = "plaineda/schematic/1"
+
+id = "two-channels"
+name = "TwoChannels"
+
+[[pages]]
+file = "schematic.sources/pages/Top.toml"
+id = "top"
+schema = "plaineda/schematic-page/1"
+
+[[pages]]
+file = "schematic.sources/pages/Channel.toml"
+id = "channel"
+schema = "plaineda/schematic-page/1"
+
+[[scenes]]
+name = "main"
+pages = ["top"]
+
+[[scenes]]
+name = "channel"
+pages = ["channel"]
+
+[[symbols]]
+file = "schematic.sources/symbols/Resistor.toml"
+id = "resistor"
+schema = "plaineda/symbol/1"
+
+[[symbols]]
+file = "schematic.sources/symbols/InputPort.toml"
+id = "input-port"
+schema = "plaineda/symbol/1"

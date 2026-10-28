@@ -1,0 +1,343 @@
+"""Component preflight and definition comparisons preserve actual native facts."""
+
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+from unittest.mock import patch
+
+from plaineda.board import model as m
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.values import EntityId
+from plaineda.native.allegro.board import components
+from plaineda.native.allegro.board.audit import differences
+from plaineda.native.allegro.board.routing import plan
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject
+from plaineda.native.allegro.runtime import Runtime
+from tests.fixtures.board_component import component_board, component_sources
+from tests.support import temporary_directory
+from tests.unit.test_board_order import graph
+
+
+class BoardComponentTests(unittest.TestCase):
+    def test_local_pin_recipe_resource_is_created_before_occurrence_binding(self):
+        with temporary_directory() as root:
+            board = component_board(root)
+            recipe = replace(
+                component_sources().padstacks[0],
+                id=EntityId("BOARD_LOCAL_PAD"),
+                name="BOARD_LOCAL_PAD",
+            )
+            first = replace(
+                board.placement.components[0],
+                pin_overrides=(m.PinOverride("2", padstack=recipe.name),),
+            )
+            authored = replace(
+                board,
+                padstacks=(recipe,),
+                placement=m.BoardPlacement((first,)),
+            )
+            code = "\n".join(plan(authored))
+            recipe_creation = code.index('(axlDBCreatePadStack "BOARD_LOCAL_PAD"')
+            component_creation = code.index('(axlDBCreateComponent "R1"')
+            local_binding = code.index('(axlReplacePadstack pedaLocalPin "BOARD_LOCAL_PAD")')
+            self.assertLess(recipe_creation, component_creation)
+            self.assertLess(component_creation, local_binding)
+            self.assertIn(
+                '(unless (and (equal pedaLocalPin->name "BOARD_LOCAL_PAD") '
+                'pedaLocalPin->isExploded)',
+                code,
+            )
+
+    def test_local_pin_recipe_must_resolve_to_a_declared_recipe(self):
+        with temporary_directory() as root:
+            board = component_board(root)
+            first = replace(
+                board.placement.components[0],
+                pin_overrides=(m.PinOverride("2", padstack="MISSING_PAD"),),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                replace(board, placement=m.BoardPlacement((first,)))
+            self.assertEqual(
+                caught.exception.diagnostic.code, "BOARD_DANGLING_PADSTACK_REFERENCE"
+            )
+            self.assertEqual(
+                caught.exception.diagnostic.location,
+                "placement.components[R1].pin_overrides[2].padstack",
+            )
+
+    def test_fixed_reader_rejects_nonboolean_and_duplicate_values(self):
+        symbol = NativeObject("symbol", Fields((("objType", "symbol"),)), None)
+        self.assertFalse(components.read_fixed(symbol))
+        self.assertTrue(components.read_fixed(replace(symbol, properties=(("FIXED", True),))))
+        for props in (
+            (("FIXED", 1),),
+            (("FIXED", D(1)),),
+            (("FIXED", None),),
+            (("FIXED", "TRUE"),),
+            (("FIXED", True), ("FIXED", True)),
+        ):
+            with self.subTest(props=props), self.assertRaises(PlainEDAError):
+                components.read_fixed(replace(symbol, properties=props))
+
+    def test_audit_preserves_fixed_owner_definition_and_occurrence_multiplicity(self):
+        base = graph()
+        symbol = NativeObject(
+            "placed",
+            Fields((("objType", "symbol"), ("component", Foreign("u1")))),
+            (("FIXED", True),),
+        )
+        definition = NativeObject("definition", Fields((("objType", "symdef"),)), None)
+        observed = replace(base, objects=(*base.objects, symbol, definition))
+        for owner in ("u1", "definition", None):
+            changed = replace(
+                observed,
+                objects=tuple(
+                    replace(item, properties=(("FIXED", True),))
+                    if item.locator == owner
+                    else replace(item, properties=None)
+                    if item.locator == "placed"
+                    else item
+                    for item in observed.objects
+                ),
+            )
+            with self.subTest(owner=owner):
+                self.assertNotEqual(differences(observed, changed), ())
+        duplicated = replace(
+            observed, objects=(*observed.objects, replace(symbol, locator="other"))
+        )
+        self.assertNotEqual(differences(observed, duplicated), ())
+
+    def test_preflight_and_plan_use_the_declared_package_and_occurrences(self):
+        with temporary_directory() as root:
+            board = component_board(root, 2)
+            code = "\n".join(plan(board))
+            self.assertIn('axlDBCreateComponent "R1" "R0402_DEVICE" "R0402"', code)
+            self.assertIn('axlDBCreateComponent "R2"', code)
+            self.assertIn("(list 20 20)", code)
+            self.assertIn("(list 30 25)", code)
+            self.assertNotIn("Attachment", code)
+
+    def test_typed_occurrence_assignments_follow_dictionary_and_symbol_creation(self):
+        with temporary_directory() as root:
+            board = component_board(root, 2)
+            first, second = board.placement.components
+            definitions = (
+                m.PropertyDefinition("BOARD_NOTE", "STRING", ("symbols",)),
+                m.PropertyDefinition("BOARD_COUNT", "INTEGER", ("symbols",)),
+            )
+            authored = replace(
+                board,
+                properties=m.BoardProperties(definitions=definitions),
+                placement=m.BoardPlacement(
+                    (
+                        replace(
+                            first,
+                            fixed=True,
+                            properties=(
+                                m.Property("BOARD_NOTE", "authored"),
+                                m.Property("BOARD_COUNT", 7),
+                            ),
+                        ),
+                        second,
+                    )
+                ),
+            )
+            code = "\n".join(plan(authored))
+            dictionary = code.index('axlDBCreatePropDictEntry "BOARD_NOTE"')
+            creation = code.index('(axlDBCreateComponent "R1"')
+            fixed = code.index('(list "FIXED" t)')
+            assignment = code.index('(list "BOARD_NOTE" "authored")')
+            self.assertLess(dictionary, creation)
+            self.assertLess(creation, fixed)
+            self.assertLess(fixed, assignment)
+            self.assertIn('(list "BOARD_COUNT" 7)', code)
+            self.assertEqual(code.count('(list "BOARD_NOTE" "authored")'), 1)
+            self.assertNotIn('(list "BOARD_NOTE"', code[assignment + 1 :])
+
+    def test_occurrence_assignment_requires_a_matching_typed_symbol_dictionary(self):
+        with temporary_directory() as root:
+            board = component_board(root)
+            component = replace(
+                board.placement.components[0],
+                properties=(m.Property("BOARD_COUNT", "seven"),),
+            )
+            definitions = (m.PropertyDefinition("BOARD_COUNT", "INTEGER", ("symbols",)),)
+            invalid = replace(
+                board,
+                properties=m.BoardProperties(definitions=definitions),
+                placement=m.BoardPlacement((component,)),
+            )
+            with self.assertRaises(PlainEDAError):
+                plan(invalid)
+
+            undeclared = replace(
+                board,
+                placement=m.BoardPlacement(
+                    (replace(component, properties=(m.Property("AUTHOR", "value"),)),)
+                ),
+            )
+            with self.assertRaises(PlainEDAError):
+                plan(undeclared)
+
+    def test_pin_assignments_resolve_numbered_occurrence_owner_after_component_creation(self):
+        with temporary_directory() as root:
+            board = component_board(root, 2)
+            first, second = board.placement.components
+            authored = replace(
+                board,
+                properties=m.BoardProperties(
+                    definitions=(
+                        m.PropertyDefinition("BOARD_PIN_NOTE", "STRING", ("pins",)),
+                        m.PropertyDefinition("BOARD_PIN_COUNT", "INTEGER", ("pins",)),
+                    )
+                ),
+                placement=m.BoardPlacement(
+                    (
+                        replace(
+                            first,
+                            pin_overrides=(
+                                m.PinOverride(
+                                    "1", properties=(m.Property("BOARD_PIN_COUNT", 4),)
+                                ),
+                                m.PinOverride(
+                                    "2", properties=(m.Property("BOARD_PIN_NOTE", "terminal"),)
+                                ),
+                            ),
+                        ),
+                        second,
+                    )
+                ),
+            )
+            code = "\n".join(plan(authored))
+            lookup = code.index("(defun pedaBoardPin")
+            component_creation = code.index('(axlDBCreateComponent "R1"')
+            pin_one = code.index('(pedaBoardPin "R1" "1")')
+            pin_two = code.index('(pedaBoardPin "R1" "2")')
+            self.assertLess(component_creation, lookup)
+            self.assertLess(lookup, pin_one)
+            self.assertLess(pin_one, pin_two)
+            self.assertIn(
+                '(axlDBAddProp (list (pedaBoardPin "R1" "1")) '
+                '(list (list "BOARD_PIN_COUNT" 4)))',
+                code,
+            )
+            self.assertIn(
+                '(axlDBAddProp (list (pedaBoardPin "R1" "2")) '
+                '(list (list "BOARD_PIN_NOTE" "terminal")))',
+                code,
+            )
+            self.assertNotIn('(pedaBoardPin "R2"', code)
+
+    def test_pin_property_scope_must_match_the_physical_pin_owner(self):
+        with temporary_directory() as root:
+            board = component_board(root)
+            component = replace(
+                board.placement.components[0],
+                pin_overrides=(
+                    m.PinOverride("1", properties=(m.Property("BOARD_NOTE", "value"),)),
+                ),
+            )
+            symbol_dictionary = m.PropertyDefinition("BOARD_NOTE", "STRING", ("symbols",))
+            authored = replace(
+                board,
+                properties=m.BoardProperties(definitions=(symbol_dictionary,)),
+                placement=m.BoardPlacement((component,)),
+            )
+            with self.assertRaises(PlainEDAError):
+                plan(authored)
+
+    def test_unproved_occurrence_controls_and_definition_globals_refuse_before_native_work(self):
+        with temporary_directory() as root:
+            board = component_board(root)
+            for component in (
+                replace(board.placement.components[0], rotation=D("45.0001")),
+                replace(board.placement.components[0], properties=(m.Property("AUTHOR", "keep"),)),
+            ):
+                changed = replace(board, placement=m.BoardPlacement(components=(component,)))
+                with (
+                    self.subTest(component=component),
+                    patch.object(Runtime, "run") as run,
+                    self.assertRaises(PlainEDAError),
+                ):
+                    components.resources(changed, Path("unused"), Runtime(root, "Allegro_Test"))
+                run.assert_not_called()
+            sources = component_sources()
+            sources = replace(
+                sources,
+                design=sources.design.with_field(
+                    "extents", sources.design.require("extents").with_field("max_x", D(100))
+                ),
+            )
+            footprint = sources.write(root / "unsupported", root / "state")
+            changed = replace(board, footprints=(m.FootprintDefinition(footprint.id, footprint),))
+            with self.assertRaises(PlainEDAError):
+                plan(changed)
+
+    def test_fixed_is_written_on_the_placed_occurrence(self):
+        with temporary_directory() as root:
+            board = component_board(root, 2)
+            first, second = board.placement.components
+            changed = replace(
+                board, placement=m.BoardPlacement(components=(replace(first, fixed=True), second))
+            )
+            code = "\n".join(plan(changed))
+            self.assertEqual(code.count('(list "FIXED" t)'), 1)
+            self.assertIn("(axlDBAddProp (list pedaPlaced)", code)
+
+    def test_pin_overrides_refuse_with_exact_context_before_native_work(self):
+        with temporary_directory() as root:
+            board = component_board(root)
+            for override in (
+                m.PinOverride("1", properties=(m.Property("USER_NOTE", "pin"),)),
+                m.PinOverride("1", no_connect=True),
+                m.PinOverride("1", no_connect=False),
+                m.PinOverride("1"),
+            ):
+                changed = replace(
+                    board,
+                    placement=m.BoardPlacement(
+                        (replace(board.placement.components[0], pin_overrides=(override,)),)
+                    ),
+                )
+                with (
+                    self.subTest(override=override),
+                    patch.object(Runtime, "run") as run,
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    components.resources(changed, root / "unused", Runtime(root, "Allegro_Test"))
+                run.assert_not_called()
+                expected_location = (
+                    "placement.components[R1].pin_overrides[1].properties[USER_NOTE]"
+                    if override.properties
+                    else "placement.components[R1].pin_overrides[1]"
+                )
+                self.assertEqual(
+                    caught.exception.diagnostic.location,
+                    expected_location,
+                )
+
+    def test_block_key_rename_preserves_binding_but_native_fields_stay_exact(self):
+        with temporary_directory() as root:
+            sources = component_sources()
+            original = sources.write(root / "original", root / "state")
+            key = EntityId("renamed-reference-block")
+            renamed = replace(
+                sources,
+                text_blocks=(replace(sources.text_blocks[0], id=key),),
+                texts=(replace(sources.texts[0], block=key),),
+            )
+            rewritten = renamed.write(root / "renamed", root / "state")
+            self.assertEqual(original.semantic_state, rewritten.semantic_state)
+            self.assertEqual(original.definition_state, rewritten.definition_state)
+            for index, block in enumerate(
+                (
+                    replace(sources.text_blocks[0], width=D(".6")),
+                    replace(sources.text_blocks[0], name="AUTHOR_FONT"),
+                    replace(sources.text_blocks[0], index=17),
+                )
+            ):
+                changed = replace(sources, text_blocks=(block,)).write(
+                    root / ("changed" + str(index)), root / "state"
+                )
+                self.assertNotEqual(original.definition_state, changed.definition_state)

@@ -1,0 +1,367 @@
+"""Footprint application capabilities; parser objects never cross this boundary."""
+
+import re
+from pathlib import Path
+from uuid import uuid4
+
+from plaineda.application import (
+    BuildRequest,
+    Context,
+    CreateRequest,
+    Descriptor,
+    EditRequest,
+    ExtractRequest,
+    Loaded,
+    Result,
+    SourceType,
+    creation_destination,
+)
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, freeze, sequence, table, text
+from plaineda.core.document import load as load_document
+from plaineda.core.library import Index, registration
+from plaineda.core.provenance import Provenance, explain
+from plaineda.core.publication_group import PublicationGroup
+from plaineda.core.source_graph import SourceGraph, source
+from plaineda.core.transactions import Publication
+from plaineda.core.values import Units
+from plaineda.footprint.artwork import artwork_data, artwork_from_data
+from plaineda.footprint.operations import create as create_package
+from plaineda.footprint.operations import creation_identity, write_creation
+from plaineda.footprint.package import DOMAINS, Footprint, read
+
+
+def _create_registered(
+    destination: Path, request: CreateRequest, context: Context, template: Footprint | None
+) -> Footprint:
+    workspace = context.workspace
+    if workspace is None:
+        raise PlainEDAError(
+            "DESTINATION_REQUIRED", "Select a workspace before registering a source."
+        )
+    identity = creation_identity(request.name, request.identity)
+    logical = identity if identity.startswith("footprint:") else "footprint:" + identity
+    update = registration(
+        workspace.root / workspace.paths.library, logical, destination / "footprint.toml"
+    )
+    source = Publication(
+        destination, context.state(destination), inputs=template.inputs if template else ()
+    )
+    membership = update.publication(context.state(destination))
+    with PublicationGroup((source, membership)) as group:
+        write_creation(
+            source.staged,
+            destination,
+            request.name,
+            units=Units(request.unit, request.accuracy),
+            template=template,
+            identity=identity,
+            resolver=context.resolver,
+        )
+        expected = read(source.staged, context.resolver, location=destination).semantic_digest
+        update.stage(membership.staged)
+
+        def verify() -> None:
+            if read(destination, context.resolver).semantic_digest != expected:
+                raise PlainEDAError("CANDIDATE_CHANGED", "The new Footprint changed before commit.")
+            if Index.read(load_document(update.path)) != update.index:
+                raise PlainEDAError("CANDIDATE_CHANGED", "The library index changed before commit.")
+
+        group.commit(verify)
+    return read(destination, context.resolver)
+
+
+def create(request: CreateRequest, context: Context) -> Result:
+    destination = creation_destination(request, context, "footprint", library=True, package=True)
+    template = None
+    if request.template is not None:
+        graph = context.resolver.source_graph()
+        template = read(
+            context.resolver.select(request.template, graph), context.resolver, graph=graph
+        )
+    if request.output is None:
+        value = _create_registered(destination, request, context, template)
+    else:
+        value = create_package(
+            destination,
+            request.name,
+            context.state(destination),
+            units=Units(request.unit, request.accuracy),
+            template=template,
+            resolver=context.resolver,
+            identity=request.identity,
+        )
+    return Result(value.root, summary(value))
+
+
+def summary(value: Footprint) -> Table:
+    return table(
+        freeze(
+            {
+                "id": value.id.value,
+                "name": value.name,
+                "path": str(value.root),
+                "semantic_digest": value.semantic_digest,
+                "units": {"units": value.units.name, "accuracy": value.units.accuracy},
+                "counts": {
+                    "pins": len(sequence(value.section("pins").get("pins"))),
+                    "vias": len(sequence(value.section("pins").get("vias", ()))),
+                    "texts": len(sequence(value.section("text").get("texts"))),
+                    "padstacks": len(value.padstacks),
+                    "artwork": sum(len(artwork.entities) for _, artwork in value.artworks),
+                    "models": len(value.assets),
+                },
+                "inputs": [{"path": str(path), "digest": digest} for path, digest in value.inputs],
+            }
+        )
+    )
+
+
+def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
+    value = read(path, context.resolver, graph=graph)
+    if value.snapshot is None:
+        raise PlainEDAError("MISSING_SNAPSHOT", "The loaded Footprint has no input snapshot.")
+    return Loaded(
+        "footprint",
+        value.manifest,
+        value.semantic_state,
+        value.snapshot,
+        value.origins,
+        inspection=value.semantic_state,
+    )
+
+
+def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
+    if value.graph is None or value.path is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Provenance requires a source closure.")
+    graph, owner = value.graph, value.path
+    domain = path[0].partition("[")[0]
+    domains = table(value.document.require("domains"))
+    if domain in DOMAINS:
+        relationship = domains.get(domain)
+        if not relationship:
+            return (Provenance("default/derived", field=path),)
+        raw = (
+            Table((("file", relationship),))
+            if isinstance(relationship, str)
+            else table(relationship)
+        )
+        return tuple(
+            Provenance(item.category, item.source, (domain, *item.field), item.operation)
+            for item in explain(graph, raw, path[1:], owner)
+        )
+    if domain == "padstacks":
+        from plaineda.core.composition import lookup
+
+        selected = table(lookup(value.semantic, (path[0],)))
+        name = text(selected.require("name"))
+        for relationship in sequence(domains.get("padstacks", ())):
+            raw = (
+                Table((("file", relationship),))
+                if isinstance(relationship, str)
+                else table(relationship)
+            )
+            context = graph.owner(raw, owner)
+            document = graph.resolve_table(source(raw), owner=context)
+            if document.get("name") == name:
+                return explain(graph, raw, path[1:], context)
+    # Derived artwork/asset projections have no direct manifest field. They must
+    # not be attributed to a fictitious inline declaration in the manifest.
+    return (Provenance("default/derived", field=path),)
+
+
+def inspect_summary(value: Loaded) -> tuple[tuple[str, str], ...]:
+    state = value.semantic
+    design = table(state.require("design"))
+
+    def count(section: str, collection: str) -> int:
+        return len(sequence(table(state.require(section)).get(collection, ())))
+
+    return (
+        ("Source key", str(value.document.get("layer", value.document.get("id")))),
+        ("Design", str(design.get("design_type"))),
+        ("Units", f"{design.get('units', design.get('unit'))} / accuracy {design.get('accuracy')}"),
+        ("Pins", str(count("pins", "pins"))),
+        ("Vias", str(count("pins", "vias"))),
+        ("Padstacks", str(len(sequence(state.get("padstacks", ()))))),
+        ("Artwork documents", str(len(sequence(state.get("artwork", ()))))),
+        (
+            "Artwork entities",
+            str(
+                sum(
+                    len(sequence(table(row).get("entities", ())))
+                    for row in sequence(state.get("artwork", ()))
+                )
+            ),
+        ),
+        ("Text items", str(count("text", "texts"))),
+        ("STEP models", str(count("step", "models"))),
+        ("Property definitions", str(count("properties", "definitions"))),
+        ("Property assignments", str(count("properties", "assignments"))),
+        ("Constraint sets", str(count("constraints", "sets"))),
+        ("Native target", "Allegro DRA / library"),
+    )
+
+
+def artwork_summary(value: Loaded) -> tuple[tuple[str, str], ...]:
+    return (
+        ("Source key", str(value.document.get("layer", value.document.get("id")))),
+        ("Entities", str(len(sequence(value.document.get("entities", ()))))),
+        ("Native target", "Requires the containing Footprint"),
+    )
+
+
+def load_artwork(path: Path, context: Context, graph: SourceGraph) -> Loaded:
+    resolved = graph.resolve(path, artwork_from_data)
+    canonical = artwork_data(resolved.value)
+    return Loaded("artwork", canonical, canonical, resolved.snapshot, resolved.origins)
+
+
+def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
+    from plaineda.native.allegro.build import build as native_build
+    from plaineda.native.allegro.runtime import Runtime
+
+    if loaded.path is None or loaded.graph is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Build requires a resolved source closure.")
+    value = read(loaded.path, context.resolver, graph=loaded.graph)
+    destination = request.output
+    library = destination is None or destination.suffix.lower() != ".dra"
+    if destination is None:
+        if context.workspace is None:
+            raise PlainEDAError("DESTINATION_REQUIRED", "Select --output PATH or a workspace.")
+        slug = re.sub(r"[^A-Za-z0-9_-]+", "-", value.name).strip("-").lower()
+        if not slug:
+            raise PlainEDAError("DESTINATION_REQUIRED", "This name requires --output PATH.")
+        destination = context.workspace.root / context.workspace.paths.native / "footprint" / slug
+    controls = request.controls
+    result = native_build(
+        value,
+        destination,
+        context.state(destination),
+        Runtime.discover(request.cadence_root, controls.product, request.timeout),
+        replace=request.replace,
+        curve_tolerance=controls.curve_tolerance,
+        library=library,
+        native_name=controls.native_name,
+        jobs=controls.jobs,
+    )
+    adjustments = len(result.geometry_normalizations) + len(result.compiled_geometry_normalizations)
+    document = table(
+        freeze(
+            {
+                "output": str(result.output),
+                "library": str(result.library) if result.library else "",
+                "verified": True,
+                "semantic_digest": result.semantic_digest,
+                "diagnostics": str(result.diagnostics),
+                "drc_count": result.drc_count,
+                "geometry_normalizations": tuple(
+                    item.document() for item in result.geometry_normalizations
+                ),
+                "compiled_geometry_normalizations": tuple(
+                    item.document() for item in result.compiled_geometry_normalizations
+                ),
+                "comparison": "CANONICALIZED_EQUIVALENT" if adjustments else "EXACT",
+            }
+        )
+    )
+    return Result(result.output, document)
+
+
+def extract(request: ExtractRequest, context: Context) -> Result:
+    from plaineda.native.allegro.extraction import extract as native_extract
+    from plaineda.native.allegro.runtime import Runtime
+
+    report_output = (
+        context.state(request.output) / "extraction-reports" / f"{uuid4()}.toml"
+        if request.unit is not None or request.accuracy is not None
+        else None
+    )
+    value = native_extract(
+        request.native,
+        request.output,
+        context.state(request.output),
+        Runtime.discover(request.cadence_root, request.product, request.timeout),
+        replace=request.replace,
+        unit=request.unit,
+        accuracy=request.accuracy,
+        report_output=report_output,
+    )
+    result = summary(value).with_field("verified", True)
+    if report_output is not None:
+        result = result.with_field("unit_conversion_report", str(report_output))
+    return Result(value.root, result)
+
+
+def edit(request: EditRequest, context: Context, loaded: Loaded) -> Result:
+    from plaineda.native.max.edit_session import open_session, write_session
+
+    if loaded.path is None or loaded.graph is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Editing requires a resolved source closure.")
+    graph = loaded.graph
+    selected = loaded.path
+    owner = context.resolver.select(request.owner, graph) if request.owner is not None else None
+    if loaded.domain == "footprint":
+        owner = selected
+        package = read(selected, context.resolver, graph=graph)
+        choices = tuple(
+            (key, path)
+            for section in package.sections
+            if section.name == "artwork"
+            for key, path in section.resources
+            if request.artwork is None or key == request.artwork
+        )
+        if len(choices) != 1:
+            raise PlainEDAError(
+                "ARTWORK_SCOPE_REQUIRED",
+                "Select one declared artwork with --artwork KEY.",
+                str(selected),
+            )
+        selected = choices[0][1]
+    session = open_session(selected, owner=owner, resolver=context.resolver, graph=graph)
+    transport = (
+        request.transport
+        or context.state(selected) / "max/sessions" / str(uuid4()) / "session.json"
+    )
+    transport = transport.resolve()
+    if transport.exists():
+        raise PlainEDAError(
+            "DESTINATION_EXISTS", "Choose a fresh editing session path.", str(transport)
+        )
+    write_session(transport, session)
+    return Result(transport, session.envelope(transport))
+
+
+def descriptors() -> tuple[Descriptor, ...]:
+    from plaineda.footprint.reference import provide
+
+    return (
+        Descriptor(
+            "footprint",
+            "footprint",
+            (SourceType("plaineda/footprint/1"),),
+            load,
+            build=build,
+            create=create,
+            summary=inspect_summary,
+            reference=provide,
+            provenance=provenance,
+            extract=extract,
+            edit=edit,
+            native_inputs=(".dra",),
+            native_outputs=(".dra",),
+            directory_output=True,
+            manifests=("footprint.toml",),
+            build_controls=frozenset({"product", "curve_tolerance", "native_name", "jobs"}),
+        ),
+        Descriptor(
+            "artwork",
+            "footprint",
+            (SourceType("plaineda/artwork/1"),),
+            load_artwork,
+            edit=edit,
+            summary=artwork_summary,
+            reference=provide,
+            container="Footprint",
+        ),
+    )

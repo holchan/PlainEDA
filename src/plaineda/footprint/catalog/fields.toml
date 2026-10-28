@@ -1,0 +1,3332 @@
+schema = "plaineda/field-catalog/1"
+status = "candidate"
+
+[[fields]]
+choices = []
+description = "Explicit source key, independent of native name and source path. Renaming updates selected textual references."
+doc = "footprint/package-layout.adoc"
+example = "\"example:package\""
+id = "artifact.id"
+owner = "footprint.toml"
+states = "VALUE"
+type = "identifier"
+
+[[fields]]
+choices = []
+description = "Human-readable artifact name."
+doc = "footprint/package-layout.adoc"
+example = "\"Package\""
+id = "artifact.name"
+owner = "footprint.toml"
+states = "VALUE"
+type = "string"
+
+[[fields]]
+choices = []
+description = "Versioned canonical format identity."
+doc = "footprint/package-layout.adoc"
+example = "\"plaineda/footprint/1\""
+id = "artifact.schema"
+owner = "footprint.toml"
+states = "VALUE"
+type = "schema-id"
+
+[[fields]]
+choices = []
+description = "Required runtime contract, separate from implementation status."
+doc = "footprint/package-layout.adoc"
+example = "\"25.1-2025-s010\""
+id = "artifact.requires"
+owner = "footprint.toml"
+states = "VALUE"
+type = "profile-reference"
+
+[[fields]]
+choices = ["mm", "mil", "in", "um"]
+description = "Native design unit before coordinate construction."
+doc = "footprint/units.adoc"
+example = "\"mm\""
+id = "design.unit"
+owner = "design.toml"
+states = "VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Decimal accuracy under the selected runtime profile."
+doc = "footprint/units.adoc"
+example = "4"
+id = "design.accuracy"
+owner = "design.toml"
+states = "VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Valid coordinate region, set before geometry."
+doc = "footprint/units.adoc"
+example = "[-10, -10, 10, 10]"
+id = "design.extents"
+owner = "design.toml"
+states = "VALUE"
+type = "ordered-box"
+
+[[fields]]
+choices = ["PACKAGE"]
+description = "Package Symbol context for the first Footprint backend."
+doc = "footprint/units.adoc"
+example = "\"PACKAGE\""
+id = "design.design_type"
+owner = "design.toml"
+states = "VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Stable layer identity."
+doc = "footprint/layers-xsection.adoc"
+example = "\"layer:top\""
+id = "layer.id"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "identifier"
+
+[[fields]]
+choices = []
+description = "Semantic ordering where the layer stack has order."
+doc = "footprint/layers-xsection.adoc"
+example = "0"
+id = "layer.index"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "User/native name; not a universal closed enum."
+doc = "footprint/layers-xsection.adoc"
+example = "\"TOP\""
+id = "layer.name"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "registry-string"
+
+[[fields]]
+choices = ["SURFACE", "CONDUCTOR", "PLANE", "DIELECTRIC", "MASK", "NON_CONDUCTOR", "PAD_MASK"]
+description = "Physical stackup kind or separate drawing-layer kind."
+doc = "footprint/layers-xsection.adoc"
+example = "\"CONDUCTOR\""
+id = "layer.kind"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Material assignment precedes electrical overrides."
+doc = "footprint/layers-xsection.adoc"
+example = "\"COPPER\""
+id = "layer.material"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "registry-string"
+
+[[fields]]
+choices = []
+description = "Layer thickness in the declared unit."
+doc = "footprint/layers-xsection.adoc"
+example = "0.035"
+id = "layer.thickness"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Native ID is limited to three characters in the characterized route."
+doc = "footprint/layers-xsection.adoc"
+example = "\"L1\""
+id = "layer.label"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "bounded-string"
+
+[[fields]]
+choices = []
+description = "Manufacturing group name; preserves native text."
+doc = "footprint/layers-xsection.adoc"
+example = "\"production\""
+id = "layer.manufacturing_group"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "string"
+
+[[fields]]
+choices = []
+description = "Type-scoped conductor width."
+doc = "footprint/layers-xsection.adoc"
+example = "0.2"
+id = "layer.typical_width"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Exclude the conductor from analysis."
+doc = "footprint/layers-xsection.adoc"
+example = "false"
+id = "layer.ignore_in_analysis"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = ["EDGE"]
+description = "Differential coupling mode required by spacing."
+doc = "footprint/layers-xsection.adoc"
+example = "\"EDGE\""
+id = "layer.differential_coupling"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Requires compatible edge-coupling mode."
+doc = "footprint/layers-xsection.adoc"
+example = "0.15"
+id = "layer.differential_spacing"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Electrical conductivity in mho/cm, independent of the drawing coordinate unit."
+doc = "footprint/layers-xsection.adoc"
+example = "596000"
+id = "layer.conductivity"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Conductor etch angle in degrees, from 45 through 135 or 225 through 315."
+doc = "footprint/layers-xsection.adoc"
+example = "90"
+id = "layer.etch_angle"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer-angle"
+
+[[fields]]
+choices = []
+description = "Constructor-time field; characterized length limit 1023."
+doc = "footprint/layers-xsection.adoc"
+example = "\"constraint text\""
+id = "layer.constraint"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "string"
+
+[[fields]]
+choices = []
+description = "Incompatible with characterized unused-pad suppression."
+doc = "footprint/layers-xsection.adoc"
+example = "false"
+id = "layer.negative"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Type-scoped; characterized PLANE case."
+doc = "footprint/layers-xsection.adoc"
+example = "false"
+id = "layer.shield"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "External referenced source must be resolvable."
+doc = "footprint/layers-xsection.adoc"
+example = "\"assets/frequency.dat\""
+id = "layer.frequency_table"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "asset-reference"
+
+[[fields]]
+choices = []
+description = "Typed dielectric electrical state."
+doc = "footprint/layers-xsection.adoc"
+example = "4.2"
+id = "layer.dielectric_constant"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "decimal"
+
+[[fields]]
+choices = []
+description = "Typed dielectric loss state."
+doc = "footprint/layers-xsection.adoc"
+example = "0.02"
+id = "layer.loss_tangent"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "decimal"
+
+[[fields]]
+choices = ["LAYER", "VALUE"]
+description = "Persistent XSection editor locks; these do not enforce public API mutation restrictions."
+doc = "footprint/layers-xsection.adoc"
+example = "[\"LAYER\", \"VALUE\"]"
+id = "technology.locks"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "set"
+
+[[fields]]
+choices = []
+description = "Derived from layer type, not independently authored."
+doc = "footprint/layers-xsection.adoc"
+example = "true"
+id = "layer.conductor"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "derived-boolean"
+
+[[fields]]
+choices = []
+description = "Non-default state hard-fails for the profile."
+doc = "footprint/layers-xsection.adoc"
+example = "\"\""
+id = "layer.fill_material"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "unsupported-nondefault"
+
+[[fields]]
+choices = []
+description = "Non-default state hard-fails for the profile."
+doc = "footprint/layers-xsection.adoc"
+example = "false"
+id = "layer.cut_layer"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "unsupported-nondefault"
+
+[[fields]]
+choices = []
+description = "Stable serialized identity; runtime copies reconcile at export."
+doc = "footprint/geometry-source.adoc"
+example = "\"geometry:body\""
+id = "geometry.id"
+owner = "canonical artwork TOML"
+states = "ABSENT | VALUE"
+type = "identifier"
+
+[[fields]]
+choices = ["LINE", "CLINE", "SHAPE", "RECTANGLE", "CIRCLE", "ARC"]
+description = "Native semantic kind, independent of visible contour."
+doc = "footprint/geometry-source.adoc"
+example = "\"SHAPE\""
+id = "geometry.kind"
+owner = "canonical artwork TOML"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Layer validity depends on kind and technology."
+doc = "footprint/geometry-source.adoc"
+example = "\"PACKAGE GEOMETRY/PLACE_BOUND_TOP\""
+id = "geometry.layer"
+owner = "canonical artwork TOML"
+states = "ABSENT | VALUE"
+type = "contextual-registry"
+
+[[fields]]
+choices = []
+description = "Editable net association on selectable geometry."
+doc = "footprint/geometry-source.adoc"
+example = "\"GND\""
+id = "geometry.net"
+owner = "canonical artwork TOML"
+states = "ABSENT | VALUE"
+type = "registry-reference"
+
+[[fields]]
+choices = []
+description = "Semantic width, not viewport thickness."
+doc = "footprint/geometry-source.adoc"
+example = "0.25"
+id = "geometry.width"
+owner = "canonical artwork TOML"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Closed geometry fill semantics."
+doc = "footprint/geometry-source.adoc"
+example = "true"
+id = "geometry.fill"
+owner = "canonical artwork TOML"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Explicit compatible shape parent."
+doc = "footprint/geometry-source.adoc"
+example = "\"geometry:body\""
+id = "geometry.void_parent"
+owner = "canonical artwork TOML"
+states = "ABSENT | VALUE"
+type = "entity-reference"
+
+[[fields]]
+choices = []
+description = "Assignments travel with selectable artwork."
+doc = "footprint/geometry-source.adoc"
+example = "\"PACKAGE_HEIGHT_MAX\""
+id = "geometry.properties"
+owner = "canonical artwork TOML"
+states = "ABSENT | VALUE"
+type = "typed-assignments"
+
+[[fields]]
+choices = ["path", "circle", "line", "arc", "cubic"]
+description = "Exact line, arc, circle and cubic data stays in structured text."
+doc = "footprint/geometry-source.adoc"
+example = "\"cubic\""
+id = "geometry.curve"
+owner = "canonical artwork TOML"
+states = "ABSENT | VALUE"
+type = "typed-geometry"
+
+[[fields]]
+choices = []
+description = "Stable pin entity identity."
+doc = "footprint/pins-text.adoc"
+example = "\"pin:1\""
+id = "pin.id"
+owner = "pins.toml"
+states = "field-specific"
+type = "identifier"
+
+[[fields]]
+choices = []
+description = "Explicit semantic order."
+doc = "footprint/pins-text.adoc"
+example = "0"
+id = "pin.index"
+owner = "pins.toml"
+states = "field-specific"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Preserve textual identity such as 01."
+doc = "footprint/pins-text.adoc"
+example = "\"1\""
+id = "pin.number"
+owner = "pins.toml"
+states = "field-specific"
+type = "string"
+
+[[fields]]
+choices = []
+description = "Name is distinct from number and displayed text."
+doc = "footprint/pins-text.adoc"
+example = "\"A\""
+id = "pin.name"
+owner = "pins.toml"
+states = "field-specific"
+type = "string"
+
+[[fields]]
+choices = []
+description = "Numbered and mechanical pin classes remain distinct."
+doc = "footprint/pins-text.adoc"
+example = "\"NUMBERED\""
+id = "pin.kind"
+owner = "pins.toml"
+states = "field-specific"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Required native padstack name from the explicit registry; failure never drops the pin."
+doc = "footprint/pins-text.adoc"
+example = "\"SMD_1_0x1_2\""
+id = "pin.padstack"
+owner = "pins.toml"
+states = "field-specific"
+type = "reference"
+
+[[fields]]
+choices = []
+description = "Exact decimal location in design units."
+doc = "footprint/pins-text.adoc"
+example = "[0, 0]"
+id = "pin.position"
+owner = "pins.toml"
+states = "field-specific"
+type = "coordinate"
+
+[[fields]]
+choices = []
+description = "Explicit orientation."
+doc = "footprint/pins-text.adoc"
+example = "0"
+id = "pin.rotation"
+owner = "pins.toml"
+states = "field-specific"
+type = "angle"
+
+[[fields]]
+choices = []
+description = "Do not collapse absent to false without field policy."
+doc = "footprint/pins-text.adoc"
+example = "false"
+id = "pin.mirrored"
+owner = "pins.toml"
+states = "field-specific"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Distinct from displayed pin text and drill state."
+doc = "footprint/pins-text.adoc"
+example = "\"profile-scoped\""
+id = "pin.test_point"
+owner = "pins.toml"
+states = "field-specific"
+type = "type-scoped-state"
+
+[[fields]]
+choices = []
+description = "Layer semantics reference technology."
+doc = "footprint/pins-text.adoc"
+example = "[\"TOP\", \"BOTTOM\"]"
+id = "pin.start_end"
+owner = "pins.toml"
+states = "field-specific"
+type = "layer-span"
+
+[[fields]]
+choices = []
+description = "Whitespace and supported characters are preserved."
+doc = "footprint/pins-text.adoc"
+example = "\"REF**\""
+id = "text.value"
+owner = "text.toml"
+states = "field-specific"
+type = "UTF-8 string"
+
+[[fields]]
+choices = []
+description = "Position is structured source, not authoritative viewport text."
+doc = "footprint/pins-text.adoc"
+example = "[0, 1]"
+id = "text.position"
+owner = "text.toml"
+states = "field-specific"
+type = "coordinate"
+
+[[fields]]
+choices = []
+description = "Normalize native orientation explicitly."
+doc = "footprint/pins-text.adoc"
+example = "90"
+id = "text.rotation"
+owner = "text.toml"
+states = "field-specific"
+type = "angle"
+
+[[fields]]
+choices = []
+description = "Pass and compare actual mirror state."
+doc = "footprint/pins-text.adoc"
+example = "false"
+id = "text.mirrored"
+owner = "text.toml"
+states = "field-specific"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Legal native text target layer."
+doc = "footprint/pins-text.adoc"
+example = "\"PACKAGE GEOMETRY/SILKSCREEN_TOP\""
+id = "text.layer"
+owner = "text.toml"
+states = "field-specific"
+type = "layer-reference"
+
+[[fields]]
+choices = []
+description = "One-based native text block number selected by standalone text."
+doc = "footprint/pins-text.adoc"
+example = "128"
+id = "text.text_block"
+owner = "text.toml"
+states = "field-specific"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Native padstack name and canonical key, referenced by pins, vias and probe settings."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"SMD_1_0x1_2\""
+id = "padstack.name"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "identifier"
+
+[[fields]]
+choices = ["SMD", "SURFACE_PIN", "DIE_PAD", "BOND_FINGER", "FIDUCIAL", "THROUGH", "THROUGH_PIN", "THROUGH_VIA", "MECHANICAL", "TOOLING_HOLE", "MOUNTING_HOLE", "SLOT", "BBVIA", "MICRO_VIA"]
+description = "Native usage must persist in the target context."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"SMD\""
+id = "padstack.usage"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "contextual-enum"
+
+[[fields]]
+choices = []
+description = "Use the characterized copy/span route."
+doc = "footprint/padstack-recipes.adoc"
+example = "[\"TOP\", \"BOTTOM\"]"
+id = "padstack.span"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "layer-pair"
+
+[[fields]]
+choices = ["TOP", "BOTTOM", "DEFAULT_INTERNAL", "ADJACENT", "BACKDRILL_START", "BACKDRILL_CLEARANCE", "BACKDRILL_SOLDERMASK"]
+description = "Explicit conductor or registered mask name, internal default, or characterized special selector."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"DEFAULT_INTERNAL\""
+id = "padstack.selector"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "layer-or-default"
+
+[[fields]]
+choices = ["REGULAR", "ANTIPAD", "THERMAL", "KEEPOUT", "MASK", "SOLDERMASK", "PASTEMASK"]
+description = "Semantic pad category."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"REGULAR\""
+id = "padstack.category"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "enum"
+
+[[fields]]
+choices = ["CIRCLE", "SQUARE", "RECTANGLE", "OCTAGON", "OBLONG_X", "OBLONG_Y", "ROUNDED_RECTANGLE", "CHAMFERED_RECTANGLE", "DONUT", "N_SIDED_POLY", "SHAPE", "FLASH", "NULL"]
+description = "Variant owns its legal dimensions."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"CIRCLE\""
+id = "padstack.figure"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "variant"
+
+[[fields]]
+choices = []
+description = "Positive circle dimension."
+doc = "footprint/padstack-recipes.adoc"
+example = "1.6"
+id = "padstack.diameter"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Rectangle/slot dimensions retain axis meaning."
+doc = "footprint/padstack-recipes.adoc"
+example = "[1.0, 1.2]"
+id = "padstack.size"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "coordinate-size"
+
+[[fields]]
+choices = []
+description = "Figure offset distinct from drill offset."
+doc = "footprint/padstack-recipes.adoc"
+example = "[0, 0]"
+id = "padstack.offset"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "coordinate"
+
+[[fields]]
+choices = ["explicit", "default-internal", "derived", "none"]
+description = "Preserve only native-observable provenance."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"explicit\""
+id = "padstack.authored_origin"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "classified-provenance"
+
+[[fields]]
+choices = []
+description = "Plural-via behavior for THROUGH, THROUGH_PIN or THROUGH_VIA; defaults to false."
+doc = "footprint/padstack-recipes.adoc"
+example = "false"
+id = "padstack.plural_via"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Disable native unused-pad suppression for this padstack; defaults to false."
+doc = "footprint/padstack-recipes.adoc"
+example = "false"
+id = "padstack.fixed"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "boolean"
+
+[[fields]]
+choices = ["NONE", "CIRCLE_DRILL", "SQUARE_DRILL", "OVAL_SLOT", "RECTANGLE_SLOT"]
+description = "Typed hole geometry."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"CIRCLE_DRILL\""
+id = "drill.kind"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Finished hole diameter, not tool identifier."
+doc = "footprint/padstack-recipes.adoc"
+example = "0.8"
+id = "drill.diameter"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Native tool identifier; not interchangeable with drillSize."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"T08\""
+id = "drill.tool_size"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "string"
+
+[[fields]]
+choices = ["PLATED", "NON_PLATED"]
+description = "Only characterized persistent alternatives are accepted."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"PLATED\""
+id = "drill.plating"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Positive and negative tolerance magnitudes, in that order. Basic inactive tolerance preferences can remain explicit on a NONE drill."
+doc = "footprint/padstack-recipes.adoc"
+example = "[0.05, 0.02]"
+id = "drill.tolerance"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "magnitude-pair"
+
+[[fields]]
+choices = []
+description = "Hole offset distinct from pad offset."
+doc = "footprint/padstack-recipes.adoc"
+example = "[0, 0]"
+id = "drill.offset"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "coordinate"
+
+[[fields]]
+choices = []
+description = "Bounded row/column layout. Repeated positions require positive clearance on that axis; a single row or column may retain an explicit zero spacing."
+doc = "footprint/padstack-recipes.adoc"
+example = "{ rows = 2, columns = 3, clearance_x = 0.4, clearance_y = 0.5, staggered = true }"
+id = "drill.multidrill"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "structured-grid"
+
+[[fields]]
+choices = []
+description = "Counter-hole orientation requires a preserving native route for the selected kind."
+doc = "footprint/padstack-recipes.adoc"
+example = "false"
+id = "drill.counter.from_bottom"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "unsupported-nondefault"
+
+[[fields]]
+choices = []
+description = "Independent drillSize cannot be replaced by drillToolSize."
+doc = "footprint/padstack-recipes.adoc"
+example = "0"
+id = "drill.size"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "unsupported-nondefault"
+
+[[fields]]
+choices = []
+description = "Definition name distinct from assignment target."
+doc = "footprint/property-dictionary.adoc"
+example = "\"LIBRARY_DESCRIPTION\""
+id = "property.name"
+owner = "properties.toml / canonical artwork TOML"
+states = "field-specific"
+type = "registry-string"
+
+[[fields]]
+choices = ["BOOLEAN", "INTEGER", "REAL", "STRING", "STRING_ID", "DESIGN_UNITS", "ALTITUDE", "CAPACITANCE", "DISTANCE", "ELEC_CONDUCTIVITY", "FAILURE_RATE", "IMPEDANCE", "INDUCTANCE", "LAYER_THICKNESS", "MILDEGREE", "NAME", "NOISE_VOLTAGE", "PERCENTAGE", "PROP_DELAY", "RESISTANCE", "TEMPERATURE", "THERM_CONDUCTANCE", "THERM_CONDUCTIVITY", "THERM_RESISTANCE", "VOLTAGE", "VELOCITY", "SCLASS_INDEX_DBREP_ARRAY", "SCLASS_INDEX_ENUM_ARRAY", "SCLASS_INDEX_VALUE_ARRAY"]
+description = "Use native dataType; never infer from one value. MILDEGREE values are expressed in degrees. Characterized predefined indexed arrays use their public literal assignment syntax."
+doc = "footprint/property-dictionary.adoc"
+example = "\"STRING\""
+id = "property.data_type"
+owner = "properties.toml / canonical artwork TOML"
+states = "field-specific"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Allowed native target classes."
+doc = "footprint/property-dictionary.adoc"
+example = "[\"design\"]"
+id = "property.objects"
+owner = "properties.toml / canonical artwork TOML"
+states = "field-specific"
+type = "target-class-set"
+
+[[fields]]
+choices = []
+description = "Hidden unused definitions remain semantic state."
+doc = "footprint/property-dictionary.adoc"
+example = "false"
+id = "property.hidden"
+owner = "properties.toml / canonical artwork TOML"
+states = "field-specific"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Missing endpoint means unbounded, not zero."
+doc = "footprint/property-dictionary.adoc"
+example = "[0, 100]"
+id = "property.range"
+owner = "properties.toml / canonical artwork TOML"
+states = "field-specific"
+type = "optional-endpoints"
+
+[[fields]]
+choices = []
+description = "Optional units label with native type rules."
+doc = "footprint/property-dictionary.adoc"
+example = "\"ohm\""
+id = "property.units"
+owner = "properties.toml / canonical artwork TOML"
+states = "field-specific"
+type = "string"
+
+[[fields]]
+choices = []
+description = "Artwork assignments belong in canonical artwork TOML."
+doc = "footprint/property-dictionary.adoc"
+example = "\"design\""
+id = "property.assignment"
+owner = "properties.toml / canonical artwork TOML"
+states = "field-specific"
+type = "typed-target-value"
+
+[[fields]]
+choices = ["Physical", "Spacing", "SameNet", "Electrical", "Assembly", "DFF", "DFA", "DFT"]
+description = "Family-scoped set and mode semantics."
+doc = "footprint/properties-constraints.adoc"
+example = "\"Physical\""
+id = "constraint.family"
+owner = "constraints.toml / parameters.toml"
+states = "field-specific"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "CSet/ECSet identity and values are separate facts."
+doc = "footprint/properties-constraints.adoc"
+example = "\"cset:default\""
+id = "constraint.set"
+owner = "constraints.toml / parameters.toml"
+states = "field-specific"
+type = "typed-definition"
+
+[[fields]]
+choices = []
+description = "Target assignment with referential integrity."
+doc = "footprint/properties-constraints.adoc"
+example = "\"pin:1\""
+id = "constraint.assignment"
+owner = "constraints.toml / parameters.toml"
+states = "field-specific"
+type = "reference"
+
+[[fields]]
+choices = []
+description = "Non-null native return does not prove persistence."
+doc = "footprint/properties-constraints.adoc"
+example = "true"
+id = "constraint.mode"
+owner = "constraints.toml / parameters.toml"
+states = "field-specific"
+type = "typed-value"
+
+[[fields]]
+choices = []
+description = "Preserve order where the family makes it semantic."
+doc = "footprint/properties-constraints.adoc"
+example = "[\"MIN_LINE_WIDTH\"]"
+id = "constraint.values"
+owner = "constraints.toml / parameters.toml"
+states = "field-specific"
+type = "ordered-values"
+
+[[fields]]
+choices = []
+description = "No raw .prm as canonical authority."
+doc = "footprint/properties-constraints.adoc"
+example = "\"paramTextBlock\""
+id = "parameter.family"
+owner = "constraints.toml / parameters.toml"
+states = "field-specific"
+type = "typed-family"
+
+[[fields]]
+choices = []
+description = "Highlight palette index; requires a checked native palette route."
+doc = "footprint/properties-constraints.adoc"
+example = "7"
+id = "parameter.highlight_color"
+owner = "constraints.toml / parameters.toml"
+states = "field-specific"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Active editing layer; omission leaves the native preset unchanged."
+doc = "footprint/properties-constraints.adoc"
+example = "\"PACKAGE GEOMETRY/SILKSCREEN_TOP\""
+id = "parameter.active_layer"
+owner = "parameters.toml"
+states = "optional"
+type = "layer-reference"
+
+[[fields]]
+choices = []
+description = "Alternate editing layer; omission leaves the native preset unchanged."
+doc = "footprint/properties-constraints.adoc"
+example = "\"ETCH/BOTTOM\""
+id = "parameter.alternate_layer"
+owner = "parameters.toml"
+states = "optional"
+type = "layer-reference"
+
+[[fields]]
+choices = ["DEG45", "DEG90", "ARC", "ANY"]
+description = "Corner style for subsequent smoothing; default DEG45."
+doc = "footprint/properties-constraints.adoc"
+example = "\"ARC\""
+id = "smoothing.corner"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = ["RECTANGULAR", "ALL", "NONE"]
+description = "Pad-entry scope that smoothing must preserve; default RECTANGULAR."
+doc = "footprint/properties-constraints.adoc"
+example = "\"ALL\""
+id = "smoothing.fixed_pad_entry"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Maximum smoothing iterations, at least one; default 10."
+doc = "footprint/properties-constraints.adoc"
+example = "7"
+id = "smoothing.iterations"
+owner = "parameters.toml"
+states = "optional"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Minimum pad-entry length in design units; omitted means unlimited, zero is explicit."
+doc = "footprint/properties-constraints.adoc"
+example = "1.25"
+id = "smoothing.minimum_pad_entry_length"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Permit electrical rule violations during subsequent smoothing; default false."
+doc = "footprint/properties-constraints.adoc"
+example = "false"
+id = "smoothing.allow_electrical_drcs"
+owner = "parameters.toml"
+states = "optional"
+type = "boolean"
+
+[[fields]]
+choices = ["OFF", "LOW", "MEDIUM", "HIGH"]
+description = "Shared partial cross-hatch fill policy, with one canonical owner for static and dynamic shapes."
+doc = "footprint/parameter-families.adoc"
+example = "\"HIGH\""
+id = "shapes.partial_hatch_fill"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Minimum fill aperture in design units; at least three native database units."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_static.minimum_aperture"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Length whose square defines the small-island suppression area; not an area value."
+doc = "footprint/parameter-families.adoc"
+example = "0.5"
+id = "shape_static.suppress_below_length"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = ["NO", "YES", "CONFIRM"]
+description = "Allow shape splitting on subsequent voiding."
+doc = "footprint/parameter-families.adoc"
+example = "\"CONFIRM\""
+id = "shape_static.splitting"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Combine inline-pin voids instead of voiding each pin independently."
+doc = "footprint/parameter-families.adoc"
+example = "true"
+id = "shape_static.combine_pin_voids"
+owner = "parameters.toml"
+states = "optional"
+type = "boolean"
+
+[[fields]]
+choices = ["ROUND", "CHAMFERED", "FULL_ROUND"]
+description = "Trim style for acute corners."
+doc = "footprint/parameter-families.adoc"
+example = "\"CHAMFERED\""
+id = "shape_static.acute_corners"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Static hatch-void snapping; true requires a working native write route."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_static.snap_hatch_voids"
+owner = "parameters.toml"
+states = "optional"
+type = "boolean"
+
+[[fields]]
+choices = ["THERMAL_ANTIPAD", "DRC", "DEFAULT", "NONE"]
+description = "Pin clearance source; DEFAULT requires a nonnegative pin_default_clearance."
+doc = "footprint/parameter-families.adoc"
+example = "\"THERMAL_ANTIPAD\""
+id = "shape_static.pin_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Pin clearance amount in design units, present only with DEFAULT mode."
+doc = "footprint/parameter-families.adoc"
+example = "0.15"
+id = "shape_static.pin_default_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = ["DIAGONAL", "ORTHOGONAL", "FULL_CONTACT", "EIGHT_WAY"]
+description = "Static-pin thermal relief pattern."
+doc = "footprint/parameter-families.adoc"
+example = "\"ORTHOGONAL\""
+id = "shape_static.pin_thermal"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = ["DIAGONAL", "ORTHOGONAL", "FULL_CONTACT", "EIGHT_WAY"]
+description = "Static-via thermal relief pattern."
+doc = "footprint/parameter-families.adoc"
+example = "\"DIAGONAL\""
+id = "shape_static.via_thermal"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = ["DRC", "DEFAULT", "NONE"]
+description = "Line clearance source; DEFAULT requires line_default_clearance."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shape_static.line_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Line clearance amount in design units, present only with DEFAULT mode."
+doc = "footprint/parameter-families.adoc"
+example = "0.15"
+id = "shape_static.line_default_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = ["DRC", "DEFAULT", "NONE"]
+description = "Routed-trace clearance source; DEFAULT requires trace_default_clearance."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shape_static.trace_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Routed-trace clearance amount in design units, present only with DEFAULT mode."
+doc = "footprint/parameter-families.adoc"
+example = "0.15"
+id = "shape_static.trace_default_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = ["DRC", "DEFAULT", "NONE"]
+description = "Text clearance source; DEFAULT requires text_default_clearance."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shape_static.text_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Text clearance amount in design units, present only with DEFAULT mode."
+doc = "footprint/parameter-families.adoc"
+example = "0.15"
+id = "shape_static.text_default_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = ["DRC", "DEFAULT", "NONE"]
+description = "Shape clearance source; DEFAULT requires shape_default_clearance."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shape_static.shape_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Shape clearance amount in design units, present only with DEFAULT mode."
+doc = "footprint/parameter-families.adoc"
+example = "0.15"
+id = "shape_static.shape_default_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = ["DRC", "DEFAULT", "NONE"]
+description = "Filled-rectangle clearance source; DEFAULT requires rectangle_default_clearance."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shape_static.rectangle_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Filled-rectangle clearance amount in design units, present only with DEFAULT mode."
+doc = "footprint/parameter-families.adoc"
+example = "0.15"
+id = "shape_static.rectangle_default_clearance"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Maximum thermal connections, from one to eight."
+doc = "footprint/parameter-families.adoc"
+example = "4"
+id = "shape_static.thermal_connections"
+owner = "parameters.toml"
+states = "optional"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Thermal connection width in design units; explicit zero selects the DRC line width."
+doc = "footprint/parameter-families.adoc"
+example = "0"
+id = "shape_static.thermal_width"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Canonical STEP asset; cache remains derived."
+doc = "footprint/step-lifecycle.adoc"
+example = "\"body.step\""
+id = "step.file"
+owner = "step/models.toml"
+states = "field-specific"
+type = "asset-reference"
+
+[[fields]]
+choices = []
+description = "Primary and alternative mappings remain distinct."
+doc = "footprint/step-lifecycle.adoc"
+example = "\"primary\""
+id = "step.mapping"
+owner = "step/models.toml"
+states = "field-specific"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Explicit unit-aware mapping translation."
+doc = "footprint/step-lifecycle.adoc"
+example = "[0, 0, 0]"
+id = "step.offset"
+owner = "step/models.toml"
+states = "field-specific"
+type = "coordinate-3d"
+
+[[fields]]
+choices = []
+description = "Axis/order semantics are profile-defined."
+doc = "footprint/step-lifecycle.adoc"
+example = "[0, 0, 0]"
+id = "step.rotation"
+owner = "step/models.toml"
+states = "field-specific"
+type = "angle-3d"
+
+[[fields]]
+choices = []
+description = "Default normalization is explicit, not guessed."
+doc = "footprint/step-lifecycle.adoc"
+example = "0"
+id = "step.color"
+owner = "step/models.toml"
+states = "field-specific"
+type = "native-color-state"
+
+[[fields]]
+choices = []
+description = "One-based native text block number for pin-number presentation; default 1."
+doc = "footprint/pins-text.adoc"
+example = "1"
+id = "pin.presentation.text_block"
+owner = "pins.toml"
+states = "optional"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Pin-number text offset in design axes; default zero."
+doc = "footprint/pins-text.adoc"
+example = "[0, 0]"
+id = "pin.presentation.offset"
+owner = "pins.toml"
+states = "optional"
+type = "coordinate"
+
+[[fields]]
+choices = []
+description = "Absolute pin-number text rotation in degrees; default zero."
+doc = "footprint/pins-text.adoc"
+example = "0"
+id = "pin.presentation.rotation"
+owner = "pins.toml"
+states = "optional"
+type = "angle"
+
+[[fields]]
+choices = []
+description = "Number text mirroring independent of physical pin; default false."
+doc = "footprint/pins-text.adoc"
+example = "false"
+id = "pin.presentation.mirrored"
+owner = "pins.toml"
+states = "optional"
+type = "boolean"
+
+[[fields]]
+choices = ["LEFT", "CENTER", "RIGHT"]
+description = "Pin-number text alignment; default CENTER."
+doc = "footprint/pins-text.adoc"
+example = "\"CENTER\""
+id = "pin.presentation.justify"
+owner = "pins.toml"
+states = "optional"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Line spacing in the design unit; defaults to the block height."
+doc = "footprint/pins-text.adoc"
+example = "1.4"
+id = "text_block.line_spacing"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = ["LEFT", "CENTER", "RIGHT"]
+description = "Horizontal text alignment."
+doc = "footprint/pins-text.adoc"
+example = "\"LEFT\""
+id = "text.justify"
+owner = "text.toml"
+states = "field-specific"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Corner radius for rounded or chamfered rectangles."
+doc = "footprint/padstack-recipes.adoc"
+example = "0.2"
+id = "padstack.radius"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "quantity"
+
+[[fields]]
+choices = ["UR", "UL", "LR", "LL"]
+description = "Selected corners, independently preserved."
+doc = "footprint/padstack-recipes.adoc"
+example = "[\"UR\", \"LL\"]"
+id = "padstack.corners"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "corner-set"
+
+[[fields]]
+choices = []
+description = "Inner diameter of a donut."
+doc = "footprint/padstack-recipes.adoc"
+example = "0.6"
+id = "padstack.inside"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Even regular-polygon side count from 6 to 64."
+doc = "footprint/padstack-recipes.adoc"
+example = "10"
+id = "padstack.sides"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Actual drilled or routed dimensions and tolerances."
+doc = "footprint/padstack-recipes.adoc"
+example = "{ diameter = 0.58, tolerance = [0.02, 0.03] }"
+id = "drill.actual"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "typed-hole"
+
+[[fields]]
+choices = []
+description = "Manufacturing symbol dimensions and up to three characters. NULL can retain stored dimensions and characters. Equal-sided RECTANGLE remains a rectangular symbol."
+doc = "footprint/padstack-recipes.adoc"
+example = "{ shape = \"CIRCLE\", width = 0.7, height = 0.7, characters = \"A\" }"
+id = "drill.symbol"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "typed-symbol"
+
+[[fields]]
+choices = ["BORE", "SINK"]
+description = "Counterbore depth or countersink angle with explicit side."
+doc = "footprint/padstack-recipes.adoc"
+example = "{ kind = \"SINK\", diameter = 1.2, angle = 82, from_bottom = false }"
+id = "drill.counter"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "variant"
+
+[[fields]]
+choices = []
+description = "Secondary hole diameter and its manufacturing symbol."
+doc = "footprint/padstack-recipes.adoc"
+example = "{ diameter = 0.8, symbol = { shape = \"CIRCLE\", width = 0.9, height = 0.9 } }"
+id = "drill.backdrill"
+owner = "footprint.sources/padstacks/*.toml"
+states = "field-specific"
+type = "typed-hole"
+
+[[fields]]
+choices = []
+description = "Custom drawing subclasses and registered user pad-mask layers."
+doc = "footprint/layers-xsection.adoc"
+example = "[]"
+id = "technology.layers"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "ordered-records"
+
+[[fields]]
+choices = []
+description = "Physical layers ordered by explicit index, enclosed by two surfaces."
+doc = "footprint/layers-xsection.adoc"
+example = "[]"
+id = "technology.stackup"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "ordered-records"
+
+[[fields]]
+choices = []
+description = "Physical role consistent with its layer kind; mask names and functions are distinct."
+doc = "footprint/layers-xsection.adoc"
+example = "\"CONDUCTOR\""
+id = "layer.function"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "contextual-string"
+
+[[fields]]
+choices = []
+description = "Negative thickness tolerance magnitude in the design unit."
+doc = "footprint/layers-xsection.adoc"
+example = "0.001"
+id = "layer.tolerance_minus"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Positive thickness tolerance magnitude in the design unit."
+doc = "footprint/layers-xsection.adoc"
+example = "0.001"
+id = "layer.tolerance_plus"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Suppress unused pin pads on a compatible internal conductor."
+doc = "footprint/layers-xsection.adoc"
+example = "false"
+id = "layer.suppress_unused_pins"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Suppress unused via pads on a compatible internal conductor."
+doc = "footprint/layers-xsection.adoc"
+example = "false"
+id = "layer.suppress_unused_vias"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = ["NOT_EMBEDDED", "BODY_UP", "BODY_DOWN", "PROTRUDING_ALLOWED"]
+description = "Embedded-component layer mode."
+doc = "footprint/layers-xsection.adoc"
+example = "\"NOT_EMBEDDED\""
+id = "layer.embedded"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = ["DIRECT_ATTACH", "INDIRECT_ATTACH"]
+description = "Attachment mode for an embedded-component layer."
+doc = "footprint/layers-xsection.adoc"
+example = "\"DIRECT_ATTACH\""
+id = "layer.attachment"
+owner = "technology.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Native Boolean span lock; defaults to false."
+doc = "footprint/padstack-recipes.adoc"
+example = "false"
+id = "padstack.span_locked"
+owner = "footprint.sources/padstacks/*.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = ["GERBER_4X00", "GERBER_6X00", "GERBER_RS274X", "BARCO_DPF", "MDA", "NON_GERBER"]
+description = "Target manufacturing artwork format."
+doc = "footprint/parameter-families.adoc"
+example = "\"GERBER_4X00\""
+id = "shape_dynamic.artwork_format"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Minimum aperture in the design unit, at least three database units."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.minimum_aperture"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Island-suppression length; its square is the minimum island area."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.suppress_below_length"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Distance for combined inline-pin voids; explicit zero disables combining."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.combine_pin_voids_distance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["ROUND", "CHAMFERED", "FULL_ROUND"]
+description = "Trim applied to acute dynamic-shape corners."
+doc = "footprint/parameter-families.adoc"
+example = "\"ROUND\""
+id = "shape_dynamic.acute_corners"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Delete antenna shapes during dynamic fill."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.delete_antenna_shapes"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Delete isolated islands during dynamic fill."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.delete_isolated_shapes"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Combine voids for vias added with Return Path."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.combine_return_path_voids"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = ["SOLID", "XHATCH"]
+description = "Observed fill style; actual shape geometry has its own fill semantics."
+doc = "footprint/parameter-families.adoc"
+example = "\"SOLID\""
+id = "shape_dynamic.fill_style"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = ["ROUND", "SQUARE"]
+description = "Observed pad-void corner style."
+doc = "footprint/parameter-families.adoc"
+example = "\"ROUND\""
+id = "shape_dynamic.pad_void_corners"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Apply dynamic voiding to suppressed pads."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.void_suppressed_pads"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Line clearance addition in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.line_extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Text clearance addition in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.text_extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Shape clearance addition in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.shape_extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Cross-hatch border width, at least the larger pattern line width."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.hatch.border_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "First hatch pattern line width in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.hatch.line_width_1"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "First hatch pattern line spacing in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.hatch.line_spacing_1"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "First hatch pattern angle in degrees; the Allegro profile preserves millidegrees."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.hatch.line_angle_1"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "angle"
+
+[[fields]]
+choices = []
+description = "Second hatch pattern line width in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.hatch.line_width_2"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Second hatch pattern line spacing in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.hatch.line_spacing_2"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Second hatch pattern angle in degrees; the Allegro profile preserves millidegrees."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.hatch.line_angle_2"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "angle"
+
+[[fields]]
+choices = []
+description = "Cross-hatch origin in the design coordinate frame."
+doc = "footprint/parameter-families.adoc"
+example = "{ x = 0, y = 0 }"
+id = "shape_dynamic.hatch.origin"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "point"
+
+[[fields]]
+choices = []
+description = "Attach voids to hatch lines."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.hatch.snap_voids"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = ["DRC", "THERMAL_ANTIPAD"]
+description = "pins: clearance source for dynamic voids."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shape_dynamic.pins.clearance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "pins: additional clearance in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.pins.extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["DIAGONAL", "ORTHOGONAL", "FULL_CONTACT", "EIGHT_WAY", "NONE"]
+description = "pins: thermal connection pattern."
+doc = "footprint/parameter-families.adoc"
+example = "\"DIAGONAL\""
+id = "shape_dynamic.pins.thermal"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "pins: choose best-fit thermal contacts."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.pins.best_fit"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "pins: minimum thermal connections, bounded by the pattern."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shape_dynamic.pins.minimum_connections"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "pins: maximum thermal connections, at least the minimum."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shape_dynamic.pins.maximum_connections"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = ["DRC", "THERMAL_ANTIPAD"]
+description = "smd: clearance source for dynamic voids."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shape_dynamic.smd.clearance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "smd: additional clearance in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.smd.extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["DIAGONAL", "ORTHOGONAL", "FULL_CONTACT", "EIGHT_WAY", "NONE"]
+description = "smd: thermal connection pattern."
+doc = "footprint/parameter-families.adoc"
+example = "\"DIAGONAL\""
+id = "shape_dynamic.smd.thermal"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "smd: choose best-fit thermal contacts."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.smd.best_fit"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "smd: minimum thermal connections, bounded by the pattern."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shape_dynamic.smd.minimum_connections"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "smd: maximum thermal connections, at least the minimum."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shape_dynamic.smd.maximum_connections"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = ["DRC", "THERMAL_ANTIPAD"]
+description = "vias: clearance source for dynamic voids."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shape_dynamic.vias.clearance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "vias: additional clearance in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.vias.extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["DIAGONAL", "ORTHOGONAL", "FULL_CONTACT", "EIGHT_WAY", "NONE"]
+description = "vias: thermal connection pattern."
+doc = "footprint/parameter-families.adoc"
+example = "\"DIAGONAL\""
+id = "shape_dynamic.vias.thermal"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "vias: choose best-fit thermal contacts."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.vias.best_fit"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "vias: minimum thermal connections, bounded by the pattern."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shape_dynamic.vias.minimum_connections"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "vias: maximum thermal connections, at least the minimum."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shape_dynamic.vias.maximum_connections"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Use hatch line widths for thermals on hatched shapes."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.thermal_width.use_hatch_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Use fixed thermal width; otherwise add extra_width to the DRC line width."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shape_dynamic.thermal_width.use_fixed_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Stored fixed thermal width in the design unit, including while inactive."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.thermal_width.fixed_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Stored addition to DRC line width in the design unit, including while inactive."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shape_dynamic.thermal_width.extra_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Update fillets and tapers as native connections change."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.dynamic"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Allow generated fillets or tapers to cause rule violations."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.allow_drcs"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Generate curved fillet and taper connections."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.curved"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Generate fillets and tapers on unused nets."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.unused_nets"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Generate fillets on bond fingers when supported by the native editor."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.bond_fingers"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Generate fillets on pads without drills."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.undrilled_pads"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Desired fillet angle at pins, from 0 to 99 integer degrees."
+doc = "footprint/parameter-families.adoc"
+example = "60"
+id = "fillets.pins.desired_angle"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Maximum fillet angle at pins, from 0 to 99 integer degrees."
+doc = "footprint/parameter-families.adoc"
+example = "60"
+id = "fillets.pins.maximum_angle"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Maximum fillet offset at pins in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pins.maximum_offset"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Minimum connecting line width at pins in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pins.minimum_line_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Maximum connecting line width at pins in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pins.maximum_line_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Desired fillet angle at vias, from 0 to 99 integer degrees."
+doc = "footprint/parameter-families.adoc"
+example = "60"
+id = "fillets.vias.desired_angle"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Maximum fillet angle at vias, from 0 to 99 integer degrees."
+doc = "footprint/parameter-families.adoc"
+example = "60"
+id = "fillets.vias.maximum_angle"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Maximum fillet offset at vias in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.vias.maximum_offset"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Minimum connecting line width at vias in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.vias.minimum_line_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Maximum connecting line width at vias in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.vias.maximum_line_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Desired fillet angle at junctions, from 0 to 99 integer degrees."
+doc = "footprint/parameter-families.adoc"
+example = "60"
+id = "fillets.junctions.desired_angle"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Maximum fillet angle at junctions, from 0 to 99 integer degrees."
+doc = "footprint/parameter-families.adoc"
+example = "60"
+id = "fillets.junctions.maximum_angle"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Maximum fillet offset at junctions in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.junctions.maximum_offset"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Minimum connecting line width at junctions in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.junctions.minimum_line_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Maximum connecting line width at junctions in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.junctions.maximum_line_width"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Generate fillets at pins."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.pins.enabled"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Generate fillets at vias."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.vias.enabled"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Generate fillets at junctions."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.junctions.enabled"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Minimum curved-connection offset at pins in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pins.minimum_arc_offset"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Maximum curved-connection offset at pins in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pins.maximum_arc_offset"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Minimum curved-connection offset at vias in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.vias.minimum_arc_offset"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Maximum curved-connection offset at vias in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.vias.maximum_arc_offset"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Generate fillets at round pads."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.pads.round.enabled"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Minimum size of round pads eligible for fillets, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pads.round.minimum_size"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Generate fillets at square pads."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.pads.square.enabled"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Minimum size of square pads eligible for fillets, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pads.square.minimum_size"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Generate fillets at rectangular pads."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.pads.rectangular.enabled"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Minimum size of rectangular pads eligible for fillets, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pads.rectangular.minimum_size"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Generate fillets at oblong pads."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.pads.oblong.enabled"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Minimum size of oblong pads eligible for fillets, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pads.oblong.minimum_size"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Generate fillets at octagonal pads."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.pads.octagonal.enabled"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Minimum size of octagonal pads eligible for fillets, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.pads.octagonal.minimum_size"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Generate fillets on shape-defined pads."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.pads.custom_shape"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Generate tapers between routed lines."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "fillets.taper.enabled"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Desired taper angle in integer degrees."
+doc = "footprint/parameter-families.adoc"
+example = "60"
+id = "fillets.taper.angle"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Maximum taper offset in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "fillets.taper.maximum_offset"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Editing grid origin on the X axis, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0"
+id = "grids.non_etch.origin_x"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Editing grid origin on the Y axis, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0"
+id = "grids.non_etch.origin_y"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Editing grid spacing on the X axis, in the design unit. Layer grids also accept an ordered repeating pattern."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "grids.non_etch.x_spacing"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity | sequence"
+
+[[fields]]
+choices = []
+description = "Editing grid spacing on the Y axis, in the design unit. Layer grids also accept an ordered repeating pattern."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "grids.non_etch.y_spacing"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity | sequence"
+
+[[fields]]
+choices = []
+description = "Editing grid origin on the X axis, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0"
+id = "grids.layers[].origin_x"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Editing grid origin on the Y axis, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0"
+id = "grids.layers[].origin_y"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Editing grid spacing on the X axis, in the design unit. Layer grids also accept an ordered repeating pattern."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "grids.layers[].x_spacing"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity | sequence"
+
+[[fields]]
+choices = []
+description = "Editing grid spacing on the Y axis, in the design unit. Layer grids also accept an ordered repeating pattern."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "grids.layers[].y_spacing"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity | sequence"
+
+[[fields]]
+choices = []
+description = "Conductor layer whose editing grid is configured."
+doc = "footprint/parameter-families.adoc"
+example = "\"ETCH/TOP\""
+id = "grids.layers[].layer"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "reference"
+
+[[fields]]
+choices = []
+description = "Sparse controls keyed by a declared conductor layer or shared shape group. Each scope has one owner; omitted controls inherit."
+doc = "footprint/parameter-families.adoc"
+example = "{ \"ETCH/TOP\" = { minimum_aperture = 0.1 } }"
+id = "shapes.overrides"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "scoped controls"
+
+[[fields]]
+choices = ["OFF", "LOW", "MEDIUM", "HIGH"]
+description = "Local partial cross-hatch fill policy for the selected scope."
+doc = "footprint/parameter-families.adoc"
+example = "\"HIGH\""
+id = "shapes.overrides.<key>.partial_hatch_fill"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = ["GERBER_4X00", "GERBER_6X00", "GERBER_RS274X", "BARCO_DPF", "MDA", "NON_GERBER"]
+description = "Target manufacturing artwork format."
+doc = "footprint/parameter-families.adoc"
+example = "\"GERBER_4X00\""
+id = "shapes.overrides.<key>.artwork_format"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Minimum aperture in the design unit, at least three database units."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.minimum_aperture"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Island-suppression length; its square is the minimum island area."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.suppress_below_length"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Distance for combined inline-pin voids; explicit zero disables combining."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.combine_pin_voids_distance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["ROUND", "CHAMFERED", "FULL_ROUND"]
+description = "Trim applied to acute dynamic-shape corners."
+doc = "footprint/parameter-families.adoc"
+example = "\"ROUND\""
+id = "shapes.overrides.<key>.acute_corners"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Delete antenna shapes during dynamic fill."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.delete_antenna_shapes"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Delete isolated islands during dynamic fill."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.delete_isolated_shapes"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Combine voids for vias added with Return Path."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.combine_return_path_voids"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = ["SOLID", "XHATCH"]
+description = "Observed fill style; actual shape geometry has its own fill semantics."
+doc = "footprint/parameter-families.adoc"
+example = "\"SOLID\""
+id = "shapes.overrides.<key>.fill_style"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = ["ROUND", "SQUARE"]
+description = "Observed pad-void corner style."
+doc = "footprint/parameter-families.adoc"
+example = "\"ROUND\""
+id = "shapes.overrides.<key>.pad_void_corners"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Apply dynamic voiding to suppressed pads."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.void_suppressed_pads"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Line clearance addition in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.line_extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Text clearance addition in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.text_extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Shape clearance addition in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.shape_extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Cross-hatch border width, at least the larger pattern line width."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.hatch.border_width"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "First hatch pattern line width in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.hatch.line_width_1"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "First hatch pattern line spacing in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.hatch.line_spacing_1"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "First hatch pattern angle in degrees; the Allegro profile preserves millidegrees."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.hatch.line_angle_1"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "angle"
+
+[[fields]]
+choices = []
+description = "Second hatch pattern line width in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.hatch.line_width_2"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Second hatch pattern line spacing in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.hatch.line_spacing_2"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Second hatch pattern angle in degrees; the Allegro profile preserves millidegrees."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.hatch.line_angle_2"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "angle"
+
+[[fields]]
+choices = []
+description = "Cross-hatch origin in the design coordinate frame."
+doc = "footprint/parameter-families.adoc"
+example = "{ x = 0, y = 0 }"
+id = "shapes.overrides.<key>.hatch.origin"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "point"
+
+[[fields]]
+choices = []
+description = "Attach voids to hatch lines."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.hatch.snap_voids"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = ["DRC", "THERMAL_ANTIPAD"]
+description = "pins: clearance source for dynamic voids."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shapes.overrides.<key>.pins.clearance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "pins: additional clearance in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.pins.extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["DIAGONAL", "ORTHOGONAL", "FULL_CONTACT", "EIGHT_WAY", "NONE"]
+description = "pins: thermal connection pattern."
+doc = "footprint/parameter-families.adoc"
+example = "\"DIAGONAL\""
+id = "shapes.overrides.<key>.pins.thermal"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "pins: choose best-fit thermal contacts."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.pins.best_fit"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "pins: minimum thermal connections, bounded by the pattern."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shapes.overrides.<key>.pins.minimum_connections"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "pins: maximum thermal connections, at least the minimum."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shapes.overrides.<key>.pins.maximum_connections"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = ["DRC", "THERMAL_ANTIPAD"]
+description = "smd: clearance source for dynamic voids."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shapes.overrides.<key>.smd.clearance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "smd: additional clearance in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.smd.extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["DIAGONAL", "ORTHOGONAL", "FULL_CONTACT", "EIGHT_WAY", "NONE"]
+description = "smd: thermal connection pattern."
+doc = "footprint/parameter-families.adoc"
+example = "\"DIAGONAL\""
+id = "shapes.overrides.<key>.smd.thermal"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "smd: choose best-fit thermal contacts."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.smd.best_fit"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "smd: minimum thermal connections, bounded by the pattern."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shapes.overrides.<key>.smd.minimum_connections"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "smd: maximum thermal connections, at least the minimum."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shapes.overrides.<key>.smd.maximum_connections"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = ["DRC", "THERMAL_ANTIPAD"]
+description = "vias: clearance source for dynamic voids."
+doc = "footprint/parameter-families.adoc"
+example = "\"DRC\""
+id = "shapes.overrides.<key>.vias.clearance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "vias: additional clearance in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.vias.extra_clearance"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["DIAGONAL", "ORTHOGONAL", "FULL_CONTACT", "EIGHT_WAY", "NONE"]
+description = "vias: thermal connection pattern."
+doc = "footprint/parameter-families.adoc"
+example = "\"DIAGONAL\""
+id = "shapes.overrides.<key>.vias.thermal"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "vias: choose best-fit thermal contacts."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.vias.best_fit"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "vias: minimum thermal connections, bounded by the pattern."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shapes.overrides.<key>.vias.minimum_connections"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "vias: maximum thermal connections, at least the minimum."
+doc = "footprint/parameter-families.adoc"
+example = "2"
+id = "shapes.overrides.<key>.vias.maximum_connections"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Use hatch line widths for thermals on hatched shapes."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.thermal_width.use_hatch_width"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Use fixed thermal width; otherwise add extra_width to the DRC line width."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "shapes.overrides.<key>.thermal_width.use_fixed_width"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Stored fixed thermal width in the design unit, including while inactive."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.thermal_width.fixed_width"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Stored addition to DRC line width in the design unit, including while inactive."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "shapes.overrides.<key>.thermal_width.extra_width"
+owner = "parameters.toml"
+states = "ABSENT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["TOP", "BOTTOM", "EITHER"]
+description = "Probe side of the design."
+doc = "footprint/parameter-families.adoc"
+example = "\"TOP\""
+id = "test_preparation.side"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = ["SINGLE", "NODE", "FLOOD"]
+description = "Native test-point selection method."
+doc = "footprint/parameter-families.adoc"
+example = "\"SINGLE\""
+id = "test_preparation.method"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = ["INPUT", "OUTPUT", "PIN", "VIA", "POINT"]
+description = "Contact category selectable for testing."
+doc = "footprint/parameter-families.adoc"
+example = "\"INPUT\""
+id = "test_preparation.pin_type"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Allow test pads under components."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "test_preparation.allow_under_components"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Permit automatic test-point generation by subsequent native operations."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "test_preparation.auto_insert"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Test component pins on either side when their pads are present."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "test_preparation.bare_board"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Allow component pins as test points."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "test_preparation.direct_test"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Analyze nets without test points; false requests a new test run."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "test_preparation.incremental"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Allow a subsequent test run to replace vias below the required pad size."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "test_preparation.replace_vias"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Allow test points on pins without a net."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "test_preparation.unused_pins"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Minimum spacing between test points, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "test_preparation.minimum_spacing"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Minimum test-point displacement; zero selects DRC distance."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "test_preparation.displacement.minimum"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Maximum test-point displacement, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "test_preparation.displacement.maximum"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Test grid spacing along X, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "test_preparation.grid.x_spacing"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Test grid spacing along Y, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "test_preparation.grid.y_spacing"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = ["SMD", "THROUGH", "EITHER"]
+description = "Allowed probe-pad technology."
+doc = "footprint/parameter-families.adoc"
+example = "\"SMD\""
+id = "test_preparation.probes.pad_type"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Minimum probe-pad size, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "test_preparation.probes.minimum_size"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Declared native padstack name for test pads; an empty string clears selection."
+doc = "footprint/parameter-families.adoc"
+example = "\"TEST_PROBE\""
+id = "test_preparation.probes.padstack"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "reference"
+
+[[fields]]
+choices = []
+description = "Declared native through-hole padstack name for test vias; empty clears selection."
+doc = "footprint/parameter-families.adoc"
+example = "\"TEST_PROBE\""
+id = "test_preparation.probes.via"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "reference"
+
+[[fields]]
+choices = []
+description = "Use alphabetical rather than numerical label extensions."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "test_preparation.labels.alphabetical"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Show text for each test point."
+doc = "footprint/parameter-families.adoc"
+example = "false"
+id = "test_preparation.labels.visible"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "boolean"
+
+[[fields]]
+choices = []
+description = "Test label X offset from the pad center, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "test_preparation.labels.offset_x"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Test label Y offset from the pad center, in the design unit."
+doc = "footprint/parameter-families.adoc"
+example = "0.1"
+id = "test_preparation.labels.offset_y"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "quantity"
+
+[[fields]]
+choices = [0, 90, 180, 270]
+description = "Test label rotation in quarter turns, measured in degrees."
+doc = "footprint/parameter-families.adoc"
+example = "0"
+id = "test_preparation.labels.rotation"
+owner = "parameters.toml"
+states = "ABSENT | DEFAULT | VALUE"
+type = "enum"
+
+[[fields]]
+choices = ["ARTWORK", "SHAPE", "FLASH"]
+description = "Role of this document; master artwork has one explicit owner."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"SHAPE\""
+id = "artwork.role"
+owner = "footprint.toml"
+states = "ARTWORK | SHAPE | FLASH"
+type = "enum"
+
+[[fields]]
+choices = []
+description = "Local native master name; identity remains the document ID."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"PAD_OUTLINE\""
+id = "artwork.master_name"
+owner = "footprint.toml"
+states = "required for masters"
+type = "string"
+
+[[fields]]
+choices = []
+description = "Reference to named artwork geometry. SHAPE derives its extent from the boundary."
+doc = "footprint/padstack-recipes.adoc"
+example = "\"master:outline\""
+id = "padstack.master"
+owner = "footprint.sources/padstacks/*.toml"
+states = "required for SHAPE and FLASH"
+type = "identifier-reference"
+
+[[fields]]
+choices = []
+description = "One width per path segment when widths vary. Uniform width remains the ordinary width field."
+doc = "footprint/geometry.adoc"
+example = "[0.2, 0, 0.3]"
+id = "artwork.segment_widths"
+owner = "canonical artwork TOML"
+states = "optional"
+type = "ordered-number-array"
+
+[[fields]]
+choices = []
+description = "One-based native text block number, from 1 through 128."
+doc = "footprint/pins-text.adoc"
+example = "128"
+id = "text_block.number"
+owner = "parameters.toml"
+states = "VALUE"
+type = "integer"
+
+[[fields]]
+choices = []
+description = "Shared text block width in the design unit."
+doc = "footprint/pins-text.adoc"
+example = "0.8"
+id = "text_block.width"
+owner = "parameters.toml"
+states = "VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Shared text block height in the design unit."
+doc = "footprint/pins-text.adoc"
+example = "1.0"
+id = "text_block.height"
+owner = "parameters.toml"
+states = "VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Text stroke width in the design unit."
+doc = "footprint/pins-text.adoc"
+example = "0.1"
+id = "text_block.line_width"
+owner = "parameters.toml"
+states = "VALUE"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Character spacing in the design unit; defaults to zero."
+doc = "footprint/pins-text.adoc"
+example = "0"
+id = "text_block.character_spacing"
+owner = "parameters.toml"
+states = "optional"
+type = "quantity"
+
+[[fields]]
+choices = []
+description = "Human label for the numbered text block; checked with the public name getter."
+doc = "footprint/pins-text.adoc"
+example = "\"Pin_Numbers\""
+id = "text_block.name"
+owner = "parameters.toml"
+states = "optional"
+type = "string"
+
+[[fields]]
+choices = []
+description = "Complete named material definitions added or changed from characterized profile defaults; omitted names retain defaults."
+doc = "footprint/materials.adoc"
+example = '"Custom substrate"'
+id = "materials.name"
+owner = "declared materials source"
+states = "VALUE"
+type = "string"
+
+[[fields]]
+choices = ["dielectric", "metal", "thermal", "elasticity", "cte", "anand", "modified_anand", "darveaux", "solomon", "tension", "compression", "max_pressure", "effective_strain", "max_strain"]
+description = "A typed coefficient model with exact ordered rows, its required column shape and applicable enabled/reference-temperature state."
+doc = "footprint/materials.adoc"
+example = '"dielectric"'
+id = "materials.models.type"
+owner = "declared materials source"
+states = "VALUE"
+type = "typed model"
+
+[[fields]]
+choices = []
+description = "Explicit tombstones for named profile-default material tables; a removed name cannot also be defined locally."
+doc = "footprint/materials.adoc"
+example = '["AIR"]'
+id = "materials.removed"
+owner = "declared materials source"
+states = "ABSENT | VALUE"
+type = "name set"

@@ -1,0 +1,51 @@
+schema = "plaineda/symbol/1"
+
+id = "dual-amplifier"
+name = "DualAmplifier"
+
+[[mappings]]
+designator = "A"
+unit = "A"
+
+[[mappings.numbers]]
+number = "3"
+position = 0
+
+[[mappings.numbers]]
+number = "2"
+position = 1
+
+[[mappings.numbers]]
+number = "1"
+position = 2
+
+[[mappings]]
+designator = "B"
+unit = "B"
+
+[[mappings.numbers]]
+number = "5"
+position = 0
+
+[[mappings.numbers]]
+number = "6"
+position = 1
+
+[[mappings.numbers]]
+number = "7"
+position = 2
+
+[properties]
+Value = "DualAmplifier"
+
+[[units]]
+convert_file = "symbol.sources/units/A.convert.toml"
+file = "symbol.sources/units/A.toml"
+id = "A"
+schema = "plaineda/symbol-unit/1"
+
+[[units]]
+convert_file = "symbol.sources/units/B.convert.toml"
+file = "symbol.sources/units/B.toml"
+id = "B"
+schema = "plaineda/symbol-unit/1"

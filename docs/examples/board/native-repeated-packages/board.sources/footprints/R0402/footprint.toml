@@ -1,0 +1,15 @@
+schema = "plaineda/footprint/1"
+
+id = "R0402"
+name = "R0402"
+
+[domains]
+artwork = "footprint.sources/artwork.toml"
+design = "footprint.sources/design.toml"
+padstacks = ["footprint.sources/padstacks/SMD_SHARED.toml"]
+parameters = "footprint.sources/parameters.toml"
+pins = "footprint.sources/pins.toml"
+text = "footprint.sources/text.toml"
+
+[requires]
+allegro_profile = "25.1-2025-s010"

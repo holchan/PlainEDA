@@ -1,0 +1,232 @@
+"""Keep semantic owner aliases separate from exact-curve native witnesses."""
+
+import sys
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path as FilePath
+
+ROOT = FilePath(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.artwork import Arc, Artwork, Circle, Cubic, Entity, Kind, Path, Point
+from plaineda.footprint.constraints import Assignment as ConstraintAssignment
+from plaineda.footprint.electrical import Electrical, Net
+from plaineda.footprint.properties import Assignment
+from plaineda.footprint.sources import Sources
+from plaineda.native.allegro.artwork_plan import plan
+from plaineda.native.allegro.identity_requirements import artwork_ids, curve_witness_ids
+from tests.support import temporary_directory
+
+
+class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
+    def setUp(self):
+        self.units = Units("mm", 4)
+        self.circle = Entity(
+            EntityId("entity:circle"),
+            Kind.CIRCLE,
+            "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+            Circle(Point(D(1), D(2)), D("0.5")),
+        )
+        self.source = Sources.empty(EntityId("footprint:identity"), "Identity", self.units)
+
+    def footprint(self, artworks):
+        with temporary_directory() as root:
+            authored = replace(self.source, artworks=tuple(artworks))
+            return authored.write(root / "source", root / "state")
+
+    def test_unowned_circle_needs_no_identity_in_plan_or_catalog(self):
+        artwork = Artwork(self.circle.layer, self.units, (self.circle,), self.circle.layer)
+        footprint = self.footprint((artwork,))
+
+        self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
+        program = "\n".join(
+            plan(((FilePath("artwork.toml"), artwork),), self.units)
+        )
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+
+    def test_legacy_document_key_does_not_require_occurrence_identity(self):
+        legacy = Artwork("artwork:3069cedc169457350709ae47", self.units, (self.circle,))
+        footprint = self.footprint((legacy,))
+
+        self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
+        program = "\n".join(
+            plan(((FilePath("legacy.toml"), legacy),), self.units)
+        )
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+
+    def test_property_and_constraint_targets_keep_their_owner_ids(self):
+        artwork = Artwork(self.circle.layer, self.units, (self.circle,), self.circle.layer)
+        footprint = self.footprint((artwork,))
+        entity_id = footprint.artworks[0][1].entities[0].id.value
+        prop = Assignment(entity_id, "REVIEW", "visible")
+        constraint = ConstraintAssignment(entity_id, EntityId("constraint:owner"))
+
+        self.assertEqual(artwork_ids(footprint, (prop,), ()), frozenset({entity_id}))
+        self.assertEqual(
+            artwork_ids(footprint, (), (constraint,)), frozenset({entity_id})
+        )
+        self.assertEqual(curve_witness_ids((self.circle,), self.units), frozenset())
+        program = "\n".join(
+            plan(
+                ((FilePath("artwork.toml"), artwork),),
+                self.units,
+            )
+        )
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+
+    def test_named_net_membership_uses_a_semantic_owner_alias(self):
+        entity = replace(
+            self.circle,
+            id=EntityId("entity:gnd-shape"),
+            kind=Kind.SHAPE,
+            layer="ETCH/TOP",
+            filled=True,
+            net="GND",
+        )
+        artwork = Artwork("ETCH/TOP", self.units, (entity,), "ETCH/TOP")
+        authored = replace(
+            self.source,
+            artworks=(artwork,),
+            electrical=Electrical((Net(EntityId("net:gnd"), "GND"),)),
+        )
+        with temporary_directory() as root:
+            footprint = authored.write(root / "source", root / "state")
+
+        native_target = footprint.artworks[0][1].entities[0].id.value
+        self.assertEqual(artwork_ids(footprint, (), ()), frozenset({native_target}))
+        self.assertEqual(curve_witness_ids((entity,), self.units), frozenset())
+        program = "\n".join(
+            plan(
+                ((FilePath("artwork.toml"), artwork),),
+                self.units,
+            )
+        )
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+
+    def test_unowned_shape_void_pair_uses_native_containment_without_ids(self):
+        owner = Entity(
+            EntityId("entity:plain-owner"),
+            Kind.SHAPE,
+            "ETCH/TOP",
+            Circle(Point(D(0), D(0)), D(2)),
+            filled=True,
+        )
+        hole = Entity(
+            EntityId("entity:plain-void"),
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(D(0), D(0)), D("0.5")),
+            parent=owner.id.value,
+        )
+        artwork = Artwork("ETCH/TOP", self.units, (owner, hole), "ETCH/TOP")
+        footprint = self.footprint((artwork,))
+
+        self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
+        program = "\n".join(
+            plan(((FilePath("artwork.toml"), artwork),), self.units)
+        )
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+        self.assertIn("pedaShape->voids", program)
+
+    def test_void_and_property_owners_need_no_persisted_identity(self):
+        owner = Entity(
+            EntityId("entity:owner"),
+            Kind.SHAPE,
+            "ETCH/TOP",
+            Circle(Point(D(0), D(0)), D(2)),
+            filled=True,
+            properties=Table((("REVIEW", "visible"),)),
+        )
+        hole = Entity(
+            EntityId("entity:void"),
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(D(0), D(0)), D("0.5")),
+            parent=owner.id.value,
+        )
+        artwork = Artwork("ETCH/TOP", self.units, (owner, hole), "ETCH/TOP")
+        footprint = self.footprint((artwork,))
+        actual_ids = {entity.id.value for entity in footprint.artworks[0][1].entities}
+
+        self.assertEqual(artwork_ids(footprint, (), ()), frozenset(actual_ids))
+        self.assertEqual(curve_witness_ids((owner, hole), self.units), frozenset())
+        program = "\n".join(
+            plan(
+                ((FilePath("artwork.toml"), artwork),),
+                self.units,
+            )
+        )
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+
+    def test_exact_curve_aliases_are_not_persisted_as_native_properties(self):
+        arc_line = Entity(
+            EntityId("entity:arc-line"),
+            Kind.LINE,
+            self.circle.layer,
+            Path((Arc(Point(D(1), D(0)), Point(D(0), D(1)), Point(D(0), D(0))),)),
+        )
+        cubic_line = Entity(
+            EntityId("entity:cubic-line"),
+            Kind.LINE,
+            self.circle.layer,
+            Path(
+                (
+                    Cubic(
+                        Point(D(0), D(0)),
+                        Point(D(1), D(2)),
+                        Point(D(2), D(2)),
+                        Point(D(3), D(0)),
+                    ),
+                )
+            ),
+        )
+        canonical = Artwork(
+            self.circle.layer, self.units, (arc_line, cubic_line), self.circle.layer
+        )
+        footprint = self.footprint((canonical,))
+        actual_entities = footprint.artworks[0][1].entities
+        arc_ids = {
+            entity.id.value
+            for entity in actual_entities
+            if isinstance(entity.geometry, Path)
+            and len(entity.geometry.segments) == 1
+            and isinstance(entity.geometry.segments[0], Arc)
+        }
+        self.assertEqual(
+            artwork_ids(footprint, (), ()),
+            frozenset(arc_ids),
+        )
+        self.assertEqual(
+            curve_witness_ids(actual_entities, self.units),
+            frozenset(arc_ids),
+        )
+        self.assertEqual(artwork_ids(footprint, (), ()), frozenset(arc_ids))
+        cubic_artwork = Artwork(
+            self.circle.layer, self.units, (cubic_line,), self.circle.layer
+        )
+        program = "\n".join(
+            plan(((FilePath("artwork.toml"), cubic_artwork),), self.units, D("0.001"))
+        )
+        self.assertIn("axlPathLine", program)
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+        self.assertEqual(curve_witness_ids((cubic_line,), self.units), frozenset())
+        with self.assertRaises(PlainEDAError):
+            plan(((FilePath("artwork.toml"), Artwork(
+                self.circle.layer, self.units, (arc_line,), self.circle.layer
+            )),), self.units)
+
+        canonical_actual = footprint.artworks[0][1]
+        legacy = replace(canonical_actual, id="artwork:legacy-document", layer="")
+        legacy_footprint = replace(footprint, artworks=((FilePath("legacy.toml"), legacy),))
+        self.assertEqual(
+            artwork_ids(legacy_footprint, (), ()),
+            frozenset(arc_ids),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

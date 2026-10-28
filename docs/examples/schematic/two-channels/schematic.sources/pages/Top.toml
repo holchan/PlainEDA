@@ -1,0 +1,50 @@
+schema = "plaineda/schematic-page/1"
+
+id = "top"
+name = "Top"
+
+[[instances]]
+at = [100, 100]
+contents = "channel"
+primitive = false
+reference = "X1"
+unit = "block"
+
+[instances.definition]
+id = "block"
+schema = "plaineda/symbol-unit/1"
+
+[[instances.definition.pins]]
+hotspot = [0, 0]
+id = "IN"
+left_pointing = true
+name = "IN"
+position = 0
+right_pointing = true
+start = [0, 0]
+
+[instances.properties]
+Value = "Channel"
+
+[[instances]]
+at = [300, 100]
+contents = "channel"
+primitive = false
+reference = "X2"
+unit = "block"
+
+[instances.definition]
+id = "block"
+schema = "plaineda/symbol-unit/1"
+
+[[instances.definition.pins]]
+hotspot = [0, 0]
+id = "IN"
+left_pointing = true
+name = "IN"
+position = 0
+right_pointing = true
+start = [0, 0]
+
+[instances.properties]
+Value = "Channel"

@@ -1,0 +1,423 @@
+"""Public operations share typed services and reject unsupported source capabilities."""
+
+import ast
+import io
+import json
+import unittest
+from contextlib import redirect_stdout
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+from plaineda.application import (
+    BuildControls,
+    BuildRequest,
+    Context,
+    Descriptor,
+    ExtractRequest,
+    Loaded,
+    Registry,
+    Result,
+    SourceType,
+    registry,
+)
+from plaineda.cli import command_interface, main
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, dumps, freeze, table
+from plaineda.core.resolution import EMPTY_RESOLVER
+from plaineda.footprint.operations import create
+from plaineda.native.allegro.build import BuildResult
+from plaineda.schematic.authoring import blank_page
+from plaineda.symbol.authoring import blank_unit
+from tests.support import temporary_directory
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def fake_load(path, context, graph):
+    document = graph.resolve_table(path)
+    return Loaded("test", document, document, graph.snapshot())
+
+
+def invoke(arguments):
+    with redirect_stdout(io.StringIO()) as output:
+        status = main([*arguments, "--json"])
+    return status, json.loads(output.getvalue())
+
+
+class ApplicationTests(unittest.TestCase):
+    def test_inspect_reports_meaningful_domain_counts_and_ownership(self):
+        for relative, labels in (
+            (
+                "footprint/contacts-basics/footprint.toml",
+                ("Pins: 3", "Padstacks: 2", "Design: PACKAGE"),
+            ),
+            (
+                "symbol/dual-amplifier/symbol.toml",
+                ("Units: 2", "Views: 4", "Pins: 12", "Physical mappings: 2"),
+            ),
+            (
+                "schematic/two-channels/schematic.toml",
+                ("Pages: 2", "Instances: 3", "Scenes: 2", "Ports / globals: 1"),
+            ),
+        ):
+            with self.subTest(relative=relative), redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(["inspect", str(ROOT / "docs/examples" / relative)]), 0)
+                text = output.getvalue()
+                for label in (*labels, "Owned sources:", "Shared references:"):
+                    self.assertIn(label, text)
+                self.assertNotIn(str(ROOT), text)
+
+    def test_human_subresource_inspection_names_the_required_container(self):
+        with temporary_directory() as root:
+            for name, blank, container in (
+                ("unit", blank_unit(), "Symbol"),
+                ("page", blank_page(), "Schematic"),
+            ):
+                source = root / (name + ".toml")
+                source.write_text(dumps(blank), encoding="utf-8")
+                with self.subTest(name=name), redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main(["inspect", str(source)]), 0)
+                    self.assertIn(name.title() + ":", output.getvalue())
+                    self.assertIn("Requires the containing " + container, output.getvalue())
+
+    def test_typed_worker_controls_validate_without_parser_assistance(self):
+        for jobs in (0, -1, 9, True):
+            with self.subTest(jobs=jobs), self.assertRaises(PlainEDAError):
+                BuildControls(jobs=jobs)
+
+    def test_registration_rejects_duplicate_ids_overlapping_schemas_and_native_suffixes(self):
+        first = Descriptor("test", "test", (SourceType("test/1"),), fake_load)
+        for other in (
+            first,
+            replace(first, id="other"),
+            replace(first, id="other", sources=(SourceType("test/1", "nested"),)),
+        ):
+            with self.subTest(other=other.id), self.assertRaises(PlainEDAError):
+                Registry((first, other))
+
+        def extract(request, context):
+            return Result(request.output, Table())
+
+        native = replace(first, extract=extract, native_inputs=(".fake",))
+        with self.assertRaises(PlainEDAError):
+            Registry((native, replace(native, id="other", sources=(SourceType("other/1"),))))
+
+    def test_fake_source_extension_registers_without_generic_dispatch_changes(self):
+        with temporary_directory() as root:
+            path = root / "test.toml"
+            path.write_text('schema="test/1"\nname="Test"\n', encoding="utf-8")
+            calls = []
+
+            def build(request, context, loaded):
+                calls.append((request, loaded.source_type))
+                return Result(request.output, table(freeze({"verified": True})))
+
+            selected = Registry(
+                (Descriptor("test", "test", (SourceType("test/1"),), fake_load, build=build),)
+            )
+            with patch("plaineda.application.registry", return_value=selected):
+                status, result = invoke(["build", str(path), "--output", str(root / "out.fake")])
+                valid, _ = invoke(["validate", str(path)])
+            self.assertEqual((status, valid), (0, 0))
+            self.assertTrue(result["verified"])
+            self.assertIsInstance(calls[0][0], BuildRequest)
+            self.assertEqual(calls[0][1], "test")
+
+    def test_common_and_compatibility_build_and_extract_use_identical_typed_services(self):
+        with temporary_directory() as root:
+            source = root / "test.toml"
+            source.write_text('schema="test/1"\n', encoding="utf-8")
+            for domain in ("footprint", "symbol", "schematic"):
+                requests = []
+
+                def build(request, context, loaded, calls=requests):
+                    calls.append(request)
+                    return Result(
+                        request.output,
+                        table(freeze({"path": str(request.output), "verified": True})),
+                    )
+
+                def extract(request, context, calls=requests):
+                    calls.append(request)
+                    return Result(
+                        request.output,
+                        table(freeze({"path": str(request.output), "verified": True})),
+                    )
+
+                selected = Registry(
+                    (
+                        Descriptor(
+                            "test",
+                            domain,
+                            (SourceType("test/1"),),
+                            fake_load,
+                            build=build,
+                            extract=extract,
+                            native_inputs=(".fake",),
+                        ),
+                    )
+                )
+                for action, path in (("build", source), ("extract", root / "input.fake")):
+                    with (
+                        self.subTest(domain=domain, action=action),
+                        patch("plaineda.application.registry", return_value=selected),
+                    ):
+                        arguments = [action, str(path), "--output", str(root / "result")]
+                        generic = invoke(arguments)
+                        alias = invoke([domain, *arguments])
+                        self.assertEqual(generic, alias)
+                        self.assertEqual(requests[-2], requests[-1])
+                        self.assertIsInstance(
+                            requests[-1], BuildRequest if action == "build" else ExtractRequest
+                        )
+
+    def test_domain_validation_aliases_produce_the_same_machine_result(self):
+        for domain, relative in (
+            ("footprint", "footprint/blank/footprint.toml"),
+            ("symbol", "symbol/dual-amplifier/symbol.toml"),
+            ("schematic", "schematic/two-channels/schematic.toml"),
+        ):
+            path = ROOT / "docs/examples" / relative
+            with self.subTest(domain=domain):
+                self.assertEqual(
+                    invoke(["validate", str(path)]), invoke([domain, "validate", str(path)])
+                )
+
+    def test_build_controls_survive_both_footprint_cli_spellings(self):
+        with temporary_directory() as root:
+            value = create(root / "source", "Build", root / "state")
+            output = root / "native.dra"
+            returned = BuildResult(output, root / "diagnostics", "digest")
+            for prefix in ([], ["footprint"]):
+                with (
+                    self.subTest(prefix=prefix),
+                    patch("plaineda.native.allegro.runtime.Runtime.discover") as runtime,
+                    patch("plaineda.native.allegro.build.build", return_value=returned) as native,
+                ):
+                    code, result = invoke(
+                        [
+                            *prefix,
+                            "build",
+                            str(value.root),
+                            "--output",
+                            str(output),
+                            "--product",
+                            "licensed",
+                            "--native-name",
+                            "Choice",
+                            "--jobs",
+                            "3",
+                            "--curve-tolerance",
+                            "0.0125",
+                        ]
+                    )
+                    self.assertEqual(code, 0)
+                    self.assertEqual(native.call_args.kwargs["jobs"], 3)
+                    self.assertEqual(native.call_args.kwargs["curve_tolerance"], Decimal("0.0125"))
+                    self.assertEqual(native.call_args.kwargs["native_name"], "Choice")
+                    runtime.assert_called_once_with(None, "licensed", 120)
+                    self.assertTrue(result["verified"])
+
+    def test_extraction_units_survive_common_and_footprint_cli_spellings(self):
+        with temporary_directory() as root:
+            requests = []
+
+            def extract(request, context):
+                requests.append(request)
+                return Result(request.output, table(freeze({"verified": True})))
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "footprint-test",
+                        "footprint",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".fake",),
+                    ),
+                )
+            )
+            arguments = [
+                "extract",
+                "input.fake",
+                "--output",
+                str(root / "converted"),
+                "--unit",
+                "in",
+                "--accuracy",
+                "3",
+            ]
+            with patch("plaineda.application.registry", return_value=selected):
+                common = invoke(arguments)
+                compatibility = invoke(["footprint", *arguments])
+            self.assertEqual(common[0], 0)
+            self.assertEqual(compatibility[0], 0)
+            self.assertEqual(requests[0], requests[1])
+            self.assertIsInstance(requests[0], ExtractRequest)
+            self.assertEqual((requests[0].unit, requests[0].accuracy), ("in", 3))
+
+    def test_board_extraction_unit_overrides_are_forwarded(self):
+        with temporary_directory() as root:
+            calls = []
+
+            def extract(request, context):
+                calls.append(request)
+                return Result(request.output, Table())
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "board-test",
+                        "board",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".fake",),
+                    ),
+                )
+            )
+            with patch("plaineda.application.registry", return_value=selected):
+                status, error = invoke(
+                    ["extract", "input.fake", "--output", str(root / "out"), "--unit", "mm"]
+                )
+            self.assertEqual(status, 0)
+            self.assertEqual(calls[0].unit, "mm")
+            self.assertIsNone(calls[0].accuracy)
+
+    def test_extraction_unit_overrides_still_refuse_unimplemented_domains(self):
+        with temporary_directory() as root:
+            calls = []
+
+            def extract(request, context):
+                calls.append(request)
+                return Result(request.output, Table())
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "schematic-test",
+                        "schematic",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".fake",),
+                    ),
+                )
+            )
+            with patch("plaineda.application.registry", return_value=selected):
+                status, error = invoke(
+                    ["extract", "input.fake", "--output", str(root / "out"), "--unit", "mm"]
+                )
+            self.assertEqual(status, 1)
+            self.assertEqual(error["error"], "EXTRACTION_UNIT_UNSUPPORTED")
+            self.assertFalse(calls)
+
+    def test_capture_rejects_unsupported_controls_before_runtime_discovery(self):
+        source = ROOT / "docs/examples/symbol/dual-amplifier/symbol.toml"
+        with patch("plaineda.native.capture.runtime.Runtime.discover") as native:
+            status, error = invoke(["build", str(source), "--output", "result.olb", "--jobs", "2"])
+        self.assertEqual(status, 1)
+        self.assertEqual(error["error"], "BUILD_CONTROL_UNSUPPORTED")
+        native.assert_not_called()
+
+    def test_subresource_build_requires_its_container_before_runtime_discovery(self):
+        with temporary_directory() as root:
+            for name, blank, container in (
+                ("unit", blank_unit(), "Symbol"),
+                ("page", blank_page(), "Schematic"),
+            ):
+                source = root / (name + ".toml")
+                source.write_text(dumps(blank), encoding="utf-8")
+                with (
+                    self.subTest(name=name),
+                    patch("plaineda.native.capture.runtime.Runtime.discover") as native,
+                ):
+                    status, error = invoke(["build", str(source), "--output", str(root / "native")])
+                    self.assertEqual(status, 1)
+                    self.assertEqual(error["error"], "OPERATION_UNSUPPORTED")
+                    self.assertIn(container, error["remedy"])
+                    native.assert_not_called()
+
+    def test_edit_symbol_or_schematic_never_enters_artwork_transport(self):
+        for relative in (
+            "symbol/dual-amplifier/symbol.toml",
+            "schematic/two-channels/schematic.toml",
+        ):
+            with (
+                self.subTest(relative=relative),
+                patch("plaineda.native.max.edit_session.open_session") as opened,
+            ):
+                status, error = invoke(["edit", str(ROOT / "docs/examples" / relative)])
+                self.assertEqual(status, 1)
+                self.assertEqual(error["error"], "OPERATION_UNSUPPORTED")
+                opened.assert_not_called()
+
+    def test_source_directory_selection_guards_against_a_new_competing_manifest(self):
+        with temporary_directory() as root:
+            create(root / "source", "Directory", root / "state")
+            loaded = registry().load(root / "source", Context(EMPTY_RESOLVER))
+            (root / "source/symbol.toml").write_text(
+                'schema="plaineda/symbol/1"\n', encoding="utf-8"
+            )
+            with self.assertRaises(PlainEDAError) as error:
+                loaded.snapshot.verify()
+            self.assertEqual(error.exception.diagnostic.code, "INPUT_CHANGED")
+
+    def test_application_layer_has_no_parser_dependency_and_dispatch_does_not_clone_namespace(self):
+        for relative in (
+            "application.py",
+            "footprint/application.py",
+            "symbol/application.py",
+            "schematic/application.py",
+        ):
+            tree = ast.parse((ROOT / "src/plaineda" / relative).read_text(encoding="utf-8"))
+            imports = [
+                node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
+            ]
+            self.assertFalse(
+                any(
+                    (node.module or "").startswith("argparse")
+                    if isinstance(node, ast.ImportFrom)
+                    else any(alias.name == "argparse" for alias in node.names)
+                    for node in imports
+                )
+            )
+        tree = ast.parse((ROOT / "src/plaineda/commands/artifacts.py").read_text(encoding="utf-8"))
+        self.assertFalse(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "Namespace"
+                for node in ast.walk(tree)
+            )
+        )
+
+    def test_compatibility_aliases_are_callable_but_not_competing_help_workflows(self):
+        for domain in ("footprint", "symbol", "schematic", "board"):
+            with redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit) as status:
+                command_interface().root.parse_args([domain, "--help"])
+            self.assertEqual(status.exception.code, 0)
+            help_text = output.getvalue()
+            self.assertIn("new", help_text)
+            for verb in ("validate", "build", "extract"):
+                self.assertNotIn(verb, help_text)
+            self.assertEqual(
+                command_interface()
+                .root.parse_args([domain, "validate", "source.toml"])
+                .compatibility_alias,
+                "validate",
+            )
+
+    def test_reference_capabilities_come_from_the_same_registry(self):
+        _, result = invoke(["reference", "symbol"])
+        described = {source["type"]: source["operations"] for source in result["sources"]}
+        self.assertIn("build", described["symbol"])
+        self.assertNotIn("build", described["unit"])
+        self.assertIn("extract", described["symbol-collection"])
+
+
+if __name__ == "__main__":
+    unittest.main()

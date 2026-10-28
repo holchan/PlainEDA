@@ -1,0 +1,35 @@
+= Compatibility policy
+:page-category: Reference
+:page-doc-type: Specification
+
+== Source schema
+
+Every canonical root declares a schema identity.
+Unknown major versions, unexpected fields in closed objects and incompatible referenced types fail.
+A schema family can define forward-compatible extension fields explicitly; ignoring arbitrary unknown authored state is not a compatibility policy.
+
+Schema identity, semantic identity, reference locator and content digest remain distinct.
+Repeated serialization of one canonical value is deterministic, exact and locale independent.
+A deliberate schema migration requires explicit conversion and tests.
+
+== Native profile
+
+A native capability profile identifies the runtime and characterized semantic routes.
+An Allegro build checks the selected 25.1 S010 fingerprint before construction.
+Capture and Max operations likewise use supported runtime boundaries.
+A changed native API or uncharacterized persistent field cannot silently broaden a support claim.
+See xref:developer/support.adoc[verified execution coverage].
+
+== Editor sessions
+
+Max session transport has its own version and is transient.
+Canonical TOML remains authoritative across editor restarts.
+Source and semantic baselines prevent an older scene from overwriting a newer commit.
+An incompatible session must be reopened from source; it cannot introduce a second canonical geometry format.
+
+== Assets and native metadata
+
+External canonical assets have explicit semantic roles and integrity checks.
+Native caches are reconstructed from those inputs.
+Any owned native preservation frame has a separate bounded and characterized contract.
+It can preserve an exact authored distinction that the native projection cannot expose; it cannot hide live edits or replace missing source.

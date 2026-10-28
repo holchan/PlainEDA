@@ -1,0 +1,48 @@
+= Footprint workflow
+:page-category: User guide
+:page-doc-type: Workflow contract
+
+Start from a blank, a template or an existing native drawing. Edit names, pins, pad recipes and properties in text; edit geometry in text or Max.
+
+[source,shell]
+----
+plaineda footprint new Connector --output library/connector
+plaineda footprint new ConnectorCopy --template library/connector --output library/connector-copy
+plaineda extract input.dra --output library/imported
+plaineda validate library/connector/footprint.toml
+plaineda edit library/connector/footprint.toml --max
+plaineda build library/connector/footprint.toml --output native/connector.dra
+----
+
+A workspace supplies convenient default locations. Explicit paths work independently of a workspace.
+Use the installed `plaineda` command or `python plaineda.py` from a portable clone.
+Creation in the workspace library publishes the source and its explicit library entry together.
+A conflicting name or failed publication preserves the previous library and leaves no partially created Footprint.
+
+== Make a change
+
+The blank stays small. The schema reference explains advanced fields and deterministic defaults.
+Creating from a template copies its owned sources and assets, preserving deliberate shared dependencies.
+Scoped compositions can carry ordered reusable definitions, overrides and removals.
+Declare a geometry leaf before opening a blank in Max; use a template with artwork for an existing canvas.
+The Max session offers explicit Save, Reload and Validate. It edits geometry while its pin, drill and origin helpers remain read-only.
+See xref:footprint/artwork-authoring.adoc[Artwork editing] for scope selection and shared sources.
+
+Review a pad replacement before applying it:
+
+[source,shell]
+----
+plaineda footprint replace-padstack library/connector --pins "1*" --to NEW_PAD
+plaineda footprint replace-padstack library/connector --pins "1*" --to NEW_PAD --apply
+----
+
+== Rebuild and inspect
+
+The builder constructs a fresh native drawing, independently reopens it and checks the requested state before publication.
+A native library build also checks compiled resources in a clean consumer context.
+Required unsupported or unobservable state prevents publication. The coverage report explains what was established.
+Diagnostics, temporary SDK resources and recovery journals stay in local operation state.
+User outputs contain the requested native products and their necessary library resources.
+
+`inspect`, `graph`, `refs`, `why` and `diff` help understand the declared work and its changes.
+Use `--json` for automation. Exit status is zero for success, two for semantic differences and one for an operation error.

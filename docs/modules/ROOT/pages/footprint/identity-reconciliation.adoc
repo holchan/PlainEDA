@@ -1,0 +1,30 @@
+= Geometry keys and scoped editing
+:page-category: Footprint
+:page-doc-type: Specification
+
+Artwork geometry is an occurrence collection. Canonical rows have no per-entity source key, and exact duplicates remain distinct by multiplicity.
+Ordinary artwork documents use their native layer as the source selector; generated document IDs do not participate in comparison. When a legacy document is normalized into layer-scoped sources, its old document key is omitted.
+Void ownership is represented by nesting each void under its shape. Artwork properties travel with that occurrence; an old external target is migrated only when its legacy ID still identifies one entity.
+Native dbids and temporary host handles are not source identity.
+
+== Max replacement
+
+Max edits one selected geometry document. Save replaces that document's entity collection with the supported evaluated geometry.
+Visible object names become unique keys within one Max export so that copied geometry and void-parent links can be resolved in that replacement. The keys are transient host-witness data; the canonical TOML writer removes them.
+Duplicate encoded names fail with a request to rename the objects because their local relationships would be ambiguous.
+The extension does not match original and copied objects, recover original coordinates, or fit edited curves to a hidden original.
+
+A void explicitly selects a parent in the exported scope. Cloning a group copies its declared internal parent links.
+Handles resolve those local relationships during export. Canonical source nests the void and contains neither the witness keys nor a synthetic parent field.
+Deleting, copying or combining visible objects changes the submitted collection.
+References from other Footprint resources must still resolve before the complete package can be published.
+
+== Preserved protections
+
+The engine checks every declared source input and the session baseline before publication.
+A stale editor cannot overwrite changed text. Invalid geometry, missing parents and unsupported native roles fail before the source changes.
+With an explicit owning Footprint, replacement creates local geometry and routing sources while preserving shared inputs.
+
+The native lossless proof operates on canonical source and independent native observations.
+Max is an optional spatial editor; its float projection and accepted replacement are outside that proof.
+Nonuniform scale and shear require explicit supported geometry conversion when a circle or arc would cease to be circular.

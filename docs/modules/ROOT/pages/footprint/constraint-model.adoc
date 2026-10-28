@@ -1,0 +1,98 @@
+= Constraints, sets, and assignments
+:page-category: Footprint
+:page-doc-type: Specification
+
+== More than ECSet text
+
+The constraint domain includes design/global modes and values, named sets, membership, assignments, locks, deletion, and ordered value lists.
+An opaque `ecsets` dump is not a sufficient canonical model.
+The builder and comparator need to distinguish each independent fact.
+
+Typed constraint families are Physical, Spacing, SameNet, Electrical, Assembly, DFF, DFA and DFT where the native domain supports them. The active backend profile determines which construction and observation routes are available.
+An internal object named `genericCset` is not automatically a new authored public family.
+
+== Set identity
+
+A CSet/ECSet has stable semantic identity and an explicitly scoped native name.
+Names are not session dbids.
+The family controls legal member/value types and assignment targets.
+
+The native API can create a missing set as a side effect of a mutating operation.
+The plan must distinguish lookup from creation so inspection cannot accidentally change source state.
+
+== Sparse authored values
+
+Set definitions own scalar named values, optionally scoped to a layer. Equal names on different layers remain distinct.
+Omitted values retain profile defaults or inherited state; explicit false, zero and equal local values remain authored values.
+A named definition is distinct from its assignments and from design/global modes.
+Do not fill source with every readable native default.
+
+== Shared CSet source
+
+The `plaineda/constraints/1` source uses one CSet grammar for the Physical, Spacing, SameNet and Electrical families. Its `[[csets]]` entries are identified by `(family, name)`; no synthetic object ID is required.
+
+`[csets.rules]` holds global rules and open common rules. A per-layer common rule applies to every currently eligible layer in the resolved stackup, including eligible layers added later when the source is compiled again. `[[csets.layers]]` groups are closed: their values apply only to the listed layers. An explicit layer value overrides its common value. Repeating one `(family, CSet, layer, rule)` across two explicit groups is an error even when the values match; groups may overlap when they set different rules.
+
+The source normalizer currently checks a partial Allegro profile catalog. Unclassified rules fail validation. The Allegro 25.1 S010 Footprint builder now constructs and independently reopens the eight classified Physical, Spacing, and SameNet rules. This slice covers per-layer expansion, global `bbvia_gap`, and ordered or empty Physical via lists. Electrical rules, broader catalog coverage, Board construction, assignments, and native extraction compaction remain gated, so source validation alone does not promise those operations. The earlier Footprint constraint schema remains readable for existing packages.
+
+The eight classified rule records carry their native key/family, query and setter functions, API layer argument, profile-default reference, and verified drawing context. The shared profile marks Board `.brd` construction unverified. Nullability, most special values, and side effects remain explicitly uncharacterized; this catalog does not imply a broader capability.
+
+Footprint and Board also share the immutable `AnalysisMode` value type. The old Footprint `Mode` and Board `ConstraintMode` import names remain aliases during source migration; Board mode serialization and native transport remain unsupported.
+
+[source,toml]
+----
+schema = "plaineda/constraints/1"
+
+[[csets]]
+name = "POWER"
+family = "physical"
+
+[csets.rules]
+vias = ["V18R8-BGA", "V20R10-BGA"]
+width_min = 0.20
+
+[[csets.layers]]
+names = ["TOP", "BOTTOM"]
+width_min = 0.25
+----
+
+== Ordered values
+
+Some native constraint values are ordered lists.
+The canonical model preserves order where it changes meaning.
+It cannot sort every collection merely to make output deterministic.
+
+For genuinely unordered members, use a deterministic semantic order without losing duplicates that are meaningful under the family contract.
+Native object enumeration order is not authoritative.
+
+An explicit empty value remains a value.
+For example, the Physical `vias` constraint can contain an empty list of permitted via names; omitting that constraint preserves its default or inherited list instead.
+
+== Locks and deletion
+
+A lock is explicit constraint/editor state when the native model makes it persistent.
+It is not a substitute for transaction ownership.
+Deleting a set requires resolving surviving assignments and inherited references.
+A composition deletion expresses deletion before the native build plan is generated.
+
+== DRA versus Board
+
+The presence of constraints in a DRA does not prove every constraint becomes a global Board rule when a compiled package symbol is placed.
+Footprint preservation and Board projection are separate contracts.
+Board-specific class tables or unsupported Symbol Editor operations are not forced into the Footprint API.
+
+Constraint ownership is domain specific. Footprint constraints do not invent a Board schema or authorize inferring design constraints from library state.
+Do not implement this boundary by copying an entire native constraint attachment unchanged.
+
+== Attachment acquisition
+
+Known native Constraint Manager attachments can be structured containers holding semantic set data.
+That knowledge justifies classification and typed decoding, not a generic canonical `attachments/` dump.
+Prefer the characterized public constraint API/data model for construction and observation.
+Private serialization is not the canonical format.
+
+== Silent no-op
+
+A setter that reports success while the requested value is absent immediately and after reopen has not established support.
+For the characterized profile, known unsupported modes such as the observed SameNet cross-talk enable case remain explicit capability exceptions.
+The production classifier must compare requested state with observed state rather than treating non-null as success.

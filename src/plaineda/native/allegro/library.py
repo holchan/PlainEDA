@@ -1,0 +1,351 @@
+"""Judge the definition loaded from compiled PSM/PAD resources in a fresh board."""
+
+from dataclasses import replace
+from decimal import Decimal
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.values import Units
+from plaineda.footprint.artwork import Entity
+from plaineda.footprint.artwork_io import by_layer
+from plaineda.footprint.contacts import Padstack, Pin, padstack_registry
+from plaineda.footprint.package import Footprint
+from plaineda.footprint.parameters import TextBlock
+from plaineda.footprint.properties import Definition
+from plaineda.footprint.text import Text
+from plaineda.native.allegro import (
+    artwork_reader,
+    automatic_keepouts,
+    contacts,
+    master_reader,
+    metadata,
+    properties,
+    source_comparator,
+    text,
+    textblocks,
+)
+from plaineda.native.allegro.artwork_verifier import verify as verify_artwork
+from plaineda.native.allegro.contacts import native_point
+from plaineda.native.allegro.contacts import related as objects_related
+from plaineda.native.allegro.geometry_comparator import Normalization
+from plaineda.native.allegro.geometry_reader import read as geometry
+from plaineda.native.allegro.identities import entity_identity
+from plaineda.native.allegro.identity_requirements import (
+    artwork_ids,
+    constraint_state,
+    occurrence_ids,
+)
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
+from plaineda.native.allegro.property_owners import assignments as property_assignments
+
+
+def definition_view(observed: Observation) -> tuple[Observation, dict[str, NativeObject]]:
+
+    root = observed.object(observed.root)
+    definitions = objects_related(root.attributes.get("symdefs"), observed)
+    packages = tuple(item for item in definitions if item.attributes.get("type") == "PACKAGE")
+    if observed.design_type != ("LAYOUT", "BOARD") or len(packages) != 1:
+        raise PlainEDAError("NATIVE_COMPILED_LOAD_MISMATCH", "Expected one Package definition.")
+    definition = packages[0]
+    if definition.attributes.get("type") != "PACKAGE":
+        raise PlainEDAError("NATIVE_COMPILED_TYPE_MISMATCH", "Loaded definition is not a Package.")
+    objects: dict[str, NativeObject] = {}
+
+    def visit(item: NativeObject) -> None:
+        if item.locator in objects:
+            return
+        objects[item.locator] = item
+        attributes = dict(item.attributes.entries)
+        for field in ("children", "segments", "voids", "pins"):
+            for child in objects_related(attributes.get(field), observed):
+                visit(child)
+
+    visit(definition)
+    masters = tuple(item for item in definitions if item != definition)
+    for item in masters:
+        visit(item)
+    identified: dict[str, NativeObject] = {}
+    for item in objects.values():
+        identity = entity_identity(item)
+        if identity:
+            if identity in identified:
+                raise PlainEDAError(
+                    "NATIVE_COMPILED_ID_COLLISION", "Duplicate definition identity."
+                )
+            identified[identity] = item
+    fields = dict(root.attributes.entries)
+    fields["symdefs"] = tuple(Foreign(item.locator) for item in masters) or None
+    fields["pins"] = definition.attributes.get("pins")
+    fields["text"] = (
+        tuple(
+            Foreign(item.locator)
+            for item in objects_related(definition.attributes.get("children"), observed)
+            if item.attributes.get("objType") == "text"
+        )
+        or None
+    )
+    pin_ids = {item.locator for item in objects_related(fields["pins"], observed)}
+    inventory = dict(observed.inventory)
+    pin_text = inventory.get("pin_text")
+    if not isinstance(pin_text, tuple):
+        raise PlainEDAError(
+            "NATIVE_COMPILED_PIN_TEXT_MISSING", "Missing compiled pin text inventory."
+        )
+    inventory["pin_text"] = tuple(
+        row
+        for row in pin_text
+        if isinstance(row, tuple)
+        and isinstance(row[0], Foreign)
+        and row[0].representation in pin_ids
+    )
+    view = replace(
+        observed,
+        objects=tuple(
+            replace(item, attributes=Fields(tuple(fields.items()))) if item == root else item
+            for item in observed.objects
+        ),
+        inventory=tuple(inventory.items()),
+    )
+    return view, identified
+
+
+def verify(
+    footprint: Footprint,
+    observed: Observation,
+    original: Observation,
+    curve_tolerance: Decimal | None = None,
+) -> tuple[Normalization, ...]:
+    view, identified = definition_view(observed)
+    pins = Pin.read_all(footprint.section("pins"))
+    texts = Text.read_all(footprint.section("text"))
+    entities = tuple(item for _, art in footprint.artworks for item in art.entities)
+    property_rows = property_assignments(footprint)
+    constraints_state = constraint_state(footprint)
+    keyed_targets = {item.target for item in (*property_rows, *constraints_state.assignments)}
+    keyed_text_ids = frozenset(item.id.value for item in texts if item.id.value in keyed_targets)
+    artwork_key_ids = artwork_ids(
+        footprint, property_rows, constraints_state.assignments, curve_tolerance
+    )
+    master_entities = tuple(
+        item for master in footprint.masters for item in master.artwork.entities
+    )
+    master_key_ids = occurrence_ids(
+        master_entities,
+        footprint.units,
+        targets=frozenset(
+            item.target for item in (*property_rows, *constraints_state.assignments)
+        ),
+        curve_tolerance=curve_tolerance,
+    )
+    actual_masters = master_reader.read(
+        view,
+        footprint.units,
+        footprint.id,
+        identities=metadata.Catalog.from_footprint(footprint).masters,
+    )
+    master_locator_by_id = dict(actual_masters.locators)
+    actual_master_by_name = {item.name.casefold(): item for item in actual_masters.values}
+    master_frames = dict(actual_masters.frames)
+    for source_master in footprint.masters:
+        actual_master = actual_master_by_name.get(source_master.name.casefold())
+        if actual_master is None:
+            raise PlainEDAError(
+                "NATIVE_MASTER_SET_MISMATCH",
+                "A compiled master owner is missing.",
+                source_master.name,
+            )
+        master_matches: list[tuple[Entity, Entity]] = []
+        source_comparator.artwork(
+            source_master.artwork,
+            actual_master.artwork,
+            master_frames.get(source_master.id),
+            matched_owners=master_matches,
+        )
+        for source_entity, actual_entity in master_matches:
+            identity = source_entity.id.value
+            if identity not in master_key_ids:
+                continue
+            locator = master_locator_by_id.get(actual_entity.id)
+            if locator is None:
+                raise PlainEDAError(
+                    "NATIVE_ARTWORK_OWNER_MISSING",
+                    "A compiled master artwork owner has no native locator.",
+                    identity,
+                )
+            existing = identified.get(identity)
+            if existing is not None and existing.locator != locator:
+                raise PlainEDAError(
+                    "NATIVE_ID_COLLISION",
+                    "A legacy identity disagrees with its semantic master owner.",
+                    identity,
+                )
+            identified[identity] = view.object(locator)
+
+    derived = automatic_keepouts.verify(observed, footprint.units)
+    package = next(
+        item
+        for item in objects_related(
+            observed.object(observed.root).attributes.get("symdefs"), observed
+        )
+        if item.attributes.get("type") == "PACKAGE"
+    )
+    artwork_snapshot = artwork_reader.read(
+        view,
+        footprint.units,
+        footprint.id,
+        owner=view.object(package.locator),
+        derived_members=derived.members,
+    )
+    artwork_locator_by_id = dict(artwork_snapshot.locators)
+    source_artworks = tuple(
+        art for art in by_layer(tuple(art for _, art in footprint.artworks)) if art.entities
+    )
+    observed_artworks = by_layer(artwork_snapshot.documents)
+    source_by_layer = {art.layer: art for art in source_artworks}
+    observed_by_layer = {art.layer: art for art in observed_artworks}
+    if set(source_by_layer) != set(observed_by_layer):
+        raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork layer membership differs.")
+    for layer, source_artwork in source_by_layer.items():
+        artwork_matches: list[tuple[Entity, Entity]] = []
+        source_comparator.artwork(
+            source_artwork, observed_by_layer[layer], matched_owners=artwork_matches
+        )
+        for source_entity, actual_entity in artwork_matches:
+            identity = source_entity.id.value
+            if identity not in artwork_key_ids:
+                continue
+            locator = artwork_locator_by_id.get(actual_entity.id)
+            if locator is None:
+                raise PlainEDAError(
+                    "NATIVE_ARTWORK_OWNER_MISSING",
+                    "A compiled artwork owner has no native locator.",
+                    identity,
+                )
+            existing = identified.get(identity)
+            if existing is not None and existing.locator != locator:
+                raise PlainEDAError(
+                    "NATIVE_ID_COLLISION",
+                    "A legacy identity disagrees with its semantic artwork owner.",
+                    identity,
+                )
+            identified[identity] = view.object(locator)
+    if set(identified) != (
+        {item.id.value for item in pins}
+        | set(keyed_text_ids)
+        | set(artwork_key_ids)
+        | set(master_key_ids)
+    ):
+        raise PlainEDAError("NATIVE_COMPILED_ENTITY_SET_MISMATCH", "Compiled identities differ.")
+    declared = tuple(Padstack.read(section.document) for section in footprint.padstacks)
+    registry = padstack_registry(declared)
+    used = {registry[pin.padstack.value].name for pin in pins}
+    recipes = tuple(recipe for recipe in declared if recipe.name in used)
+    master_normalizations = source_comparator.masters(
+        footprint.masters, actual_masters.values, actual_masters.frames
+    )
+    for identity, locator in actual_masters.locators:
+        identified[identity.value] = view.object(locator)
+    contact_normalizations = contacts.verify(
+        recipes, pins, footprint.units, view, identified, footprint.masters
+    )
+    blocks = TextBlock.read_all(footprint.section("parameters"))
+    textblocks.verify(blocks, footprint.units, view)
+    text.verify(
+        texts, blocks, footprint.units, view, identified, keyed_text_ids=keyed_text_ids
+    )
+    normalizations = (
+        *verify_artwork(
+            footprint,
+            view,
+            identified,
+            curve_tolerance,
+            snapshot=artwork_snapshot,
+            derived_members=derived.members,
+        ),
+        *master_normalizations,
+        *contact_normalizations,
+    )
+    normalizations += derived.normalizations
+    assignments = tuple(
+        item for item in property_assignments(footprint) if item.target in identified
+    )
+    names = {item.property.casefold() for item in assignments}
+    definitions = tuple(
+        item
+        for item in Definition.read_all(footprint.section("properties"))
+        if item.name.casefold() in names
+    )
+    properties.verify(definitions, assignments, footprint.units, view, identified)
+
+    # Cadence generates a placement rectangle when the authored symbol lacks
+    # one. Its geometry must equal the observed precompile pin/artwork bounds.
+    definition = next(
+        item
+        for item in objects_related(
+            observed.object(observed.root).attributes.get("symdefs"), observed
+        )
+        if item.attributes.get("type") == "PACKAGE"
+    )
+    children = objects_related(definition.attributes.get("children"), observed)
+    artwork_members = artwork_snapshot.members
+    text_members = {
+        item.locator
+        for item in objects_related(view.object(view.root).attributes.get("text"), view)
+    }
+    unowned = tuple(
+        item
+        for item in children
+        if not entity_identity(item)
+        and item.locator not in derived.members
+        and item.locator not in artwork_members
+        and item.locator not in text_members
+    )
+    if not unowned:
+        return normalizations
+    original_entities = tuple(
+        item
+        for item in original.objects
+        if entity_identity(item) in {entity.id.value for entity in (*pins, *entities)}
+    )
+    bounds = tuple(item.attributes.get("bBox") for item in original_entities)
+    if not bounds or any(not isinstance(value, tuple) or len(value) != 2 for value in bounds):
+        raise PlainEDAError(
+            "NATIVE_COMPILED_DERIVED_BOUNDS", "Cannot attest derived placement bounds."
+        )
+    precise = Units(footprint.units.name, footprint.units.accuracy + 1)
+    lows = tuple(native_point(value[0], precise) for value in bounds if isinstance(value, tuple))
+    highs = tuple(native_point(value[1], precise) for value in bounds if isinstance(value, tuple))
+    expected = (
+        (min(p.x for p in lows), min(p.y for p in lows)),
+        (max(p.x for p in highs), max(p.y for p in highs)),
+    )
+    if len(unowned) != 1:
+        raise PlainEDAError("NATIVE_COMPILED_UNEXPECTED_ENTITY", "Unexpected compiled artwork.")
+    item = unowned[0]
+    actual = geometry(item, observed, footprint.units)
+    data = item.attributes
+    if (
+        data.get("objType") != "shape"
+        or data.get("isRect") is not True
+        or data.get("fill") is not True
+        or data.get("layer") != "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+        or data.get("voids") is not None
+        or item.properties is not None
+        or data.get("bBox") is None
+    ):
+        raise PlainEDAError("NATIVE_COMPILED_UNEXPECTED_ENTITY", "Unclassified compiled artwork.")
+    from plaineda.footprint.artwork import Line, Path
+
+    if not isinstance(actual, Path) or len(actual.segments) != 4:
+        raise PlainEDAError("NATIVE_COMPILED_DERIVED_GEOMETRY", "Placement rectangle differs.")
+    points = tuple(segment.start for segment in actual.segments)
+    actual_bounds = (
+        (min(p.x for p in points), min(p.y for p in points)),
+        (max(p.x for p in points), max(p.y for p in points)),
+    )
+    if actual_bounds != expected or not all(
+        isinstance(segment, Line) for segment in actual.segments
+    ):
+        raise PlainEDAError(
+            "NATIVE_COMPILED_DERIVED_GEOMETRY", "Placement rectangle bounds differ."
+        )
+    return normalizations

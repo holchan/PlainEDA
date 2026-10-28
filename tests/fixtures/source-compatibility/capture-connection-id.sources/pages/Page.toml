@@ -1,0 +1,14 @@
+id = "p"
+name = "Page"
+schema = "plaineda/schematic-page/1"
+
+[[connections]]
+at = [100, 100]
+definition = "port"
+id = "legacy-connection"
+name = "IN"
+role = "port"
+
+[[wires]]
+id = "signal"
+points = [[100, 100], [200, 100]]

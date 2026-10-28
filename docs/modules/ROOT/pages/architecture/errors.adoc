@@ -1,0 +1,60 @@
+= Errors and failure semantics
+:page-category: Architecture
+:page-doc-type: Specification
+
+== Principles
+
+Errors are stable machine-readable conditions with human-readable context.
+Do not make callers parse log prose.
+
+Every public failure should provide:
+
+* a stable code;
+* domain and operation;
+* artifact/reference context when safe;
+* causal details;
+* whether retry can succeed without changing input;
+* the transaction phase;
+* the underlying native diagnostic when relevant.
+
+== Families
+
+Recommended top-level families are:
+
+`CONFIG_*`:: Invalid project/runtime configuration.
+`SCHEMA_*`:: Invalid canonical syntax or schema version.
+`REFERENCE_*`:: Missing, ambiguous, or incompatible reference.
+`CAPABILITY_*`:: Semantic state exceeds the active backend contract.
+`EXTRACT_*`:: Native state could not be observed or decoded.
+`BUILD_*`:: Canonical state could not be materialized.
+`COMPARE_*`:: Semantic observation or conformance mismatch.
+`NATIVE_*`:: Vendor runtime invocation or process fault.
+`INTEGRITY_*`:: Hash, metadata, framing, or corruption failure.
+`SECURITY_*`:: Unsafe path, injection, or boundary violation.
+`TRANSACTION_*`:: Commit, rollback, or journal failure.
+
+== Hard failure examples
+
+Examples of stable errors expected by the Footprint domain include:
+
+* `PADSTACK_REQUIRED_BUT_UNREPRESENTABLE`
+* `UNSUPPORTED_PERSISTENT_STATE`
+* `INVALID_GEOMETRY`
+* `SOURCE_DOMAIN_MISMATCH`
+* `SOURCE_CHANGED_DURING_EDIT`
+* `ATTACHMENT_TOO_LARGE`
+* `ATTACHMENT_SENTINEL_INVALID`
+* `SOURCE_ISOLATION_VIOLATION`
+* `SEMANTIC_MISMATCH_AFTER_REOPEN`
+* `AMBIGUOUS_ENTITY_RECONCILIATION`
+* `CAPABILITY_PROFILE_MISMATCH`
+
+Exact names can be generated later from the production error registry.
+The semantic rule is frozen now: none of these conditions may be converted into a partial successful artifact.
+
+== Logging
+
+Logs are diagnostic, not the API.
+Structured events should carry stable event names and fields.
+User-facing console output should be concise and actionable.
+Detailed native stdout/stderr belongs in transaction logs and diagnostic bundles.

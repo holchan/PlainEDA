@@ -1,0 +1,84 @@
+"""Explicit implementation gates; source representability is not native certification."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from plaineda.core.diagnostics import PlainEDAError
+
+
+class Feature(StrEnum):
+    BLANK = "board.blank-bootstrap"
+    DESIGN = "board.design"
+    DEFINITIONS = "board.definitions"
+    TECHNOLOGY = "board.technology"
+    CONSTRAINT_CSETS = "board.constraint-csets"
+    CONSTRAINT_ASSIGNMENTS = "board.constraint-assignments"
+    NET_CLASSES = "board.net-classes"
+    CONSTRAINTS = "board.constraints"
+    LOGICAL = "board.logical"
+    PLACEMENT = "board.placement"
+    ROUTING = "board.routing"
+    COPPER_STATIC = "board.copper-static"
+    COPPER_DYNAMIC = "board.copper-dynamic"
+    RIGID_FLEX = "board.rigid-flex-zones"
+    BACKDRILL = "board.backdrill-policy"
+    TAPER = "board.taper"
+    STATIC_FILLET = "board.static-fillet"
+    DYNAMIC_FILLET = "board.dynamic-fillet-regeneration"
+    ROUTE_TAB = "board.route-tab"
+    VIA_ARRAY = "board.via-array"
+    VIA_STRUCTURE = "board.via-structure"
+    MODULE = "board.module-occurrence"
+    ATTACHMENTS = "board.attachments"
+    DRAWING = "board.drawing"
+    MANUFACTURING = "board.manufacturing"
+    PROPERTY_DICTIONARY = "board.property-dictionary"
+    PROPERTIES = "board.properties"
+
+
+class Status(StrEnum):
+    SUPPORTED = "supported"
+    EXPERIMENTAL = "experimental"
+    UNSUPPORTED = "unsupported"
+
+
+@dataclass(frozen=True)
+class Gate:
+    feature: Feature
+    status: Status
+    reason: str
+
+
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    gates: tuple[Gate, ...]
+
+    def __post_init__(self) -> None:
+        if not self.name or len({gate.feature for gate in self.gates}) != len(self.gates):
+            raise PlainEDAError(
+                "BOARD_INVALID_PROFILE", "Capability gates must be unique and named."
+            )
+
+    def gate(self, feature: Feature) -> Gate:
+        return next(
+            (gate for gate in self.gates if gate.feature == feature),
+            Gate(feature, Status.UNSUPPORTED, "No implementation is registered in this profile."),
+        )
+
+    def require(self, features: tuple[Feature, ...]) -> None:
+        for feature in features:
+            gate = self.gate(feature)
+            if gate.status == Status.SUPPORTED:
+                continue
+            code = {
+                Feature.MODULE: "BOARD_UNSUPPORTED_MODULE_OCCURRENCE",
+                Feature.VIA_STRUCTURE: "BOARD_UNCERTIFIED_VIASTRUCTURE",
+                Feature.DYNAMIC_FILLET: "BOARD_UNSUPPORTED_DYNAMIC_FILLET_REGENERATION",
+            }.get(feature, "BOARD_UNSUPPORTED_CAPABILITY")
+            raise PlainEDAError(
+                code,
+                f"{feature}: {gate.status}. {gate.reason}",
+                self.name,
+                "Use a profile with proved support for the required semantics.",
+            )

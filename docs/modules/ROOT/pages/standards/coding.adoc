@@ -1,0 +1,85 @@
+= Coding standard
+:page-category: Standards
+:page-doc-type: Specification
+
+== Python baseline
+
+Production Python uses:
+
+* strict type annotations;
+* PEP 8 formatting principles;
+* PEP 257-compatible public docstrings;
+* Ruff for linting/format enforcement as configured by the repository;
+* Pyright in strict mode for production packages.
+
+Exact tool versions are pinned in the project toolchain configuration rather than duplicated here.
+
+== Type design
+
+Prefer:
+
+* frozen or deliberately mutable dataclasses with explicit invariants;
+* enums for closed vocabularies;
+* newtypes/value objects for IDs, hashes, units, and canonical paths;
+* discriminated unions for semantic variants;
+* immutable collections across subsystem boundaries where practical.
+
+Avoid dictionary-shaped domain models whose valid keys are known in advance.
+Dynamic dictionaries are appropriate only for genuinely dynamic vendor data and must be normalized before entering the semantic model.
+
+== Numeric policy
+
+Do not use binary floating-point as the canonical textual authority for native dimensional values.
+
+Use an exact decimal or integer-quantum representation at semantic boundaries.
+Native adapters may use host floating-point APIs internally, but must quantize and compare under the declared native unit/accuracy contract.
+
+Canonical formatting removes negative zero and insignificant trailing zeros.
+
+== Comments and docstrings
+
+Code should be understandable from names, types, and decomposition.
+Comments are for non-obvious constraints, native quirks, mathematical reasoning, and safety boundaries.
+They are not a second implementation narrative.
+
+Public interfaces receive short docstrings describing contract and exceptional behavior.
+Do not paste specification prose into every function.
+
+== Dependency direction
+
+Lower layers do not import higher layers.
+In particular:
+
+* model code does not import adapters;
+* builders do not import extractor-private helpers;
+* comparators do not import builder implementation helpers to derive expected state;
+* extensions do not become a hidden semantic model.
+
+Shared logic moves to an explicit shared module with tests rather than being imported through a private function in another subsystem.
+
+== Process execution
+
+External processes use argument vectors, explicit environment construction, isolated working directories, bounded timeouts, and captured diagnostics.
+Do not construct shell command strings when an argument vector is sufficient.
+
+== Security
+
+All canonical paths are validated before host materialization.
+Generated SKILL, Tcl, command files, and native configuration must escape untrusted values through one tested encoder per target language.
+
+A canonical artifact must never be able to escape the transaction staging root through path traversal.
+
+== Source authoring UX
+
+For each source-format change, review the resulting authored text as well as the typed model and native proof.
+Keep one grammar and explicit ownership as a design grows. Do not require a workspace, dependency lock or editor session for an independent source operation.
+
+Before marking the change complete:
+
+* Include a small example and a representative larger case using the same semantic fields.
+* Justify each added field, identity and required file with an independent fact or a concrete reference.
+* Exercise creation, editing, deletion and applicable semantic renames through the text.
+* Check that extraction and canonical writing produce the same compact representation. Omit proven redundant defaults; retain meaningful explicit values.
+* Keep DBIDs, cache structures, probe evidence and native transport decisions inside adapters or development evidence.
+
+These checks accompany normal feature acceptance; they do not introduce an additional user-confirmation step.

@@ -1,0 +1,231 @@
+= Allegro backend rules
+:page-category: Reference
+:page-doc-type: Reference
+
+// Generated from authoritative code or registries by tools/generate_reference.py.
+
+These rules target the characterized `25.1-2025 S010` profile.
+Rules define the backend contract; execution support is listed in xref:developer/support.adoc[Implementation support].
+Unknown required state fails closed; these entries do not imply complete coverage of every runtime field.
+
+[cols="2,2,4",options="header"]
+|===
+|Rule |Classification |Contract
+|`parameter.editing_grids`
+|`SUPPORTED_EXACT`
+|Persist simple non-etch spacings and ordered conductor-layer patterns, with independent X/Y origins, through the public grid API. Validate positive spacing, design-grid representability, physical layer references and nonzero origins within extents before execution. Major spacing is derived from the pattern and checked independently. Reopen and two readable-source generations converge in four units. +
+Failure: `NATIVE_GRID_MISMATCH`. xref:footprint/parameter-families.adoc[Details]
+|`parameter.fillets`
+|`SUPPORTED_EXACT`
+|Grouped sparse fillet and taper controls preserve all 42 characterized leaves after independent reopen, including inactive lengths, explicit false and zero. Pins, vias, junctions and pad categories have separate owners. Readable-source reconstruction converges in four units. Validate requested and inherited minimum/maximum pairs before the native setter can clamp a companion field; skip unchanged records. Native editor and license availability remain runtime gates. +
+Failure: `INVALID_FILLET_RANGE`. xref:footprint/parameter-families.adoc[Details]
+|`geometry.analytic_precision`
+|`CONDITIONAL`
+|Read native endpoints and widths on the attested grid while preserving off-grid analytic arc centers and circle radii in shortest decimal binary64 notation. Circular boundaries use the public circle-path constructor. Independent geometry decoding never rounds a genuine endpoint edit into conformance. Analytic literals must represent the required native scalar exactly. A circle-radius deviation may be CANONICALIZED_EQUIVALENT within two binary64 ULPs at the center/radius magnitude, strictly below half a grid step; centers and other semantic state remain exact. Verification reports retain both radii and the bound. +
+Failure: `NATIVE_ANALYTIC_PRECISION_UNSUPPORTED`. xref:footprint/comparator.adoc[Details]
+|`property.parameter_owner`
+|`SUPPORTED_EXACT`
+|Validate design-level SHAPE_SQUARECORNERS and DYN_SHAPE_IGNORE_PAD_SUPPRESS dictionaries and values against their typed dynamic-shape fields. Classify those redundant assignments without duplicating their definitions in canonical property sources. Per-object overrides remain explicit assignments. +
+Failure: `NATIVE_PARAMETER_PROPERTY_MISMATCH`. xref:footprint/parameter-families.adoc[Details]
+|`parameter.dynamic_shapes`
+|`CONDITIONAL`
+|Decode the complete global shape record into grouped hatch, pin/SMD/via connection and thermal-width controls. Independent reopen and readable-source reconstruction cover fixed-width mode in four units; complete unchanged presets preserve false controls through guarded no-op plans. Hatch angles require exact millidegrees. Global parameter writes activate fixed thermal-width mode; required writes that would lose DRC mode fail before the setter. XHATCH fill-style creation still needs a faithful native route. Pad-void corners use the documented ROUND/SQUARE alternatives. Layer overrides require their own extraction and inheritance judgment. +
+Failure: `NATIVE_PARAMETER_MISMATCH`. xref:footprint/parameter-families.adoc[Details]
+|`parameter.static_shapes`
+|`CONDITIONAL`
+|Persist static shape aperture, island-suppression length, splitting, inline-pin voiding, acute-corner trim, six clearance modes and applicable default amounts, pin/via thermals, thermal count and width. Partial hatch fill has one canonical owner and uses the dynamic setter. Independent reopen and readable-source reconstruction cover four units. Enabled static hatch-void snapping is ignored by this setter and fails preflight. +
+Failure: `NATIVE_CAPABILITY_UNAVAILABLE`. xref:footprint/parameter-families.adoc[Details]
+|`parameter.editing_controls`
+|`SUPPORTED_EXACT`
+|Persist active/alternate layers and typed custom smoothing controls through public setters; compare independent reopen values in mm, mil, in and um. Negative native pad-entry lengths mean unlimited, represented by an omitted canonical minimum. Settings do not execute an editing operation. +
+Failure: `NATIVE_PARAMETER_MISMATCH`. xref:footprint/properties-constraints.adoc[Details]
+|`property.hidden_discovery`
+|`CONDITIONAL`
+|Read hidden dictionaries by known name. Allegro 25.1 S010 omits unused hidden STRING_ID names from technology exchange and axlDBGetPropDict user enumeration; a native source without a complete authored name list cannot certify exact extraction and fails with NATIVE_HIDDEN_DICTIONARY_UNOBSERVED. Explicit source definitions remain build-verifiable through live named lookup. +
+Failure: `NATIVE_HIDDEN_DICTIONARY_UNOBSERVED`. xref:footprint/property-dictionary.adoc[Details]
+|`property.predefined_dictionary`
+|`SUPPORTED_EXACT`
+|Reuse existing native definitions only when type, target classes, visibility, units and range pass independent persistence judgment. Design-unit quantities and predefined MILDEGREE angles preserve their physical values. +
+Failure: `NATIVE_PROPERTY_DEFINITION_MISMATCH`. xref:footprint/property-dictionary.adoc[Details]
+|`property.string_range`
+|`CONDITIONAL`
+|Allegro 25.1 S010 drops non-default numeric range endpoints from STRING property dictionary definitions at independent reopen; build fails closed with NATIVE_PROPERTY_DEFINITION_MISMATCH and the property name. This result is specific to STRING dictionary definitions; other types and native owners require separate evidence. +
+Failure: `NATIVE_PROPERTY_DEFINITION_MISMATCH`. xref:footprint/property-dictionary.adoc[Details]
+|`runtime.release`
+|`PROFILE_MATCH`
+|Require the characterized Allegro 25.1-2025 S010 runtime and callable fingerprint. +
+Failure: `CAPABILITY_PROFILE_MISMATCH`. xref:footprint/allegro25.adoc[Details]
+|`build.source_isolation`
+|`REQUIRED`
+|Rebuild must not access the original DRA or hidden source search paths. +
+Failure: `SOURCE_ISOLATION_VIOLATION`. xref:concepts/canonicality.adoc[Details]
+|`build.package_refdes`
+|`REQUIRED`
+|Compiling a Package Symbol requires explicit reference-designator text. Require a text record on REF DES before native execution; REF* on REF DES/ASSEMBLY_TOP is the usual starting point. The reference remains authored source with an explicit text-block identity. A DRA working drawing can omit it. +
+Failure: `PACKAGE_REFDES_REQUIRED`. xref:footprint/pins-text.adoc[Details]
+|`geometry.rectangle`
+|`SUPPORTED_EXACT`
+|Preserve native rectangle identity independently from a rectangular true shape. +
+Failure: `SEMANTIC_MISMATCH_AFTER_REOPEN`. xref:footprint/geometry.adoc[Details]
+|`geometry.true_shape`
+|`SUPPORTED_EXACT`
+|Force true-shape identity where close would otherwise canonicalize a rectangle. +
+Failure: `SEMANTIC_MISMATCH_AFTER_REOPEN`. xref:footprint/geometry.adoc[Details]
+|`geometry.path_members`
+|`SUPPORTED_EXACT`
+|Compare the complete persisted member and segment state. +
+Failure: `SEMANTIC_MISMATCH_AFTER_REOPEN`. xref:footprint/comparator.adoc[Details]
+|`geometry.freeform_proxy`
+|`CONDITIONAL`
+|Certify symmetric error after native quantization and reopen. +
+Failure: `CURVE_BOUND_UNPROVEN`. xref:footprint/units.adoc[Details]
+|`geometry.cline_layer`
+|`TYPE_SCOPED`
+|CLINE requires legal conductive ETCH; reject native conversion into LINE. +
+Failure: `LAYER_KIND_INCOMPATIBLE`. xref:footprint/topology.adoc[Details]
+|`layer.custom_nonconductor`
+|`SUPPORTED_EXACT`
+|User-defined non-conductor subclasses use a legal create route. +
+Failure: `LAYER_CREATE_UNSUPPORTED`. xref:footprint/topology.adoc[Details]
+|`net.names`
+|`OPEN_REGISTRY`
+|Names are editable registry references with integrity checks. +
+Failure: `REFERENCE_NET_UNRESOLVED`. xref:footprint/topology.adoc[Details]
+|`padstack.authored_effective`
+|`REQUIRED`
+|Preserve observable recipes/defaults and classify irrecoverable provenance. +
+Failure: `PADSTACK_PROVENANCE_UNREPRESENTABLE`. xref:footprint/padstack-recipes.adoc[Details]
+|`padstack.span`
+|`CONDITIONAL`
+|Checked construction derives endpoints from explicit non-NULL conductor pads; copied derived/reference padstacks require a separate implementation. +
+Failure: `PADSTACK_SPAN_INVALID`. xref:footprint/padstack-recipes.adoc[Details]
+|`padstack.internal_null`
+|`CONDITIONAL`
+|Preserve explicit internal NULL suppression of non-NULL defaults with source-derived Pad Editor XML and transient PAD files. Circular THROUGH_PIN recipes require centered, plated circular drills, circular outer/default regular, antipad and thermal figures, default flags and manufacturing controls, and an optional circular drill symbol. Individual NULL categories compile effective inherited companions without adding authored fields. Internal circular overrides remain explicit. Final DRA reopens without staging resources; independent readback and two readable-source generations check four units. Compiled PSM/PAD output also loads into a fresh board. Other required variants fail preflight. +
+Failure: `NATIVE_CAPABILITY_UNAVAILABLE`. xref:footprint/padstack-recipes.adoc[Details]
+|`padstack.named_masters`
+|`TRANSIENT_INPUT`
+|SSM/FSM are staging only; final DRA must reopen without them. +
+Failure: `NATIVE_DEPENDENCY_LEAK`. xref:footprint/padstack-recipes.adoc[Details]
+|`padstack.hole_counter_from_bottom`
+|`CONDITIONAL`
+|The characterized constructor preserves bore-from-bottom=true and sink-from-bottom=false; opposite orientations fail preflight. +
+Failure: `UNSUPPORTED_PERSISTENT_STATE`. xref:footprint/capability-boundaries.adoc[Details]
+|`padstack.drill_size`
+|`UNSUPPORTED_NONDEFAULT`
+|Do not substitute drillToolSize for independently observed drillSize. +
+Failure: `UNSUPPORTED_PERSISTENT_STATE`. xref:footprint/capability-boundaries.adoc[Details]
+|`xsection.constraint`
+|`SUPPORTED_VIA_CREATE`
+|Internal layers preserve create-time constraints and their public CONS_SUB_TYPE_ID assignment. External-layer constraints require their own route. Maximum length is 1023. +
+Failure: `XSECTION_CONSTRAINT_INVALID`. xref:footprint/layers-xsection.adoc[Details]
+|`xsection.layer_id`
+|`CONDITIONAL`
+|Native layerId maximum is three characters; longer setter inputs can no-op. +
+Failure: `XSECTION_LAYER_ID_TOO_LONG`. xref:footprint/layers-xsection.adoc[Details]
+|`xsection.material_order`
+|`REQUIRED`
+|Apply material before dielectric/electrical overrides. +
+Failure: `SEMANTIC_MISMATCH_AFTER_REOPEN`. xref:footprint/layers-xsection.adoc[Details]
+|`xsection.conductor`
+|`DERIVED`
+|Derive conductor state from layer type rather than authoring contradictory flags. +
+Failure: `SCHEMA_DERIVED_FIELD_AUTHORED`. xref:footprint/layers-xsection.adoc[Details]
+|`xsection.diff_spacing`
+|`CONDITIONAL`
+|Requires compatible edge-coupling semantics. +
+Failure: `XSECTION_INCOMPATIBLE_FIELDS`. xref:footprint/layers-xsection.adoc[Details]
+|`xsection.negative_suppression`
+|`CONDITIONAL`
+|Reject negative artwork combined with incompatible unused-pad suppression. +
+Failure: `XSECTION_INCOMPATIBLE_FIELDS`. xref:footprint/layers-xsection.adoc[Details]
+|`xsection.fillin_material`
+|`UNSUPPORTED_NONDEFAULT`
+|Non-default state is a silent no-op through characterized Symbol Editor routes. +
+Failure: `UNSUPPORTED_PERSISTENT_STATE`. xref:footprint/layers-xsection.adoc[Details]
+|`xsection.poly_cut_layer`
+|`UNSUPPORTED_NONDEFAULT`
+|Non-default state lacks a faithful public write route. +
+Failure: `UNSUPPORTED_PERSISTENT_STATE`. xref:footprint/layers-xsection.adoc[Details]
+|`xsection.multistackup`
+|`NOT_APPLICABLE`
+|Multi-stackup is outside the DRA Symbol Editor profile. +
+Failure: `NOT_DRA_APPLICABLE`. xref:footprint/layers-xsection.adoc[Details]
+|`xsection.locked`
+|`EDITOR_STATE`
+|Persistent editor flag is not API mutation enforcement. +
+Failure: `SEMANTIC_MISMATCH_AFTER_REOPEN`. xref:footprint/layers-xsection.adoc[Details]
+|`property.hidden_unused`
+|`KNOWN_NAMES_ONLY`
+|Known hidden unused definitions persist exactly; complete discovery of arbitrary legacy names remains unresolved. +
+Failure: `PROPERTY_DICTIONARY_INCOMPLETE`. xref:footprint/property-dictionary.adoc[Details]
+|`property.design_target`
+|`DISTINGUISHED_TARGET`
+|Assignment uses list nil; readback uses the actual design object. +
+Failure: `PROPERTY_TARGET_INVALID`. xref:footprint/property-dictionary.adoc[Details]
+|`property.boolean_presence`
+|`PRESENCE_ONLY`
+|Attaching a native Boolean property with nil still creates presence. +
+Failure: `PROPERTY_BOOLEAN_ENCODING_INVALID`. xref:footprint/property-dictionary.adoc[Details]
+|`property.string`
+|`BOUNDED`
+|Documented STRING limit 1024 and STRING_ID limit 4096 require native encoding validation. +
+Failure: `PROPERTY_VALUE_TOO_LONG`. xref:footprint/property-dictionary.adoc[Details]
+|`parameters.design_units`
+|`DEDICATED_ROUTE`
+|Use unit-change API rather than generic axlSetParam for units/accuracy. +
+Failure: `DESIGN_QUANTUM_INVALID`. xref:footprint/units.adoc[Details]
+|`constraints.samenet_xtalk`
+|`UNSUPPORTED_NONDEFAULT`
+|Known setter path can return success without persisting requested enable state. +
+Failure: `UNSUPPORTED_PERSISTENT_STATE`. xref:footprint/constraint-model.adoc[Details]
+|`attachments.owned_count`
+|`LIMIT_ONE`
+|At most one owned attachment; no v1 chunking. +
+Failure: `ATTACHMENT_PROTOCOL_INVALID`. xref:footprint/attachments.adoc[Details]
+|`attachments.binary_input_limit`
+|`BOUNDED`
+|Exact characterized native binary input limit is 512000 bytes. +
+Failure: `ATTACHMENT_TOO_LARGE`. xref:footprint/attachment-frame.adoc[Details]
+|`attachments.binary_sentinel`
+|`EXACTLY_ONE_NUL`
+|File materialization adds one NUL; remove exactly one and preserve payload NULs. +
+Failure: `ATTACHMENT_SENTINEL_INVALID`. xref:footprint/attachment-frame.adoc[Details]
+|`attachments.foreign_write`
+|`FORBIDDEN`
+|Never replace or alter attachments PlainEDA does not own. +
+Failure: `ATTACHMENT_OWNERSHIP_VIOLATION`. xref:footprint/attachments.adoc[Details]
+|`attachments.temp_lifetime`
+|`COPY_BEFORE_EXIT`
+|Copy returned temporary files into owned staging before native process exit. +
+Failure: `ATTACHMENT_PAYLOAD_UNAVAILABLE`. xref:footprint/attachment-frame.adoc[Details]
+|`step.mapping_store`
+|`SEPARATE_OPERATIONS`
+|Mapping alone does not import/store fresh model geometry. +
+Failure: `STEP_CACHE_NOT_MATERIALIZED`. xref:footprint/step-lifecycle.adoc[Details]
+|`step.cache_source`
+|`DERIVED`
+|Canonical STEP regenerates native cache; no required private ACIS canonical blob. +
+Failure: `SOURCE_ISOLATION_VIOLATION`. xref:footprint/step-lifecycle.adoc[Details]
+|`comparison.first_reopen`
+|`REQUIRED`
+|Build presence followed by first-reopen absence is loss. +
+Failure: `SEMANTIC_MISMATCH_AFTER_REOPEN`. xref:footprint/comparator.adoc[Details]
+|`comparison.independence`
+|`REQUIRED`
+|Comparator cannot derive expected native state through builder internals. +
+Failure: `COMPARE_ORACLE_INVALID`. xref:footprint/comparator.adoc[Details]
+|`artwork.schema`
+|`HARD_FAIL`
+|Unknown or malformed canonical geometry is rejected before native execution. +
+Failure: `UNKNOWN_SCHEMA`. xref:footprint/geometry-source.adoc[Details]
+|`parameter.shape_layer_overrides`
+|`SUPPORTED_SUBSET`
+|Preserve the 29 characterized dynamic controls and partial hatch fill on declared conductors and sparse OUTER, INNER_PLANE and INNER_SIGNAL groups. Frozen original records and actual changed-parent witnesses distinguish equal local values from inheritance in an unsaved consultation copy. Independently validate the physical group context and recompute each field verdict. Explicit nil/false and inactive positive widths remain authored state. Reopen and two readable-source generations converge in four units; count limits, zero hatch line widths and minimum-width patterns have native checks. Each scoped hatch pattern owns width, spacing and angle together; incomplete patterns, zero hatch borders and zero thermal-width amounts fail preflight. Inherited companions are checked before proxy assignment. +
+Failure: `NATIVE_SHAPE_INHERITANCE_UNCLASSIFIED`. xref:footprint/parameter-families.adoc[Details]
+|`parameter.test_preparation`
+|`SUPPORTED_SUBSET`
+|Decode all 24 characterized preferences into grouped sparse controls and explicit canonical padstack selections. Validate the actual 27-field native record, including its artwork header and derived database handles. Reopen and two readable-source generations preserve nonzero/zero amounts, false flags, signed label offsets, quarter-turn label angles and selections in four units. Probe selections must match the active pad type and actual outer conductor coverage; inherited type, side and displacement companions are checked before proxy assignment. Empty strings clear selections without deleting recipes. The SMD selection uses a single-layer recipe; the through selection uses a through-hole recipe with regular pads on both outer conductors. Enabled unused-pin testing and blind test pads still need faithful native routes. These preferences do not generate test points. +
+Failure: `NATIVE_PARAMETER_MISMATCH`. xref:footprint/parameter-families.adoc[Details]
+|===
+

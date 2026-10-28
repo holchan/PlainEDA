@@ -1,0 +1,270 @@
+"""Occurrence expansion and flat electrical views derived from authored scene interfaces."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table
+from plaineda.schematic.connectivity import Connectivity, ResolvedPin, Union, resolve_pins
+from plaineda.schematic.model import (
+    Bus,
+    ConnectionRole,
+    Instance,
+    Schematic,
+    contents_for,
+    primitive_for,
+    symbol_for,
+)
+
+
+@dataclass(frozen=True)
+class FlatNet:
+    id: str
+    names: tuple[str, ...]
+    pins: tuple[ResolvedPin, ...]
+    global_names: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class FlatConnectivity:
+    nets: tuple[FlatNet, ...]
+    no_connect: tuple[ResolvedPin, ...]
+    occurrences: tuple[tuple[str, ...], ...]
+    unbound: tuple[tuple[tuple[str, ...], str], ...] = ()
+
+
+def occurrence_paths(value: Schematic) -> dict[tuple[str, ...], Instance | None]:
+    result: dict[tuple[str, ...], Instance | None] = {(): None}
+    scenes = {scene.name: scene for scene in value.memberships}
+    pages = {page.id: page for page in value.pages}
+
+    def visit(scene: str, path: tuple[str, ...], stack: tuple[str, ...]) -> None:
+        if scene in stack:
+            raise PlainEDAError(
+                "HIERARCHY_CYCLE", "Recursive hierarchy cannot be materialized.", scene
+            )
+        if scene not in scenes:
+            raise PlainEDAError("REFERENCE_NOT_FOUND", "Hierarchy scene is missing.", scene)
+        for page_key in scenes[scene].pages:
+            for instance in pages[page_key].instances:
+                selected = (*path, page_key, instance.key)
+                result[selected] = instance
+                if not primitive_for(instance, value):
+                    visit(contents_for(instance, value.definitions), selected, (*stack, scene))
+
+    visit(value.root, (), ())
+    return result
+
+
+def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
+    occurrences = occurrence_paths(value)
+    overrides = {override.path: override for override in value.occurrence_overrides}
+    for override in value.occurrence_overrides:
+        if override.path not in occurrences:
+            raise PlainEDAError("REFERENCE_NOT_FOUND", "An override targets an unknown occurrence.")
+        instance = occurrences[override.path]
+        if override.pins and instance is None:
+            raise PlainEDAError(
+                "REFERENCE_NOT_FOUND", "The root occurrence has no terminal interface."
+            )
+        if instance is not None:
+            symbol = symbol_for(instance, value.definitions)
+            view = next(
+                v
+                for u in symbol.units
+                if u.id == instance.unit
+                for v in u.views
+                if v.name == instance.view
+            )
+            for terminal in override.pins:
+                pin = next((p for p in view.pins if p.id == terminal.pin), None)
+                if pin is None or (
+                    terminal.member is not None
+                    and (not pin.bus or terminal.member >= len(Bus.parse(pin.name).members))
+                ):
+                    raise PlainEDAError("REFERENCE_NOT_FOUND", "An occurrence terminal is missing.")
+    levels: dict[tuple[str, ...], str] = {(): value.root}
+    for path, instance in occurrences.items():
+        if instance is not None and not primitive_for(instance, value):
+            levels[path] = contents_for(instance, value.definitions)
+    pages = {page.id: page for page in value.pages}
+    scope = {page: scene.name for scene in value.memberships for page in scene.pages}
+    union = Union()
+    selected: dict[tuple[tuple[str, ...], str], str] = {}
+    source_names: dict[str, tuple[str, ...]] = {}
+    global_names: dict[str, tuple[str, ...]] = {}
+    globals_: dict[str, str] = {}
+    pins: dict[str, list[ResolvedPin]] = {}
+    interfaces: dict[str, set[str]] = {scene.name: set() for scene in value.memberships}
+    isolated_names: dict[str, set[str]] = {scene.name: set() for scene in value.memberships}
+    for page in value.pages:
+        for connection in page.connections:
+            if connection.role not in {ConnectionRole.PORT, ConnectionRole.OFFPAGE}:
+                continue
+            names = (
+                Bus.parse(connection.name).members
+                if Bus.recognize(connection.name)
+                else (connection.name,)
+            )
+            isolated_names[scope[page.id]].update(name.casefold() for name in names)
+            if connection.role == ConnectionRole.PORT:
+                interfaces[scope[page.id]].update(name.casefold() for name in names)
+
+    def node(path: tuple[str, ...], net: str) -> str:
+        key = path, net
+        if key not in selected:
+            selected[key] = f"flat-{len(selected) + 1}"
+            union.root(selected[key])
+        return selected[key]
+
+    for path, scene in levels.items():
+        for net in base.nets:
+            if net.scope != scene:
+                continue
+            owner = node(path, net.id)
+            source_names[owner] = net.names
+            # A Port or OffPage connector isolates its whole scoped net from
+            # global joining, including power objects on other Pages of that
+            # net. This remains true when connector and power names match;
+            # an alias or explicit wire name alone does not isolate the net.
+            exposed = bool(isolated_names[scene] & {name.casefold() for name in net.names})
+            global_names[owner] = () if exposed else net.global_names
+            for name in global_names[owner]:
+                key = name.casefold()
+                if key in globals_:
+                    union.join(owner, globals_[key])
+                else:
+                    globals_[key] = owner
+
+    pin_nets = {(pin.page, pin.instance, pin.pin): net for net in base.nets for pin in net.pins}
+
+    def named_net(scene: str, name: str):
+        return next(
+            (
+                net
+                for net in base.nets
+                if net.scope == scene
+                and not net.bus_members
+                and name.casefold() in {n.casefold() for n in net.names}
+            ),
+            None,
+        )
+
+    unbound: list[tuple[tuple[str, ...], str]] = []
+    no_connect: list[ResolvedPin] = []
+    for path, instance in occurrences.items():
+        if instance is None:
+            continue
+        page_key = path[-2]
+        parent_path = path[:-2]
+        page = pages[page_key]
+        scene = scope[page_key]
+        primitive = primitive_for(instance, value)
+        child_scene = contents_for(instance, value.definitions)
+        override = overrides.get(path)
+        for pin in resolve_pins(page, instance, symbol_for(instance, value.definitions)):
+            names = Bus.parse(pin.name).members if pin.bus else (pin.name,)
+            for index, name in enumerate(names):
+                terminal = (
+                    next(
+                        (
+                            p
+                            for p in override.pins
+                            if p.pin == pin.pin and p.member == (index if pin.bus else None)
+                        ),
+                        None,
+                    )
+                    if override
+                    else None
+                )
+                resolved = replace(
+                    pin,
+                    occurrence=path,
+                    pin=pin.pin + f"/member-{index}" if pin.bus else pin.pin,
+                    name=terminal.name
+                    if terminal is not None and terminal.name is not None
+                    else name,
+                    number=terminal.number
+                    if terminal is not None and terminal.number is not None
+                    else pin.number,
+                    bus=False,
+                )
+                if pin.no_connect:
+                    if primitive:
+                        no_connect.append(resolved)
+                    continue
+                net = (
+                    named_net(scene, name)
+                    if pin.bus
+                    else pin_nets.get((pin.page, pin.instance, pin.pin))
+                )
+                owner = node(
+                    parent_path,
+                    net.id if net is not None else "/".join((page_key, instance.key, resolved.pin)),
+                )
+                if primitive:
+                    pins.setdefault(owner, []).append(resolved)
+                elif name.casefold() not in interfaces[child_scene]:
+                    unbound.append((path, name))
+                else:
+                    target = named_net(child_scene, name)
+                    if target is not None:
+                        union.join(owner, node(path, target.id))
+
+    groups: dict[str, list[str]] = {}
+    for item in union.parents:
+        groups.setdefault(union.root(item), []).append(item)
+    nets: list[FlatNet] = []
+    for group in groups.values():
+        members = tuple(pin for item in group for pin in pins.get(item, ()))
+        if not members:
+            continue
+        nets.append(
+            FlatNet(
+                f"flat-net-{len(nets) + 1}",
+                tuple(sorted({name for item in group for name in source_names.get(item, ())})),
+                members,
+                tuple(sorted({name for item in group for name in global_names.get(item, ())})),
+            )
+        )
+    return FlatConnectivity(tuple(nets), tuple(no_connect), tuple(occurrences), tuple(unbound))
+
+
+def data(value: FlatConnectivity) -> Table:
+    def pin_data(pin: ResolvedPin) -> Table:
+        return Table(
+            (
+                ("occurrence", pin.occurrence),
+                ("page", pin.page),
+                ("instance", pin.instance),
+                ("pin", pin.pin),
+                ("name", pin.name),
+                ("number", pin.number),
+            )
+        )
+
+    return Table(
+        (
+            (
+                "nets",
+                tuple(
+                    Table(
+                        (
+                            ("id", net.id),
+                            ("names", net.names),
+                            ("globals", net.global_names),
+                            ("pins", tuple(pin_data(pin) for pin in net.pins)),
+                        )
+                    )
+                    for net in value.nets
+                ),
+            ),
+            ("no_connect", tuple(pin_data(pin) for pin in value.no_connect)),
+            ("occurrences", value.occurrences),
+            (
+                "unbound",
+                tuple(Table((("path", path), ("terminal", name))) for path, name in value.unbound),
+            ),
+        )
+    )

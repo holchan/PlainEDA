@@ -1,0 +1,73 @@
+= Workspace configuration
+:page-category: Reference
+:page-doc-type: Reference
+
+`plaineda.toml` lives at the root of an optional workspace.
+It defines portable storage and logical library mounts.
+
+== Manifest v1
+
+[source,toml]
+----
+schema = "plaineda/workspace/1"
+name = "Example workspace"
+
+[paths]
+library = "library"
+design = "design"
+project = "project"
+analysis = "analysis"
+native = "native"
+state = ".plaineda"
+----
+
+The built-in `local` provider points to `paths.library` and is synthesized in memory.
+Add `[[mounts]]` entries only for additional named providers.
+
+[cols="2,3",options="header"]
+|===
+|Key |Meaning
+|`schema` |Exactly `plaineda/workspace/1`.
+|`name` |Nonempty, single-line display name.
+|`paths.library` |Reusable library storage.
+|`paths.design` |Schematic and Board storage.
+|`paths.project` |Project compositions and bindings.
+|`paths.analysis` |Study definitions and inputs.
+|`paths.native` |Native CAD working copies; preservation-sensitive local data.
+|`paths.state` |Local operation state, with separate cache and recovery lifetimes.
+|`mounts[].name` |Unique lowercase logical name matching `[a-z][a-z0-9_-]*`.
+|`mounts[].path` |Workspace-relative library location. Manifest v1 supports in-workspace mounts beneath `paths.library`.
+|`mounts[].read_only` |Boolean ownership policy for that mount.
+|===
+
+`schema`, `name` and `paths` are required; `mounts` is optional and unknown keys are rejected.
+The built-in `local` provider is always available in memory.
+Readers accept legacy manifests with an `id` and explicit `local` mount without rewriting them.
+Storage-role paths must be disjoint, including under case-insensitive comparison.
+Host paths, traversal, reserved Windows names, and paths escaping through symlinks are rejected.
+An empty directory can be absent after cloning; reading the manifest does not create it.
+
+== Dependency lock
+
+`plaineda.lock.toml` optionally records a deliberately saved exact dependency closure. Normal operation does not require a persistent lock.
+It contains artifact and schema identities, content digests, source locators, revisions, and dependency edges.
+A portable saved lock uses reacquirable locators and excludes runtime handles. Absolute authored references are valid independently of the portable lock policy.
+An unresolved empty workspace does not carry a fabricated lock.
+
+See xref:architecture/references-detail.adoc[Artifact references] for resolution and lock semantics.
+
+== Machine-local configuration
+
+Cadence and Max installation paths, process-local search paths, and personal settings belong to local runtime configuration.
+Adapters validate their settings and expose precedence through their own reference.
+Canonical semantic fields do not inherit arbitrary global environment defaults.
+
+The native boundary resolves assets before synthesizing temporary native search paths.
+It does not require a permanent modification of the user's environment for an ordinary build.
+
+== Tool configuration
+
+`pyproject.toml` owns packaging and Python quality settings.
+`tools/requirements-dev.txt` and `tools/package-lock.json` pin development dependencies.
+`docs/antora-playbook.yml` owns manual assembly.
+These files belong to the tool repository, separately from workspace configuration.

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/step.schema.json",
+  "title": "PlainEDA STEP source",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "models"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-step/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mapping": {
+            "enum": [
+              "primary",
+              "alt"
+            ]
+          },
+          "offset_x": {
+            "type": "number"
+          },
+          "offset_y": {
+            "type": "number"
+          },
+          "offset_z": {
+            "type": "number"
+          },
+          "rotation_x": {
+            "type": "number"
+          },
+          "rotation_y": {
+            "type": "number"
+          },
+          "rotation_z": {
+            "type": "number"
+          },
+          "color": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "required": [
+          "id",
+          "file",
+          "mapping",
+          "offset_x",
+          "offset_y",
+          "offset_z",
+          "rotation_x",
+          "rotation_y",
+          "rotation_z"
+        ]
+      }
+    }
+  }
+}

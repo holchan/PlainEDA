@@ -1,0 +1,369 @@
+"""NetClass membership is a direct Net-owned relationship."""
+
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+from unittest.mock import patch
+
+from plaineda.board import engine
+from plaineda.board import model as m
+from plaineda.board.source import blank, data, from_data, write_source
+from plaineda.board.validation import validate
+from plaineda.core.constraints import ConstraintRule, CSet
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import sequence, table
+from plaineda.core.transactions import content_digest
+from plaineda.native.allegro.board.connections import (
+    net_classes_plan,
+    net_csets_plan,
+    read_net_classes,
+)
+from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
+from plaineda.native.allegro.runtime import Runtime
+from tests.support import temporary_directory
+
+
+class BoardNetClassTests(unittest.TestCase):
+    def board(self) -> m.Board:
+        base = from_data(blank(unit="mm", accuracy=4))
+        return replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "VCORE",
+                        classes=m.NetClassMemberships(physical="POWER_RAILS"),
+                        csets=m.NetCSetAssignments(physical="POWER_DIRECT"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet("POWER", "physical", (ConstraintRule("width_min", D("0.20")),)),
+                    CSet(
+                        "POWER_DIRECT",
+                        "physical",
+                        (ConstraintRule("width_min", D("0.25")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "POWER"),
+                ),
+            ),
+        )
+
+    def test_source_roundtrip_keeps_net_owned_membership_and_class_cset(self):
+        value = self.board()
+        validate(value)
+        reopened = from_data(data(value))
+        self.assertEqual(reopened.logical.nets[0].classes.physical, "POWER_RAILS")
+        self.assertEqual(reopened.logical.nets[0].csets.physical, "POWER_DIRECT")
+        self.assertEqual(reopened.constraints.net_classes[0].domain, m.NetClassDomain.PHYSICAL)
+        self.assertEqual(reopened.constraints.net_classes[0].cset, "POWER")
+
+    def test_canonical_source_has_no_net_backreference_on_netclass(self):
+        document = data(self.board())
+        constraints = table(document.require("constraints"))
+        class_row = table(sequence(constraints.require("net_classes"))[0])
+        self.assertEqual(class_row.get("domain"), "physical")
+        self.assertEqual(class_row.get("cset"), "POWER")
+        self.assertIsNone(class_row.get("nets"))
+        logical = table(document.require("logical"))
+        net = table(sequence(logical.require("nets"))[0])
+        self.assertEqual(table(net.require("classes")).get("physical"), "POWER_RAILS")
+
+    def test_same_net_cset_is_net_owned_without_creating_netclass(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        value = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("VCORE", csets=m.NetCSetAssignments(same_net="LOCAL")),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet("LOCAL", "same_net", (ConstraintRule("shape_shape", D("0.20")),)),
+                )
+            ),
+        )
+
+        validate(value)
+        reopened = from_data(data(value))
+
+        self.assertEqual(reopened.logical.nets[0].csets.same_net, "LOCAL")
+        self.assertEqual(reopened.logical.nets[0].classes, m.NetClassMemberships())
+        self.assertEqual(reopened.constraints.net_classes, ())
+        net_plan = "\n".join(net_csets_plan(reopened))
+        self.assertIn('(pedaBoardNet "VCORE")', net_plan)
+        self.assertIn('"SAME_NET_SPACING_CONSTRAINT_SET" "LOCAL"', net_plan)
+        self.assertEqual(net_classes_plan(reopened), ())
+
+    def test_net_membership_must_match_declared_class_domain(self):
+        value = self.board()
+        with self.assertRaises(PlainEDAError) as caught:
+            replace(
+                value,
+                logical=replace(
+                    value.logical,
+                    nets=(
+                        replace(
+                            value.logical.nets[0],
+                            classes=m.NetClassMemberships(spacing="POWER_RAILS"),
+                        ),
+                    ),
+                ),
+            ),
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_MISMATCH")
+
+    def test_spacing_domain_cset_family_is_inferred_only_when_unambiguous(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        with self.assertRaises(PlainEDAError) as caught:
+            replace(
+                base,
+                constraints=m.BoardConstraints(
+                    csets=(
+                        CSet(
+                            "CLEARANCE",
+                            "spacing",
+                            (ConstraintRule("shape_shape", D("0.30")),),
+                        ),
+                        CSet(
+                            "CLEARANCE",
+                            "same_net",
+                            (ConstraintRule("shape_shape", D("0.25")),),
+                        ),
+                    ),
+                    net_classes=(
+                        m.NetClass("CLEARANCE_CLASS", m.NetClassDomain.SPACING, "CLEARANCE"),
+                    ),
+                ),
+            ),
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_AMBIGUOUS_CONSTRAINT_REFERENCE"
+        )
+
+    def test_netclass_default_cset_is_absence(self):
+        value = m.NetClass("NO_OVERRIDE", m.NetClassDomain.PHYSICAL, "DEFAULT")
+        self.assertEqual(value.cset, "")
+
+    def test_native_plan_creates_class_adds_net_and_assigns_class_cset(self):
+        code = "\n".join(net_classes_plan(self.board()))
+        self.assertIn('(axlNetClassCreate "POWER_RAILS" \'physical)', code)
+        self.assertIn('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "VCORE"))', code)
+        self.assertIn('"PHYSICAL_CONSTRAINT_SET" "POWER"', code)
+
+    def test_native_plan_refuses_empty_and_electrical_classes(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        empty = replace(
+            base,
+            constraints=m.BoardConstraints(
+                net_classes=(
+                    m.NetClass("EMPTY", m.NetClassDomain.PHYSICAL),
+                )
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            net_classes_plan(empty)
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NET_CLASS_EMPTY_UNSUPPORTED")
+
+        electrical = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "VCORE",
+                        classes=m.NetClassMemberships(electrical="ELECTRICAL"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                net_classes=(
+                    m.NetClass("ELECTRICAL", m.NetClassDomain.ELECTRICAL),
+                )
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            net_classes_plan(electrical)
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_UNSUPPORTED"
+        )
+
+    def test_net_owned_rule_is_refused_before_native_publication(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        authored = replace(
+            base,
+            logical=m.BoardLogical(nets=(m.Net("VCORE"),)),
+            constraints=m.BoardConstraints(
+                sets=(
+                    m.ConstraintSet(
+                        name="NET_RULE",
+                        family=m.ConstraintFamily.PHYSICAL,
+                        minimum_width=D("0.25"),
+                    ),
+                ),
+                assignments=(
+                    m.ConstraintAssignment(
+                        "NET_RULE",
+                        m.Target(net="VCORE"),
+                        m.ConstraintFamily.PHYSICAL,
+                    ),
+                ),
+            ),
+        )
+
+        with temporary_directory() as root:
+            source = write_source(authored, root / "source" / "board.toml")
+            source_digest = content_digest(source.parent)
+            destination = root / "published.brd"
+            state = root / "state"
+            port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+
+            with (
+                patch.object(Runtime, "run") as run,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                engine.build(source, destination, state, port)
+
+            run.assert_not_called()
+            self.assertEqual(
+                caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_CAPABILITY"
+            )
+            self.assertFalse(destination.exists())
+            self.assertFalse(state.exists())
+            self.assertEqual(content_digest(source.parent), source_digest)
+
+    def test_native_read_uses_direct_members_and_class_owned_cset(self):
+        root = NativeObject(
+            "root", Fields((('objType', 'design'),)), None
+        )
+        net = NativeObject(
+            "net-1", Fields((('name', 'VCORE'), ('objType', 'net'))), None
+        )
+        net_class = NativeObject(
+            "class-1",
+            Fields(
+                (
+                    ('groupMembers', (Foreign('net-1'),)),
+                    ('name', 'POWER_RAILS'),
+                    ('objType', 'group'),
+                    ('type', 'NETCLASS'),
+                )
+            ),
+            (('PHYSICAL_CONSTRAINT_SET', 'CLASS_POWER'),),
+        )
+        observed = Observation(
+            "root",
+            ('LAYOUT', 'BOARD'),
+            (root, net, net_class),
+            (),
+            (),
+            (
+                (
+                    'board_net_classes',
+                    (
+                        (
+                            'POWER_RAILS',
+                            (
+                                ('physical', ('VCORE',)),
+                                ('spacing', ()),
+                                ('electrical', ()),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        classes, members = read_net_classes(observed)
+        self.assertEqual(
+            classes,
+            (m.NetClass('POWER_RAILS', m.NetClassDomain.PHYSICAL, 'CLASS_POWER'),),
+        )
+        self.assertEqual(members['VCORE'].physical, 'POWER_RAILS')
+
+    def test_native_read_treats_nil_inventory_as_empty_without_classes(self):
+        root = NativeObject(
+            'root', Fields((('netclass', None), ('objType', 'design'))), None
+        )
+        net = NativeObject(
+            'net-1', Fields((('name', 'VCORE'), ('objType', 'net'))), None
+        )
+        observed = Observation(
+            'root', ('LAYOUT', 'BOARD'), (root, net), (), (),
+            (('board_net_classes', None),),
+        )
+
+        classes, members = read_net_classes(observed)
+
+        self.assertEqual(classes, ())
+        self.assertEqual(members, {'VCORE': m.NetClassMemberships()})
+
+    def test_native_read_rejects_nil_inventory_when_class_definition_is_observed(self):
+        root = NativeObject(
+            'root', Fields((('netclass', None), ('objType', 'design'))), None
+        )
+        net_class = NativeObject(
+            'class-1',
+            Fields((('name', 'POWER_RAILS'), ('objType', 'group'), ('type', 'NETCLASS'))),
+            None,
+        )
+        observed = Observation(
+            'root', ('LAYOUT', 'BOARD'), (root, net_class), (), (),
+            (('board_net_classes', None),),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            read_net_classes(observed)
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, 'BOARD_NATIVE_NET_CLASS_UNCLASSIFIED'
+        )
+
+    def test_native_read_refuses_non_net_class_members(self):
+        root = NativeObject('root', Fields((('objType', 'design'),)), None)
+        net = NativeObject('net-1', Fields((('name', 'VCORE'), ('objType', 'net'))), None)
+        bus = NativeObject('bus-1', Fields((('name', 'CORE_BUS'), ('objType', 'group'))), None)
+        net_class = NativeObject(
+            'class-1',
+            Fields(
+                (
+                    ('groupMembers', (Foreign('net-1'), Foreign('bus-1'))),
+                    ('name', 'POWER_RAILS'),
+                    ('objType', 'group'),
+                )
+            ),
+            None,
+        )
+        observed = Observation(
+            'root',
+            ('LAYOUT', 'BOARD'),
+            (root, net, bus, net_class),
+            (),
+            (),
+            (
+                (
+                    'board_net_classes',
+                    (
+                        (
+                            'POWER_RAILS',
+                            (
+                                ('physical', ('VCORE',)),
+                                ('spacing', ()),
+                                ('electrical', ()),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            read_net_classes(observed)
+        self.assertEqual(
+            caught.exception.diagnostic.code, 'BOARD_NATIVE_NET_CLASS_MEMBER_UNSUPPORTED'
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

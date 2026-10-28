@@ -1,0 +1,136 @@
+"""Selected fields explain authored boundaries without attributing model defaults to files."""
+
+import io
+import json
+import shutil
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from plaineda.cli import main
+from plaineda.core.composition import field_path
+from plaineda.core.document import Table, dumps
+from plaineda.core.provenance import explain
+from plaineda.core.source_graph import SourceGraph
+from plaineda.schematic.authoring import blank_page
+from plaineda.symbol.authoring import blank, blank_unit
+from tests.support import temporary_directory
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def invoke(*arguments):
+    with redirect_stdout(io.StringIO()) as output:
+        status = main([*arguments, "--json"])
+    return status, json.loads(output.getvalue())
+
+
+class ProvenanceTests(unittest.TestCase):
+    def test_inline_and_model_default_are_distinct_in_symbol(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            source.write_text(dumps(blank()), encoding="utf-8")
+            for field, category in (("name", "inline"), ("homogeneous", "default/derived")):
+                with self.subTest(field=field):
+                    status, result = invoke("why", str(source), field)
+                    self.assertEqual(status, 0, result)
+                    self.assertEqual(result["origins"][0]["category"], category)
+                    if category == "default/derived":
+                        self.assertNotIn("source", result["origins"][0])
+
+    def test_owned_and_shared_units_report_the_actual_declaring_source(self):
+        with temporary_directory() as root:
+            unit = root / "elsewhere/renamed.toml"
+            unit.parent.mkdir()
+            unit.write_text(dumps(blank_unit()), encoding="utf-8")
+            source = root / "symbol.toml"
+            for relationship, category in (("file", "owned-file"), ("ref", "shared-ref")):
+                source.write_text(
+                    dumps(
+                        blank().with_field(
+                            "units", (Table(((relationship, "elsewhere/renamed.toml"),)),)
+                        )
+                    ),
+                    encoding="utf-8",
+                )
+                with self.subTest(relationship=relationship):
+                    status, result = invoke("why", str(source), "units[main].id")
+                    self.assertEqual(status, 0, result)
+                    self.assertEqual(result["origins"][0]["category"], category)
+                    self.assertEqual(result["origins"][0]["source"], str(unit.resolve()))
+
+    def test_standalone_page_unit_and_field_not_found(self):
+        with temporary_directory() as root:
+            for section, document, field in (
+                ("unit", blank_unit(), "id"),
+                ("page", blank_page(), "name"),
+            ):
+                source = root / (section + ".toml")
+                source.write_text(dumps(document), encoding="utf-8")
+                status, result = invoke("why", str(source), field)
+                self.assertEqual(status, 0, result)
+                self.assertEqual(result["origins"][0]["category"], "inline")
+                status, result = invoke("why", str(source), "nonexistent")
+                self.assertEqual(status, 1)
+                self.assertEqual(result["error"], "FIELD_NOT_FOUND")
+
+    def test_owned_page_and_footprint_section_survive_relocation(self):
+        with temporary_directory() as root:
+            for relative, field in (
+                ("schematic/two-channels", "pages[top].name"),
+                ("footprint/contacts-basics", "pins.pins[pin:1].padstack"),
+            ):
+                destination = root / Path(relative).name
+                shutil.copytree(ROOT / "docs/examples" / relative, destination)
+                manifest = destination / (relative.split("/")[0] + ".toml")
+                # Discover the fixture pin key; this test does not prescribe authored IDs.
+                if relative.startswith("footprint"):
+                    from plaineda.core.document import sequence, table
+                    from plaineda.footprint.package import read
+
+                    pin = table(sequence(read(manifest).section("pins").require("pins"))[0])
+                    field = f"pins.pins[{pin.require('id')}].padstack"
+                status, result = invoke("why", str(manifest), field)
+                self.assertEqual(status, 0, result)
+                self.assertEqual(result["origins"][0]["category"], "owned-file")
+                self.assertTrue(Path(result["origins"][0]["source"]).is_relative_to(destination))
+
+    def test_composition_sources_edits_and_default_are_explained(self):
+        with temporary_directory() as root:
+            base = root / "base.toml"
+            base.write_text('schema="test/1"\nvalue=1\nuntouched=4\n', encoding="utf-8")
+            source = root / "composed.toml"
+            source.write_text(
+                'schema="plaineda/composition/1"\ncompose=[{source="base.toml"},{set={value=2}}]\n',
+                encoding="utf-8",
+            )
+            graph = SourceGraph()
+            graph.resolve_table(source)
+            for field, category in (("value", "compose-edit"), ("untouched", "compose-source")):
+                result = explain(graph, graph.document(source), field_path(field), source)
+                self.assertTrue(any(row.category == category for row in result), result)
+                if category == "compose-edit":
+                    self.assertTrue(any(row.source == str(source) for row in result))
+
+    def test_explicit_false_and_zero_do_not_become_model_defaults(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            source.write_text(dumps(blank().with_field("homogeneous", False)), encoding="utf-8")
+            status, result = invoke("why", str(source), "homogeneous")
+            self.assertEqual(status, 0, result)
+            self.assertIs(result["value"], False)
+            self.assertEqual(result["origins"][0]["category"], "inline")
+
+    def test_default_instruction_has_no_fictitious_file_origin(self):
+        with temporary_directory() as root:
+            source = root / "default.toml"
+            source.write_text(
+                'schema="plaineda/composition/1"\nblank={value=0}\n'
+                'compose=[{set={value=1}},{default=["value"]}]\n',
+                encoding="utf-8",
+            )
+            graph = SourceGraph()
+            graph.resolve_table(source)
+            result = explain(graph, graph.document(source), ("value",), source)
+            self.assertEqual(result[-1].category, "default/derived")
+            self.assertEqual(result[-1].source, "")

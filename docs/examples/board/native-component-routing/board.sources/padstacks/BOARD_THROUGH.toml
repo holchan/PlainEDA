@@ -1,0 +1,27 @@
+schema = "plaineda/footprint-padstack/1"
+
+name = "BOARD_THROUGH"
+usage = "THROUGH_VIA"
+
+[drill]
+diameter = 0.3
+kind = "CIRCLE_DRILL"
+plating = "PLATED"
+
+[[pads]]
+category = "REGULAR"
+height = 0.6
+offset_x = -0.1
+offset_y = 0.04
+selector = "BOTTOM"
+shape = "RECTANGLE"
+width = 1.6
+
+[[pads]]
+category = "REGULAR"
+height = 0.8
+offset_x = 0.1
+offset_y = 0.05
+selector = "TOP"
+shape = "RECTANGLE"
+width = 1.2

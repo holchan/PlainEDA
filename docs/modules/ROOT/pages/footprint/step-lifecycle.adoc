@@ -1,0 +1,72 @@
+= STEP recovery and native materialization
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Two independent native facts
+
+A native model association contains a mapping and an embedded representation of model geometry.
+Setting the mapping does not prove that geometry has been imported and stored.
+For the characterized Allegro route, `axlStepSet` establishes mapping; a separate supported update/materialization step is needed to make a fresh STEP model self-contained in the DRA.
+
+The canonical source is the STEP asset and the text mapping.
+The native ACIS/cache representation is derived and must not become a mandatory canonical cache file.
+
+== Extraction from a self-contained DRA
+
+The original external STEP may no longer exist.
+Extraction must use the geometry embedded in the DRA and the public/native export route under the selected profile.
+Do not search a user's disk or substitute another model with the same filename.
+
+The export can produce a STEP assembly containing more than the mapped model.
+The decoder must identify and preserve the complete semantic subgraph for the mapped model, including required units, placement, context, and topology.
+A naive text slice or a forward-only dependency closure from one BREP entity can omit required context.
+
+The recovered STEP need not be byte-identical to the lost original neutral file.
+It must preserve the defined model geometry and mapping semantics under an appropriate comparator.
+Never call an unverifiable faceted approximation the recovered source model.
+
+== Build from a fresh STEP
+
+Resolve and hash the canonical STEP asset.
+Stage it under a process-local STEPPATH.
+Apply mapping with explicit primary/alternative association and typed rotation/offset/color state.
+Run the characterized native symbol 3D update utility against the actual target symbol file, not merely a directory.
+Verify its advertised syntax and required file selection in the runtime adapter.
+
+After update, save and close the native result.
+Reopen in a clean directory without the staged STEP, imported ACIS blob, facet XML, or source DRA.
+Observe mapping and reexport stored geometry.
+Only that check establishes a self-contained result.
+
+The adapter must not create or replace Cadence's private `3D:.../ACIS` attachment directly as the production source-to-model route.
+Such an approach would violate ownership boundaries and depend on a private cache format.
+Use the supported materialization utility and keep the cache derived.
+
+== Mapping state
+
+Offsets are interpreted under an explicit unit contract.
+Rotation axes/order and color/default normalization are defined by the selected native profile.
+Primary and alternative mappings are distinct.
+Do not silently replace an absent color/default sentinel with an explicit color unless the profile defines that canonical equivalence.
+
+== Editing
+
+Changing a STEP file invalidates derived native cache materialization.
+The next build regenerates the cache from the changed source.
+It must not reuse an old extracted ACIS payload merely because the filename is unchanged.
+Model content hashes, not names or timestamps alone, identify that change.
+
+== Comparison
+
+Byte hashes establish asset integrity.
+STEP semantic comparison validates the relevant complete geometry/representation graph and mapping.
+BREP entity histograms, file sizes, and bounding boxes are useful diagnostics but insufficient as the complete equality relation.
+The production STEP comparator must state the semantic subset it proves and reject UNOBSERVABLE outcomes.
+
+For the characterized profile, exact graph comparison accounts for the complete representation and mapping.
+A bounded analytic comparison also handles the observed planar-solid export transition, checking surfaces, ordered loops, edge sharing, vertices, partitions, units, placement and styles.
+It does not infer equality from a bounding box or mesh.
+Unknown surface transitions and changes outside the characterized representation rules prevent publication.
+
+Recognized native serialization changes are reported as adjustments.
+They do not authorize changing or replacing the canonical asset's exact bytes.

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+[project]
+name = "plaineda"
+version = "0.1.0.dev1"
+description = "Text-first electronic design automation"
+readme = {file = "README.adoc", content-type = "text/plain"}
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+plaineda = "plaineda.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = ["--import-mode=importlib"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plaineda"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"docs/site" = "plaineda/_manual"
+"src/extensions/3dsmax" = "plaineda/native/max/host"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+exclude = [".git", ".venv", ".plaineda", "node_modules", "docs/site", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["E402"]
+
+[tool.pyright]
+include = ["src"]
+exclude = ["src/extensions/3dsmax"]
+typeCheckingMode = "strict"
+pythonVersion = "3.13"
+reportMissingTypeStubs = true

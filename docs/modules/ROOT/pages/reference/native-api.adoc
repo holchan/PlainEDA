@@ -1,0 +1,104 @@
+= Cadence API map
+:page-category: Reference
+:page-doc-type: Reference
+
+This map connects PlainEDA responsibilities to the supplied Cadence reference.
+It is a navigation aid, not an executable wrapper or a replacement for the vendor signatures.
+The runtime-scoped contract remains xref:reference/backend-rules.adoc[the Allegro backend rule registry].
+
+== Locate the source
+
+In the supplied `cadence_documentation.zip`, `algroskill.txt` contains the _Allegro X User Guide: SKILL Reference_.
+Search for the exact original HTML filename listed below.
+Each section includes the signature, argument semantics, return value, and applicable warnings.
+The vendor manual remains outside the repository; no private absolute path is needed to understand this map.
+
+Documentation describes API intent.
+PlainEDA's backend profile additionally records editor applicability and observed persistence limits.
+Do not infer a successful construction route from a readable structure alone.
+
+== Design lifecycle and observation
+
+[cols="2,4",options="header"]
+|===
+|Original reference page |PlainEDA responsibility
+|`axlDBGetDesign.html` |Acquire the actual design-root object for observation. Root property assignment has a separate target encoding.
+|`axlDBGetDesignUnits.html` |Observe native unit/accuracy context before numeric interpretation.
+|`axlOpenDesign.html`, `axlOpenDesignForBatch.html` |Select an appropriate open route. Reopen creates a new handle lifetime.
+|`axlSaveDesign.html` |Persist staged output. Saving alone does not establish clean-room reconstruction or comparison success.
+|===
+
+== Properties
+
+[cols="2,4",options="header"]
+|===
+|Original reference page |PlainEDA responsibility
+|`axlDBCreatePropDictEntry.html` |Create typed user definitions with legal object classes and optional metadata before assignments.
+|`axlDBGetPropDict.html` |Enumerate the available dictionary surface. This alone is not proof that hidden unused user definitions are complete.
+|`axlDBGetPropDictEntry.html` |Read definition metadata through actual native fields, including `dataType`.
+|`axlDBAddProp.html` |Apply property/value pairs to legal targets; `(list nil)` targets the design, while bare `nil` supplies no targets. Boolean properties represent presence.
+|`axlDBGetProperties.html` |Read assignments from a real database object and the correct property family.
+|`axlDBDeleteProp.html` |Remove an assignment, including presence-only Boolean state. A false-like value passed to add is not removal.
+|`axlDBDeletePropDictEntry.html` |Delete a definition only under an explicit dependency/conflict policy.
+|===
+
+See xref:footprint/property-dictionary.adoc[Property dictionary and assignment fidelity] for complete acquisition and normalization rules.
+
+== Geometry, pins, and padstacks
+
+[cols="2,4",options="header"]
+|===
+|Original reference page |PlainEDA responsibility
+|`axlDBCreateRectangle.html` |Preserve the native RECTANGLE primitive when that is the authored kind.
+|`axlDBCreateShape.html`, `axlDBOpenShape.html` |Construct true shapes through the applicable route. A rectangular outline does not change native primitive identity.
+|`axlDBCreateNet.html` |Establish required named net state before dependent geometry/pins.
+|`axlDBCreatePin.html` |Create a pin only after its required padstack and legal native context exist.
+|`axlDBCreateTextStyle.html`, `axlDBCreateText.html` |Build typed text presentation and placement without leaking session objects into source.
+|`axlDBGetPad.html` |Observe pad semantics while distinguishing effective layer results from authored/default recipes.
+|`axlDBCopyPadstack.html` |Use the characterized copy/span route rather than treating an observed span as a generic writable field.
+|`axlLoadPadstack.html`, `axlPadstackToDisk.html` |Stage required native padstack interchange under an isolated search path.
+|`axlPadstackSetType.html`, `axlPadstackUsageTypes.html` |Handle legal usage/type semantics under the selected runtime profile.
+|===
+
+Constructor returns and exception envelopes require separate normalization.
+Properties target final objects after any operation that replaces a handle.
+See xref:footprint/native-lifecycle.adoc[Native object lifecycle] and xref:footprint/padstack-recipes.adoc[Padstack recipes].
+
+== Technology and STEP
+
+[cols="2,4",options="header"]
+|===
+|Original reference page |PlainEDA responsibility
+|`axlXSectionGet.html` |Observe the cross-section and classify authored, derived, and unsupported fields.
+|`axlXSectionCreate.html` |Construct sanitized supported layer state. Constructor string limits and editor applicability are explicit profile gates.
+|`axlXSectionModify.html`, `axlXSectionSet.html` |Select only characterized setters; do not send the raw observer structure back unchanged.
+|`axlStepGet.html`, `axlStepSet.html` |Observe/set mappings. Mapping does not prove embedded geometry storage.
+|`axlStepDelete.html` |Apply explicit mapping deletion through its own route.
+|`axlStepMappedInstance.html` |Observe mapped-instance state without making runtime handles canonical identity.
+|===
+
+Fresh STEP storage additionally uses the supported `sym_3d_update` utility described in the vendor library/3D documentation.
+The adapter must check the installed utility's syntax and target-file requirements.
+See xref:footprint/step-lifecycle.adoc[STEP materialization] for the source-to-cache and clean-room reopen contract.
+
+== Database attachments
+
+[cols="2,4",options="header"]
+|===
+|Original reference page |PlainEDA responsibility
+|`axlGetAllAttachmentNames.html`, `axlIsAttachment.html` |Discover names and classify ownership without rewriting foreign content.
+|`axlCreateAttachment.html` |Create the one bounded PlainEDA-owned frame after validating the complete binary input.
+|`axlGetAttachment.html` |Acquire attachment data and immediately stabilize any session-local file before process exit.
+|`axlSetAttachment.html` |Update owned state only through a characterized route with exact integrity checks.
+|`axlDeleteAttachment.html` |Remove owned state only when required by the explicit transaction plan.
+|===
+
+The selected binary materialization route adds exactly one trailing NUL.
+Length and SHA-256 comparisons occur after removing that one sentinel, preserving genuine payload NULs.
+See xref:footprint/attachments.adoc[Attachments] and xref:footprint/attachment-frame.adoc[Frame candidate].
+
+== Add an adapter call
+
+Record the exact vendor function/page, selected runtime fingerprint, legal editor context, typed argument mapping, return normalization, and persistence check.
+Keep any non-obvious behavior in the capability registry and its small regression fixture.
+If the field is not reproducible or observable under the required contract, report the capability failure before publication.

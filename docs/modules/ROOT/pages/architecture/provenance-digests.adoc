@@ -1,0 +1,46 @@
+= Provenance, identity, and digests
+:page-category: Architecture
+:page-doc-type: Specification
+
+PlainEDA distinguishes semantic identity, source provenance, content integrity, and native runtime identity.
+
+They are different concepts and MUST NOT be collapsed into one identifier.
+
+== Semantic identity
+
+A semantic key names an entity inside its PlainEDA scope. Use a natural name where it is sufficient.
+
+It is stable across native save/reopen operations and independent of native database handles.
+
+Renaming a key requires updating its textual references. An additional identifier is justified only when it preserves a separate semantic fact.
+Broken references fail; hidden aliases or UUID matching cannot repair them silently.
+
+== Provenance
+
+Provenance records where semantic state came from and how it was derived when that information is useful for reconciliation, diagnostics, or reproducibility.
+
+Provenance is not identity.
+
+Source declarations and composition operations provide provenance without adding an identity system to every object.
+Editor metadata can be copied with a runtime object and cannot establish semantic identity by itself.
+
+== Native identity
+
+Native database identifiers such as Allegro dbids are session-local implementation handles.
+
+They MUST NOT appear in committed canonical artifacts except inside diagnostic records explicitly marked non-canonical.
+
+== Digests
+
+PlainEDA uses digests for content integrity and deterministic comparison.
+
+A digest does not become an entity identifier merely because it is stable.
+
+Semantic digests are computed from canonical typed state, not from implementation object layout, filesystem timestamps, temporary paths, or native handles.
+
+== Native correspondence and visual editing
+
+A native adapter must prove any correspondence its lossless reconstruction relies on, using independent observations and the domain's equivalence rules.
+Ambiguous required relationships fail before publication.
+This native proof does not impose an original-object reconciliation system on Max.
+Max submits a replacement of the selected geometry collection; source snapshots and package validation protect that publication.

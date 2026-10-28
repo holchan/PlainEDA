@@ -1,0 +1,31 @@
+schema = "plaineda/footprint-padstack/1"
+
+name = "SMD_CIRCLE"
+usage = "SMD"
+
+[drill]
+kind = "NONE"
+
+[[pads]]
+category = "REGULAR"
+diameter = 2
+offset_x = 0
+offset_y = 0
+selector = "BOTTOM"
+shape = "CIRCLE"
+
+[[pads]]
+category = "PASTEMASK"
+diameter = 2
+offset_x = 0
+offset_y = 0
+selector = "PASTEMASK_BOTTOM"
+shape = "CIRCLE"
+
+[[pads]]
+category = "SOLDERMASK"
+diameter = 2
+offset_x = 0
+offset_y = 0
+selector = "SOLDERMASK_BOTTOM"
+shape = "CIRCLE"

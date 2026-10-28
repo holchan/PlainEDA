@@ -1,0 +1,43 @@
+= Artifacts and native containers
+:page-category: Concepts
+:page-doc-type: Guide
+
+== Canonical artifact versus native materialization
+
+PlainEDA separates semantic ownership from vendor transport.
+
+Examples of canonical sources include TOML, structured artwork TOML, STEP source models, and explicit binary payload assets.
+Examples of native materializations include `.dra`, `.brd`, `.dsn`, `.olb`, generated SKILL, Capture XML exports, `.prm`, `.tcfx`, temporary padstacks, solver input decks, and generated reports.
+
+Native materializations can be indispensable to an adapter while still being non-canonical.
+
+== Native working copies
+
+The workspace's `native/` area holds native working copies used in CAD applications.
+It is excluded from Git by default and can contain edits that have not been extracted.
+Those files remain preservation-sensitive until their changes have been accounted for.
+Build intermediates and native working copies have different lifetimes.
+
+After a successful extraction transaction, the committed canonical artifacts and their declared dependency closure contain the authority needed for reconstruction.
+The original native pathname does not become a hidden dependency.
+
+== Operational state
+
+The workspace's `.plaineda/` contains local caches, indices, locks, staging, transaction journals, observations, and logs.
+Caches can be recreated from authoritative inputs.
+Journals and staging remain protected while an operation or recovery obligation requires them.
+A committed artifact remains valid without its historical operation journal.
+
+The checkout's `.plaineda/` separately owns the tool runtime and documentation build state.
+Neither state location is the only source of canonical design information.
+
+== External assets
+
+Some canonical content is intentionally external to TOML:
+
+* STEP for authored 3D source geometry;
+* raster or binary assets that are semantically required and cannot be represented usefully as text;
+* opaque payloads covered by an explicit capability contract.
+
+External assets are explicitly referenced by valid source locators and content hashes where integrity matters. Relative references are portable; absolute references can be valid and nonportable.
+Host-native temporary cache formats are not canonical assets merely because they are binary.

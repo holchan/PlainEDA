@@ -1,0 +1,167 @@
+= Layers and XSection
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Names and relationships
+
+A drawing layer is addressed by its exact native `CLASS/SUBCLASS` name.
+Custom drawing subclasses declare `name` and `kind`; they do not need a synthetic ID or index.
+Names are unique within their collection, ignoring case.
+Artwork, grids and display settings refer to the same native names.
+Use semantic rename to update a name and its selected consumers together; a dangling reference fails validation.
+
+Registered user masks retain `kind = "PAD_MASK"` and their dedicated native mask API route.
+A mask used by a padstack is distinct from an ordinary custom nonconductor subclass.
+
+== XSection model
+
+XSection entries are typed technology state.
+The model distinguishes at least layer identity/order, layer type, conductor/dielectric semantics, and the subset of physical/manufacturing fields that the active Allegro profile can reproduce.
+
+The model must not pretend that every field visible on an XSection db object is writable through the supported public API.
+
+`technology.toml` keeps two collections: `layers` for drawing subclasses and registered user pad masks, and `stackup` for physical layers.
+Drawing names identify custom subclasses. Physical array order defines the stackup.
+The class/subclass string connects drawing entities to their layer; the physical stack describes materials and conductor topology.
+
+[source,toml]
+----
+schema = "plaineda/footprint-technology/1"
+
+[[layers]]
+kind = "NON_CONDUCTOR"
+name = "PACKAGE GEOMETRY/DIMENSIONS"
+
+[[layers]]
+kind = "PAD_MASK"
+name = "PIN/INSPECTION"
+
+[[stackup]]
+kind = "SURFACE"
+material = "AIR"
+thickness = 0
+
+[[stackup]]
+kind = "CONDUCTOR"
+name = "TOP"
+material = "COPPER"
+thickness = 0.035
+
+[[stackup]]
+kind = "DIELECTRIC"
+material = "FR-4"
+thickness = 1.6
+dielectric_constant = 4.2
+loss_tangent = 0.02
+
+[[stackup]]
+kind = "CONDUCTOR"
+name = "BOTTOM"
+material = "COPPER"
+thickness = 0.035
+
+[[stackup]]
+kind = "SURFACE"
+material = "AIR"
+thickness = 0
+----
+
+This is a two-conductor stack enclosed by surfaces.
+A surface has no name or thickness.
+Additional conductor, plane, dielectric and mask entries go between the enclosing surfaces.
+Conductor names are unique and include `TOP` and `BOTTOM`; internal names remain editable registry names.
+For a user mask, the adapter registers the mask and its native PIN/VIA views together.
+
+Keep optional controls out of simple sources.
+The field reference supplies the complete catalog when you need thickness tolerances, labels, manufacturing groups, embedded-component state or electrical overrides.
+
+== Readable but not reproducible fields
+
+A field can be:
+
+* observable and exactly writable;
+* observable and writable only through a documented canonicalized operation;
+* observable but derived;
+* observable with no supported public write route;
+* unavailable.
+
+The exact Allegro 25.1 table is generated from the capability profile.
+Known categories requiring explicit scrutiny include native layer identity/manufacturing groups, embedded-layer state, differential-coupling metadata, conductivity/etch-angle fields, frequency-dependent file references, shielding/width/SI-ignore state, and layer-function variants.
+
+If a source contains required authored state in an `UNSUPPORTED_PUBLIC_API` field, extraction fails rather than publishing a package that cannot be rebuilt.
+
+== Ordering
+
+Layer order is semantic where it affects native behavior.
+Physical layers use TOML array order. Named entries use their native name; unnamed surfaces and dielectrics use their structural position.
+Legacy ID/index rows can be read, but canonical output omits those redundant fields.
+The independent native short `label`, material, function, constraints, locks and manufacturing/electrical controls retain their meaning.
+
+Property and constraint assignment targets use `technology.layers[name=CLASS/SUBCLASS]`, `technology.stackup[name=NAME]`, or `technology.stackup[index=N]` for an unnamed physical entry.
+`N` is a zero-based position in the complete physical array. Reordering unnamed entries requires updating those textual targets.
+Internal native transport keys do not repair a broken source relationship.
+
+== Numbers and optional controls
+
+Thickness, tolerance magnitudes, typical width and differential spacing use the drawing's declared unit.
+Physical thickness can retain more decimal places than artwork coordinates.
+The backend checks its persisted physical precision independently from the geometry grid.
+Floating-point reporting noise is bounded; a meaningful subgrid edit is never accepted by rounding it away.
+
+`conductivity` uses mho/cm, regardless of the drawing unit; the conductor default is `596000`.
+`dielectric_constant` and `loss_tangent` are dimensionless.
+`etch_angle` uses integer degrees in the ranges 45â€“135 or 225â€“315 and defaults to 90 on conductors.
+Material assignment precedes explicit electrical overrides.
+
+`label` is the short native layer label, with at most three characters.
+`manufacturing_group` is text, rather than a Boolean flag.
+`tolerance_minus` and `tolerance_plus` are nonnegative magnitudes.
+`differential_spacing` requires `differential_coupling = "EDGE"`.
+An attachment mode requires an embedded-component layer.
+
+The optional top-level `locks = ["LAYER", "VALUE"]` preserves native XSection editor locks.
+These locks are persistent editor state; they do not imply that a public API setter will enforce the same restrictions.
+
+== Allegro 25.1 characterized rules
+
+The current characterized profile includes these rules:
+
+* `layerId` is writable when its native length constraint is satisfied; values longer than three characters are rejected by PlainEDA before invoking a native setter that can otherwise behave as a silent no-op.
+* Manufacturing groups, conductor width, analysis-ignore state, supported embedded/attach modes, EDGE coupling and compatible spacing, conductivity, etch angle, and the tested negative-artwork state have typed native routes.
+* conductivity can reopen in a normalized unit-bearing textual form; comparison uses canonical numeric semantics.
+* material assignment is applied before electrical overrides because native material assignment can reset dielectric/electrical fields.
+* `diffSpacing` is valid only with the compatible differential-coupling mode.
+* negative artwork is incompatible with the tested unused-pin/unused-via suppression state; the builder rejects an impossible combined request instead of depending on native side effects to clear one of them.
+* dielectric thickness/tolerances, dielectric constant, and loss tangent are supported under their typed layer contract.
+* A frequency table is an external asset reference, not inline file content; it requires an implemented asset and native persistence route.
+* `shield` is type-scoped: supported for the characterized PLANE case and not treated as authored state for target types where the runtime ignores it.
+* MASK identity/function rules are normalized according to the native model rather than serialized as independent contradictory fields.
+* Internal-layer `constraint` is built through the create-time route and its public property assignment and is length-validated; incremental set behavior is not treated as an equivalent authoring route.
+* `conductor` is derived/canonicalized from layer type rather than stored as an independent authored boolean.
+* `polyCutLayer` and `fillinMaterial` are hard-fail capabilities when extracted non-default because the characterized public Symbol Editor routes behave as silent no-ops.
+* multi-stackup state is not applicable to the Package Symbol editor profile.
+
+Native runtime structs and `axlXSectionCopy` results are not serialization formats. They contain effective/derived/default fields that can be illegal if fed back unchanged to create/set operations. The builder constructs a sanitized constructor representation from semantic state.
+
+== Build strategy
+
+The Allegro adapter compares the required XSection against the backend blank/native baseline and performs only supported mutations needed to reach the target semantic state.
+
+A native blank is an implementation detail; its defaults do not become canonical authored state merely because they are present in the blank.
+
+Appearance belongs to xref:footprint/parameter-families.adoc[Parameters].
+Creating a physical conductor derives its ETCH, PIN, VIA CLASS, DRC ERROR CLASS, ROUTE KEEPOUT, VIA KEEPOUT, ANTI ETCH, BOUNDARY, CONSTRAINT REGION, PLAN and CAVITY projections.
+These eleven companion views are not authored as separate custom drawing layers. Their native membership must agree with the physical stackup.
+Built-in unused subclasses need no declaration.
+For other classes, the native parameter's `number` is an implementation slot; it does not identify the layer or establish display priority.
+
+== Comparator
+
+Comparator output separates:
+
+* authored state expected from canonical input;
+* native defaults/effective state;
+* unsupported/unobserved fields;
+* session/display-only state.
+
+This prevents a backend default from being mistaken for authored equality.

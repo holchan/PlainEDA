@@ -1,0 +1,396 @@
+"""Compare modeled sources without hiding native radius normalization or other edits."""
+
+from collections import Counter, deque
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+from typing import TypeVar
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import canonical_json
+from plaineda.core.values import EntityId
+from plaineda.footprint.artwork import Artwork, Entity, Point, entity_data
+from plaineda.footprint.artwork_io import by_layer
+from plaineda.footprint.constraints import Constraints
+from plaineda.footprint.contacts import PadstackRef, padstack_identity, padstack_registry
+from plaineda.footprint.masters import PadMaster
+from plaineda.footprint.parameters import Settings
+from plaineda.footprint.sources import Sources
+from plaineda.footprint.technology import Technology
+from plaineda.native.allegro import step
+from plaineda.native.allegro.geometry_comparator import Normalization
+from plaineda.native.allegro.geometry_comparator import verify as verify_geometry
+from plaineda.native.allegro.registered_geometry import verify as verify_registered
+
+# Bound both construction and traversal of ambiguous normalized match graphs.
+# Exact occurrence multisets take the fast path and do not consume this budget.
+ARTWORK_MATCH_CANDIDATE_LIMIT = 250_000
+ARTWORK_MATCH_EDGE_VISIT_LIMIT = 1_000_000
+
+
+def artwork(
+    source: Artwork,
+    observed: Artwork,
+    frame: Point | None = None,
+    *,
+    matched_owners: list[tuple[Entity, Entity]] | None = None,
+) -> tuple[Normalization, ...]:
+    # A layer-scoped Artwork document is identified by its native layer. Its
+    # former document key may have been a generated UUID and must not become a
+    # comparison key again after the source has been normalized by layer.
+    same_scope = (
+        source.layer == observed.layer
+        if source.layer or observed.layer
+        else source.id == observed.id
+    )
+    if not same_scope or source.units != observed.units or len(source.entities) != len(
+        observed.entities
+    ):
+        raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork document state differs.")
+
+    def entity_signature(entity: Entity) -> str:
+        return canonical_json(entity_data(entity).without("id", "parent"))
+
+    def entity_owner_signature(entity: Entity) -> str:
+        return canonical_json(entity_data(entity).without("id", "parent", "geometry"))
+
+    def geometry_normalizations(
+        expected: Entity, actual: Entity
+    ) -> tuple[Normalization, ...] | None:
+        try:
+            if frame is None:
+                result = verify_geometry(
+                    expected.geometry, actual.geometry, source.units, expected.id.value
+                )
+                return (result,) if result is not None else ()
+            return verify_registered(
+                expected.geometry,
+                actual.geometry,
+                source.units,
+                expected.id.value,
+                (frame,),
+            )
+        except PlainEDAError as failure:
+            if failure.diagnostic.code == "NATIVE_GEOMETRY_MISMATCH":
+                return None
+            raise
+
+    MatchItem = TypeVar("MatchItem")
+    candidate_count = 0
+    edge_visits = 0
+
+    def perfect_matching(
+        expected: Sequence[MatchItem],
+        actual: Sequence[MatchItem],
+        compatible: Callable[[MatchItem, MatchItem], tuple[Normalization, ...] | None],
+    ) -> tuple[tuple[int, int, tuple[Normalization, ...]], ...] | None:
+        nonlocal candidate_count, edge_visits
+        if len(expected) != len(actual):
+            return None
+        edges: dict[int, list[tuple[int, tuple[Normalization, ...]]]] = {}
+        for left_index, left in enumerate(expected):
+            candidates: list[tuple[int, tuple[Normalization, ...]]] = []
+            for right_index, right in enumerate(actual):
+                candidate_count += 1
+                if candidate_count > ARTWORK_MATCH_CANDIDATE_LIMIT:
+                    raise PlainEDAError(
+                        "NATIVE_MATCH_COMPLEXITY",
+                        "Artwork matching exceeded its candidate limit.",
+                        source.id,
+                        "Reduce the ambiguous normalized geometry and retry the comparison.",
+                    )
+                result = compatible(left, right)
+                if result is not None:
+                    candidates.append((right_index, result))
+            if not candidates:
+                return None
+            edges[left_index] = candidates
+
+        matched_right: dict[int, int] = {}
+        matched_left: dict[int, int] = {}
+        for start in sorted(edges, key=lambda index: len(edges[index])):
+            pending = deque([start])
+            visited_left = {start}
+            predecessor: dict[int, int] = {}
+            free_right: int | None = None
+            while pending and free_right is None:
+                left_index = pending.popleft()
+                for right_index, _ in edges[left_index]:
+                    edge_visits += 1
+                    if edge_visits > ARTWORK_MATCH_EDGE_VISIT_LIMIT:
+                        raise PlainEDAError(
+                            "NATIVE_MATCH_COMPLEXITY",
+                            "Artwork matching exceeded its traversal limit.",
+                            source.id,
+                            "Reduce the ambiguous normalized geometry and retry the comparison.",
+                        )
+                    if right_index in predecessor:
+                        continue
+                    predecessor[right_index] = left_index
+                    previous = matched_right.get(right_index)
+                    if previous is None:
+                        free_right = right_index
+                        break
+                    if previous not in visited_left:
+                        visited_left.add(previous)
+                        pending.append(previous)
+            if free_right is None:
+                return None
+            right_index = free_right
+            while True:
+                left_index = predecessor[right_index]
+                previous_right = matched_left.get(left_index)
+                matched_right[right_index] = left_index
+                matched_left[left_index] = right_index
+                if previous_right is None:
+                    break
+                right_index = previous_right
+        pairs: list[tuple[int, int, tuple[Normalization, ...]]] = []
+        for right_index, left_index in matched_right.items():
+            normalizations = dict(edges[left_index])[right_index]
+            pairs.append((left_index, right_index, normalizations))
+        return tuple(sorted(pairs))
+
+    def ownership_multiset(value: Artwork) -> Counter[tuple[str, tuple[str, ...]]]:
+        children: dict[str, list[Entity]] = {}
+        for entity in value.entities:
+            if entity.parent:
+                children.setdefault(entity.parent, []).append(entity)
+        return Counter(
+            (
+                entity_signature(entity),
+                tuple(
+                    sorted(entity_signature(child) for child in children.get(entity.id.value, ()))
+                ),
+            )
+            for entity in value.entities
+            if not entity.parent
+        )
+
+    def bundles(value: Artwork) -> dict[str, tuple[Entity, tuple[Entity, ...]]]:
+        children: dict[str, list[Entity]] = {}
+        for entity in value.entities:
+            if entity.parent:
+                children.setdefault(entity.parent, []).append(entity)
+        return {
+            entity.id.value: (entity, tuple(children.get(entity.id.value, ())))
+            for entity in value.entities
+            if not entity.parent
+        }
+
+    if ownership_multiset(source) == ownership_multiset(observed):
+        # This closed multiset compares authored fields and exact geometry while
+        # retaining each void beneath its semantic owner. Native handles and
+        # per-occurrence IDs do not participate in the proof.
+        if matched_owners is not None:
+            expected_bundles = bundles(source)
+            actual_bundles = bundles(observed)
+
+            def exact_bundle_signature(
+                bundle: tuple[Entity, tuple[Entity, ...]],
+            ) -> str:
+                owner, children = bundle
+                return canonical_json(
+                    (
+                        entity_signature(owner),
+                        tuple(sorted(entity_signature(child) for child in children)),
+                    )
+                )
+
+            expected_groups: dict[str, list[tuple[Entity, tuple[Entity, ...]]]] = {}
+            actual_groups: dict[str, list[tuple[Entity, tuple[Entity, ...]]]] = {}
+            for bundle in expected_bundles.values():
+                expected_groups.setdefault(exact_bundle_signature(bundle), []).append(bundle)
+            for bundle in actual_bundles.values():
+                actual_groups.setdefault(exact_bundle_signature(bundle), []).append(bundle)
+            for signature in sorted(expected_groups):
+                expected_group = sorted(
+                    expected_groups[signature], key=lambda item: item[0].id.value
+                )
+                actual_group = sorted(
+                    actual_groups[signature], key=lambda item: item[0].id.value
+                )
+                if len(expected_group) != len(actual_group):
+                    raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner count differs.")
+                for expected_bundle, actual_bundle in zip(
+                    expected_group, actual_group, strict=True
+                ):
+                    expected_owner, expected_children = expected_bundle
+                    actual_owner, actual_children = actual_bundle
+                    matched_owners.append((expected_owner, actual_owner))
+                    child_groups: dict[str, list[Entity]] = {}
+                    for child in actual_children:
+                        child_groups.setdefault(entity_signature(child), []).append(child)
+                    for child_signature in sorted(
+                        {entity_signature(child) for child in expected_children}
+                    ):
+                        expected_children_group = sorted(
+                            (
+                                child
+                                for child in expected_children
+                                if entity_signature(child) == child_signature
+                            ),
+                            key=lambda item: item.id.value,
+                        )
+                        actual_children_group = sorted(
+                            child_groups.get(child_signature, ()), key=lambda item: item.id.value
+                        )
+                        if len(expected_children_group) != len(actual_children_group):
+                            raise PlainEDAError(
+                                "NATIVE_SOURCE_MISMATCH", "Artwork void ownership differs."
+                            )
+                        matched_owners.extend(
+                            zip(expected_children_group, actual_children_group, strict=True)
+                        )
+        return ()
+
+    expected_bundles = tuple(bundles(source).values())
+    actual_bundles = tuple(bundles(observed).values())
+
+    def bundle_signature(bundle: tuple[Entity, tuple[Entity, ...]]) -> str:
+        owner, children = bundle
+        return canonical_json(
+            (
+                entity_owner_signature(owner),
+                tuple(sorted(entity_owner_signature(child) for child in children)),
+            )
+        )
+
+    def compare_bundle(
+        expected: tuple[Entity, tuple[Entity, ...]],
+        actual: tuple[Entity, tuple[Entity, ...]],
+        owner_sink: list[tuple[Entity, Entity]] | None = None,
+    ) -> tuple[Normalization, ...] | None:
+        expected_owner, expected_children = expected
+        actual_owner, actual_children = actual
+        if bundle_signature(expected) != bundle_signature(actual):
+            return None
+        owner_result = geometry_normalizations(expected_owner, actual_owner)
+        if owner_result is None:
+            return None
+        owner_pairs: list[tuple[Entity, Entity]] = [(expected_owner, actual_owner)]
+        child_groups: dict[str, list[Entity]] = {}
+        for child in actual_children:
+            child_groups.setdefault(entity_owner_signature(child), []).append(child)
+        normalized = list(owner_result)
+        for signature in sorted({entity_owner_signature(child) for child in expected_children}):
+            expected_group = tuple(
+                child
+                for child in expected_children
+                if entity_owner_signature(child) == signature
+            )
+            actual_group = tuple(child_groups.get(signature, ()))
+            child_match = perfect_matching(expected_group, actual_group, geometry_normalizations)
+            if child_match is None:
+                return None
+            owner_pairs.extend(
+                (expected_group[left], actual_group[right])
+                for left, right, _ in child_match
+            )
+            normalized.extend(
+                item
+                for _, _, records in child_match
+                for item in records
+            )
+        if owner_sink is not None:
+            owner_sink.extend(owner_pairs)
+        return tuple(normalized)
+
+    expected_groups: dict[str, list[tuple[Entity, tuple[Entity, ...]]]] = {}
+    actual_groups: dict[str, list[tuple[Entity, tuple[Entity, ...]]]] = {}
+    for bundle in expected_bundles:
+        expected_groups.setdefault(bundle_signature(bundle), []).append(bundle)
+    for bundle in actual_bundles:
+        actual_groups.setdefault(bundle_signature(bundle), []).append(bundle)
+    if set(expected_groups) != set(actual_groups):
+        raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner semantics differ.")
+
+    normalized: list[Normalization] = []
+    for signature in sorted(expected_groups):
+        matched = perfect_matching(
+            expected_groups[signature], actual_groups[signature], compare_bundle
+        )
+        if matched is None:
+            raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner or geometry differs.")
+        if matched_owners is not None:
+            for left, right, _ in matched:
+                if compare_bundle(
+                    expected_groups[signature][left],
+                    actual_groups[signature][right],
+                    matched_owners,
+                ) is None:
+                    raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner mapping differs.")
+        normalized.extend(record for _, _, records in matched for record in records)
+    return tuple(normalized)
+
+
+def masters(
+    expected: tuple[PadMaster, ...],
+    actual: tuple[PadMaster, ...],
+    frames: tuple[tuple[EntityId, Point], ...] = (),
+) -> tuple[Normalization, ...]:
+    if len(expected) != len(actual):
+        raise PlainEDAError("NATIVE_MASTER_SET_MISMATCH", "Pad master membership differs.")
+    normalized: list[Normalization] = []
+    for source, observed in zip(expected, actual, strict=True):
+        if (source.name, source.kind) != (observed.name, observed.kind):
+            raise PlainEDAError(
+                "NATIVE_MASTER_STATE_MISMATCH", "Pad master name or kind differs.", source.id.value
+            )
+        normalized.extend(artwork(source.artwork, observed.artwork, dict(frames).get(source.id)))
+    return tuple(normalized)
+
+
+def verify(
+    expected: Sources,
+    actual: Sources,
+    *,
+    master_frames: tuple[tuple[EntityId, Point], ...] = (),
+) -> tuple[Normalization, ...]:
+    normalized: list[Normalization] = list(masters(expected.masters, actual.masters, master_frames))
+    expected_artwork = tuple(art for art in by_layer(expected.artworks) if art.entities)
+    actual_artwork = tuple(art for art in by_layer(actual.artworks) if art.entities)
+    if len(expected_artwork) != len(actual_artwork):
+        raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork document membership differs.")
+    for source, observed in zip(expected_artwork, actual_artwork, strict=True):
+        normalized.extend(artwork(source, observed))
+    normalized.extend(
+        step.verify_assets(
+            expected.step, expected.assets, actual.step, actual.assets
+        ).normalizations
+    )
+
+    def structured(value: Sources) -> Sources:
+        # Layer transport keys and geometry file grouping are not native facts.
+        # All physical fields, assignment targets and entity semantics remain checked.
+        selectors = value.technology.selectors() | {
+            recipe.id.value: f"padstacks[name={recipe.name}]" for recipe in value.padstacks
+        }
+        registry = padstack_registry(value.padstacks)
+
+        def name(reference: str) -> PadstackRef:
+            return PadstackRef(registry[reference].name if reference in registry else reference)
+
+        parameters = next(document for key, document in value.documents() if key == "parameters")
+        return replace(
+            value,
+            padstacks=tuple(
+                replace(recipe, id=padstack_identity(recipe.name)) for recipe in value.padstacks
+            ),
+            pins=tuple(replace(pin, padstack=name(pin.padstack.value)) for pin in value.pins),
+            vias=tuple(replace(via, padstack=name(via.padstack.value)) for via in value.vias),
+            settings=Settings.read(parameters),
+            technology=Technology.read(value.technology.document()),
+            assignments=tuple(
+                replace(item, target=selectors.get(item.target, item.target))
+                for item in value.assignments
+            ),
+            constraints=Constraints.read(
+                next(document for key, document in value.documents() if key == "constraints")
+            ),
+        )
+
+    if structured(
+        replace(actual, artworks=expected.artworks, masters=expected.masters, step=expected.step)
+    ) != structured(expected):
+        raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Modeled structured sources differ.")
+    return tuple(normalized)

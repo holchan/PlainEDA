@@ -1,0 +1,1787 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/parameters.schema.json",
+  "title": "PlainEDA Footprint parameters",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "display",
+    "text_blocks"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-parameters/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "display": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "active_layer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alternate_layer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "highlight_color": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "layers": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[^/\\x00-\\x1f\\x7f]{1,47}/[^/\\x00-\\x1f\\x7f]{1,47}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "color": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "pattern": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "visible": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "palette": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "background",
+            "colors"
+          ],
+          "properties": {
+            "background": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            },
+            "colors": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 256,
+              "items": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": []
+    },
+    "smoothing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "corner": {
+          "enum": [
+            "DEG45",
+            "DEG90",
+            "ARC",
+            "ANY"
+          ]
+        },
+        "fixed_pad_entry": {
+          "enum": [
+            "RECTANGULAR",
+            "ALL",
+            "NONE"
+          ]
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minimum_pad_entry_length": {
+          "type": "number",
+          "minimum": 0
+        },
+        "allow_electrical_drcs": {
+          "type": "boolean"
+        }
+      }
+    },
+    "shapes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "partial_hatch_fill": {
+          "enum": [
+            "OFF",
+            "LOW",
+            "MEDIUM",
+            "HIGH"
+          ]
+        },
+        "static": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minimum_aperture": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "suppress_below_length": {
+              "type": "number",
+              "minimum": 0
+            },
+            "splitting": {
+              "enum": [
+                "NO",
+                "YES",
+                "CONFIRM"
+              ]
+            },
+            "combine_pin_voids": {
+              "type": "boolean"
+            },
+            "acute_corners": {
+              "enum": [
+                "ROUND",
+                "CHAMFERED",
+                "FULL_ROUND"
+              ]
+            },
+            "snap_hatch_voids": {
+              "type": "boolean"
+            },
+            "pin_clearance": {
+              "enum": [
+                "THERMAL_ANTIPAD",
+                "DRC",
+                "DEFAULT",
+                "NONE"
+              ]
+            },
+            "pin_default_clearance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "pin_thermal": {
+              "enum": [
+                "DIAGONAL",
+                "ORTHOGONAL",
+                "FULL_CONTACT",
+                "EIGHT_WAY"
+              ]
+            },
+            "via_thermal": {
+              "enum": [
+                "DIAGONAL",
+                "ORTHOGONAL",
+                "FULL_CONTACT",
+                "EIGHT_WAY"
+              ]
+            },
+            "line_clearance": {
+              "enum": [
+                "DRC",
+                "DEFAULT",
+                "NONE"
+              ]
+            },
+            "line_default_clearance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "trace_clearance": {
+              "enum": [
+                "DRC",
+                "DEFAULT",
+                "NONE"
+              ]
+            },
+            "trace_default_clearance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "text_clearance": {
+              "enum": [
+                "DRC",
+                "DEFAULT",
+                "NONE"
+              ]
+            },
+            "text_default_clearance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "shape_clearance": {
+              "enum": [
+                "DRC",
+                "DEFAULT",
+                "NONE"
+              ]
+            },
+            "shape_default_clearance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "rectangle_clearance": {
+              "enum": [
+                "DRC",
+                "DEFAULT",
+                "NONE"
+              ]
+            },
+            "rectangle_default_clearance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "thermal_connections": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "thermal_width": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "pin_default_clearance"
+                ]
+              },
+              "then": {
+                "required": [
+                  "pin_clearance"
+                ],
+                "properties": {
+                  "pin_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "pin_clearance"
+                ],
+                "properties": {
+                  "pin_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "pin_default_clearance"
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "line_default_clearance"
+                ]
+              },
+              "then": {
+                "required": [
+                  "line_clearance"
+                ],
+                "properties": {
+                  "line_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "line_clearance"
+                ],
+                "properties": {
+                  "line_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "line_default_clearance"
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "trace_default_clearance"
+                ]
+              },
+              "then": {
+                "required": [
+                  "trace_clearance"
+                ],
+                "properties": {
+                  "trace_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "trace_clearance"
+                ],
+                "properties": {
+                  "trace_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "trace_default_clearance"
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "text_default_clearance"
+                ]
+              },
+              "then": {
+                "required": [
+                  "text_clearance"
+                ],
+                "properties": {
+                  "text_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "text_clearance"
+                ],
+                "properties": {
+                  "text_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "text_default_clearance"
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "shape_default_clearance"
+                ]
+              },
+              "then": {
+                "required": [
+                  "shape_clearance"
+                ],
+                "properties": {
+                  "shape_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "shape_clearance"
+                ],
+                "properties": {
+                  "shape_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "shape_default_clearance"
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "rectangle_default_clearance"
+                ]
+              },
+              "then": {
+                "required": [
+                  "rectangle_clearance"
+                ],
+                "properties": {
+                  "rectangle_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "rectangle_clearance"
+                ],
+                "properties": {
+                  "rectangle_clearance": {
+                    "const": "DEFAULT"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "rectangle_default_clearance"
+                ]
+              }
+            }
+          ]
+        },
+        "dynamic": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "artwork_format": {
+              "enum": [
+                "GERBER_4X00",
+                "GERBER_6X00",
+                "GERBER_RS274X",
+                "BARCO_DPF",
+                "MDA",
+                "NON_GERBER"
+              ],
+              "description": "Target manufacturing artwork format."
+            },
+            "minimum_aperture": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Minimum aperture in the design unit, at least three database units."
+            },
+            "suppress_below_length": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Island-suppression length; its square is the minimum island area."
+            },
+            "combine_pin_voids_distance": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Distance for combined inline-pin voids; explicit zero disables combining."
+            },
+            "acute_corners": {
+              "enum": [
+                "ROUND",
+                "CHAMFERED",
+                "FULL_ROUND"
+              ],
+              "description": "Trim applied to acute dynamic-shape corners."
+            },
+            "delete_antenna_shapes": {
+              "type": "boolean",
+              "description": "Delete antenna shapes during dynamic fill."
+            },
+            "delete_isolated_shapes": {
+              "type": "boolean",
+              "description": "Delete isolated islands during dynamic fill."
+            },
+            "combine_return_path_voids": {
+              "type": "boolean",
+              "description": "Combine voids for vias added with Return Path."
+            },
+            "fill_style": {
+              "enum": [
+                "SOLID",
+                "XHATCH"
+              ],
+              "description": "Observed fill style; actual shape geometry has its own fill semantics."
+            },
+            "pad_void_corners": {
+              "enum": [
+                "ROUND",
+                "SQUARE"
+              ],
+              "description": "Observed pad-void corner style."
+            },
+            "void_suppressed_pads": {
+              "type": "boolean",
+              "description": "Apply dynamic voiding to suppressed pads."
+            },
+            "line_extra_clearance": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Line clearance addition in the design unit."
+            },
+            "text_extra_clearance": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Text clearance addition in the design unit."
+            },
+            "shape_extra_clearance": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Shape clearance addition in the design unit."
+            },
+            "hatch": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "border_width": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Cross-hatch border width, at least the larger pattern line width."
+                },
+                "line_width_1": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "First hatch pattern line width in the design unit."
+                },
+                "line_spacing_1": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "First hatch pattern line spacing in the design unit."
+                },
+                "line_angle_1": {
+                  "type": "number",
+                  "description": "First hatch pattern angle in degrees; the Allegro profile preserves millidegrees."
+                },
+                "line_width_2": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Second hatch pattern line width in the design unit."
+                },
+                "line_spacing_2": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Second hatch pattern line spacing in the design unit."
+                },
+                "line_angle_2": {
+                  "type": "number",
+                  "description": "Second hatch pattern angle in degrees; the Allegro profile preserves millidegrees."
+                },
+                "origin": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    }
+                  },
+                  "description": "Cross-hatch origin in the design coordinate frame."
+                },
+                "snap_voids": {
+                  "type": "boolean",
+                  "description": "Attach voids to hatch lines."
+                }
+              }
+            },
+            "pins": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "clearance": {
+                  "enum": [
+                    "DRC",
+                    "THERMAL_ANTIPAD"
+                  ],
+                  "description": "pins: clearance source for dynamic voids."
+                },
+                "extra_clearance": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "pins: additional clearance in the design unit."
+                },
+                "thermal": {
+                  "enum": [
+                    "DIAGONAL",
+                    "ORTHOGONAL",
+                    "FULL_CONTACT",
+                    "EIGHT_WAY",
+                    "NONE"
+                  ],
+                  "description": "pins: thermal connection pattern."
+                },
+                "best_fit": {
+                  "type": "boolean",
+                  "description": "pins: choose best-fit thermal contacts."
+                },
+                "minimum_connections": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "description": "pins: minimum thermal connections, bounded by the pattern."
+                },
+                "maximum_connections": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "description": "pins: maximum thermal connections, at least the minimum."
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "thermal"
+                    ],
+                    "properties": {
+                      "thermal": {
+                        "not": {
+                          "const": "EIGHT_WAY"
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "minimum_connections": {
+                        "maximum": 4
+                      },
+                      "maximum_connections": {
+                        "maximum": 4
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "smd": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "clearance": {
+                  "enum": [
+                    "DRC",
+                    "THERMAL_ANTIPAD"
+                  ],
+                  "description": "smd: clearance source for dynamic voids."
+                },
+                "extra_clearance": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "smd: additional clearance in the design unit."
+                },
+                "thermal": {
+                  "enum": [
+                    "DIAGONAL",
+                    "ORTHOGONAL",
+                    "FULL_CONTACT",
+                    "EIGHT_WAY",
+                    "NONE"
+                  ],
+                  "description": "smd: thermal connection pattern."
+                },
+                "best_fit": {
+                  "type": "boolean",
+                  "description": "smd: choose best-fit thermal contacts."
+                },
+                "minimum_connections": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "description": "smd: minimum thermal connections, bounded by the pattern."
+                },
+                "maximum_connections": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "description": "smd: maximum thermal connections, at least the minimum."
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "thermal"
+                    ],
+                    "properties": {
+                      "thermal": {
+                        "not": {
+                          "const": "EIGHT_WAY"
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "minimum_connections": {
+                        "maximum": 4
+                      },
+                      "maximum_connections": {
+                        "maximum": 4
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "vias": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "clearance": {
+                  "enum": [
+                    "DRC",
+                    "THERMAL_ANTIPAD"
+                  ],
+                  "description": "vias: clearance source for dynamic voids."
+                },
+                "extra_clearance": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "vias: additional clearance in the design unit."
+                },
+                "thermal": {
+                  "enum": [
+                    "DIAGONAL",
+                    "ORTHOGONAL",
+                    "FULL_CONTACT",
+                    "EIGHT_WAY",
+                    "NONE"
+                  ],
+                  "description": "vias: thermal connection pattern."
+                },
+                "best_fit": {
+                  "type": "boolean",
+                  "description": "vias: choose best-fit thermal contacts."
+                },
+                "minimum_connections": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "description": "vias: minimum thermal connections, bounded by the pattern."
+                },
+                "maximum_connections": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "description": "vias: maximum thermal connections, at least the minimum."
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "thermal"
+                    ],
+                    "properties": {
+                      "thermal": {
+                        "not": {
+                          "const": "EIGHT_WAY"
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "minimum_connections": {
+                        "maximum": 4
+                      },
+                      "maximum_connections": {
+                        "maximum": 4
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "thermal_width": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "use_hatch_width": {
+                  "type": "boolean",
+                  "description": "Use hatch line widths for thermals on hatched shapes."
+                },
+                "use_fixed_width": {
+                  "type": "boolean",
+                  "description": "Use fixed thermal width; otherwise add extra_width to the DRC line width."
+                },
+                "fixed_width": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Stored fixed thermal width in the design unit, including while inactive."
+                },
+                "extra_width": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Stored addition to DRC line width in the design unit, including while inactive."
+                }
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "delete_antenna_shapes"
+                ],
+                "properties": {
+                  "delete_antenna_shapes": {
+                    "const": true
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "delete_isolated_shapes": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "overrides": {
+          "type": "object",
+          "description": "Sparse dynamic shape controls keyed by conductor layer or OUTER, INNER_PLANE and INNER_SIGNAL group. Omitted controls inherit; explicit false and zero remain overrides.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "artwork_format": {
+                "enum": [
+                  "GERBER_4X00",
+                  "GERBER_6X00",
+                  "GERBER_RS274X",
+                  "BARCO_DPF",
+                  "MDA",
+                  "NON_GERBER"
+                ],
+                "description": "Target manufacturing artwork format."
+              },
+              "minimum_aperture": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Minimum aperture in the design unit, at least three database units."
+              },
+              "suppress_below_length": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Island-suppression length; its square is the minimum island area."
+              },
+              "combine_pin_voids_distance": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Distance for combined inline-pin voids; explicit zero disables combining."
+              },
+              "acute_corners": {
+                "enum": [
+                  "ROUND",
+                  "CHAMFERED",
+                  "FULL_ROUND"
+                ],
+                "description": "Trim applied to acute dynamic-shape corners."
+              },
+              "delete_antenna_shapes": {
+                "type": "boolean",
+                "description": "Delete antenna shapes during dynamic fill."
+              },
+              "delete_isolated_shapes": {
+                "type": "boolean",
+                "description": "Delete isolated islands during dynamic fill."
+              },
+              "combine_return_path_voids": {
+                "type": "boolean",
+                "description": "Combine voids for vias added with Return Path."
+              },
+              "fill_style": {
+                "enum": [
+                  "SOLID",
+                  "XHATCH"
+                ],
+                "description": "Observed fill style; actual shape geometry has its own fill semantics."
+              },
+              "pad_void_corners": {
+                "enum": [
+                  "ROUND",
+                  "SQUARE"
+                ],
+                "description": "Observed pad-void corner style."
+              },
+              "void_suppressed_pads": {
+                "type": "boolean",
+                "description": "Apply dynamic voiding to suppressed pads."
+              },
+              "line_extra_clearance": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Line clearance addition in the design unit."
+              },
+              "text_extra_clearance": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Text clearance addition in the design unit."
+              },
+              "shape_extra_clearance": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Shape clearance addition in the design unit."
+              },
+              "hatch": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "border_width": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Cross-hatch border width, at least the larger pattern line width."
+                  },
+                  "line_width_1": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "First hatch pattern line width in the design unit."
+                  },
+                  "line_spacing_1": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "First hatch pattern line spacing in the design unit."
+                  },
+                  "line_angle_1": {
+                    "type": "number",
+                    "description": "First hatch pattern angle in degrees; the Allegro profile preserves millidegrees."
+                  },
+                  "line_width_2": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Second hatch pattern line width in the design unit."
+                  },
+                  "line_spacing_2": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Second hatch pattern line spacing in the design unit."
+                  },
+                  "line_angle_2": {
+                    "type": "number",
+                    "description": "Second hatch pattern angle in degrees; the Allegro profile preserves millidegrees."
+                  },
+                  "origin": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      }
+                    },
+                    "description": "Cross-hatch origin in the design coordinate frame."
+                  },
+                  "snap_voids": {
+                    "type": "boolean",
+                    "description": "Attach voids to hatch lines."
+                  }
+                }
+              },
+              "pins": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clearance": {
+                    "enum": [
+                      "DRC",
+                      "THERMAL_ANTIPAD"
+                    ],
+                    "description": "pins: clearance source for dynamic voids."
+                  },
+                  "extra_clearance": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "pins: additional clearance in the design unit."
+                  },
+                  "thermal": {
+                    "enum": [
+                      "DIAGONAL",
+                      "ORTHOGONAL",
+                      "FULL_CONTACT",
+                      "EIGHT_WAY",
+                      "NONE"
+                    ],
+                    "description": "pins: thermal connection pattern."
+                  },
+                  "best_fit": {
+                    "type": "boolean",
+                    "description": "pins: choose best-fit thermal contacts."
+                  },
+                  "minimum_connections": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "pins: minimum thermal connections, bounded by the pattern."
+                  },
+                  "maximum_connections": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "pins: maximum thermal connections, at least the minimum."
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "thermal"
+                      ],
+                      "properties": {
+                        "thermal": {
+                          "not": {
+                            "const": "EIGHT_WAY"
+                          }
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "minimum_connections": {
+                          "maximum": 4
+                        },
+                        "maximum_connections": {
+                          "maximum": 4
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "smd": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clearance": {
+                    "enum": [
+                      "DRC",
+                      "THERMAL_ANTIPAD"
+                    ],
+                    "description": "smd: clearance source for dynamic voids."
+                  },
+                  "extra_clearance": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "smd: additional clearance in the design unit."
+                  },
+                  "thermal": {
+                    "enum": [
+                      "DIAGONAL",
+                      "ORTHOGONAL",
+                      "FULL_CONTACT",
+                      "EIGHT_WAY",
+                      "NONE"
+                    ],
+                    "description": "smd: thermal connection pattern."
+                  },
+                  "best_fit": {
+                    "type": "boolean",
+                    "description": "smd: choose best-fit thermal contacts."
+                  },
+                  "minimum_connections": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "smd: minimum thermal connections, bounded by the pattern."
+                  },
+                  "maximum_connections": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "smd: maximum thermal connections, at least the minimum."
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "thermal"
+                      ],
+                      "properties": {
+                        "thermal": {
+                          "not": {
+                            "const": "EIGHT_WAY"
+                          }
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "minimum_connections": {
+                          "maximum": 4
+                        },
+                        "maximum_connections": {
+                          "maximum": 4
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "vias": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clearance": {
+                    "enum": [
+                      "DRC",
+                      "THERMAL_ANTIPAD"
+                    ],
+                    "description": "vias: clearance source for dynamic voids."
+                  },
+                  "extra_clearance": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "vias: additional clearance in the design unit."
+                  },
+                  "thermal": {
+                    "enum": [
+                      "DIAGONAL",
+                      "ORTHOGONAL",
+                      "FULL_CONTACT",
+                      "EIGHT_WAY",
+                      "NONE"
+                    ],
+                    "description": "vias: thermal connection pattern."
+                  },
+                  "best_fit": {
+                    "type": "boolean",
+                    "description": "vias: choose best-fit thermal contacts."
+                  },
+                  "minimum_connections": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "vias: minimum thermal connections, bounded by the pattern."
+                  },
+                  "maximum_connections": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "vias: maximum thermal connections, at least the minimum."
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "thermal"
+                      ],
+                      "properties": {
+                        "thermal": {
+                          "not": {
+                            "const": "EIGHT_WAY"
+                          }
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "minimum_connections": {
+                          "maximum": 4
+                        },
+                        "maximum_connections": {
+                          "maximum": 4
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "thermal_width": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "use_hatch_width": {
+                    "type": "boolean",
+                    "description": "Use hatch line widths for thermals on hatched shapes."
+                  },
+                  "use_fixed_width": {
+                    "type": "boolean",
+                    "description": "Use fixed thermal width; otherwise add extra_width to the DRC line width."
+                  },
+                  "fixed_width": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Stored fixed thermal width in the design unit, including while inactive."
+                  },
+                  "extra_width": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Stored addition to DRC line width in the design unit, including while inactive."
+                  }
+                }
+              },
+              "partial_hatch_fill": {
+                "enum": [
+                  "OFF",
+                  "LOW",
+                  "MEDIUM",
+                  "HIGH"
+                ]
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "delete_antenna_shapes"
+                  ],
+                  "properties": {
+                    "delete_antenna_shapes": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "delete_isolated_shapes": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            ],
+            "minProperties": 1
+          }
+        }
+      }
+    },
+    "text_blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 128
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "line_width": {
+            "type": "number",
+            "minimum": 0
+          },
+          "character_spacing": {
+            "type": "number",
+            "minimum": 0
+          },
+          "line_spacing": {
+            "type": "number",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": ["width", "height", "line_width"],
+        "oneOf": [
+          {
+            "required": ["number"],
+            "not": {"anyOf": [{"required": ["id"]}, {"required": ["index"]}]}
+          },
+          {"required": ["id", "index"], "not": {"required": ["number"]}}
+        ]
+      }
+    },
+    "fillets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dynamic": {
+          "type": "boolean"
+        },
+        "allow_drcs": {
+          "type": "boolean"
+        },
+        "curved": {
+          "type": "boolean"
+        },
+        "unused_nets": {
+          "type": "boolean"
+        },
+        "bond_fingers": {
+          "type": "boolean"
+        },
+        "undrilled_pads": {
+          "type": "boolean"
+        },
+        "pins": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "desired_angle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99
+            },
+            "maximum_angle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99
+            },
+            "maximum_offset": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minimum_line_width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maximum_line_width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minimum_arc_offset": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maximum_arc_offset": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "vias": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "desired_angle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99
+            },
+            "maximum_angle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99
+            },
+            "maximum_offset": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minimum_line_width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maximum_line_width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minimum_arc_offset": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maximum_arc_offset": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "junctions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "desired_angle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99
+            },
+            "maximum_angle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99
+            },
+            "maximum_offset": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minimum_line_width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maximum_line_width": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "pads": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "round": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "minimum_size": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "square": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "minimum_size": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "rectangular": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "minimum_size": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "oblong": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "minimum_size": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "octagonal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "minimum_size": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "custom_shape": {
+              "type": "boolean"
+            }
+          }
+        },
+        "taper": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "angle": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maximum_offset": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "grids": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "non_etch": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "origin_x": {
+              "type": "number"
+            },
+            "origin_y": {
+              "type": "number"
+            },
+            "x_spacing": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "y_spacing": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "layer"
+            ],
+            "properties": {
+              "layer": {
+                "type": "string",
+                "pattern": "^ETCH/[^/]+$"
+              },
+              "origin_x": {
+                "type": "number"
+              },
+              "origin_y": {
+                "type": "number"
+              },
+              "x_spacing": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                ]
+              },
+              "y_spacing": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "test_preparation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "side": {
+          "enum": [
+            "TOP",
+            "BOTTOM",
+            "EITHER"
+          ]
+        },
+        "method": {
+          "enum": [
+            "SINGLE",
+            "NODE",
+            "FLOOD"
+          ]
+        },
+        "pin_type": {
+          "enum": [
+            "INPUT",
+            "OUTPUT",
+            "PIN",
+            "VIA",
+            "POINT"
+          ]
+        },
+        "allow_under_components": {
+          "type": "boolean"
+        },
+        "auto_insert": {
+          "type": "boolean"
+        },
+        "bare_board": {
+          "type": "boolean"
+        },
+        "direct_test": {
+          "type": "boolean"
+        },
+        "incremental": {
+          "type": "boolean"
+        },
+        "replace_vias": {
+          "type": "boolean"
+        },
+        "unused_pins": {
+          "type": "boolean"
+        },
+        "minimum_spacing": {
+          "type": "number",
+          "minimum": 0
+        },
+        "displacement": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minimum": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maximum": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "grid": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "x_spacing": {
+              "type": "number",
+              "minimum": 0
+            },
+            "y_spacing": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "probes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pad_type": {
+              "enum": [
+                "SMD",
+                "THROUGH",
+                "EITHER"
+              ]
+            },
+            "minimum_size": {
+              "type": "number",
+              "minimum": 0
+            },
+            "padstack": {
+              "type": "string",
+              "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+              "description": "Native padstack name; empty explicitly clears the preference. Legacy IDs are accepted only when declared by a recipe."
+            },
+            "via": {
+              "type": "string",
+              "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+              "description": "Native padstack name; empty explicitly clears the preference. Legacy IDs are accepted only when declared by a recipe."
+            }
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "alphabetical": {
+              "type": "boolean"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "offset_x": {
+              "type": "number"
+            },
+            "offset_y": {
+              "type": "number"
+            },
+            "rotation": {
+              "type": "integer",
+              "enum": [
+                0,
+                90,
+                180,
+                270
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

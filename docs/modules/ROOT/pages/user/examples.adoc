@@ -1,0 +1,81 @@
+= Read the source examples
+:page-category: Using PlainEDA
+:page-doc-type: Tutorial
+
+The examples demonstrate complete source files and explicit ownership.
+Repository validation checks their codecs, schemas, dependencies, exact writer output and stable second generation.
+Legacy compatibility examples belong to test fixtures; official examples use the canonical generated forms.
+Native execution coverage is recorded separately in xref:developer/support.adoc[Implementation support].
+
+== Footprints
+
+`docs/examples/footprint/blank/` uses the same minimal layout as creation: a manifest and `footprint.sources/design.toml`.
+Independent blank sections live in `docs/examples/footprint/sections/` for reference; they do not inflate a new package.
+Empty resources require no zero-byte STEP asset or malformed geometry placeholder.
+
+`docs/examples/footprint/artwork-basics/` declares five editable primitives: line, arc, circle, filled triangle and rectangle.
+Its manifest declares a design source and one exact geometry document through an inline artwork index.
+
+[source,shell]
+----
+python plaineda.py footprint new "Artwork demo" --template docs/examples/footprint/artwork-basics
+python plaineda.py build footprint@local:artwork-demo
+----
+
+The copy owns its source and artwork; later edits to the original template do not change it.
+No original DRA is required to build the example.
+
+`docs/examples/footprint/smd-pair/` adds a rectangular SMD padstack and two numbered pins.
+Changing the recipe changes both consuming pins; changing a pin coordinate changes that placement only.
+Artwork, pad recipes and pin semantics retain separate owners.
+
+See xref:reference/source-format.adoc[Footprint source keys] for complete field examples.
+
+== Symbols and Pages
+
+For complete editing examples, follow xref:user/authoring.adoc[Create and change a design].
+The multipart Symbol and repeated hierarchical Schematic include concrete interfaces and reusable definitions.
+
+`docs/examples/symbol/blank/symbol.toml` owns one inline Unit with an empty normal view.
+`docs/examples/symbol/unit.toml` shows the same independently loadable Unit source.
+`docs/examples/symbol/collection.toml` declares an owned Symbol member in `collection.sources/symbols/`.
+The multipart example splits its Units under `symbol.sources/units/`.
+
+`docs/examples/schematic/blank/schematic.toml` owns one inline Page.
+`docs/examples/schematic/page.toml` is an independently loadable Page without an upward reference.
+The repeated hierarchical example splits Pages and private definitions under `schematic.sources/` and preserves explicit scene membership.
+
+[source,shell]
+----
+python plaineda.py validate docs/examples/symbol/collection.toml
+python plaineda.py graph docs/examples/schematic/blank/schematic.toml
+python plaineda.py inspect docs/examples/schematic/page.toml
+----
+
+See xref:reference/capture-sources.adoc[Capture source relationships] and xref:user/capture-workflow.adoc[the Symbol/Schematic workflow].
+
+== Boards
+
+`docs/examples/board/blank/` contains a single minimal root file.
+`two-components-routed/` adds local Footprints, named pin membership, placement, mixed route widths, static copper and an outline.
+`rigid-flex/` shows named stackups and a zone boundary; `managed-routing/` shows taper, RouteTab and dynamic-fillet policy.
+`native-rigid-flex/` stays within the bounded Allegro named-stackup/rectangular-zone profile, alongside connected routes and declared circular copper.
+All examples are parsed, resolved and checked against their canonical package writers through two generations.
+Native execution remains capability bounded; see xref:domains/board.adoc[Board] and xref:developer/support.adoc[Implementation support].
+
+[source,shell]
+----
+plaineda board inspect docs/examples/board/two-components-routed/board.toml
+plaineda board graph docs/examples/board/rigid-flex/board.toml
+plaineda reference board --schema routing
+----
+
+== Ordered composition
+
+`docs/examples/composition/parameters.toml` demonstrates reset, local patch, source import and a later patch.
+Order belongs to the explicit operation array, not TOML table order.
+Relative source paths resolve at their declaring file.
+Absolute source references are valid; portability can be checked separately.
+
+A new source field requires a typed semantic owner, explicit state/default policy, decoder/serializer support and meaningful tests.
+Structural validation does not establish that every vendor field is modeled or that its native construction passes conformance.

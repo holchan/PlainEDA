@@ -1,0 +1,14 @@
+schema = "plaineda/board/1"
+
+accuracy = 4
+id = "rigid-flex"
+name = "Rigid Flex"
+units = "mm"
+
+[drawing]
+file = "board.sources/drawing.toml"
+schema = "plaineda/board-drawing/1"
+
+[technology]
+file = "board.sources/technology.toml"
+schema = "plaineda/board-technology/1"

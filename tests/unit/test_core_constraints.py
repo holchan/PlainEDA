@@ -1,0 +1,374 @@
+"""CSet scope and rule validation use one shared, profile-backed model."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from decimal import Decimal as D
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.board import model as board_model
+from plaineda.core.constraints import (
+    AnalysisMode,
+    ConstraintOwner,
+    ConstraintRule,
+    ConstraintRuleValue,
+    CSet,
+    CSetLayerGroup,
+    catalog_from_data,
+    convert_cset_lengths,
+    csets_document,
+    csets_from_document,
+    normalize_cset,
+)
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import dumps, load, loads, sequence, table
+from plaineda.core.values import QuantizationPolicy, Units
+from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints, Mode
+from plaineda.native.allegro.constraints import plan as native_plan
+
+PROFILE = load(ROOT / "src/plaineda/native/allegro/profiles/constraints-25.1-s010.toml")
+CATALOG = catalog_from_data(PROFILE)
+
+
+def source(body: str):
+    return loads('schema = "plaineda/constraints/1"\n\n' + body)
+
+
+class CSetSourceTests(unittest.TestCase):
+    def test_shared_constraint_and_mode_types_are_the_domain_types(self):
+        self.assertIs(ConstraintRule, ConstraintRuleValue)
+        self.assertIs(Mode, AnalysisMode)
+        self.assertIs(board_model.ConstraintMode, AnalysisMode)
+        self.assertEqual(
+            ConstraintRule("width_min", D("0.2")),
+            ConstraintRuleValue("width_min", D("0.2")),
+        )
+        self.assertEqual(AnalysisMode("Physical", "Minimum_Line_Width", "on").value, "on")
+        with self.assertRaises(PlainEDAError) as caught:
+            AnalysisMode("Physical", "", "on")
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_ANALYSIS_MODE")
+
+    def test_profile_records_typed_owner_routes_and_context_evidence(self):
+        physical = CATALOG.find("physical", "width_min")
+        vias = CATALOG.find("physical", "vias")
+        self.assertEqual(physical.owner, ConstraintOwner.PER_LAYER)
+        self.assertEqual(physical.native_name, "width_min")
+        self.assertEqual(physical.native_family, "physical")
+        self.assertEqual(physical.query_api, "axlCNSGetPhysical")
+        self.assertEqual(physical.setter_api, "axlCNSSetPhysical")
+        self.assertEqual(physical.verified_contexts, ("footprint_dra_25.1_s010",))
+        self.assertEqual(physical.unverified_contexts, ("board_brd",))
+        self.assertEqual(physical.nullability, "uncharacterized")
+        self.assertEqual(physical.side_effects_status, "uncharacterized")
+        self.assertEqual(vias.owner, ConstraintOwner.CSET)
+        self.assertEqual(vias.api_layer, "TOP")
+        self.assertEqual(vias.special_values, ("empty_ordered_list",))
+        self.assertEqual(len(CATALOG.rules), 8)
+
+    def test_legacy_rule_catalog_remains_readable_without_native_route_metadata(self):
+        legacy = loads(
+            'schema = "plaineda/constraint-rule-catalog/1"\n'
+            'profile = "legacy"\n\n'
+            "[[rules]]\n"
+            'family = "physical"\n'
+            'name = "width_min"\n'
+            'scope = "per_layer"\n'
+            'type = "length"\n'
+            'unit = "design"\n'
+            'evidence = "LEGACY_PROFILE"\n'
+        )
+        (rule,) = catalog_from_data(legacy).rules
+        self.assertEqual(rule.owner, ConstraintOwner.PER_LAYER)
+        self.assertEqual(rule.query_api, "")
+
+    def test_native_slice_rejects_off_grid_lengths_and_unmodeled_electrical_family(self):
+        off_grid = Constraints(
+            csets=(
+                CSet(
+                    "POWER",
+                    "physical",
+                    (ConstraintRule("width_min", D("0.20001")),),
+                ),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            native_plan(off_grid, units=Units("mm", 4))
+        self.assertEqual(caught.exception.diagnostic.code, "VALUE_OFF_GRID")
+
+        electrical = Constraints(
+            csets=(CSet("TIMING", "electrical"),),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            native_plan(electrical)
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+
+    def test_common_rules_are_open_layer_scope_and_groups_are_closed(self):
+        document = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+
+[csets.rules]
+width_min = 0.20
+vias = ["V18R8-BGA", "V20R10-BGA"]
+
+[[csets.layers]]
+names = ["TOP", "BOTTOM"]
+width_min = 0.25
+
+[[csets.layers]]
+names = ["INNER1", "INNER2"]
+neckwidth_min = 0.12
+"""
+        )
+        layers = ("TOP", "INNER1", "INNER2", "BOTTOM")
+        stackup_layers = (*layers, "DIELECTRIC")
+        (cset,) = csets_from_document(
+            document, CATALOG, layers=stackup_layers, eligible_layers=layers
+        )
+        expanded = normalize_cset(
+            cset,
+            CATALOG,
+            layers=stackup_layers,
+            eligible_layers=set(layers),
+            layer_order={name: index for index, name in enumerate(stackup_layers)},
+        )
+        self.assertEqual(expanded.values_for("TOP"), (ConstraintRule("width_min", D("0.25")),))
+        self.assertEqual(
+            expanded.values_for("INNER1"),
+            (ConstraintRule("neckwidth_min", D("0.12")), ConstraintRule("width_min", D("0.20"))),
+        )
+        self.assertEqual(expanded.values_for("BOTTOM"), (ConstraintRule("width_min", D("0.25")),))
+        self.assertEqual(expanded.values_for("DIELECTRIC"), ())
+        self.assertEqual(
+            expanded.global_rules, (ConstraintRule("vias", ("V18R8-BGA", "V20R10-BGA")),)
+        )
+
+        expanded_stackup = (*layers, "INNER3", "DIELECTRIC")
+        future = normalize_cset(
+            cset,
+            CATALOG,
+            layers=expanded_stackup,
+            eligible_layers=set((*layers, "INNER3")),
+            layer_order={name: index for index, name in enumerate(expanded_stackup)},
+        )
+        self.assertEqual(future.values_for("INNER3"), (ConstraintRule("width_min", D("0.20")),))
+
+    def test_layer_group_conflict_is_order_independent_even_for_equal_values(self):
+        cset = CSet(
+            "POWER",
+            "physical",
+            layers=(
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.25")),)),
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.25")),)),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            normalize_cset(
+                cset,
+                CATALOG,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers={"TOP", "BOTTOM"},
+                layer_order={"TOP": 0, "BOTTOM": 1},
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "CONSTRAINT_LAYER_CONFLICT")
+        self.assertIn("layers[0].width_min", caught.exception.diagnostic.message)
+        self.assertIn("layers[1].width_min", caught.exception.diagnostic.message)
+
+    def test_different_rules_can_share_a_layer_without_conflict(self):
+        cset = CSet(
+            "POWER",
+            "physical",
+            layers=(
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.25")),)),
+                CSetLayerGroup(("TOP",), (ConstraintRule("neckwidth_min", D("0.12")),)),
+            ),
+        )
+        expanded = normalize_cset(
+            cset,
+            CATALOG,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers={"TOP", "BOTTOM"},
+            layer_order={"TOP": 0, "BOTTOM": 1},
+        )
+        self.assertEqual(
+            expanded.values_for("TOP"),
+            (ConstraintRule("neckwidth_min", D("0.12")), ConstraintRule("width_min", D("0.25"))),
+        )
+
+    def test_global_unknown_type_and_ineligible_layer_rules_fail_closed(self):
+        cases = (
+            (
+                source("""
+[[csets]]
+name = "POWER"
+family = "physical"
+[[csets.layers]]
+names = ["TOP"]
+vias = ["A"]
+"""),
+                "GLOBAL_RULE_IN_LAYER_SCOPE",
+            ),
+            (
+                source("""
+[[csets]]
+name = "POWER"
+family = "physical"
+[csets.rules]
+unknown_rule = 1
+"""),
+                "UNKNOWN_CONSTRAINT_RULE",
+            ),
+            (
+                source("""
+[[csets]]
+name = "POWER"
+family = "physical"
+[csets.rules]
+width_min = "0.20"
+"""),
+                "INVALID_RULE_TYPE",
+            ),
+            (
+                source("""
+[[csets]]
+name = "POWER"
+family = "physical"
+[[csets.layers]]
+names = ["MISSING"]
+width_min = 0.2
+"""),
+                "UNKNOWN_LAYER",
+            ),
+            (
+                source("""
+[[csets]]
+name = "POWER"
+family = "physical"
+[[csets.layers]]
+names = ["DIELECTRIC"]
+width_min = 0.2
+"""),
+                "INVALID_LAYER_SCOPE",
+            ),
+        )
+        for document, code in cases:
+            with self.subTest(code=code), self.assertRaises(PlainEDAError) as caught:
+                csets_from_document(
+                    document,
+                    CATALOG,
+                    layers=("TOP", "DIELECTRIC"),
+                    eligible_layers=("TOP",),
+                )
+            self.assertEqual(caught.exception.diagnostic.code, code)
+
+    def test_canonical_source_roundtrip_retains_rule_and_scope_meaning(self):
+        authored = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[csets.rules]
+width_min = 0.20
+[[csets.layers]]
+names = ["TOP"]
+width_min = 0.25
+"""
+        )
+        (cset,) = csets_from_document(authored, CATALOG)
+        written = csets_document((cset,))
+        (again,) = csets_from_document(written, CATALOG)
+        self.assertEqual(cset, again)
+        encoded = loads(dumps(written))
+        self.assertEqual(table(sequence(encoded.require("csets"))[0]), cset.document())
+
+    def test_cset_unit_conversion_touches_only_typed_lengths_and_reports_losses(self):
+        source_cset = CSet(
+            "POWER",
+            "physical",
+            (
+                ConstraintRule("width_min", D("1.115")),
+                ConstraintRule("vias", ("V18R8-BGA",)),
+            ),
+            (CSetLayerGroup(("TOP",), (ConstraintRule("neckwidth_min", D("1.0")),)),),
+        )
+        converted, reports = convert_cset_lengths(
+            (source_cset,),
+            CATALOG,
+            Units("mil", 3),
+            Units("mm", 4),
+            policies={
+                ("physical", "POWER", "common", "width_min"): QuantizationPolicy(
+                    "ROUND_HALF_UP", "native-reopen:cset.width_min.mm4"
+                )
+            },
+        )
+        (result,) = converted
+        self.assertEqual(
+            result.rules,
+            (
+                ConstraintRule("vias", ("V18R8-BGA",)),
+                ConstraintRule("width_min", D("0.0283")),
+            ),
+        )
+        self.assertEqual(result.layers[0].rules, (ConstraintRule("neckwidth_min", D("0.0254")),))
+        self.assertEqual(len(reports), 2)
+        self.assertEqual(reports[0].difference_mm, D("0.000021"))
+        self.assertEqual(reports[0].quantization_evidence, "native-reopen:cset.width_min.mm4")
+        self.assertEqual(reports[1].difference_mm, D("0"))
+
+    def test_cset_unit_conversion_refuses_uncharacterized_layer_rule_loss(self):
+        source_cset = CSet(
+            "POWER",
+            "physical",
+            layers=(CSetLayerGroup(("TOP",), (ConstraintRule("neckwidth_min", D("1.115")),)),),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_cset_lengths((source_cset,), CATALOG, Units("mil", 3), Units("mm", 4))
+        self.assertEqual(caught.exception.diagnostic.code, "UNCHARACTERIZED_QUANTIZATION")
+        self.assertIn("layers[0].neckwidth_min", caught.exception.diagnostic.location)
+
+    def test_cset_quantization_policy_does_not_leak_to_another_owner(self):
+        first = CSet("POWER", "physical", (ConstraintRule("width_min", D("1.115")),))
+        second = CSet("SIGNAL", "physical", (ConstraintRule("width_min", D("1.115")),))
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_cset_lengths(
+                (first, second),
+                CATALOG,
+                Units("mil", 3),
+                Units("mm", 4),
+                policies={
+                    ("physical", "POWER", "common", "width_min"): QuantizationPolicy(
+                        "ROUND_HALF_UP", "native-reopen:cset.POWER.width_min.mm4"
+                    )
+                },
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "UNCHARACTERIZED_QUANTIZATION")
+        self.assertIn("cset[physical:SIGNAL]", caught.exception.diagnostic.location)
+
+    def test_cset_unit_conversion_rejects_a_stale_owner_rule_policy(self):
+        source_cset = CSet("POWER", "physical", (ConstraintRule("width_min", D("1.0")),))
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_cset_lengths(
+                (source_cset,),
+                CATALOG,
+                Units("mil", 3),
+                Units("mm", 4),
+                policies={
+                    ("physical", "POWER", "common", "width_mim"): QuantizationPolicy(
+                        "ROUND_HALF_UP", "fixture:stale-cset-policy"
+                    )
+                },
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "UNUSED_QUANTIZATION_POLICY")
+
+
+if __name__ == "__main__":
+    unittest.main()

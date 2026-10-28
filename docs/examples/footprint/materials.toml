@@ -1,0 +1,11 @@
+schema = "plaineda/footprint-materials/1"
+
+removed = ["AIR"]
+
+[[materials]]
+flags = []
+name = "Custom substrate"
+
+[[materials.models]]
+rows = [[1000000000, 4.2, 0.02]]
+type = "dielectric"

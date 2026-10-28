@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/technology.schema.json",
+  "title": "PlainEDA technology candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "layers"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-technology/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Legacy read compatibility only; canonical source uses the native name or structural position."
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Legacy read compatibility only; physical order comes from the array and drawing membership from names."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "NON_CONDUCTOR",
+              "PAD_MASK"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ]
+      }
+    },
+    "stackup": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "material",
+          "thickness"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Legacy read compatibility only; canonical source uses the native name or structural position."
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Legacy read compatibility only; physical order comes from the array and drawing membership from names."
+          },
+          "kind": {
+            "enum": [
+              "SURFACE",
+              "CONDUCTOR",
+              "PLANE",
+              "DIELECTRIC",
+              "MASK"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 47
+          },
+          "material": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250
+          },
+          "thickness": {
+            "type": "number",
+            "minimum": 0
+          },
+          "tolerance_minus": {
+            "type": "number",
+            "minimum": 0
+          },
+          "tolerance_plus": {
+            "type": "number",
+            "minimum": 0
+          },
+          "function": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 3
+          },
+          "manufacturing_group": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "constraint": {
+            "type": "string",
+            "maxLength": 1023
+          },
+          "embedded": {
+            "enum": [
+              "NOT_EMBEDDED",
+              "BODY_UP",
+              "BODY_DOWN",
+              "PROTRUDING_ALLOWED"
+            ]
+          },
+          "attachment": {
+            "enum": [
+              "DIRECT_ATTACH",
+              "INDIRECT_ATTACH"
+            ]
+          },
+          "conductivity": {
+            "type": "number",
+            "minimum": 0
+          },
+          "dielectric_constant": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "loss_tangent": {
+            "type": "number",
+            "minimum": 0
+          },
+          "etch_angle": {
+            "type": "integer",
+            "minimum": 45,
+            "maximum": 315
+          },
+          "frequency_table": {
+            "type": "string",
+            "minLength": 1
+          },
+          "typical_width": {
+            "type": "number",
+            "minimum": 0
+          },
+          "differential_coupling": {
+            "const": "EDGE"
+          },
+          "differential_spacing": {
+            "type": "number",
+            "minimum": 0
+          },
+          "fill_material": {
+            "type": "string",
+            "minLength": 1
+          },
+          "negative": {
+            "type": "boolean"
+          },
+          "suppress_unused_pins": {
+            "type": "boolean"
+          },
+          "suppress_unused_vias": {
+            "type": "boolean"
+          },
+          "shield": {
+            "type": "boolean"
+          },
+          "ignore_in_analysis": {
+            "type": "boolean"
+          },
+          "cut_layer": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "locks": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "LAYER",
+          "VALUE"
+        ]
+      }
+    }
+  }
+}

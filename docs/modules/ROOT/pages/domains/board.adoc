@@ -1,0 +1,379 @@
+= Board
+:page-category: Domains
+:page-doc-type: Specification
+
+Board represents the authored layout of a PCB: its technology, components, nets, routes, copper and manufacturing intent.
+Readable source owns that work. Allegro BRD is a native snapshot to acquire or a materialization to build and edit.
+A Board works independently of a Schematic, Project and workspace.
+
+== Start with a source
+
+[source,shell]
+----
+plaineda board new Controller --output controller/board.toml
+plaineda validate controller/board.toml
+plaineda inspect controller/board.toml
+----
+
+The blank contains only its schema, source key, display name, `units` and `accuracy`.
+Empty sections do not create empty files.
+
+Every Board has the canonical bootstrap conductors `TOP` and `BOTTOM` and the `PRIMARY` stackup ordered TOP, BOTTOM.
+These names are valid in routes, copper, spans and targets without a technology document.
+Technology records add or override that environment; the canonical writer omits bare bootstrap declarations and the unchanged PRIMARY relation.
+
+Native profiles map this semantic baseline to their runtime. Allegro 25.1 S010 also supplies its factory drawing extent without a hidden template BRD.
+Source can express additional technology explicitly; native execution checks the active capability profile before mutation.
+
+Add detail as the design needs it. Nonempty sections normally live under `board.sources/` and are declared by File relationships in `board.toml`.
+Renaming the root file changes the default bundle name; folder names themselves never establish ownership.
+The xref:reference/board-sources.adoc[source relationship reference] describes the exact grammar.
+
+== Technology and constraints
+
+Layers and materials use their names as references.
+Stackups list layers in physical order; a rigid-flex zone owns a closed boundary and selects its stackup by name.
+A zone's optional `name` preserves its authored native name; it adds no separate internal identity.
+Layer definitions preserve independently authored thickness, material, electrical and manufacturing values rather than dumping every effective native default.
+
+The bounded Allegro profile supports explicit `thickness`, `width`, `conductivity` and `si_ignore` on TOP/BOTTOM signal layers.
+Values are always read from the reopened Board, including manual Allegro changes.
+Supported nondefault layer values are acquired independently of the Board's origin.
+Layer `conductivity` is a unit-independent value in mho/cm; it does not scale with the Board's design units.
+The current Allegro route supports whole mho/cm values only because the native API drops fractional parts; fractional values refuse before native mutation.
+
+Board Technology extraction compares live XSection values with a fresh native bootstrap at matching units and accuracy.
+A value equal to that bootstrap canonicalizes to absence, including explicitly written equal width, thickness, conductivity or SI-ignore values.
+The build judge applies the same by-value comparison using the independently observed bootstrap; source spelling is not stored in the BRD.
+Boards created by PlainEDA and Boards created manually follow the same extraction path.
+
+It also supports `PRIMARY` ordered TOP/BOTTOM plus one named secondary stackup containing TOP, with one explicitly named zone whose closed boundary is a simple polygon of at most 512 straight edges.
+Names and stackup associations are read from the reopened Board, including intervening Allegro edits.
+Curved, self-intersecting or larger boundaries, an omitted zone name, multiple zones, bend radius and other stackup memberships require further native routes.
+Other nondefault technology requires an additional native capability; it is never silently replaced by factory values.
+The xref:developer/board-technology-matrix.adoc[field transport matrix] records every authored technology and policy field, its native route, dependencies, and current evidence classification.
+
+Constraint definitions, assignments and explicit overrides remain separate.
+The source model distinguishes physical/electrical/spacing/same-net families, global modes, net classes, regions and class-table scopes.
+Effective inherited values are derived.
+TCFX, DCFX and PRM are native transports chosen by the adapter, not canonical source.
+The Allegro profile builds and extracts sparse Physical, Spacing and SameNet CSet definitions through direct CSet APIs. Rule values equal to the attested 25.1 S010 profile defaults canonicalize to absence; common and layer-scoped values retain equivalent expanded meaning. Generic CSet selection belongs to its natural owner: `logical.nets[*].csets` for a direct Net association, and `constraints.net_classes[*].cset` for a class association. Both are read from and written to their exact native owners. Direct Net classes are assigned under `logical.nets[*].classes`. Other typed Board assignment owners, locks, checker modes, Electrical CSets, and typed `ConstraintValues`/override/Region owners remain gated.
+The xref:developer/board-constraints-matrix.adoc[Board Constraints transport matrix] records each modeled field and its current native gate. A matrix row is a field inventory; the native evidence page records the fixture that qualifies each promoted route.
+
+Board and Footprint CSet definitions use the same `plaineda/constraints/1` rule model.
+Each Net owns at most one CSet name per generic family in `logical.nets[*].csets`; `physical`, `spacing`, and `same_net` make the family explicit even when two families reuse a name. Definitions stay in `constraints.csets`.
+Common rules apply to eligible layers in the resolved stackup; explicit layer groups stay closed and are ordered by stackup position when written.
+Allegro currently supports Physical, Spacing and SameNet CSet definitions and Net-owned assignments, with native default canonicalization and independent save/reopen and source-only generation-two evidence. Electrical CSet values and other target owners remain gated.
+
+=== Net classes
+
+NetClass declarations own a native domain and may select a compatible generic CSet. A Net owns its direct class membership by domain; do not repeat member names on the class declaration:
+
+[source,toml]
+----
+[[net_classes]]
+name = "POWER_RAILS"
+domain = "physical"
+cset = "CLASS_POWER"
+
+[[nets]]
+name = "VCORE"
+
+[nets.classes]
+physical = "POWER_RAILS"
+
+[nets.csets]
+physical = "POWER_DIRECT"
+----
+
+`domain` accepts `physical`, `spacing`, or `electrical`. SameNet CSet assignment uses the native `spacing` domain and the `same_net` CSet family; it does not create a `same_net` class-membership field. A class CSet family is resolved from the domain and declared CSet names; ambiguous names in both Spacing and SameNet families fail validation. Direct Net membership and direct Net CSet assignment can coexist, with their native effects kept separate from any effective inherited value.
+
+The Allegro profile currently proves single-domain Physical and Spacing classes with direct Net members. It reads both `axlNetClassGet` with hierarchy disabled and the native direct member group, then checks that the inventories agree. Class-owned Physical, Spacing, and SameNet CSet properties persist independently through save/reopen and source-only generation two. Electrical classes, empty classes, classes containing Bus/XNet/DiffPair members, and classes spanning multiple domains remain gated. This evidence does not establish a precedence order between class, direct CSet, and local rules.
+
+The checked `docs/examples/board/generic-csets/` package keeps definitions in `constraints.toml` and the owner-local association beside the logical Net in `logical.toml`. Its essential source is:
+
+[source,toml]
+----
+[[nets]]
+name = "VCORE"
+
+[nets.csets]
+physical = "POWER"
+spacing = "CLEARANCE"
+same_net = "LOCAL"
+
+[[csets]]
+family = "physical"
+name = "POWER"
+
+[csets.rules]
+width_min = 0.2
+
+[[csets]]
+family = "spacing"
+name = "CLEARANCE"
+
+[csets.rules]
+shape_shape = 0.3
+
+[[csets]]
+family = "same_net"
+name = "LOCAL"
+
+[csets.rules]
+shape_shape = 0.2
+----
+
+== Definitions and placement
+
+Each component selects a declared Footprint definition by key and records its refdes, position, counterclockwise rotation and top/bottom side. The source normalizes rotation modulo 360 degrees; the Allegro 25.1 writer accepts only angles representable in 0.001-degree increments.
+Durable fixed state and explicit occurrence or pin overrides are separate authored values.
+Pin selectors such as `U1.A17` use the component refdes and Footprint pin number.
+Validation resolves both before native construction.
+An absent `PinOverride.padstack` inherits the package pin recipe; an explicit recipe name records a local replacement on that occurrence's physical pin. Allegro's `isExploded` flag is reproduced by replaying this binding and is not a separate source field.
+
+An embedded native package becomes a Board-owned local Footprint by default.
+It uses the shared Footprint decoder and source format, including declared padstacks, artwork and STEP assets.
+An intentional shared library definition uses Ref.
+Extraction never searches for an apparently matching external DRA or guesses where a package originally came from.
+
+The native route supports local two-pin SMD Footprints and repeated components on TOP/BOTTOM at 0, 90, 180 or 270 degrees. There is no source-imposed definition/occurrence count limit; the maintained scale gate covers four definitions and twelve occurrences. Every declared definition is used by a placed component. Occurrences select definitions by key; extracting four occurrences of two packages produces two local Footprint artifacts.
+Each occurrence uses its refdes and position; repeated occurrences select the same definition.
+`native-local-component` and `native-repeated-component` are complete source packages you can copy and build:
+
+[source,shell]
+----
+plaineda build docs/examples/board/native-local-component/board.toml --output component.brd
+plaineda extract component.brd --output recovered-component
+plaineda build recovered-component/board.toml --output rebuilt-component.brd
+----
+
+The local Footprint contains its pins, padstacks, text, used text blocks and place boundary in the ordinary shared source format.
+Extracting an embedded package acquires those members directly from the BRD.
+Board-global settings remain Board context; they do not become fictitious historical settings of a standalone Footprint.
+The residual Board audit still checks that context against an independent replay.
+Native library-origin paths are incidental locators; complete embedded definitions replace the dependency.
+
+This first placement route requires rectangular TOP SMD pads with optional TOP mask/paste pads, pins 1/2 with default presentation, one REF* text using block 16, and one filled line-polygon place boundary.
+The standalone Footprint uses default global settings. Set `fixed = true` on a component to prevent ordinary native movement of that occurrence; omitting it leaves the component unfixed. `native-component-fixed` demonstrates a fixed component beside an unfixed control. Native edits to this flag are acquired during extraction.
+Visible STRING/INTEGER property declarations and assignments on named nets, placed components and physical pins have bounded source and native routes. Directed user-defined DiffPairs are also supported when their two ordered members are named nets; the first member is positive and the second negative. An omitted gap inherits native constraints. An authored gap, generated Signoise pair, XNet member and other higher logical relation remain gated. See xref:developer/board-native-evidence.adoc[Board native evidence]. NoConnect ownership, arbitrary logical-device interfaces, and combinations with nondefault technology remain gated.
+
+=== Native resource coexistence
+
+Embedded Footprints retain their own source content and local keys.
+Allegro loads their compiled resources into a shared native namespace.
+Before opening the native runtime, PlainEDA compares every repeated padstack name using resolved source recipe values at the declared units.
+Equal recipes produce one native session PAD; different recipes under the same name refuse.
+Binary file hashes protect staged resource integrity; they do not decide recipe equivalence.
+PlainEDA does not invent prefixes, UUIDs or automatic renames to hide a conflict.
+Footprint padstacks and the bounded Board routing recipes still require distinct native names.
+
+TextBlocks remain in Parameters.
+In this profile, every package uses its reference text block at index 16, and shared indices require equal width, height, line width, character/line spacing and native name.
+Local source keys can differ while referring to equal native values.
+The native coexistence probe shows that different sizes can receive different global text blocks, but exporting a package can then change its authored index.
+Conflicting shared-index values therefore refuse until a route preserves their complete semantics.
+
+`native-multiple-definitions` demonstrates R1/R2 sharing R0402 and C1/C2 sharing C0402, with different package geometry, mixed poses and a route from R1.1 to C1.1.
+The runtime receives one shared SMD padstack and two package resources.
+`native-repeated-packages` extends this to four definitions and twelve occurrences, with two shared recipe namespaces, a distinct third recipe, mixed poses and cross-definition nets. Compatible local TextBlock keys continue selecting the same native index/value.
+
+Module and ViaStructure definitions are reusable semantic content with separate occurrences and placement transforms.
+They are not generic groups or canonical MDD/XML blobs.
+Required occurrences must satisfy their native capability gates.
+
+== Logical intent and routing
+
+Nets use their names. Pin membership, DiffPairs, NetGroups, PinPairs, MatchGroups, schedules, buses and XNets express their actual logical roles.
+Touching geometry alone does not invent a logical relationship.
+
+The bounded component route supports explicit terminal membership using the existing logical source:
+
+[source,toml]
+----
+schema = "plaineda/board-logical/1"
+
+[[nets]]
+name = "NET_A"
+pins = ["R1.1"]
+
+[[nets]]
+name = "NET_B"
+pins = ["R1.2"]
+
+[[nets.properties]]
+name = "BOARD_NET_NOTE"
+value = "supply"
+
+[[diff_pairs]]
+name = "DP_SIGNAL"
+positive = "NET_A"
+negative = "NET_B"
+----
+
+The Board `properties.definitions` section declares `BOARD_NET_NOTE` as a visible `STRING` for `nets`; assignments remain owned by each `Net`.
+The first DiffPair member is positive and the second negative. Omitting `gap` inherits native constraints; an authored gap remains unsupported by this Allegro profile.
+
+`NetGroup` members are unordered named nets. Allegro allows each net in at most one user-defined NetGroup, and empty groups are unsupported. PlainEDA refuses case-insensitive name collisions among NetGroup, Bus and DiffPair declarations before native work; cross-family collision behavior is not yet a supported native case.
+
+[source,toml]
+----
+[[net_groups]]
+name = "NG_SIGNAL"
+nets = ["NET_A", "NET_B"]
+----
+
+The native profile reads and writes top-level NetGroups of directly named nets, including native group renames and membership edits. Nested groups, XNet members, interface groups and group-owned properties remain gated.
+
+Bus names and membership are separate authored values. The native group name is retained as written, including a lexical range such as `DATA[3:0]`; the name never creates or infers member nets. The ordered `nets` list carries the actual membership and its order:
+
+[source,toml]
+----
+[[buses]]
+name = "DATA[3:0]"
+nets = ["DATA[3]", "DATA[2]", "DATA[1]", "DATA[0]"]
+----
+
+The bounded Allegro profile reads and writes top-level native `BUS` groups of directly named nets. Member order is semantic and survives a remove/reinsert edit, save, reopen and source-only rebuild. Empty buses, overlapping membership between Buses, non-net members, nested groups, Bus properties and cross-family name collisions remain outside the native gate.
+
+`Schedule` records the complete ordered set of directly assigned physical pins on one named net:
+
+[source,toml]
+----
+[[schedules]]
+net = "NET_A"
+pins = ["R1.1", "R1.2"]
+----
+
+The bounded native route requires at least two pins and includes every physical pin assigned to that net. Order survives native save/reopen, a causal order edit, extraction and isolated generation two. Partial schedules, rat-T tokens, algorithm-derived schedules and schedules owned through XNets remain gated.
+
+`XNet` source records retain the ordered net path and bridge-pin selectors, but native construction and extraction are gated. The Cadence SKILL reference describes an XNET group as indirectly defined by SigNoise model assignment; no bounded Board fixture yet proves how bridge pins, intervening devices and physical connectivity determine an independently authored XNet. PlainEDA therefore preserves the typed source data while refusing to materialize it as a flat net or guessed group.
+
+`PinPair` identifies two unordered physical terminals. Its key is derived from their sorted selectors, such as `R1.1:R1.2`; there is no authored direction or separate ID:
+
+[source,toml]
+----
+[[pin_pairs]]
+pins = ["R1.1", "R1.2"]
+----
+
+The native profile supports PinPairs only when both pins belong to the same directly named net and the pair is a member of a supported MatchGroup. Cadence deletes otherwise unowned PinPairs on save. MatchGroup membership is unordered and can include direct named nets and PinPairs:
+
+[source,toml]
+----
+[[match_groups]]
+name = "MG_SIGNAL"
+nets = ["NET_B"]
+pin_pairs = ["R1.1:R1.2"]
+----
+
+PinPair endpoint order does not carry polarity. The native profile preserves membership edits and source-only rebuilds for this slice. MatchGroup names use their uppercase native spelling; relative propagation delay/tolerance values, XNet members, nested groups, and cross-family group-name collisions remain gated.
+
+Build assigns these native occurrence pins to their declared nets.
+Extraction reads their actual native net relations, including an intervening Allegro reassignment.
+An empty net declaration is retained when its last pin moves to another net.
+`native-component-nets` demonstrates this route.
+
+A logical device can additionally carry terminal names, electrical use, swap policy, gate mapping and properties on distinct logical owners.
+The xref:developer/semantic-keys.adoc#board-component-facts[component ownership table] classifies those facts separately from physical Footprint content.
+The current bounded transport does not certify arbitrary native devices.
+
+A route owns a net, layer, start coordinate, default width and ordered line/arc segments.
+Only a changed segment width needs an override:
+
+[source,toml]
+----
+[[routes]]
+net = "SIGNAL"
+layer = "TOP"
+start = [10.95, 2]
+width = 0.2
+
+[[routes.segments]]
+kind = "line"
+to = [15, 2]
+
+[[routes.segments]]
+kind = "line"
+to = [15, 4]
+width = 0.25
+----
+
+This is the routing section body; its file declares `schema = "plaineda/board-routing/1"`.
+Via declarations select a shared padstack recipe and, when authored, a named layer span.
+Endpoint pin/via assertions are explicit checks against placement and net membership. An asserted pin endpoint requires a resolved physical pin origin; a projection that lands exactly halfway between native grid points remains unresolved and refuses. The general source can still contain such a placement without an endpoint assertion, while native execution checks its capability profile.
+
+The bounded native route can join a transformed component pin origin to a through via and static copper on the same explicitly assigned net. The conductor must match the component side. Local Footprint coordinates are converted to Board units, mirrored about local Y for BOTTOM, rotated counterclockwise and translated to the component origin. Quarter turns use exact decimal arithmetic. Other angles use high-precision Decimal trigonometry and round the resulting pin origin to the Board unit quantum. The Allegro 25.1 observation characterizes angle increments of 0.001 degrees and reports pin positions on a 0.0001 mm grid for the tested mm/4 design. Native writing refuses source angles finer than 0.001 degrees; reading normalizes native decimal reporting artifacts only when they are within 0.000001 degrees of that angle grid. Validation and native route anchors use the same semantic function.
+
+The bounded transform evidence covers asymmetric off-axis pins at 15, 37.5, 123 and 225.5 degrees on both TOP and BOTTOM, plus 0.001-degree boundary probes. Full native build, connected pin/via/copper routing, extraction and source-only generation two cover TOP 37.5 and BOTTOM 123 degrees. Other native mirror modes, unmeasured design-unit grids and occurrence controls remain gated.
+`native-component-routing` demonstrates a complete connected source package.
+Independent native verification checks the pin, route, via and copper as members of one branch, including generation two.
+The native adapter currently refuses explicit endpoint assertion fields; geometry and net membership express this characterized route.
+
+Tapers, static fillets and RouteTabs belong to their owning segment or transition.
+RouteTab preserves its authored GRAFT payload and CLIP_DRAWING distinction.
+ViaArray preserves its authored relation as well as its vias.
+Native path splits, Branch/Tee handles and enumeration order do not create source identity.
+Smoothing and tuning contribute final route geometry and constraints; neither requires a historical gesture object.
+
+== Copper, drawings and manufacturing
+
+Static copper owns its boundary, explicit voids, net, layer and authored properties.
+Dynamic copper owns its boundary, voids, priority and thermal/clearance/fill policy.
+Regenerated effective fill is generated geometry.
+Dynamic fillet policy is authored; generated fillets require a certified regeneration route.
+
+Drawing geometry has an explicit role: design outline, route/package keepin or keepout, via/copper keepout or ordinary drawing.
+Text remains text with placement and presentation.
+Current Max editing remains scoped to Footprint artwork and named-pad geometry; it does not own Board placement or routing.
+
+Manufacturing source records named artwork films, test-preparation settings and authored backdrill setup/overrides.
+Gerber/drill output, actual backdrill results and out-of-date flags are derived materializations.
+DRC waivers retain semantic participants and reasons; violation marker handles are not source.
+
+Board-level property dictionary declarations have an explicit owner under `properties.definitions`.
+The Allegro 25.1 S010 Board profile constructs and reopens visible `STRING` and `INTEGER` declarations for named nets, placed symbols and physical pins, including declarations with no assignments. Net assignments are written to and extracted from the exact named net; the native dictionary's `useCount` follows assignment usage and is not authored state.
+The Allegro 25.1 S010 Board profile constructs and reopens visible `STRING` and `INTEGER` declarations for placed symbols and physical pins, including declarations with no assignments. The native dictionary's `useCount` follows assignment usage and is not authored state.
+Visible Board-owned `STRING` and `INTEGER` declarations for `symbols` can be assigned to an individual `Component.properties` occurrence. The assignment is written to that occurrence's placed symbol and extracted from the same owner; it does not enter the reusable Footprint definition.
+Visible Board-owned `STRING` and `INTEGER` declarations for `pins` can be assigned to one `PinOverride.properties` physical terminal, resolved by the component reference and declared physical pin number. The assignment is extracted from that same occurrence pin; sibling pins and other instances remain independent. NoConnect intent, hidden declarations, ranges, units and other target classes remain gated.
+Generic properties retain exact typed user values on declared owners.
+Classified authored attachments retain their complete bytes through an explicit owned asset or shared Ref.
+Unknown persistent properties or attachments block canonical extraction instead of being silently discarded.
+Native nets with multiple physical pins also expose ratsnest records; these are acquired with their pins, owner, connectivity flags and other fields and remain part of the full residual audit.
+The two endpoints of a ratsnest form an undirected membership: reversing their enumeration preserves the same relation, while missing, duplicated or changed endpoints remain differences.
+
+== Build, extract and edit
+
+[source,shell]
+----
+plaineda build controller/board.toml --output controller.brd
+plaineda extract controller.brd --output recovered-controller
+----
+
+Build resolves the complete source closure, checks required native capabilities and constructs an isolated BRD.
+It closes and independently reopens that candidate, compares the requested authored semantics and publishes only a verified result.
+A failed operation preserves the previous destination.
+Extraction stages and reloads the complete source package before publishing it.
+The original BRD never becomes a rebuild dependency.
+
+Allegro is a valid manual editor for the native materialization.
+Extract edits into a candidate before adopting them as source.
+If canonical source and its native working file both changed, choose the direction explicitly; PlainEDA does not merge them automatically.
+
+Use `graph`, `refs`, `why` and `diff` to understand the source closure and changes.
+Queries can select natural keys (`placement.components[refdes=U1].at`) or structural positions (`routing.routes[index=0].width`).
+Positions address the canonical inspected view; `why` maps them to authored records without relying on raw TOML array order.
+Repartitioned or normalized records without one exact authored counterpart are reported as derived.
+`--json` exposes the full machine-readable state.
+`--template` copies a complete Board and its owned assets while preserving deliberate shared Refs; it creates no Board inheritance.
+
+== Examples and native support
+
+Checked source packages under `docs/examples/board/` include `blank`, `two-components-routed`, `rigid-flex`, `native-rigid-flex` and `managed-routing`.
+`native-through-vias` and `native-static-copper` demonstrate the bounded through-via and explicit-void native routes.
+`native-local-component` and `native-repeated-component` demonstrate one embedded definition with one or two occurrences. `native-component-nets` and `native-component-routing` add explicit terminal membership and the connected pin/route/via/copper route. `native-transformed-component` places an asymmetric two-pin Footprint on BOTTOM at 270 degrees and routes from its transformed first pin. `native-multiple-definitions` combines two definitions and four placed components.
+`native-rigid-flex` uses the bounded named-stackup/zone profile with explicitly authored routed copper.
+`inspect` reports required capability families and an exact-state native preflight before build.
+The preflight can refuse fields inside a supported family; its JSON includes the diagnostic and affected location.
+
+Native examples demonstrate source contracts; they do not certify a build route. For the current Allegro profile, fixture coverage, and explicit gates, see xref:developer/board-native-evidence.adoc[Board native evidence].

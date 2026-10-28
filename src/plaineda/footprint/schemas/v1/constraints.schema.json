@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/constraints.schema.json",
+  "title": "PlainEDA constraints candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "modes",
+    "sets",
+    "assignments"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-constraints/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "modes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "family": {
+            "enum": [
+              "Physical",
+              "Spacing",
+              "SameNet",
+              "Electrical",
+              "Assembly",
+              "DFF",
+              "DFA",
+              "DFT"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "family",
+          "name",
+          "value"
+        ]
+      }
+    },
+    "sets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "family": {
+            "enum": [
+              "Physical",
+              "Spacing",
+              "SameNet",
+              "Electrical",
+              "Assembly",
+              "DFF",
+              "DFA",
+              "DFT"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "layer": {"type": "string", "minLength": 1},
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "family",
+          "name",
+          "values"
+        ]
+      }
+    },
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "set": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "target",
+          "set"
+        ]
+      }
+    }
+  }
+}

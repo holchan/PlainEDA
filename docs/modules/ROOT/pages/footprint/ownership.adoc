@@ -1,0 +1,60 @@
+= Semantic ownership
+:page-category: Footprint
+:page-doc-type: Specification
+
+Every persistent fact has one canonical owner.
+Other representations can project or reference that fact, but cannot become competing authorities.
+This rule determines both the package files and the editing workflow.
+
+== Ownership table
+
+[cols="2,3,3",options="header"]
+|===
+|State |Canonical owner |Projection or consumer
+|Artifact ID, name, resource routing |`footprint.toml` |Resolver and package loader
+|Units, accuracy, extents, design type |`design.toml` |Native design setup and quantization
+|Layer definitions, XSection, material semantics |`technology.toml` |Layer validation and native construction
+|Parameter families and display/text-block definitions |`parameters.toml` |Native setters and text creation
+|Property definitions and non-artwork assignments |`properties.toml` |Target validation and property creation
+|Constraint sets, modes, values, and assignments |`constraints.toml` |Constraint adapter and comparator
+|Non-geometric electrical intent and cross-resource relationships |`electrical.toml` |Topology validation
+|Net/layer registries required for a standalone artwork document |The declared artwork TOML document |Max pickers and compile-time registry reconciliation
+|An artwork object's kind, net, layer, width, properties, and void relation |The artwork entity in canonical TOML |Viewport, Allegro geometry, and comparator
+|Pin number, padstack reference, placement, and presentation relation |`pins.toml` |Native pin construction
+|Via identity, padstack reference, placement, mirror mode and net |`pins.toml` |Native via construction and read-only geometry context
+|Standalone footprint text and orientation |`text.toml` |Native text construction
+|Padstack authored recipes and drill semantics |`padstacks/*.toml` |Effective-pad derivation and native `.pad` staging
+|STEP association, transforms, and asset references |`step/models.toml` |3D mapping and cache materialization
+|3D model geometry |Canonical `.step` asset |Native embedded ACIS/cache
+|Required exact artwork preservation state in a DRA |One bounded characterized native frame when the native projection requires it |Recovery of authored distinctions only after live-geometry verification
+|===
+
+== Selectable geometry keeps its meaning
+
+A selected line's kind, net, layer, width and properties are edited together in the Max projection.
+Save validates that typed state and writes the canonical artwork source through the engine.
+A standalone artwork TOML document carries its declared registries; opening it does not infer a parent from adjacent files.
+
+Technology remains authoritative for whether an ETCH conductor exists and is valid.
+The compile step reconciles artwork registry entries with that technology instead of blindly creating conductive layers.
+`electrical.toml` must not duplicate each artwork object's net assignment.
+
+== Pad figures and free artwork
+
+A padstack can define mask, paste, antipad, thermal, and regular pad figures.
+Those belong to the padstack recipe even when the viewport shows geometry for them.
+Independent artwork placed on a mask or paste layer remains artwork.
+The layer name alone cannot determine the semantic owner.
+
+== Definitions and assignments
+
+A shared property definition belongs to the property domain.
+An assignment on a selectable artwork object belongs to that managed object.
+An assignment on a pin or design root belongs in the structured domain that can reference that target directly.
+There must be no second authoritative assignment for the same target/property pair.
+
+== Native caches
+
+`.prm`, `.tcfx`, `.pad`, `.psm`, `.ssm`, `.fsm`, generated SKILL, Capture XML, STEP facets, and runtime cache attachments are derived transport or staging.
+Their useful semantics are decoded into the proper owner.
+They do not become canonical merely because they are readable text or easy to copy.

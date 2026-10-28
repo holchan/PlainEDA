@@ -1,0 +1,11 @@
+schema = "plaineda/footprint/1"
+
+id = "footprint:artwork-basics"
+name = "Artwork basics"
+
+[domains]
+artwork = "footprint.sources/artwork.toml"
+design = "footprint.sources/design.toml"
+
+[requires]
+allegro_profile = "25.1-2025-s010"

@@ -1,0 +1,38 @@
+= Materials
+:page-category: Footprint
+:page-doc-type: Reference
+
+Material definitions belong to the Footprint's declared `materials` source.
+Layer stackup entries select materials by name; they do not duplicate the coefficient tables.
+
+The selected native profile supplies its characterized built-in tables.
+Write only definitions that you add or change.
+A changed definition contains its complete named table, including disabled models and stored zero coefficients.
+Omitted definitions retain their profile defaults.
+`removed` lists default tables deliberately removed from the material library.
+
+[source,toml]
+----
+schema = "plaineda/footprint-materials/1"
+removed = ["AIR"]
+
+[[materials]]
+name = "Custom substrate"
+flags = []
+
+[[materials.models]]
+type = "dielectric"
+rows = [[1000000000, 4.2, 0.02]]
+----
+
+Each model defines its own exact coefficient row shape.
+Dielectric and metal models, thermal and structural behavior, expansion and characterized reliability models retain separate semantic owners.
+Enabled state, reference temperature and optional thickness remain explicit where applicable.
+The xref:reference/source-format.adoc[source reference] lists accepted fields and row shapes.
+
+Extraction decodes complete native material tables and compares them with the selected profile to recover additions, changes and removals.
+Reconstruction applies those authored changes to fresh profile defaults, then regenerates the native material attachment.
+An independent reopen compares the complete resulting tables.
+The native XML attachment is an adapter representation; it is not an authored backup.
+
+See xref:developer/support.adoc[Implementation support] for attested runtime profiles and actual persistence gates.

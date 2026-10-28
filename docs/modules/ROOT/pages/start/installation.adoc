@@ -1,0 +1,41 @@
+= Installed use
+:page-category: Getting started
+:page-doc-type: Guide
+
+An installed PlainEDA package exposes `plaineda` on the Python environment's command path.
+Workspaces remain ordinary directories that can be versioned independently.
+
+== Install a distribution
+
+Install the supplied Python wheel with `python -m pip install`, followed by its file path.
+Use a Python 3.13-or-later environment.
+The wheel includes the built manual and package-owned format resources.
+
+Package publication channels and self-contained installers are release concerns; use the artifacts supplied for the selected version.
+
+== Create and select a workspace
+
+[source,shell]
+----
+plaineda init my-workspace --name "My workspace"
+plaineda --workspace my-workspace status
+----
+
+From inside the workspace, `plaineda status` finds its manifest in the current directory or an ancestor.
+Several workspaces can be opened with the same installed tool.
+
+== Move between execution modes
+
+The workspace manifest contains relative locations and optional named library providers, without a workspace UUID.
+The built-in `local` provider is derived from the library path in memory.
+The manifest does not record the installation directory.
+Copy or move the entire workspace, then select its new location explicitly.
+
+Moving between an installation and a checkout does not authorize a schema migration or dependency update.
+Compatibility is checked against the tool and schema versions selected for the operation.
+
+== Open documentation
+
+Run `plaineda docs` to serve the installed manual locally.
+Use `--no-open` to print the URL without opening a browser.
+Use `--path` to read a separately built manual.

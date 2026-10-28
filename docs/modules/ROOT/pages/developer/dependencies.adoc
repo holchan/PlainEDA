@@ -1,0 +1,40 @@
+= Development dependencies
+:page-category: Development
+:page-doc-type: Reference
+
+The Python package has no production dependencies. Repository checks and the manual build use separately pinned development tools.
+The bundled HTML manual and its loopback preview do not load npm packages.
+
+== Dependency files
+
+* +pyproject.toml+ sets the supported Python version and package build backend.
+* +tools/requirements-dev.txt+ pins the Python repository and test tools.
+* +tools/package.json+ and +tools/package-lock.json+ pin the documentation and JavaScript tooling.
+
+Use +npm ci --prefix tools+ to install the locked JavaScript dependency tree.
+
+== Review dependency changes
+
+Update direct dependencies deliberately and review the resulting lockfile diff.
+Do not force a major-version update solely to silence an audit finding.
+After an update, rebuild the manual and run repository checks, tests, lint, and type checks.
+
+== Audit the current dependency tree
+
+Run +npm audit --prefix tools+ to inspect current advisories.
+Audit results change over time; verify the live report before making a release decision.
+Record an advisory in release documentation only while it is actionable, and include the review date.
+
+== Run repository checks
+
+[source,shell]
+----
+npm ci --prefix tools
+npm audit --prefix tools
+python tools/repo.py check
+python tools/repo.py test
+python tools/repo.py docs
+----
+
+These checks validate the source tree and generated manual. They do not establish native conformance.
+See xref:developer/release.adoc[Release gates] for product acceptance.

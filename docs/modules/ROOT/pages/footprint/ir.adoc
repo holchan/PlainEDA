@@ -1,0 +1,99 @@
+= Typed semantic model
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Purpose
+
+The Footprint IR is the semantic authority used by extraction, composition resolution, build planning, canonical serialization, and comparison.
+It is not a mirror of one vendor API structure.
+
+== Identity
+
+Stable semantic IDs are distinct value types.
+Examples:
+
+[source,text]
+----
+pin:1
+geometry:place_bound_top:0
+text:refdes
+----
+
+The exact lexical grammar belongs in schema reference.
+The critical rule is that a semantic ID is never a native dbid.
+Padstacks use their native names directly; layers use native names or physical array positions.
+Those records do not need an additional authored ID.
+
+== Value state
+
+Fields that can distinguish absence, native default, and explicit value use a tagged state:
+
+[source,text]
+----
+ABSENT
+DEFAULT
+VALUE(value)
+----
+
+`DEFAULT` carries no arbitrary payload.
+`VALUE` requires a payload valid for the field type.
+
+This is intentionally different from composition edit state.
+
+== Patch state
+
+Composition edits use:
+
+[source,text]
+----
+UNSET
+DEFAULT
+VALUE(value)
+DELETE
+----
+
+`UNSET` means the patch does not change the prior state.
+`DELETE` is an explicit tombstone for a deletable entity or value.
+
+== Numeric values
+
+Canonical dimensional values use exact decimal semantics or integer native quanta, not free-running binary floats.
+
+Every native design has an authoritative `units` and `accuracy` contract.
+The legacy Footprint design key `unit` is accepted on input and normalized at the read boundary; writers emit only `units`.
+The IR records enough information to reproduce quantization deliberately.
+
+Canonical text formatting:
+
+* emits no negative zero;
+* strips insignificant trailing zeros;
+* is locale-independent;
+* never uses host display formatting as semantic input.
+
+== References
+
+Entity relationships are typed references.
+Examples include:
+
+* void -> parent shape;
+* path segment -> compound path;
+* pin -> padstack;
+* STEP placement -> model asset;
+* property assignment -> property definition;
+* topology member -> net/branch identity.
+
+Containment geometry is not used as a substitute for an explicit relationship when multiple parents can be geometrically plausible.
+
+== Validation
+
+IR constructors or validators enforce local invariants such as:
+
+* path continuity;
+* closed-ring closure;
+* valid arc geometry;
+* non-empty identifiers;
+* legal reference targets;
+* mutually exclusive variants;
+* valid authored/effective padstack combinations.
+
+Cross-artifact and cross-entity invariants run before canonical publication and before build planning.

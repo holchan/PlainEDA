@@ -1,0 +1,10 @@
+schema = "plaineda/footprint/1"
+
+id = "example:blank"
+name = "Blank package"
+
+[domains]
+design = "footprint.sources/design.toml"
+
+[requires]
+allegro_profile = "25.1-2025-s010"

@@ -1,0 +1,66 @@
+= Artifact references and library policy
+:page-category: Architecture
+:page-doc-type: Specification
+
+A semantic identity answers which artifact is selected.
+A locator answers where its source can be loaded.
+A digest answers which concrete content was used.
+The resolver keeps all three distinct, validates typed compatibility and records a deterministic snapshot for each operation.
+
+== Declared sources
+
+Owners reference children downward.
+Symbol declares Units, Schematic declares Pages and Symbols, and Footprint declares its sections, artwork and padstack sources.
+Relative locators are evaluated at the declaring source file.
+Absolute locators are valid; portability is a separate check.
+No sibling-file discovery or folder-based semantic membership is allowed.
+An alternate Unit representation is declared through `convert_file` beside the Normal File/Ref relationship.
+That declaration owns the alternate file; `convert = true` in its source selects its semantic role.
+Padstack names select recipes through explicit registries; pins and vias do not carry recipe file paths.
+
+Inline content, owned File sources, shared Ref sources and explicit Compose are separate relationship forms.
+File ownership follows declared edges, including files outside the parent folder; a Ref inside that folder remains shared.
+A reference does not overlay the selected artifact.
+`why SOURCE FIELD` explains the selected field using those ownership boundaries and labels model defaults separately from authored values.
+`refs` summarizes relationships; `graph --json` preserves the exact resolved edge labels and input digests.
+See xref:architecture/resolution.adoc[Sources and resolution] for composition and child-origin rules.
+
+== Library providers
+
+A logical library selector includes its domain and configured provider:
+
+[source,text]
+----
+footprint@local:resistors/R0603
+symbol@local:passives/resistor
+----
+
+A provider's `plaineda-library.toml` explicitly indexes artifacts, their domain, identity and source path.
+Moving an indexed source and updating its locator preserves semantic identity.
+Adding a file to the library directory does not automatically register it.
+Unknown providers, missing artifacts, wrong domains/schemas and ambiguous identities fail with distinct diagnostics.
+
+Provider precedence is explicit: command-line override, optional Project, optional Workspace/user configuration, then built-ins.
+Only configured providers participate; engines do not search every native library on the machine.
+
+== Private extraction scope
+
+A Schematic extraction preserves the Symbol definitions actually used by its native design as private source snapshots.
+A private snapshot is not replaced because a shared Symbol has the same name.
+Sharing or deduplicating a definition requires an explicit identity and semantic comparison policy.
+Board declares its Footprints through the same ownership rules and the shared Footprint source model.
+Its native adapter supports the capabilities listed in xref:developer/support.adoc[Implementation support].
+
+Storage choices do not change semantic identities.
+Native names and handles are never sufficient evidence for deduplication.
+
+== Snapshot and optional lock
+
+Every operation records concrete source content digests and dependency edges, even without a persistent lock.
+It verifies that inputs remain current before publication.
+A semantic digest is independent of the operation's machine-local locator snapshot.
+
+A persistent lock is optional saved reproducibility state.
+When selected, it records the exact declared closure and must be checked without silently updating the user's choices.
+Normal build does not require creating or committing a lock file.
+Portable locks use reacquirable declared locators; nonportable locator diagnostics do not make the original source invalid.

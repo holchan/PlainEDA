@@ -1,0 +1,77 @@
+= Design principles
+:page-category: Concepts
+:page-doc-type: Guide
+
+== Prefer editable source
+
+Represent authored semantics as deterministic, human-readable structured text when that remains practical for editing, review, automation, version control and AI-assisted work.
+Use interoperable geometry sources when spatial complexity makes structured textual authoring impractical: canonical artwork TOML for 2D artwork and STEP for 3D models.
+An opaque asset requires an explicit fidelity and ownership contract.
+
+Formats and editors have different roles.
+Structured text and STEP are canonical geometry sources; 3ds Max is an optional visual authoring surface for supported artwork.
+Pins, padstack recipes, technology, properties, constraints and electrical intent remain in their structured source domains.
+The host can consult those domains without becoming their owner.
+
+Support is defined by explicit evaluation capabilities, rather than every modifier or host plugin.
+A supported edit must preserve or reconcile its meaning; an unsupported evaluation must fail clearly before replacing source.
+
+Native drawings and compiled library resources are materializations.
+An imported drawing becomes an acquisition source; it does not remain a hidden rebuild dependency after extraction.
+
+== Make invalid states difficult to represent
+
+Prefer closed enums, typed identifiers, explicit variants, and validated value objects over dictionaries whose meaning is established by convention.
+
+A field that has three semantic states must not be modeled as a nullable scalar if `null` is ambiguous.
+A native database ID must not use the same type as a stable PlainEDA entity ID.
+A path reference must not be an arbitrary host path when the contract requires a canonical project-relative path.
+
+== Separate meaning from transport
+
+The semantic model must not depend on the encoding chosen by a particular backend.
+
+Geometry does not define electrical intent by itself.
+A `.prm` file does not own parameter semantics.
+An Allegro dbid does not own identity.
+A STEP cache embedded by Allegro does not replace the external STEP source model.
+A Capture XML staging file does not become a canonical Schematic merely because the vendor can export it.
+
+== Prefer one rule over special-case recovery
+
+When two mechanisms can be unified without losing native meaning, use one explicit rule.
+Examples include:
+
+* one reference grammar for all domains;
+* one transaction model for extract/build/update;
+* one error taxonomy;
+* one canonical path policy;
+* one capability model with domain-specific entries;
+* explicit owned files and shared definitions;
+* one ownership-aware template-copy contract;
+* composition only at deliberately supported reusable scopes.
+
+Do not unify genuinely different native states merely to reduce type count.
+
+== Fail before publishing
+
+A failed extraction must not leave a partially updated canonical artifact appearing valid.
+A failed build must not replace a previously valid native output.
+
+Validation, staging, native execution, observation, and commit are transaction phases.
+Publication is the final phase.
+
+== Prefer deterministic normalization to heuristic repair
+
+If a canonicalization rule is known and reversible within the supported semantics, define it once and test it.
+If identity matching is ambiguous, fail rather than selecting the closest candidate.
+If metadata is partially present or inconsistent, treat it as corruption rather than falling back silently to ordinary behavior.
+
+== Keep the user-facing workflow simpler than the backend
+
+The backend manages native handles, capability fingerprints, attachment framing, input digests and publication journals.
+Authored sources use semantic keys that explain the design. Renaming one updates its textual references; stale references fail visibly.
+
+Closed vocabularies should appear as selectors in host extensions.
+Contextual registries such as layers or nets should be presented contextually.
+Keep an extra identity or index only when it preserves an independent semantic fact. Hidden identity never repairs a broken textual reference.

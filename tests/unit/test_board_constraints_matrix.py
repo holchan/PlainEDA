@@ -1,0 +1,125 @@
+"""The Board Constraints transport inventory is complete and fail-closed."""
+
+from __future__ import annotations
+
+import csv
+import unittest
+from pathlib import Path
+
+from plaineda.board import model
+
+ROOT = Path(__file__).resolve().parents[2]
+MATRIX = ROOT / "docs/modules/ROOT/attachments/developer/board-constraints-transport.tsv"
+FAMILIES = {"physical", "spacing", "same-net", "electrical"}
+VALUE_FIELDS = {
+    "minimum_width",
+    "maximum_width",
+    "minimum_spacing",
+    "minimum_line_to_pad",
+    "maximum_length",
+    "minimum_length",
+    "maximum_delay",
+    "relative_delay",
+    "impedance",
+    "vias",
+}
+STRUCTURES = (
+    model.ConstraintSet,
+    model.ConstraintDesignValue,
+    model.ConstraintAssignment,
+    model.Target,
+    model.ConstraintOverride,
+    model.ConstraintMode,
+    model.NetClass,
+    model.NetClassMemberships,
+    model.NetCSetAssignments,
+    model.Region,
+    model.ClassTable,
+    model.BoardConstraints,
+)
+COLUMNS = (
+    "ConstraintFamily",
+    "source field",
+    "native object/owner",
+    "transport TCFX|DCFX|PRM|direct API|unsupported",
+    "read route",
+    "write route",
+    "units",
+    "legal target types",
+    "inheritance and effective/explicit distinction",
+    "defaults",
+    "order",
+    "save/reopen",
+    "negative test",
+    "evidence",
+)
+
+
+class BoardConstraintsMatrixTests(unittest.TestCase):
+    def test_every_value_field_has_one_explicit_gate_per_family(self):
+        with MATRIX.open(encoding="utf-8", newline="") as stream:
+            reader = csv.DictReader(stream, delimiter="\t")
+            self.assertEqual(tuple(reader.fieldnames or ()), COLUMNS)
+            rows = list(reader)
+
+        value_rows = [row for row in rows if row["source field"].startswith("ConstraintValues.")]
+        expected = {
+            (family, f"ConstraintValues.{field}")
+            for family in FAMILIES
+            for field in VALUE_FIELDS
+        }
+        actual = [(row["ConstraintFamily"], row["source field"]) for row in value_rows]
+        self.assertEqual(set(actual), expected)
+        self.assertEqual(len(actual), len(expected))
+
+    def test_all_constraint_structure_fields_have_a_classified_gate(self):
+        with MATRIX.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream, delimiter="\t"))
+
+        actual = [
+            row["source field"]
+            for row in rows
+            if not row["source field"].startswith("ConstraintValues.")
+        ]
+        expected = {
+            f"{owner.__name__}.{field}"
+            for owner in STRUCTURES
+            for field in owner.__annotations__
+        }
+        self.assertEqual(set(actual), expected)
+        self.assertEqual(len(actual), len(expected))
+
+    def test_promoted_board_constraint_fields_have_native_evidence(self):
+        with MATRIX.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream, delimiter="\t"))
+
+        self.assertEqual(len(rows), 84)
+        promoted = {
+            "BoardConstraints.csets",
+            "BoardConstraints.net_classes",
+            "NetClass.name",
+            "NetClass.domain",
+            "NetClass.cset",
+            "NetClassMemberships.physical",
+            "NetClassMemberships.spacing",
+            "NetCSetAssignments.physical",
+            "NetCSetAssignments.spacing",
+            "NetCSetAssignments.same_net",
+        }
+        for row in rows:
+            with self.subTest(source_field=row["source field"], family=row["ConstraintFamily"]):
+                self.assertTrue(all(row[column].strip() for column in COLUMNS))
+                if row["source field"] in promoted:
+                    self.assertEqual(
+                        row["transport TCFX|DCFX|PRM|direct API|unsupported"], "direct API"
+                    )
+                    self.assertIn("tests/native/test_board_constraints.py", row["evidence"])
+                else:
+                    self.assertEqual(
+                        row["transport TCFX|DCFX|PRM|direct API|unsupported"], "unsupported"
+                    )
+                    self.assertIn("No Board native", row["evidence"])
+
+
+if __name__ == "__main__":
+    unittest.main()

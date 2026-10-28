@@ -1,0 +1,195 @@
+"""Board-owned generic CSet APIs persist through independent reopening."""
+
+import os
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+from uuid import uuid4
+
+from plaineda.board import engine
+from plaineda.board import model as m
+from plaineda.board.comparison import compare
+from plaineda.board.source import blank, from_data, load, write_source
+from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
+from plaineda.core.transactions import content_digest
+from plaineda.native.allegro.board import connections
+from plaineda.native.allegro.board.observation import observe as observe_board
+from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.profile import BASE_FUNCTIONS
+from plaineda.native.allegro.runtime import Runtime
+from tests.fixtures.csets import shared_cset_transport_fixture
+from tests.native.test_board import retire
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
+class NativeBoardConstraintsTests(unittest.TestCase):
+    def assert_no_private_identity_or_state(
+        self, native: Path, directory: Path, runtime: Runtime
+    ):
+        observed = observe_board(native, directory, runtime)
+        serialized = (directory / "observation.sexp").read_text(encoding="utf-8").upper()
+        self.assertNotIn("PLAINEDA_ENTITY_ID", serialized)
+        inventory = dict(observed.inventory)
+        self.assertIn("attachments", inventory)
+        attachments = inventory["attachments"]
+        if attachments is None:
+            names: tuple[object, ...] = ()
+        elif isinstance(attachments, tuple):
+            names = attachments
+        else:
+            self.fail("Native attachment inventory is not a tuple or empty.")
+            return
+        self.assertFalse(
+            any(
+                isinstance(name, str)
+                and (
+                    name.upper() == "PLAINEDA_STATE_V1"
+                    or name.upper().startswith("PLAINEDA_STATE_V1_")
+                )
+                for name in names
+            )
+        )
+        return observed
+
+    def assert_same_net_only_owner(
+        self, native: Path, directory: Path, runtime: Runtime
+    ) -> None:
+        observed = self.assert_no_private_identity_or_state(native, directory, runtime)
+        inventory = dict(observed.inventory)
+        self.assertIn("board_net_classes", inventory)
+        self.assertIn(inventory["board_net_classes"], (None, ()))
+        classes, memberships = connections.read_net_classes(observed)
+        self.assertEqual(classes, ())
+        self.assertEqual(memberships, {"VCORE": m.NetClassMemberships()})
+        nets = connections.read(observed, class_memberships=memberships)
+        self.assertEqual(len(nets), 1)
+        self.assertEqual(nets[0].name, "VCORE")
+        self.assertEqual(nets[0].csets.same_net, "LOCAL")
+        self.assertEqual(nets[0].classes, m.NetClassMemberships())
+
+    def test_same_net_net_owner_survives_reopen_and_source_only_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board SameNet-only owner evidence: {root}", flush=True)
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("VCORE", csets=m.NetCSetAssignments(same_net="LOCAL")),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet("LOCAL", "same_net", (ConstraintRule("shape_shape", D("0.20")),)),
+                )
+            ),
+        )
+        source = write_source(authored, root / "authored/board.toml")
+        source_guard = content_digest(source.parent)
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        self.assert_same_net_only_owner(first, root / "first-independent", runtime)
+        initial = engine.extract(first, root / "initial", root / "state", port)
+        self.assertEqual(compare(authored, load(initial).value), ())
+        self.assertEqual(content_digest(source.parent), source_guard)
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source.parent, "retired-authored")
+        second = engine.build(initial, root / "second.brd", root / "state", port)
+        self.assert_same_net_only_owner(second, root / "second-independent", runtime)
+        repeated = engine.extract(second, root / "repeated", root / "state", port)
+        self.assertEqual(compare(authored, load(repeated).value), ())
+
+    def test_generic_csets_native_edit_reopen_and_source_only_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board CSet transport evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        csets = (
+            *shared_cset_transport_fixture(),
+            CSet("CLASS_POWER", "physical", (ConstraintRule("width_min", D("0.35")),)),
+        )
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "VCORE",
+                        classes=m.NetClassMemberships(
+                            physical="POWER_RAILS", spacing="SUPPLY_SPACING"
+                        ),
+                        csets=m.NetCSetAssignments(
+                            physical="POWER", spacing="CLEARANCE", same_net="LOCAL"
+                        ),
+                    ),
+                    m.Net("GND", classes=m.NetClassMemberships(spacing="SIGNAL_SPACING")),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=csets,
+                net_classes=(
+                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
+                    m.NetClass("SUPPLY_SPACING", m.NetClassDomain.SPACING, "LOCAL"),
+                    m.NetClass("SIGNAL_SPACING", m.NetClassDomain.SPACING, "CLEARANCE"),
+                ),
+            ),
+        )
+        source = write_source(authored, root / "authored/board.toml")
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        self.assert_no_private_identity_or_state(first, root / "first-independent", runtime)
+        initial_source = engine.extract(first, root / "initial", root / "state", port)
+        self.assertEqual(compare(authored, load(initial_source).value), ())
+
+        edit = (
+            '(unless (axlCNSSetPhysical "POWER" "TOP" \'width_min 0.30) '
+            '(error "BOARD_CSET_EDIT_FAILED"))\n'
+            '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
+            '(error "SAVE_FAILED"))'
+        )
+        runtime.run(
+            root / "native-edit",
+            edit,
+            source=first,
+            required=(*BASE_FUNCTIONS, "axlCNSSetPhysical"),
+        )
+        edited = root / "native-edit/result.brd"
+        updated = (
+            CSet(
+                "POWER",
+                "physical",
+                (ConstraintRule("width_min", D("0.20")),),
+                (
+                    CSetLayerGroup(
+                        ("TOP",),
+                        (ConstraintRule("width_min", D("0.30")),),
+                    ),
+                ),
+            ),
+            *csets[1:],
+        )
+        expected = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                csets=updated,
+            ),
+        )
+        extracted = engine.extract(edited, root / "extracted", root / "state", port)
+        self.assertEqual(compare(expected, load(extracted).value), ())
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source.parent, "retired-authored")
+        second = engine.build(extracted, root / "second.brd", root / "state", port)
+        self.assert_no_private_identity_or_state(second, root / "second-independent", runtime)
+        repeated = engine.extract(second, root / "repeated", root / "state", port)
+        self.assertEqual(compare(expected, load(repeated).value), ())
+
+
+if __name__ == "__main__":
+    unittest.main()

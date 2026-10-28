@@ -1,0 +1,183 @@
+"""Guard exact authoring data and ordered composition against silent changes."""
+
+import sys
+import tomllib
+import unittest
+from decimal import Decimal, localcontext
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.composition import Composition, Edit, EditKind, Source, instructions, resolve
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import canonical_json, dumps, equal, freeze, read_json, table
+from plaineda.core.values import Units, decimal_text, number
+from plaineda.native.allegro.skill import NativeHandle, Symbol, literal, one_handle, parse, string
+
+
+def document(value):
+    return table(freeze(value))
+
+
+class ExactDataTests(unittest.TestCase):
+    def test_schema_is_first_with_a_blank_line_in_authored_documents(self):
+        authored = document(
+            {"name": "Example", "schema": "plaineda/example/1", "items": []}
+        )
+        source = dumps(authored)
+        self.assertTrue(source.startswith('schema = "plaineda/example/1"\n\n'))
+        self.assertEqual(freeze(tomllib.loads(source)), authored)
+
+    def test_numbers_do_not_depend_on_ambient_precision(self):
+        with localcontext() as context:
+            context.prec = 2
+            value = number("1234567890.0000000123456789")
+            self.assertEqual(decimal_text(value), "1234567890.0000000123456789")
+            self.assertEqual(
+                canonical_json(document({"x": value, "z": Decimal("-0.00")})),
+                '{"x":1234567890.0000000123456789,"z":0}',
+            )
+
+    def test_nonexact_or_nonfinite_inputs_are_rejected(self):
+        for value in (True, 0.1, float("inf"), "NaN", "Infinity", "1e101", "1e-101"):
+            with self.subTest(value=value), self.assertRaises(PlainEDAError):
+                number(value)
+        for accuracy in (True, 1.5, -1, 7):
+            with self.subTest(accuracy=accuracy), self.assertRaises(PlainEDAError):
+                Units("mm", accuracy)
+
+    def test_toml_roundtrip_preserves_complex_keys_and_nested_entities(self):
+        original = document(
+            {
+                "text": 'a "quote"\\path\n日本語',
+                "empty": [],
+                "rows": [
+                    {
+                        "id": "pin:a",
+                        "display.value": Decimal("0.000000000000001"),
+                        "format": {"mirrored": False, "layers": [{"name": "TOP"}]},
+                    },
+                    {"id": "pin:b", "zero": 0, "format": {"layers": []}},
+                ],
+                "nested": {"empty": {}, "array": [[1, 2], [3]]},
+            }
+        )
+        decoded = freeze(tomllib.loads(dumps(original), parse_float=Decimal))
+        self.assertTrue(equal(original, decoded))
+
+    def test_json_rejects_duplicate_fields_nested_null_and_nonfinite(self):
+        for source in ('{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":null}', "[NaN]"):
+            with self.subTest(source=source), self.assertRaises(PlainEDAError):
+                read_json(source)
+        value = read_json('{"a":0.1234567890123456789}')
+        self.assertEqual(table(value).get("a"), Decimal("0.1234567890123456789"))
+
+    def test_boolean_and_numeric_equality_remain_distinct_recursively(self):
+        self.assertFalse(equal(document({"x": [True]}), document({"x": [1]})))
+        self.assertTrue(equal(document({"x": [1]}), document({"x": [Decimal("1.0")]})))
+
+    def test_skill_data_is_not_evaluated_and_return_shapes_are_explicit(self):
+        text = 'quote " and \\ and\nnewline | separator'
+        self.assertEqual(parse(string(text)), text)
+        self.assertEqual(
+            parse('(nil t "x" 0.1234567890123456789 dbid:AB12)'),
+            (None, Symbol("t"), "x", Decimal("0.1234567890123456789"), NativeHandle("dbid:AB12")),
+        )
+        self.assertEqual(
+            one_handle((NativeHandle("dbid:AB12"), None), pair=True), NativeHandle("dbid:AB12")
+        )
+        for value in (((NativeHandle("dbid:AB12"),), None), None, (None, None)):
+            with self.assertRaises(PlainEDAError):
+                one_handle(value, pair=True)
+        with self.assertRaises(PlainEDAError):
+            literal(NativeHandle("dbid:AB12"))
+        for source in ('("unfinished)', "(1 2", "1 2", '(load "file") trailing'):
+            with self.subTest(source=source), self.assertRaises(PlainEDAError):
+                parse(source)
+
+
+class CompositionTests(unittest.TestCase):
+    def test_sources_and_edits_are_one_ordered_stream(self):
+        zero = document({"display": {"color": 0}, "rows": []})
+        source = document({"display": {"color": 4}, "rows": [{"id": "text:a", "width": 1}]})
+        stream = Composition(
+            (
+                Source(""),
+                Edit(EditKind.SET, ("display", "color"), 2),
+                Source("company"),
+                Edit(EditKind.SET, ("display", "color"), 7),
+            )
+        )
+        result = resolve(stream, zero, lambda _: source)
+        self.assertEqual(table(result.document.get("display")).get("color"), 7)
+        self.assertEqual(result.document.get("rows"), source.get("rows"))
+        self.assertEqual(result.origins[-1].source, "local")
+
+    def test_blank_in_the_middle_resets_prior_content(self):
+        zero = document({"value": 0})
+        stream = Composition((Source("a"), Source(""), Edit(EditKind.SET, ("value",), False)))
+        self.assertEqual(
+            resolve(stream, zero, lambda _: document({"extra": 1})).document,
+            document({"value": False}),
+        )
+
+    def test_entity_sources_merge_by_id_and_reject_duplicate_source_ids(self):
+        zero = document({"pins": []})
+        sources = {
+            "a": document({"pins": [{"id": "pin:1", "x": 1, "y": 2}]}),
+            "b": document({"pins": [{"id": "pin:1", "x": 0}, {"id": "pin:2", "x": 9}]}),
+        }
+        result = resolve(Composition((Source("a"), Source("b"))), zero, sources.__getitem__)
+        self.assertEqual(
+            result.document,
+            document({"pins": [{"id": "pin:1", "x": 0, "y": 2}, {"id": "pin:2", "x": 9}]}),
+        )
+        duplicate = document({"pins": [{"id": "pin:1"}, {"id": "pin:1"}]})
+        with self.assertRaises(PlainEDAError):
+            resolve(Composition((Source("a"),)), zero, lambda _: duplicate)
+
+    def test_filter_delete_default_and_false_do_not_conflate_absence(self):
+        zero = document({"display": {"color": 0, "visible": True}})
+        source = document({"display": {"color": 5, "visible": False}, "extra": 1})
+        stream = Composition(
+            (
+                Source("a", include=(("display",),)),
+                Edit(EditKind.DELETE, ("display", "color")),
+                Edit(EditKind.DEFAULT, ("display", "color")),
+            )
+        )
+        self.assertEqual(
+            resolve(stream, zero, lambda _: source).document,
+            document({"display": {"color": 0, "visible": False}}),
+        )
+        with self.assertRaises(PlainEDAError):
+            Source("", include=(("display",),))
+
+    def test_cycles_and_changing_dependencies_fail(self):
+        with self.assertRaises(PlainEDAError):
+            resolve(
+                Composition((Source("a"),)), document({}), lambda _: Composition((Source("a"),))
+            )
+        counter = iter((1, 2))
+        with self.assertRaises(PlainEDAError):
+            resolve(
+                Composition((Source("a"), Source("a"))),
+                document({}),
+                lambda _: document({"value": next(counter)}),
+            )
+
+    def test_composition_schema_preserves_interleaving(self):
+        stream = instructions(
+            document(
+                {"compose": [{"source": ""}, {"set": {"x": 1}}, {"source": "a"}, {"set": {"x": 3}}]}
+            )
+        )
+        self.assertEqual(
+            resolve(stream, document({"x": 0}), lambda _: document({"x": 2})).document,
+            document({"x": 3}),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

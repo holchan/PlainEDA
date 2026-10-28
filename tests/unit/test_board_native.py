@@ -1,0 +1,615 @@
+"""Blank native audit cannot hide persistent state behind empty geometry collections."""
+
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+from unittest.mock import patch
+
+from plaineda.board import constraints as board_constraints
+from plaineda.board import model as m
+from plaineda.board.capabilities import Feature, Status
+from plaineda.board.ports import BoardBuildPlan
+from plaineda.board.source import blank, from_data, required_features
+from plaineda.core.constraints import ConstraintRule, CSet
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import Arc as GeometryArc
+from plaineda.core.geometry import Line as GeometryLine
+from plaineda.core.geometry import Path as GeometryPath
+from plaineda.core.geometry import Point as GeometryPoint
+from plaineda.core.values import Units
+from plaineda.native.allegro.board import observation as board_observation
+from plaineda.native.allegro.board import property_dictionary, stackups, technology
+from plaineda.native.allegro.board.audit import differences, records
+from plaineda.native.allegro.board.port import (
+    PROFILE,
+    SUPPORTED,
+    AllegroBoardPort,
+    bootstrap,
+    preflight,
+)
+from plaineda.native.allegro.board.routing import plan
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
+from plaineda.native.allegro.runtime import Runtime
+from tests.fixtures.board_native import connected_board
+from tests.fixtures.board_rigid_flex import rigid_flex_board
+from tests.support import temporary_directory
+
+
+def observation(locator="dbid:first", **changes):
+    root = NativeObject(
+        locator,
+        Fields(
+            (
+                ("nets", None),
+                ("objType", "design"),
+                ("prop", Foreign("propList:ephemeral")),
+                ("readOnly", True),
+            )
+        ),
+        (("VERSION_ID", "generated-save-time"), ("AUTHOR_INTENT", "keep")),
+    )
+    base = Observation(
+        locator,
+        ("LAYOUT", "BOARD"),
+        (root,),
+        (("paramDesign", Fields((("accuracy", 4), ("units", "millimeters")))),),
+        (),
+        (
+            ("attachments", None),
+            ("property_definitions", ()),
+            ("property_user", ()),
+            ("property_visibility", ()),
+            ("test-setting", False),
+            ("root-ref", Foreign(locator)),
+        ),
+    )
+    return replace(base, **changes)
+
+
+class BoardNativeAuditTests(unittest.TestCase):
+    def test_native_nil_property_lists_are_empty_but_missing_inventory_stays_unclassified(self):
+        empty_fields = {"property_user", "property_visibility", "property_definitions"}
+        value = observation(
+            inventory=tuple(
+                (key, None if key in empty_fields else data)
+                for key, data in observation().inventory
+            )
+        )
+        self.assertEqual(property_dictionary.read(value, from_data(blank())), ())
+
+        missing = replace(
+            value,
+            inventory=tuple(
+                (key, data) for key, data in value.inventory if key != "property_user"
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            property_dictionary.read(missing, from_data(blank()))
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED")
+
+    def test_board_observer_acquires_named_order_and_zone_boundaries_before_completion(self):
+        code, required = board_observation.program()
+        marker = '(pedaRecord "complete" (list t))'
+        self.assertEqual(code.count(marker), 1)
+        self.assertLess(code.index('"board_stackups"'), code.index(marker))
+        self.assertLess(code.index('"board_zone_index"'), code.index(marker))
+        self.assertIn("pedaZone->shapeBoundary", code)
+        self.assertIn("functions instances ratsnest netGroup pinpair)", code)
+        self.assertIn("(when (member 'bus attributes)", code)
+        self.assertIn("(axlSchedule net t)", code)
+        self.assertIn('"board_net_classes"', code)
+        self.assertIn("(axlNetClassGet net domain nil)", code)
+        self.assertIn("axlSchedule", required)
+        self.assertIn("axlNetClassGet", required)
+        self.assertIn("axlXSectionGet", required)
+
+    def test_named_stackup_zone_plan_uses_authored_names_and_an_unfilled_outline(self):
+        program = "\n".join(plan(rigid_flex_board()))
+        self.assertIn('axlXSectionCreateStackup "FLEX"', program)
+        self.assertIn('axlXSectionAssign "FLEX" "TOP"', program)
+        self.assertIn('axlZoneCreate "FLEX_TAIL" pedaZoneOutline', program)
+        self.assertIn('axlZoneSet pedaZone \'stackup "FLEX"', program)
+        self.assertIn('axlDBCreateOpenShape pedaPath nil "RIGID FLEX/ZONE_OUTLINE"', program)
+        self.assertNotIn("PLAINEDA_ZONE_", program)
+        self.assertEqual(PROFILE.gate(Feature.RIGID_FLEX).status, Status.SUPPORTED)
+
+    def test_zone_accepts_simple_line_polygons_and_rejects_invalid_boundary_geometry(self):
+        a, b, c = (
+            GeometryPoint(D(x), D(y))
+            for x, y in ((0, 0), (10, 0), (5, 8))
+        )
+        triangle = GeometryPath(
+            (GeometryLine(a, b), GeometryLine(b, c), GeometryLine(c, a)), closed=True
+        )
+        base = rigid_flex_board().technology
+        technology = replace(base, zones=(replace(base.zones[0], boundary=triangle),))
+        stackups.validate(technology)
+        program = "\n".join(stackups.plan(technology, Units("mm", 4)))
+        self.assertIn('axlZoneCreate "FLEX_TAIL" pedaZoneOutline', program)
+
+        d, e, f, g = (
+            GeometryPoint(D(x), D(y))
+            for x, y in ((0, 0), (10, 8), (0, 8), (6, 0))
+        )
+        bowtie = GeometryPath(
+            (
+                GeometryLine(d, e),
+                GeometryLine(e, f),
+                GeometryLine(f, g),
+                GeometryLine(g, d),
+            ),
+            closed=True,
+        )
+        self.assertFalse(stackups.simple_polygon(bowtie))
+
+        h, i, j = (
+            GeometryPoint(D(x), D(y))
+            for x, y in ((0, 0), (10, 0), (5, 8))
+        )
+        curved = GeometryPath(
+            (GeometryArc(h, i, GeometryPoint(D(5), D(0))), GeometryLine(i, j), GeometryLine(j, h)),
+            closed=True,
+        )
+        self.assertFalse(stackups.simple_polygon(curved))
+
+        collinear = GeometryPath(
+            (
+                GeometryLine(GeometryPoint(D(0), D(0)), GeometryPoint(D(5), D(0))),
+                GeometryLine(GeometryPoint(D(5), D(0)), GeometryPoint(D(10), D(0))),
+                GeometryLine(GeometryPoint(D(10), D(0)), GeometryPoint(D(0), D(0))),
+            ),
+            closed=True,
+        )
+        self.assertFalse(stackups.simple_polygon(collinear))
+
+        lower = [GeometryPoint(D(index), D(0)) for index in range(257)]
+        upper = [GeometryPoint(D(index), D(100)) for index in range(256, -1, -1)]
+        many_vertices = lower + upper
+        bounded = GeometryPath(
+            tuple(
+                GeometryLine(point, many_vertices[(index + 1) % len(many_vertices)])
+                for index, point in enumerate(many_vertices)
+            ),
+            closed=True,
+        )
+        self.assertFalse(stackups.simple_polygon(bounded))
+
+    def test_unsupported_zone_fields_and_stackup_order_fail_before_native_mutation(self):
+        board = rigid_flex_board()
+        base = board.technology
+        cases = (
+            (
+                replace(base, stackups=(), zones=(replace(base.zones[0], stackup="PRIMARY"),)),
+                "BOARD_NATIVE_STACKUP_UNCLASSIFIED",
+            ),
+            (
+                replace(base, zones=(replace(base.zones[0], name=None),)),
+                "BOARD_NATIVE_ZONE_NAME_REQUIRED",
+            ),
+            (
+                replace(base, zones=(replace(base.zones[0], bend_radius=D(2)),)),
+                "BOARD_NATIVE_STACKUP_UNCLASSIFIED",
+            ),
+            (
+                replace(
+                    base,
+                    stackups=(m.Stackup("PRIMARY", ("BOTTOM", "TOP")), m.Stackup("FLEX", ("TOP",))),
+                ),
+                "BOARD_NATIVE_STACKUP_UNCLASSIFIED",
+            ),
+            (
+                replace(
+                    base,
+                    stackups=(
+                        m.Stackup("PRIMARY", ("TOP", "BOTTOM")),
+                        m.Stackup("FLEX", ("BOTTOM",)),
+                    ),
+                ),
+                "BOARD_NATIVE_STACKUP_UNCLASSIFIED",
+            ),
+            (
+                replace(base, zones=(base.zones[0], replace(base.zones[0], name="OTHER"))),
+                "BOARD_NATIVE_STACKUP_UNCLASSIFIED",
+            ),
+        )
+        port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+        for tech, code in cases:
+            authored = replace(board, technology=tech)
+            with (
+                self.subTest(technology=tech),
+                patch.object(Runtime, "run") as run,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                port.materialize(
+                    BoardBuildPlan(authored, "digest", required_features(authored)), Path("unused")
+                )
+            run.assert_not_called()
+            self.assertEqual(caught.exception.diagnostic.code, code)
+
+    def test_missing_native_stackup_and_zone_acquisition_fails_closed(self):
+        with self.assertRaises(PlainEDAError):
+            stackups.read(observation(), Units("mm", 4))
+
+    def test_native_change_during_live_technology_acquisition_is_rejected(self):
+        with temporary_directory() as root:
+            native = root / "authored.brd"
+            native.write_bytes(b"original native")
+            port = AllegroBoardPort(Runtime(root / "cadence", "Allegro_Test"))
+
+            def changed(*args, **kwargs):
+                native.write_bytes(b"changed during technology acquisition")
+                return m.BoardTechnology()
+
+            with (
+                patch("plaineda.native.allegro.board.port.observe", return_value=observation()),
+                patch(
+                    "plaineda.native.allegro.board.components.read",
+                    return_value=((), m.BoardPlacement()),
+                ),
+                patch(
+                    "plaineda.native.allegro.board.property_dictionary.read",
+                    return_value=(),
+                ),
+                patch(
+                    "plaineda.native.allegro.board.components.read_placement",
+                    return_value=m.BoardPlacement(),
+                ),
+                patch("plaineda.native.allegro.board.connections.read", return_value=()),
+                patch("plaineda.native.allegro.board.connections.read_diff_pairs", return_value=()),
+                patch("plaineda.native.allegro.board.connections.read_net_groups", return_value=()),
+                patch("plaineda.native.allegro.board.connections.read_buses", return_value=()),
+                patch("plaineda.native.allegro.board.connections.read_schedules", return_value=()),
+                patch("plaineda.native.allegro.board.connections.read_pin_pairs", return_value=()),
+                patch(
+                    "plaineda.native.allegro.board.connections.read_match_groups",
+                    return_value=(),
+                ),
+                patch(
+                    "plaineda.native.allegro.board.port.read_board", return_value=from_data(blank())
+                ),
+                patch("plaineda.native.allegro.board.technology.read", side_effect=changed),
+                patch(
+                    "plaineda.native.allegro.board.technology.layers",
+                    return_value=m.BoardTechnology(),
+                ),
+                patch.object(AllegroBoardPort, "_reference", return_value=observation()),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                port.inspect_native(native, root / "state")
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+
+    def test_interrupted_acquisition_keeps_its_operational_error_and_diagnostics(self):
+        with temporary_directory() as root:
+            native = root / "authored.brd"
+            native.write_bytes(b"native input")
+            port = AllegroBoardPort(Runtime(root / "cadence", "Allegro_Test"))
+            for code in ("NATIVE_TIMEOUT", "CANCELLED", "INPUT_CHANGED"):
+                failure = PlainEDAError(
+                    code, "Interrupted acquisition.", "native/run", "Keep logs."
+                )
+                with (
+                    self.subTest(code=code),
+                    patch("plaineda.native.allegro.board.port.observe", return_value=observation()),
+                    patch(
+                        "plaineda.native.allegro.board.port.read_board",
+                        return_value=from_data(blank()),
+                    ),
+                    patch("plaineda.native.allegro.board.components.read", side_effect=failure),
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    port.inspect_native(native, root / "state")
+                self.assertIs(caught.exception, failure)
+                self.assertEqual(caught.exception.diagnostic.remedy, "Keep logs.")
+
+    def test_property_dictionary_order_is_not_authored_but_every_field_is_compared(self):
+        first = ("name", "FIRST", "dataType", "STRING")
+        second = ("dataType", "INTEGER", "name", "SECOND")
+        before = observation(inventory=(("property_definitions", (first, second)),))
+        reordered = observation(inventory=(("property_definitions", (second, first)),))
+        self.assertEqual(differences(before, reordered), ())
+        edited = observation(
+            inventory=(("property_definitions", (second, (*first, "newAuthoredField", 3))),)
+        )
+        self.assertEqual(differences(before, edited)[0].category, "property")
+        duplicated = observation(inventory=(("property_definitions", (first, first)),))
+        self.assertEqual(differences(before, duplicated)[0].category, "unclassified-native-state")
+
+    def test_layer_plan_mutates_values_without_private_attachment_functions(self):
+        authored = m.BoardTechnology(
+            layers=(
+                m.Layer(
+                    "TOP",
+                    thickness=D(".04"),
+                    width=D(".18"),
+                    conductivity=D("580000"),
+                    si_ignore=False,
+                    etch_factor=D("84"),
+                ),
+            )
+        )
+        code = "\n".join(technology.plan(authored, geometry=False))
+        self.assertIn("?thickness 0.04", code)
+        self.assertIn("?width 0.18", code)
+        self.assertIn('?conductivity "580000 mho/cm"', code)
+        self.assertIn("?siIgnore nil", code)
+        self.assertIn("?etchFactor 84", code)
+        self.assertNotIn("Attachment", code)
+        self.assertEqual(
+            set(technology.FUNCTIONS), {"axlXSectionGet", "axlXSectionSet", "axlXSectionModify"}
+        )
+
+    def test_fractional_conductivity_is_refused_before_native_mutation(self):
+        authored = m.BoardTechnology(
+            layers=(m.Layer("TOP", conductivity=D("580000.5")),)
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            technology.plan(authored, geometry=False)
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_NATIVE_CONDUCTIVITY_PRECISION"
+        )
+
+    def test_etch_factor_requires_a_native_integer_in_one_of_the_supported_ranges(self):
+        for value in (D("44"), D("136"), D("224"), D("316"), D("90.5")):
+            authored = m.BoardTechnology(layers=(m.Layer("TOP", etch_factor=value),))
+            with self.subTest(value=value), self.assertRaises(PlainEDAError) as caught:
+                technology.plan(authored, geometry=False)
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_ETCH_FACTOR")
+        for value in (D("45"), D("135"), D("225"), D("315")):
+            with self.subTest(value=value):
+                authored = m.BoardTechnology(layers=(m.Layer("TOP", etch_factor=value),))
+                self.assertIn("?etchFactor", "\n".join(technology.plan(authored, geometry=False)))
+
+    def test_every_extra_attachment_remains_a_residual_difference(self):
+        before = observation(inventory=(("attachments", ("NATIVE",)),))
+        extra = observation(inventory=(("attachments", ("NATIVE", "AUTHOR_STATE")),))
+        self.assertTrue(differences(before, extra))
+        self.assertEqual(differences(before, extra)[0].category, "attachment")
+
+    def test_unsupported_technology_attributes_are_refused_before_native_mutation(self):
+        board = connected_board()
+        layer = replace(board.technology.layers[0], native_code=7)
+        authored = replace(
+            board, technology=m.BoardTechnology(layers=(layer, board.technology.layers[1]))
+        )
+        port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+        with patch.object(Runtime, "run") as run, self.assertRaises(PlainEDAError) as caught:
+            port.materialize(
+                BoardBuildPlan(authored, "source-digest", required_features(authored)),
+                Path("unused"),
+            )
+        run.assert_not_called()
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED")
+
+    def test_ephemeral_handles_and_save_metadata_do_not_become_source_state(self):
+        before = observation()
+        after = observation("dbid:different")
+        obj = replace(
+            after.objects[0],
+            properties=(("VERSION_ID", "other-save-time"), ("AUTHOR_INTENT", "keep")),
+        )
+        self.assertEqual(differences(before, replace(after, objects=(obj,))), ())
+
+    def test_an_authored_property_is_not_hidden_by_a_property_list_pointer(self):
+        before = observation()
+        obj = replace(before.objects[0], properties=(("AUTHOR_INTENT", "changed"),))
+        unknowns = differences(before, replace(before, objects=(obj,)))
+        self.assertEqual(len(unknowns), 1)
+        self.assertEqual(unknowns[0].category, "property")
+        self.assertIn("AUTHOR_INTENT", unknowns[0].location)
+
+    def test_empty_geometry_does_not_hide_attachment_or_parameter_changes(self):
+        before = observation()
+        after = replace(
+            before,
+            parameters=(*before.parameters, ("newPersistentSetting", Fields((("value", D(2)),)))),
+            inventory=tuple(
+                (name, ("author-data",) if name == "attachments" else value)
+                for name, value in before.inventory
+            ),
+        )
+        unknowns = differences(before, after)
+        self.assertEqual({item.category for item in unknowns}, {"attachment", "parameters"})
+        self.assertEqual(
+            {item.location for item in unknowns},
+            {"inventory/attachments", "parameters/newPersistentSetting"},
+        )
+
+    def test_unconsumed_object_and_removed_parameter_are_unknown(self):
+        before = observation()
+        extra = NativeObject("dbid:net", Fields((("name", "AUTH_NET"), ("objType", "net"))), None)
+        after = replace(before, objects=(*before.objects, extra), parameters=())
+        unknowns = differences(before, after)
+        self.assertTrue(any(item.location == "objects/1:net" for item in unknowns))
+        self.assertTrue(any(item.location == "parameters/paramDesign" for item in unknowns))
+
+    def test_boolean_and_numeric_native_facts_are_not_conflated(self):
+        before = observation()
+        after = replace(
+            before,
+            inventory=tuple(
+                (name, 0 if name == "test-setting" else value) for name, value in before.inventory
+            ),
+        )
+        self.assertTrue(differences(before, after))
+
+    def test_unobserved_native_reference_fails_closed(self):
+        before = observation()
+        after = replace(before, inventory=(("hidden", Foreign("dbid:unobserved")),))
+        unknowns = differences(before, after)
+        self.assertEqual(unknowns[0].category, "unclassified-native-state")
+        self.assertIn("outside", unknowns[0].reason)
+
+    def test_record_projection_keeps_every_parameter_inventory_and_object(self):
+        actual = records(observation())
+        self.assertEqual(
+            set(actual),
+            {
+                "design-type",
+                "objects/0:design",
+                "properties/0:design/AUTHOR_INTENT",
+                "parameters/paramDesign",
+                "inventory/attachments",
+                "inventory/property_definitions",
+                "inventory/property_user",
+                "inventory/property_visibility",
+                "inventory/test-setting",
+                "inventory/root-ref",
+                "selected",
+            },
+        )
+
+    def test_profile_is_host_independent_and_remaining_families_are_gated(self):
+        self.assertEqual(PROFILE.gate(Feature.BLANK).status, Status.SUPPORTED)
+        self.assertEqual(PROFILE.gate(Feature.VIA_STRUCTURE).status, Status.EXPERIMENTAL)
+        for feature in Feature:
+            if feature not in SUPPORTED:
+                with self.subTest(feature=feature), self.assertRaises(PlainEDAError):
+                    PROFILE.require((feature,))
+
+    def test_unit_preconditions_precede_native_mutation(self):
+        with self.assertRaises(PlainEDAError) as caught:
+            bootstrap(Units("mm", 0))
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_UNITS")
+        with self.assertRaises(PlainEDAError) as caught_mil_five:
+            bootstrap(Units("mil", 5))
+        self.assertEqual(
+            caught_mil_five.exception.diagnostic.code, "BOARD_ACCURACY_NOT_CERTIFIED"
+        )
+        self.assertIn("mil/5", caught_mil_five.exception.diagnostic.message)
+        self.assertIn("not certified", caught_mil_five.exception.diagnostic.message)
+        program = bootstrap(Units("mm", 4))
+        self.assertIn('"millimeters" 4 nil', program)
+        self.assertIn('axlSaveDesign ?design "result.brd"', program)
+
+    def test_board_cset_preflight_is_bounded_to_supported_generic_families(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        authored = replace(
+            base,
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet("POWER", "physical", (ConstraintRule("width_min", D("0.25")),)),
+                )
+            ),
+        )
+        self.assertIn(Feature.CONSTRAINT_CSETS, required_features(authored))
+        self.assertNotIn(Feature.CONSTRAINTS, required_features(authored))
+        preflight(authored)
+
+        electrical = replace(
+            base,
+            constraints=m.BoardConstraints(csets=(CSet("SIGNAL", "electrical"),)),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            preflight(electrical)
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_CSET_FAMILY_UNSUPPORTED")
+
+        typed_values = replace(
+            base,
+            constraints=m.BoardConstraints(
+                sets=(
+                    m.ConstraintSet(
+                        name="PHYSICAL",
+                        family=m.ConstraintFamily.PHYSICAL,
+                        minimum_width=D("0.25"),
+                    ),
+                )
+            ),
+        )
+        self.assertIn(Feature.CONSTRAINTS, required_features(typed_values))
+        with self.assertRaises(PlainEDAError) as caught:
+            preflight(typed_values)
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_CAPABILITY")
+
+    def test_net_owned_cset_assignments_are_limited_to_supported_families(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        cset = CSet("POWER", "physical", (ConstraintRule("width_min", D("0.25")),))
+        authored = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "VCORE",
+                        csets=m.NetCSetAssignments(physical="POWER"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(csets=(cset,)),
+        )
+        self.assertIn(Feature.CONSTRAINT_CSETS, required_features(authored))
+        self.assertIn(Feature.CONSTRAINT_ASSIGNMENTS, required_features(authored))
+        program = "\n".join((*board_constraints.plan(authored), *plan(authored)))
+        self.assertIn('(defun pedaBoardNet (name)', program)
+        self.assertIn('"PHYSICAL_CONSTRAINT_SET" "POWER"', program)
+
+        non_net = replace(
+            base,
+            constraints=m.BoardConstraints(
+                csets=(cset,),
+                assignments=(
+                    m.ConstraintAssignment(
+                        "POWER", m.Target(layer="TOP"), m.ConstraintFamily.PHYSICAL
+                    ),
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            preflight(non_net)
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_CAPABILITY")
+
+    def test_connected_route_plan_preserves_explicit_net_geometry_and_segment_widths(self):
+        board = connected_board()
+        program = "\n".join(plan(board))
+        self.assertIn('axlDBCreateNet "SIG_A"', program)
+        self.assertIn('axlDBCreateNet "SIG_EMPTY"', program)
+        self.assertIn('axlDBCreateOpenShape pedaPath t "ETCH/TOP" "SIG_A"', program)
+        self.assertIn('axlDBCreatePath pedaPath "ETCH/TOP" "SIG_A"', program)
+        self.assertIn("axlPathArcCenter pedaPath 0.3", program)
+        self.assertIn("axlPathLine pedaPath 0.4", program)
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+        self.assertEqual(program.count("axlDBCreateOpenShape"), len(board.copper.shapes))
+
+    def test_floating_named_route_is_refused_before_native_mutation(self):
+        board = replace(connected_board(), copper=m.BoardCopper())
+        port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+        with patch.object(Runtime, "run") as run, self.assertRaises(PlainEDAError) as caught:
+            port.materialize(
+                BoardBuildPlan(board, "source-digest", required_features(board)), Path("unused")
+            )
+        run.assert_not_called()
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_FLOATING_ROUTE")
+
+    def test_extra_copper_semantics_refuse_before_mutation_but_net_properties_have_a_plan(self):
+        board = connected_board()
+        cases = (
+            replace(board, copper=m.BoardCopper((replace(board.copper.shapes[0], priority=1),))),
+        )
+        port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+        for authored in cases:
+            with (
+                self.subTest(board=authored),
+                patch.object(Runtime, "run") as run,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                port.materialize(
+                    BoardBuildPlan(authored, "source-digest", required_features(authored)),
+                    Path("unused"),
+                )
+            run.assert_not_called()
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_SLICE")
+        net_property = replace(
+            board,
+            logical=m.BoardLogical(
+                (
+                    m.Net("SIG_A", properties=(m.Property("AUTHOR", "keep"),)),
+                    m.Net("SIG_EMPTY"),
+                )
+            ),
+            properties=m.BoardProperties(
+                definitions=(m.PropertyDefinition("AUTHOR", "STRING", ("nets",)),)
+            ),
+        )
+        code = "\n".join(plan(net_property))
+        self.assertIn('(axlDBCreatePropDictEntry "AUTHOR" "STRING" (list "nets")', code)
+        self.assertIn('(pedaBoardNet "SIG_A")', code)
+        self.assertIn('(list "AUTHOR" "keep")', code)

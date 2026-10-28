@@ -1,0 +1,94 @@
+= Value states and composition operations
+:page-category: Footprint
+:page-doc-type: Specification
+
+The model distinguishes a final semantic value from an instruction that changes an accumulated value.
+This prevents absent, false, zero, empty, default, and delete from collapsing into the same Python `None` or TOML omission.
+
+== Final semantic state
+
+[cols="1,3,3",options="header"]
+|===
+|State |Meaning |Example
+|ABSENT |The fact or optional entity does not exist. |A Boolean native property is not attached.
+|DEFAULT |The domain's named default policy applies. |A field intentionally uses the selected profile's semantic default.
+|VALUE(x) |The fact has an explicit typed value. |A pin rotation is explicitly 0 degrees.
+|===
+
+Not every field supports every state.
+A required entity ID supports VALUE only.
+A true/false editor setting can have an explicit false value.
+A native presence-only property uses presence/absence instead of pretending that attached false is distinct native state.
+
+== Patch state
+
+[cols="1,3,3",options="header"]
+|===
+|Operation |Effect |Validation
+|UNSET |Leave the accumulated state unchanged. |Absence of a field in a sparse patch has this meaning.
+|DEFAULT |Replace the field with its declared default state. |Legal only if the field has default semantics.
+|VALUE(x) |Replace the field with a typed value. |False and zero are ordinary values.
+|DELETE |Remove a deletable value or entity. |Dangling surviving references are errors.
+|===
+
+`UNSET` is a composition no-op. It does not mean "remove a property".
+`DELETE` removes state. It does not mean "use the profile default".
+An empty string is an ordinary value except at a schema position explicitly defined as a blank/reset source.
+
+== Ordered operations
+
+The composition syntax uses an explicit array:
+
+[source,toml]
+----
+schema = "plaineda/composition/1"
+domain = "parameters"
+
+[[compose]]
+source = ""
+
+[[compose]]
+[compose.set]
+"display.highlight_color" = 2
+
+[[compose]]
+source = "company-parameters.toml"
+include = ["text_blocks"]
+
+[[compose]]
+[compose.set]
+"display.highlight_color" = 7
+----
+
+The reset loads the profile's semantic blank for this domain.
+The first patch sets the highlight color.
+The source import changes only the selected text-block surface.
+The final patch sets the final highlight color to 7.
+The parser follows array order, never incidental table or file enumeration order.
+
+An operation has one primary action: source, set, default, or delete.
+Filters apply only to a source operation and are evaluated before that source's patches.
+Unknown selectors, wrong field types, and cross-domain writes fail before native construction.
+
+== Blank at any point
+
+An explicit blank source resets the selected domain at that position.
+It is not restricted to the first operation.
+A sparse source after a blank changes only what it declares.
+The absence of an explicit blank at the beginning uses the implicit semantic-zero base.
+
+Blank is typed semantic state defined by schema/profile.
+A runtime native blank can verify that baseline; arbitrary installation defaults cannot silently redefine it.
+
+== Tombstones and references
+
+Deleting a padstack while a surviving pin references it is invalid.
+Deleting both in the same resolved operation sequence can be valid once the final graph is checked.
+Do not validate a partially resolved intermediate as though every intermediate must be a complete native design.
+Do validate action types and scope as operations are applied, then validate full referential integrity before producing a build plan.
+
+== Resolved output
+
+The build boundary receives an immutable resolved artifact.
+The source operation stream can be retained in the authoring package, and a diagnostic resolution report can show origin per field.
+The native adapter never performs overlay precedence decisions.

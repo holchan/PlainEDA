@@ -1,0 +1,300 @@
+"""Board capabilities behind the same source operations as the other CAD engines."""
+
+from pathlib import Path
+from uuid import uuid4
+
+from plaineda.application import (
+    BuildRequest,
+    Context,
+    CreateRequest,
+    Descriptor,
+    ExtractRequest,
+    Loaded,
+    Result,
+    SourceType,
+    create_source,
+)
+from plaineda.board import engine, source
+from plaineda.core.composition import lookup
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
+from plaineda.core.provenance import Provenance, explain
+from plaineda.core.source_graph import SourceGraph
+from plaineda.core.source_graph import source as relationship
+from plaineda.footprint.sources import clone_document
+
+
+def create(request: CreateRequest, context: Context) -> Result:
+    return create_source(
+        request,
+        context,
+        domain="board",
+        schema="plaineda/board/1",
+        blank=lambda identity, name: source.blank(name, identity, request.unit, request.accuracy),
+        loader=source.load,
+        rewrite_document=clone_document,
+        layout=source.layout,
+        library=False,
+    )
+
+
+def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
+    resolved = source.load(path, graph)
+    document = source.data(resolved.value)
+    from plaineda.native.allegro.board.port import PROFILE, preflight
+
+    planning = {"status": "supported"}
+    try:
+        preflight(resolved.value)
+    except PlainEDAError as error:
+        diagnostic = error.diagnostic
+        planning = {
+            "status": "unsupported",
+            "code": diagnostic.code,
+            "reason": diagnostic.message,
+            "location": diagnostic.location,
+        }
+
+    capabilities = tuple(
+        table(
+            freeze(
+                {
+                    "feature": str(feature),
+                    "status": str(PROFILE.gate(feature).status),
+                    "reason": PROFILE.gate(feature).reason,
+                }
+            )
+        )
+        for feature in source.required_features(resolved.value)
+    )
+    inspection = document.with_field(
+        "native_capabilities",
+        table(
+            freeze(
+                {
+                    "profile": PROFILE.name,
+                    "required": capabilities,
+                    "preflight": planning,
+                }
+            )
+        ),
+    )
+    return Loaded(
+        "board", document, document, resolved.snapshot, resolved.origins, inspection=inspection
+    )
+
+
+def _source_query(
+    value: Loaded, graph: SourceGraph, owner: Path, path: tuple[str, ...]
+) -> tuple[str, ...] | None:
+    """Translate canonical collection positions to actual authored row positions.
+
+    Keyed records bind by their natural key; anonymous records require exact
+    canonical content. A normalized/repartitioned record is derived and must not
+    borrow the provenance of an unrelated raw ordinal.
+    """
+    view: Value = value.document
+    raw: Value = graph.document(owner)
+    mapped: list[str] = []
+    context = ""
+    for part in path:
+        if not isinstance(raw, Table) or not isinstance(view, Table):
+            return None
+        raw = graph.resolve_table(relationship(raw), owner=graph.owner(raw, owner))
+        selected = lookup(view, (part,))
+        name = part.partition("[")[0]
+        mapped_part = part
+        if "[" in part:
+            candidates = sequence(raw.get(name, ()))
+            natural = next(
+                (
+                    key
+                    for key in ("id", "name", "refdes")
+                    if isinstance(selected, Table) and isinstance(selected.get(key), str)
+                ),
+                None,
+            )
+            matches: list[int] = []
+            for index, candidate in enumerate(candidates):
+                resolved: Value = (
+                    graph.resolve_table(
+                        relationship(candidate), owner=graph.owner(candidate, owner)
+                    )
+                    if isinstance(candidate, Table)
+                    else candidate
+                )
+                if (
+                    natural is not None
+                    and isinstance(resolved, Table)
+                    and isinstance(selected, Table)
+                ):
+                    equal = resolved.get(natural) == selected.get(natural)
+                else:
+                    equal = selected is not None and canonical_json(
+                        source.canonical_value(resolved, name, context)
+                    ) == canonical_json(selected)
+                if equal:
+                    matches.append(index)
+            if len(matches) != 1:
+                return None
+            mapped_part = f"{name}[index={matches[0]}]"
+        mapped.append(mapped_part)
+        child = lookup(raw, (mapped_part,))
+        if child is None:
+            return (*mapped, *path[len(mapped) :])
+        owner = graph.field_owner(raw, name, owner)
+        raw, view, context = child, selected if selected is not None else Table(), name
+    return tuple(mapped)
+
+
+def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
+    if value.graph is None or value.path is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Explanation requires a source closure.")
+    graph, owner = value.graph, value.path
+    if not path:
+        return explain(graph, graph.document(owner), path, owner)
+    first = path[0]
+    if first == "native_capabilities":
+        return (Provenance("default/derived", field=path),)
+    # The semantic view sorts named collections. Its structural positions must
+    # not accidentally select a different authored relationship in raw TOML.
+    if first.startswith("footprints["):
+        selected = table(lookup(value.document, (first,)))
+        first = f"footprints[id={selected.require('id')}]"
+        path = (first, *path[1:])
+    if first.startswith("footprints[") and len(path) > 2 and path[1] == "state":
+        from plaineda.footprint.application import provenance as footprint_provenance
+
+        selected = table(lookup(value.document, (first,)))
+        board = source.load(owner, graph).value
+        definition = next(item for item in board.footprints if item.id.value == selected.get("id"))
+        footprint = definition.footprint
+        projected = Loaded(
+            "footprint",
+            footprint.manifest,
+            footprint.semantic_state,
+            graph.snapshot(),
+            path=footprint.manifest_path or owner,
+            graph=graph,
+        )
+        return footprint_provenance(projected, path[2:])
+    if first.startswith("attachments[") and len(path) > 1 and path[1] == "sha256":
+        selected = table(lookup(value.document, (first,)))
+        board = source.load(owner, graph).value
+        asset = next(item for item in board.attachments if item.name == selected.get("name"))
+        return (
+            Provenance(
+                "derived-from-shared-asset" if asset.reference else "derived-from-owned-asset",
+                field=path,
+            ),
+        )
+    query = _source_query(value, graph, owner, path)
+    if query is None:
+        return (Provenance("default/derived", field=path),)
+    return explain(graph, graph.document(owner), query, owner)
+
+
+def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
+    from plaineda.native.allegro.board.port import connect
+
+    if request.output is None:
+        raise PlainEDAError("DESTINATION_REQUIRED", "Select --output FILE.brd.")
+    if loaded.path is None or loaded.graph is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Build requires a resolved source closure.")
+    path = engine.build(
+        loaded.path,
+        request.output,
+        context.state(request.output),
+        connect(request.cadence_root, request.controls.product, request.timeout),
+        replace=request.replace,
+        graph=loaded.graph,
+    )
+    return Result(path, table(freeze({"path": str(path.resolve()), "verified": True})))
+
+
+def extract(request: ExtractRequest, context: Context) -> Result:
+    from plaineda.native.allegro.board.port import connect
+
+    report_output = (
+        context.state(request.output) / "extraction-reports" / f"{uuid4()}.toml"
+        if request.unit is not None or request.accuracy is not None
+        else None
+    )
+    path = engine.extract(
+        request.native,
+        request.output,
+        context.state(request.output),
+        connect(request.cadence_root, request.product, request.timeout),
+        replace=request.replace,
+        unit=request.unit,
+        accuracy=request.accuracy,
+        report_output=report_output,
+    )
+    result = {"path": str(path.resolve()), "verified": True}
+    if report_output is not None:
+        result["unit_conversion_report"] = str(report_output.resolve())
+    return Result(path, table(freeze(result)))
+
+
+def inspect_summary(value: Loaded) -> tuple[tuple[str, str], ...]:
+    document = value.document
+
+    def count(section: str, collection: str) -> int:
+        selected = document.get(section, Table())
+        return len(sequence(table(selected).get(collection, ())))
+
+    def names(collection: str, defaults: set[str]) -> int:
+        technology = table(document.get("technology", Table()))
+        return len(
+            defaults
+            | {str(table(row).require("name")) for row in sequence(technology.get(collection, ()))}
+        )
+
+    capability = table(value.display.get("native_capabilities", Table()))
+    unsupported = sum(
+        table(row).get("status") != "supported" for row in sequence(capability.get("required", ()))
+    )
+    if table(capability.get("preflight", Table())).get("status") == "unsupported":
+        unsupported = max(unsupported, 1)
+    return (
+        ("Source key", str(document.get("id"))),
+        ("Name", str(document.get("name"))),
+        (
+            "Units",
+            f"{document.get('units', document.get('unit'))} / accuracy {document.get('accuracy')}",
+        ),
+        ("Layers", str(names("layers", {"TOP", "BOTTOM"}))),
+        ("Stackups", str(names("stackups", {"PRIMARY"}))),
+        ("Flex zones", str(count("technology", "zones"))),
+        ("Footprint definitions", str(len(sequence(document.get("footprints", ()))))),
+        ("Components", str(count("placement", "components"))),
+        ("Nets", str(count("logical", "nets"))),
+        ("Routes", str(count("routing", "routes"))),
+        ("Vias", str(count("routing", "vias"))),
+        ("Copper shapes", str(count("copper", "shapes"))),
+        ("Native capability gates", str(unsupported)),
+        ("Native target", "Allegro BRD; capabilities depend on the active profile"),
+    )
+
+
+def descriptors() -> tuple[Descriptor, ...]:
+    from plaineda.board.reference import provide
+
+    return (
+        Descriptor(
+            "board",
+            "board",
+            (SourceType("plaineda/board/1"),),
+            load,
+            create=create,
+            build=build,
+            extract=extract,
+            summary=inspect_summary,
+            reference=provide,
+            provenance=provenance,
+            native_inputs=(".brd",),
+            native_outputs=(".brd",),
+            manifests=("board.toml",),
+            build_controls=frozenset({"product"}),
+        ),
+    )

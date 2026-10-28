@@ -1,0 +1,528 @@
+"""Ordinary layer keys survive native edits and rebuild without original inputs."""
+
+import os
+import sys
+import unittest
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import dumps, freeze, load, sequence, table
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.artwork import (
+    Artwork,
+    Circle,
+    Entity,
+    Kind,
+    Point,
+    convert_artwork_units,
+    entity_data,
+)
+from plaineda.footprint.package import read
+from plaineda.footprint.sources import Sources
+from plaineda.footprint.unit_conversion import convert_sources_units
+from plaineda.native.allegro.build import build
+from plaineda.native.allegro.extraction import extract
+from plaineda.native.allegro.identities import entity_identity
+from plaineda.native.allegro.metadata import read as read_metadata
+from plaineda.native.allegro.observation import observe
+from plaineda.native.allegro.runtime import Runtime
+from plaineda.native.allegro.source_comparator import artwork as compare_artwork
+from plaineda.native.allegro.source_comparator import verify
+from plaineda.native.allegro.source_reader import read as read_native_sources
+
+
+@unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro gate.")
+class NativeArtworkLayerKeyTests(unittest.TestCase):
+    def test_artwork_unit_conversion_preserves_physical_geometry_after_native_reopen(self):
+        root = ROOT / ".plaineda/native-tests/artwork-unit-conversion" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Artwork unit-conversion evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        source_units, target_units = Units("mm", 4), Units("mil", 4)
+        circle_layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        shape_layer = "ETCH/TOP"
+        circle = Entity(
+            EntityId("circle:unit-conversion"),
+            Kind.CIRCLE,
+            circle_layer,
+            Circle(Point(Decimal("25.4"), Decimal("-50.8")), Decimal("1.27")),
+            Decimal("0.0254"),
+        )
+        body = Entity(
+            EntityId("shape:unit-conversion"),
+            Kind.SHAPE,
+            shape_layer,
+            Circle(Point(Decimal(0), Decimal(0)), Decimal("2.54")),
+            filled=True,
+        )
+        hole = Entity(
+            EntityId("void:unit-conversion"),
+            Kind.VOID,
+            shape_layer,
+            Circle(Point(Decimal("0.254"), Decimal("0")), Decimal("0.0254")),
+            parent=body.id.value,
+        )
+        original = replace(
+            Sources.empty(EntityId("artwork-unit-conversion"), "Artwork units", source_units),
+            design=Sources.empty(
+                EntityId("artwork-unit-conversion"), "Artwork units", source_units
+            ).design.with_field(
+                "extents",
+                table(
+                    freeze(
+                        {
+                            "min_x": Decimal("-127"),
+                            "min_y": Decimal("-127"),
+                            "max_x": Decimal("127"),
+                            "max_y": Decimal("127"),
+                        }
+                    )
+                ),
+            ),
+            artworks=(
+                Artwork(circle_layer, source_units, (circle,), circle_layer),
+                Artwork(shape_layer, source_units, (body, hole), shape_layer),
+            ),
+        )
+        conversion = convert_sources_units(original, target_units)
+        self.assertTrue(conversion.report)
+        self.assertTrue(all(not item.quantized for item in conversion.report))
+        authored = conversion.sources.write(root / "authored", root / "state")
+
+        built = build(authored, root / "converted.dra", root / "build-state", runtime)
+        observed = observe(built.output, root / "independent-reopen", runtime)
+        reopened = read_native_sources(observed, authored.id, authored.name).sources
+        expected_artworks = {art.layer: art for art in conversion.sources.artworks}
+        observed_artworks = {art.layer: art for art in reopened.artworks}
+        self.assertEqual(set(observed_artworks), set(expected_artworks))
+        for layer, expected_art in expected_artworks.items():
+            self.assertEqual(compare_artwork(expected_art, observed_artworks[layer]), ())
+
+        recovered_in_source_units = {}
+        for art in reopened.artworks:
+            converted_art, reverse_report = convert_artwork_units(art, source_units)
+            self.assertTrue(all(not item.quantized for item in reverse_report))
+            recovered_in_source_units[art.layer] = converted_art
+        source_artworks = {art.layer: art for art in original.artworks}
+        for layer, source_art in source_artworks.items():
+            self.assertEqual(compare_artwork(source_art, recovered_in_source_units[layer]), ())
+
+    def test_max_independent_build_reopens_to_same_supported_artwork(self):
+        root = ROOT / ".plaineda/native-tests/max-independent-artwork" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Max-independent Artwork build evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        units = Units("mm", 4)
+        circle = Entity(
+            EntityId("circle:ordinary"),
+            Kind.CIRCLE,
+            "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+            Circle(Point(1, 2), Decimal("0.5")),
+            Decimal("0.1"),
+        )
+        body = Entity(
+            EntityId("shape:copper"),
+            Kind.SHAPE,
+            "ETCH/TOP",
+            Circle(Point(0, 0), Decimal("2")),
+            filled=True,
+        )
+        holes = tuple(
+            Entity(
+                EntityId(f"void:{side}"),
+                Kind.VOID,
+                "ETCH/TOP",
+                Circle(Point(x, 0), Decimal("0.25")),
+                parent=body.id.value,
+            )
+            for side, x in (("left", -1), ("right", 1))
+        )
+        source = replace(
+            Sources.empty(EntityId("max-independent"), "Max-independent", units),
+            artworks=(
+                Artwork(circle.layer, units, (circle,), circle.layer),
+                Artwork(body.layer, units, (body, *holes), body.layer),
+            ),
+        )
+        authored = source.write(root / "authored", root / "state")
+        first = build(authored, root / "independent.dra", root / "build-state", runtime)
+        observed = observe(first.output, root / "independent-reopen", runtime)
+        actual = read_native_sources(observed, authored.id, authored.name).sources
+        expected = Sources.resolved(authored)
+        expected_artwork = tuple(expected.artworks)
+        actual_artwork = tuple(actual.artworks)
+        self.assertEqual(len(expected_artwork), len(actual_artwork))
+        for source_art, observed_art in zip(expected_artwork, actual_artwork, strict=True):
+            self.assertEqual(compare_artwork(source_art, observed_art), ())
+        inventory = dict(observed.inventory)
+        self.assertIsNone(inventory.get("plaineda_state"))
+        self.assertIsNone(inventory.get("plaineda_state_parts"))
+        definition_rows = inventory.get("property_definitions", ())
+        definition_names = {
+            str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
+            for row in definition_rows
+            if isinstance(row, tuple) and len(row) % 2 == 0
+        }
+        self.assertNotIn("PLAINEDA_ENTITY_ID", definition_names)
+        native_artwork = tuple(
+            item
+            for item in observed.objects
+            if dict(item.attributes.entries).get("layer") in {circle.layer, body.layer}
+            and dict(item.attributes.entries).get("objType")
+            in {"circle", "shape", "polygon"}
+        )
+        self.assertTrue(native_artwork)
+        self.assertTrue(all(not entity_identity(item) for item in native_artwork))
+
+    def test_layer_keys_native_move_and_source_isolated_second_generation(self):
+        root = ROOT / ".plaineda/native-tests/artwork-layer-keys" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Artwork layer-key evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        source = Sources.empty(EntityId("artwork-layer-keys"), "Layer keys", Units("mm", 4))
+        layers = (
+            "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            "PACKAGE GEOMETRY/ASSEMBLY_BOTTOM",
+        )
+        entities = tuple(
+            Entity(
+                EntityId(f"circle:{i}"),
+                Kind.CIRCLE,
+                layer,
+                Circle(Point(i, 2), Decimal("0.5")),
+                Decimal("0.1"),
+            )
+            for i, layer in enumerate(layers[:2], 1)
+        )
+        body = Entity(
+            EntityId("shape:body"),
+            Kind.SHAPE,
+            "ETCH/TOP",
+            Circle(Point(0, 0), Decimal("2")),
+            filled=True,
+        )
+        holes = (
+            Entity(
+                EntityId("void:left"),
+                Kind.VOID,
+                "ETCH/TOP",
+                Circle(Point(-1, 0), Decimal("0.25")),
+                parent=body.id.value,
+            ),
+            Entity(
+                EntityId("void:right"),
+                Kind.VOID,
+                "ETCH/TOP",
+                Circle(Point(1, 0), Decimal("0.5")),
+                parent=body.id.value,
+            ),
+        )
+        source = replace(
+            source,
+            artworks=(
+                Artwork("legacy:mixed", source.units, entities),
+                Artwork(layers[2], source.units, (), layers[2]),
+                Artwork("ETCH/TOP", source.units, (body, *holes), "ETCH/TOP"),
+            ),
+        )
+        authored = source.write(root / "authored", root / "state")
+        self.assertEqual(
+            {art.id for _, art in authored.artworks}, set(layers) | {"ETCH/TOP"}
+        )
+        for path, _ in authored.artworks:
+            self.assertIsNone(load(path).get("id"))
+        first = build(authored, root / "first.dra", root / "state", runtime)
+        independent = observe(first.output, root / "first-independent", runtime)
+        frame = read_metadata(independent)
+        self.assertIsNone(frame)
+        inventory = dict(independent.inventory)
+        dictionaries = inventory.get("property_definitions")
+        self.assertIsInstance(dictionaries, tuple)
+        property_names = {
+            str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
+            for row in dictionaries
+            if isinstance(row, tuple) and len(row) % 2 == 0
+        }
+        self.assertNotIn("PLAINEDA_ENTITY_ID", property_names)
+        self.assertIsNone(inventory.get("plaineda_state"))
+        self.assertIsNone(inventory.get("plaineda_state_parts"))
+        self.assertIsNone(inventory.get("exact_curves"))
+        native_artwork = tuple(
+            item
+            for item in independent.objects
+            if dict(item.attributes.entries).get("layer") in (
+                *layers[:2],
+                "ETCH/TOP",
+            )
+            and dict(item.attributes.entries).get("objType")
+            in {"line", "arc", "path", "shape", "polygon"}
+        )
+        self.assertTrue(native_artwork)
+        self.assertTrue(all(not entity_identity(item) for item in native_artwork))
+        runtime.run(
+            root / "causal-edit",
+            "\n".join(
+                (
+                    "(setq changed 0)",
+                    "(axlClearSelSet)",
+                    '(axlSetFindFilter ?enabled (list "noall" "alltypes" "invisible")',
+                    ' ?onButtons (list "alltypes" "invisible"))',
+                    "(axlAddSelectAll)",
+                    "(foreach obj (axlGetSelSet)",
+                    ' (when (and (equal obj->layer "PACKAGE GEOMETRY/ASSEMBLY_TOP")',
+                    '            (equal obj->objType "path"))',
+                    '  (unless (axlTransformObject obj ?move 1:2) (error "MOVE_FAILED"))',
+                    "  (setq changed (add1 changed))))",
+                    '(unless (equal changed 1) (error "EXPECTED_ONE_CIRCLE"))',
+                    "(axlClearSelSet)",
+                    '(unless (axlSaveDesign ?design "edited.dra" ?noMru t ?noConfirm t)',
+                    ' (error "SAVE_FAILED"))',
+                )
+            ),
+            source=first.output,
+            required=(
+                "axlClearSelSet",
+                "axlSetFindFilter",
+                "axlAddSelectAll",
+                "axlGetSelSet",
+                "axlTransformObject",
+                "axlSaveDesign",
+            ),
+        )
+        recovered = extract(
+            root / "causal-edit/edited.dra", root / "extracted", root / "state", runtime
+        )
+        moved = next(
+            entity
+            for _, art in recovered.artworks
+            for entity in art.entities
+            if entity.layer == layers[0]
+        )
+        self.assertEqual(moved.geometry, Circle(Point(2, 4), Decimal("0.5")))
+        self.assertEqual(
+            entity_data(
+                next(
+                    entity
+                    for _, art in recovered.artworks
+                    for entity in art.entities
+                    if entity.layer == layers[1]
+                )
+            ).without("id", "parent"),
+            entity_data(entities[1]).without("id", "parent"),
+        )
+        recovered_shapes = tuple(
+            entity
+            for _, art in recovered.artworks
+            for entity in art.entities
+            if entity.layer == "ETCH/TOP" and entity.kind is Kind.SHAPE
+        )
+        recovered_voids = tuple(
+            entity
+            for _, art in recovered.artworks
+            for entity in art.entities
+            if entity.layer == "ETCH/TOP" and entity.kind is Kind.VOID
+        )
+        self.assertEqual(len(recovered_shapes), 1)
+        self.assertEqual(len(recovered_voids), 2)
+        self.assertTrue(
+            all(void.parent == recovered_shapes[0].id.value for void in recovered_voids)
+        )
+        self.assertEqual(
+            {art.layer for _, art in recovered.artworks},
+            set(layers[:2]) | {"ETCH/TOP"},
+        )
+        canonical = Sources.resolved(recovered)
+        exported = canonical.write(root / "exported", root / "state")
+        # Retire only this test's owned first-generation inputs.
+        for name in ("authored", "extracted", "causal-edit", "state", "first.dra"):
+            before, after = root / name, root / ("retired-" + name)
+            self.assertTrue(before.resolve().is_relative_to(root.resolve()))
+            self.assertTrue(after.resolve().is_relative_to(root.resolve()))
+            before.rename(after)
+        # Preserve the canonical footprint name across generations. Allegro derives
+        # the extracted display name and footprint identity from the native design name.
+        second = build(exported, root / "edited.dra", root / "second-state", runtime)
+        final = extract(second.output, root / "second-extracted", root / "second-state", runtime)
+        self.assertEqual(verify(canonical, Sources.resolved(final)), ())
+        self.assertEqual(final.semantic_digest, exported.semantic_digest)
+        second_independent = observe(second.output, root / "second-independent", runtime)
+        second_inventory = dict(second_independent.inventory)
+        second_dictionaries = second_inventory.get("property_definitions")
+        self.assertIsInstance(second_dictionaries, tuple)
+        second_property_names = {
+            str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
+            for row in second_dictionaries
+            if isinstance(row, tuple) and len(row) % 2 == 0
+        }
+        self.assertNotIn("PLAINEDA_ENTITY_ID", second_property_names)
+        self.assertIsNone(second_inventory.get("plaineda_state"))
+        self.assertIsNone(second_inventory.get("plaineda_state_parts"))
+        self.assertIsNone(second_inventory.get("exact_curves"))
+        rows = sequence(final.section("artwork").require("documents"))
+        self.assertTrue(all(table(row).get("id") is None for row in rows))
+
+    def test_duplicate_equal_shape_void_ownership_without_identity(self):
+        root = ROOT / ".plaineda/native-tests/duplicate-void-owners" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Duplicate Artwork void-owner evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        units = Units("mm", 4)
+        layer = "ETCH/TOP"
+        left = Entity(
+            EntityId("shape:left"),
+            Kind.SHAPE,
+            layer,
+            Circle(Point(0, 0), Decimal("3")),
+            filled=True,
+            properties=table(freeze({"PEDA_VOID_OWNER": "A"})),
+        )
+        right = Entity(
+            EntityId("shape:right"),
+            Kind.SHAPE,
+            layer,
+            Circle(Point(0, 0), Decimal("3")),
+            filled=True,
+            properties=table(freeze({"PEDA_VOID_OWNER": "B"})),
+        )
+        left_hole = Entity(
+            EntityId("void:left"),
+            Kind.VOID,
+            layer,
+            Circle(Point(-1, 0), Decimal("0.25")),
+            parent=left.id.value,
+        )
+        right_hole = Entity(
+            EntityId("void:right"),
+            Kind.VOID,
+            layer,
+            Circle(Point(1, 0), Decimal("0.25")),
+            parent=right.id.value,
+        )
+        authored_sources = replace(
+            Sources.empty(EntityId("footprint:result"), "result", units),
+            artworks=(Artwork(layer, units, (left, right, left_hole, right_hole), layer),),
+        )
+        authored = authored_sources.write(root / "authored", root / "state")
+        properties = table(
+            freeze(
+                {
+                    "schema": "plaineda/footprint-properties/1",
+                    "definitions": [
+                        {
+                            "name": "PEDA_VOID_OWNER",
+                            "data_type": "STRING",
+                            "objects": ["shapes"],
+                            "hidden": False,
+                        }
+                    ],
+                    "assignments": [],
+                }
+            )
+        )
+        (authored.root / "properties.toml").write_text(dumps(properties), encoding="utf-8")
+        manifest_path = authored.root / "footprint.toml"
+        manifest = load(manifest_path)
+        domains = table(manifest.require("domains")).with_field(
+            "properties", "properties.toml"
+        )
+        manifest_path.write_text(dumps(manifest.with_field("domains", domains)), encoding="utf-8")
+        authored = read(authored.root)
+
+        first = build(authored, root / "result.dra", root / "state", runtime)
+        first_observation = observe(first.output, root / "first-independent", runtime)
+
+        def assert_private_identity_absent(observation):
+            inventory = dict(observation.inventory)
+            definitions = inventory.get("property_definitions")
+            self.assertIsInstance(definitions, tuple)
+            names = {
+                str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
+                for row in definitions
+                if isinstance(row, tuple) and len(row) % 2 == 0
+            }
+            self.assertNotIn("PLAINEDA_ENTITY_ID", names)
+            self.assertIn("PEDA_VOID_OWNER", names)
+            self.assertIsNone(inventory.get("plaineda_state"))
+            self.assertIsNone(inventory.get("plaineda_state_parts"))
+            self.assertIsNone(inventory.get("exact_curves"))
+
+        assert_private_identity_absent(first_observation)
+        first_extracted = extract(
+            first.output, root / "first-extracted", root / "extract-state", runtime
+        )
+        first_sources = Sources.resolved(first_extracted)
+        authored_sources = Sources.resolved(authored)
+        authored_art = next(art for art in authored_sources.artworks if art.layer == layer)
+        recovered_art = next(art for art in first_sources.artworks if art.layer == layer)
+        # The sparse fixture has no authored stackup/settings/text-block domains;
+        # Allegro supplies those native defaults. Compare the complete target Artwork
+        # document here, then use the extracted package as the source-only generation
+        # two baseline for the complete structured comparison.
+        self.assertEqual(compare_artwork(authored_art, recovered_art), ())
+        recovered_shapes = tuple(
+            entity for entity in recovered_art.entities if entity.kind is Kind.SHAPE
+        )
+        recovered_voids = tuple(
+            entity for entity in recovered_art.entities if entity.kind is Kind.VOID
+        )
+        self.assertEqual(len(recovered_shapes), 2)
+        self.assertEqual(len(recovered_voids), 2)
+        shapes_by_owner = {
+            entity.properties.require("PEDA_VOID_OWNER"): entity for entity in recovered_shapes
+        }
+        self.assertEqual(set(shapes_by_owner), {"A", "B"})
+        owner_by_id = {entity.id.value: owner for owner, entity in shapes_by_owner.items()}
+        holes_by_owner = {
+            owner_by_id[void.parent]: void.geometry.center.x for void in recovered_voids
+        }
+        self.assertEqual(holes_by_owner, {"A": Decimal(-1), "B": Decimal(1)})
+
+        swapped_art = replace(
+            recovered_art,
+            entities=tuple(
+                replace(
+                    entity,
+                    parent=(
+                        shapes_by_owner["B"].id.value
+                        if isinstance(entity.geometry, Circle)
+                        and entity.geometry.center.x < 0
+                        else shapes_by_owner["A"].id.value
+                    ),
+                )
+                if entity.kind is Kind.VOID
+                else entity
+                for entity in recovered_art.entities
+            ),
+        )
+        swapped_sources = replace(
+            first_sources,
+            artworks=tuple(
+                swapped_art if art.layer == layer else art for art in first_sources.artworks
+            ),
+        )
+        with self.assertRaises(PlainEDAError):
+            verify(swapped_sources, first_sources)
+
+        generation_two = root / "generation-two"
+        generation_two.mkdir()
+        exported = first_sources.write(root / "exported", root / "second-state")
+        second = build(
+            exported, generation_two / "result.dra", root / "second-state", runtime
+        )
+        second_observation = observe(second.output, root / "second-independent", runtime)
+        assert_private_identity_absent(second_observation)
+        second_extracted = extract(
+            second.output,
+            root / "second-extracted",
+            root / "second-extract-state",
+            runtime,
+        )
+        second_sources = Sources.resolved(second_extracted)
+        self.assertEqual(verify(first_sources, second_sources), ())

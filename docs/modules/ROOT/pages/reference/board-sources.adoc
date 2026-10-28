@@ -1,0 +1,67 @@
+= Board source relationships
+:page-category: Reference
+:page-doc-type: Specification
+
+`plaineda/board/1` identifies a complete Board source.
+Its root declares numeric units/accuracy, a source key, a display name and the sections or definitions it uses.
+The generated xref:reference/source-format.adoc[source-format reference] and `reference board --schema board` enumerate exact fields and nested types from the typed models.
+
+== Sections
+
+Each present section uses the same Inline/File/Ref/Compose vocabulary as the other engines.
+Absent empty sections require no sidecar file.
+The default writer places nonempty sections under `<source-name>.sources/` and declares them explicitly:
+
+[source,toml]
+----
+[routing]
+file = "board.sources/routing.toml"
+schema = "plaineda/board-routing/1"
+----
+
+The selected file carries its own section schema.
+Moving it requires changing that locator; placing an unrelated file beside it changes nothing.
+Complete Board roots never Compose. Copy a complete source package for an independent design.
+
+== Definitions
+
+Components select a declared Footprint definition key.
+An owned File uses the shared `plaineda/footprint/1` model, including its own declared geometry, padstacks and assets.
+A deliberate Ref selects an independently owned Footprint; it is neither copied nor inferred from a matching native name.
+An inline Footprint uses that same decoder with the Board as its declaring resource context.
+
+Board-shared padstacks use `plaineda/footprint-padstack/1` recipes. A recipe can serve a routing via or an explicit `PinOverride.padstack`; package pin recipes remain owned by their Footprint definition.
+Modules and ViaStructures have separate typed definition/occurrence relationships.
+Their source representation does not certify native occurrence construction.
+
+== Names and field queries
+
+Nets and layers use their names; placement uses refdes; pin selectors join refdes and pin number, such as `U1.A17`.
+A rigid-flex zone can carry its native `name`; explicit names are nonempty and unique within the Board.
+Leaving the name absent is valid source. The bounded Allegro profile requires an explicit name before native construction.
+Routes, vias and shapes need no stored UUID or DBID.
+Collections retain multiplicity; structural query positions are derived from the current canonical ordering.
+
+Use explicit read-only field selectors where a record has no `id`:
+
+[source,shell]
+----
+plaineda board why board.toml "placement.components[refdes=U1].footprint"
+plaineda board why board.toml "routing.routes[index=0].width"
+----
+
+`[key]` retains its existing meaning as an `id` selector.
+`[name=VALUE]` or `[refdes=VALUE]` selects the specified exact field; duplicate matches fail.
+`[index=N]` selects the current zero-based structural position without adding identity to source.
+These queries do not create a semantic merge or general composition edit language.
+
+== Source and native views
+
+`inspect` exposes resolved authored state and required native capability gates.
+`graph` and `refs` expose the declared closure and guarded inputs.
+`why` follows the declaring source relationship, including the shared Footprint decoder for local definitions.
+It does not reconstruct historical vendor-library provenance.
+`diff` compares resolved source semantics; native handles, filenames and path partitions do not define Board identity.
+
+Root `id` and `name` identify PlainEDA source. They participate in source digests/diffs but do not assert a native BRD filename.
+Native comparison checks layout semantics after independent reopening.

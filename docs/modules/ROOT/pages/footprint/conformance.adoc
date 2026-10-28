@@ -1,0 +1,98 @@
+= Conformance and QA
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Test layers
+
+Footprint conformance is layered so failures localize cleanly.
+
+Unit tests:: Pure model invariants, canonical formatting, path validation, composition algebra, frame encoding, hash logic, and capability classification.
+
+Metamorphic tests:: Idempotence, reorder invariants where order is semantically irrelevant, equivalent-unit representations, and deterministic serialization.
+
+Adapter contract tests:: Small deterministic native fixtures for each characterized Allegro capability.
+
+Regression tests:: Minimal reproductions of historically dangerous edge conditions without preserving historical firestorm output.
+
+Corpus tests:: Broad real-world semantic round trip across the maintained Footprint corpus.
+
+Failure-injection tests:: Missing dependencies, corrupted metadata, native process death, timeout, disk failure, invalid staging paths, and transaction interruption.
+
+== Required production gates
+
+A production Footprint release must satisfy the following classes of gate.
+Exact test names can differ; semantics cannot.
+
+Discovery, observation, extraction, reconstruction and conformance are separate evidence stages.
+An inventory establishes what exists; decoding modeled fields does not establish complete extraction.
+Reconstruction requires native persistence, and conformance requires an independent semantic comparison.
+An implementation gap remains open even when a deterministic refusal protects the input.
+Only a characterized absence of a faithful supported native route can establish a capability boundary.
+
+=== Schema gate
+
+All committed examples and fixtures validate against the current schema.
+Unknown required fields and invalid value-state combinations fail.
+
+=== Determinism gate
+
+Repeated canonical serialization of the same IR is byte-identical.
+Semantic hashes are stable across process runs and supported hosts.
+
+=== Source-isolation gate
+
+The builder runs in an environment where the original `.dra` is physically unavailable.
+The build still succeeds using only canonical package content and resolved dependencies.
+
+=== Reopen gate
+
+Every persisted capability used by the fixture survives save and independent reopen under comparator observation.
+
+=== Corpus gate
+
+The maintained real-world Footprint corpus must satisfy:
+
+[source,text]
+----
+semantic_state(original)
+==
+semantic_state(reopen(rebuilt))
+----
+
+for every artifact accepted as supported by the active profile.
+Unsupported artifacts must fail with deterministic classified errors rather than being partially processed.
+
+=== Second-generation gate
+
+[source,text]
+----
+DRA0 -> P0 -> DRA1 -> P1 -> DRA2 -> P2
+----
+
+must reach a fixed canonical point according to the domain's canonical equality contract.
+No repeated attachment sentinel growth, repeated default expansion, ID churn, or ordering drift is allowed.
+
+=== Relocation gate
+
+Move the complete project to a different absolute path and rebuild without editing canonical artifacts.
+Canonical hashes remain unchanged.
+
+=== Composition gate
+
+Composition is deterministic and validates tombstones, field-state transitions, scoped filters, dependency integrity, and conflict errors.
+
+=== Geometry source and editor gate
+
+Test exact TOML parse/serialize fixed points, typed primitive kinds, identity-free occurrence multiplicity, curve bounds, scoped host witness keys, ordered paths, units and unsupported transforms.
+Test transient Max opening, read-only context, Save/Reload/Validate, local inherited deltas, stale input snapshots, atomic grouped rollback and reopening without a saved scene.
+
+=== Attachment gate
+
+For the string state frame, test cardinality, document/entity membership, certified live-geometry witnesses, integrity, bounded decompression and oversize hard failure.
+For a backend route transporting binary payloads, additionally test exact binary hashing, true payloads ending in zero bytes, exactly one native materialization sentinel and the runtime input boundary.
+Foreign attachment preservation requires its own classification and regression evidence.
+
+== No permanent probe archive requirement
+
+Conformance tests preserve the knowledge, not the historical experimental machinery.
+A regression fixture should be the smallest deterministic example that proves the production contract.

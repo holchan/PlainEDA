@@ -1,0 +1,53 @@
+= Edit in native CAD tools
+:page-category: Using PlainEDA
+:page-doc-type: Workflow contract
+
+Native CAD files are working surfaces for a source-defined design.
+Extraction brings native edits into PlainEDA; building materializes PlainEDA sources in the selected CAD backend.
+
+== Preserve the working copy
+
+Keep native working files in the workspace's `native/` area.
+They are excluded from Git by default and can contain unextracted work.
+Caches and temporary build intermediates have a different lifetime.
+
+== Understand the change state
+
+[cols="2,2,3",options="header"]
+|===
+|PlainEDA sources |Native working copy |Action
+|Unchanged |Unchanged |Continue from the known consistent state.
+|Changed |Unchanged |Build a new materialization deliberately.
+|Unchanged |Changed |Extract into a candidate and review the changes.
+|Changed |Changed |Resolve the divergent changes before publication.
+|Unknown comparison base |Any |Re-establish the comparison base; do not infer consistency.
+|===
+
+The base is a known content generation, not a modification date or branch name.
+A native transport change requires semantic observation to determine its meaning.
+
+== Return edits to source
+
+. Save the native working file.
+. Extract the supported design state into a staged candidate.
+. Validate the design, assets, and exact dependency closure.
+. Review the semantic changes.
+. Publish the design and its private dependency snapshots as one recoverable transaction.
+. Commit the resulting canonical sources when ready.
+
+Unsupported required semantics stop publication with a diagnostic.
+The last valid sources remain available.
+
+== Change branches with an open CAD session
+
+A session retains the source generation from which it was opened.
+If the checkout changes, publishing that session must compare against the destination's current generation again.
+The old session cannot silently replace sources from the new branch.
+
+== Recover and clean
+
+Cleaning reconstructible caches preserves unextracted native edits and transaction recovery data.
+A failed operation can retain staging and observations for diagnosis.
+Recovery establishes the last committed generation before completing or reverting publication.
+
+See xref:architecture/bidirectional-workflows.adoc[Change detection] and xref:architecture/transaction-recovery.adoc[Transaction recovery] for the normative contracts.

@@ -1,0 +1,147 @@
+= Board native evidence
+:page-category: Development
+:page-doc-type: Reference
+
+The xref:domains/board.adoc[Board specification] defines the source contract. This page records the verified Allegro 25.1 S010 construction and extraction scope.
+
+The matrix is fixture-scoped. A source example does not prove native construction, and a passing fixture does not establish complete Board or corpus coverage.
+
+[[native-verification-matrix]]
+== Native verification matrix
+
+Profile `allegro-25.1-s010-board-simple-9` has the bounded evidence below. A verified save row includes process exit and fresh independent observation. The generation-two column records fixtures that also pass complete semantic comparison and source-isolated reconstruction. Tests live in `tests/native/test_board*.py`.
+
+Use the matrix labels as follows:
+
+Verified:: The route passed for the exact fixture and column shown.
+Characterized:: The native behavior was observed, but it is not a supported construction route.
+Gated or refused:: The current profile rejects the operation.
+Open:: No certified route is recorded.
+Not applicable:: The evidence dimension does not apply to that fixture.
+
+[cols="3,3,3,3,7",options="header"]
+|===
+|Surface |Read + write/save |Fresh reopen + compare |Gen 2 + isolated |Scope and causal evidence
+|Blank and named nets |Yes |Yes |Yes |Named net declarations and explicit component pin membership; net-owned property assignments are covered separately below.
+|Layer overrides |Yes |Yes |Yes |TOP/BOTTOM thickness, width, conductivity, SI-ignore and etch factor; conductivity is restored to the observed default and the causal etch-factor edit is extracted and rebuilt independently.
+|Unit and accuracy conversion |Yes, bounded |Yes, bounded |Yes |No-footprint-definition Board only: mil/3 to mm/4, TOP layer width 1.115 mil, external Policy A loss report and two source-only generations. Typed source traversal covers classified route/contact/property owners, but this fixture does not prove their native cross-grid persistence. Embedded Footprint design extents, nested Module/ViaStructure definitions and area-valued policies refuse; complex designs are not proven.
+|Unmanaged layer overrides |Yes |Yes |Yes |A BRD created without PlainEDA metadata, native edits to TOP thickness/width/SI-ignore and conductivity, independent extraction and source-only second generations. Equal native default assignments are independently compared with untouched state.
+|Stackup and Zone |Yes |Yes |Yes |PRIMARY and one TOP-only secondary; one named triangular Zone with a closed straight-edge boundary; intervening name/membership edits and source-only reconstruction.
+|Through vias |Yes |Yes |Yes |Explicit primitive through-hole recipe, TOP-to-BOTTOM span, net and position; intervening native position edit. Complete effective pad outlines are independently acquired.
+|Static copper |Yes |Yes |Yes |Circles/line polygons and explicit circle/polygon voids; an intervening native void edit preserves the other holes. Void insertion order has no authored meaning; all raw fields and ownership remain audited.
+|Connected line/arc routing |Yes |Yes |Yes |Mixed widths; connection to authored same-net copper or a through via. A point inside a void does not establish a copper connection.
+|Local Component + Footprint |Yes |Yes |Yes |One two-pin rectangular SMD definition; one or two TOP, zero-rotation components. An intervening native move changes the extracted position. The embedded definition is extracted into ordinary shared Footprint source; generation two uses that source after original source/library/native working paths are retired.
+|Repeated Component membership |Yes |Yes |Yes |Two refdes reuse one definition. Native deletion/recreation changes enumeration while preserving audited state and one-definition reuse after reconstruction.
+|Multiple embedded definitions |Yes |Yes |Yes |Two geometrically different packages, four occurrences with mixed TOP/BOTTOM quarter turns, one shared semantic pad recipe and explicit cross-definition net membership. R1.1 and C1.1 share a native pin/pin/path branch. Native move/rotation changes an occurrence while preserving both definitions; delete/recreate changes enumeration without duplicating definitions. Originals and native/library working paths are retired before generation two.
+|Component fixed state |Yes |Yes |Yes |One fixed and one unfixed occurrence. Native toggling changes extraction; ordinary movement of the fixed symbol refuses. Definition content is unchanged. FIXED on a child, definition or different owner is not flattened into this occurrence field.
+|Board property dictionary |Yes |Yes |Yes |Visible design-owned `STRING`/`INTEGER` declarations for `symbols`, physical `pins`, and named `nets`, including unused declarations. Scope-specific assignments belong to the exact owner; `useCount` is derived. Hidden flags, ranges, units and other target classes remain gated.
+|Component occurrence properties |Yes |Yes |Yes |R1 and R2 reuse one Footprint; fixed R1 owns a `STRING` and an `INTEGER`, R2 owns neither. A native value edit is extracted from R1 only; the unused declaration remains at use count zero; source-only generation two preserves both occurrences and the exact assignments.
+|Occurrence pin properties |Yes |Yes |Yes |R1.1 owns an `INTEGER`, R1.2 owns a `STRING`, and both physical pins on R2 own neither. A native edit changes only R1.2. Lookup uses refdes plus declared physical pin number; sibling pins and the shared Footprint remain unchanged through source-only generation two.
+|Occurrence-local pin padstack recipe |Yes |Yes |Yes |R1.2 switches from `LOCAL_PAD_A` to `LOCAL_PAD_B` using a Board-owned rectangular TOP SMD recipe; R1.1 and same-package R2.2 keep their package recipes. Reopen observes the changed effective pad geometry and `isExploded`; source-only generations preserve the binding. Other pad topologies and recipe families are not certified.
+|Integrated occurrence closure |Yes |Yes |Yes |Four package definitions and twelve mixed-pose occurrences combine fixed state, typed component and pin properties, one local pin recipe, three named nets, and one exact pin-to-via/static-copper route. A native R1 property edit extracts and survives source-only generation two with package and route state intact. Occurrence deletion/recreation, NC toggles, and net-enumeration reorder are not covered by this fixture.
+|Layer conductivity |Yes |Yes |Yes |Native mho/cm edit and native return to a fresh-bootstrap value; TOP extraction and source-only generation two at mm/4 and mil/3 retain the same numeric conductivity.
+|Layer etch factor |Yes |Yes |Yes |TOP etch factor builds as 120 degrees, changes natively to 270, persists after save/reopen, extracts exactly, and reconstructs in a source-only second generation. Values outside the native integer ranges 45–135 and 225–315 refuse before mutation.
+|Physical, Spacing and SameNet CSet definitions and Net-owned associations |Yes |Yes |Yes |Direct CSet APIs persist sparse definitions for all three generic families. `logical.nets["VCORE"].csets` owns one direct association from each family. `logical.nets[*].classes` owns direct membership in single-domain Physical and Spacing NetClasses; class CSet properties cover Physical, Spacing and SameNet families. Direct `axlNetClassGet(..., nil)` queries agree with each class's direct member group. A live TOP `width_min` edit is extracted, compared by expanded layer values, and rebuilt in source-only generation two after the initial BRD and source package are retired. Direct and class CSet owners survive together without claiming an effective-value precedence. Equal-to-profile-default values canonicalize to absence. Electrical classes and CSet values, non-Net class members, empty or multi-domain classes, other target owners, locks and checker modes remain gated. Evidence: `tests/native/test_board_constraints.py`, including `.plaineda/native-tests/db5fc2f4-ffdb-46df-9826-b831fdb598e9`.
+|Repeated package scale |Yes |Yes |Yes |Four package definitions, twelve mixed-pose occurrences, two shared recipe namespaces and a distinct pad recipe. Exact package/occurrence counts, native resources and explicit nets survive source-only generation two.
+|Unused package definitions |Refused |Characterized |Not applicable |Saving after deleting the last occurrences removes the unused PACKAGE symdef. The Allegro profile refuses unplaced source definitions rather than hiding them in metadata.
+|Quarter-turn component poses |All eight |All eight |TOP 90 / BOTTOM 270 |Asymmetric, off-axis pins distinguish mirror/rotation order. The constructor matrix covers TOP/BOTTOM at 0/90/180/270; a native mirror then rotation preserves logical owners and named-net membership. Integrated TOP 90 and BOTTOM 270 cases additionally pass full build/extract, residual audit and two source-isolated generations.
+|Non-quarter component poses |Measured angles on both sides |Millidegree source values |TOP 37.5 / BOTTOM 123 |Native save/reopen preserves 15°, 37.5°, 123° and 225.5° on both sides. Allegro 25.1 canonicalizes input to 0.001°; source writing refuses finer angles. Rotated physical pin origins project to the 0.0001 mm Board grid in the tested mm/4 design. Exact half-grid coordinates refuse. Causal rotation edit, extraction and source-only generation two pass with original inputs retired.
+|Component pin membership |Yes |Yes |Yes |Two numbered physical pins on distinct nets; a native NET_A-to-NET_C reassignment is extracted and rebuilt. The emptied NET_A declaration is retained.
+|Net-owned property and reassignment |Yes |Yes |Yes |A visible `STRING` declaration targets `nets`; NET_A owns an editable property, NET_EMPTY remains declared, and R1.1 is natively reassigned NET_A → NET_C. A pre-existing NET_C path/via/copper branch gains the pin; fresh reopen, exact extraction and source-isolated generation two preserve every owner and membership.
+|Named NetGroup |Yes |Yes |Yes |One top-level `NET_GROUP` groups directly named nets without authored member order. A native rename and member replacement are independently read and extracted; source-only generation two recreates the edited group. Empty groups and one net in multiple groups are refused.
+|Ordered Bus |Yes |Yes |Yes |Top-level `BUS` objects are acquired through both `design.groups` and `design.bus`. A lexical name `DATA[3:0]` does not infer members; its ordered direct-net list survives save/reopen, a native remove/reinsert order edit, extraction and source-isolated generation two.
+|PinPair |Yes, with owner |Yes |Yes |Two unordered physical pins on one directly named net. Reversing the native function arguments returns the same natural pair; the pair must belong to a MatchGroup or Cadence removes it on save.
+|MatchGroup |Yes, membership only |Yes |Yes |Top-level group with direct named-net and PinPair members. Membership removal, extraction and source-only generation two pass; RPD values remain refused.
+|XNet |Refused |Unclassified |Open |The source retains ordered net and bridge-pin sequences, but the native adapter has no semantic XNet reader or writer. Cadence documents XNET ownership as indirect from SigNoise model assignment; bridge semantics across devices have not been independently probed.
+|Simple ordered Schedule |Yes |Yes |Yes |A complete two-pin user schedule on one direct named net. Reversing the order through `axlScheduleNet` survives fresh reopen, typed extraction and source-isolated generation two; partial schedules and rat-T syntax remain refused.
+|Component-connected routing |Yes |Yes |Yes |Exact pin origin, line route, primitive through via and static copper on one explicitly assigned net. Independent branch membership is checked in both generations.
+|Transformed-pin connected routing |Yes |Yes |Yes |TOP 90, BOTTOM 270, TOP 37.5 and BOTTOM 123 each preserve explicit physical pin membership and one native pin/path/via/copper branch across isolated generations. Non-quarter native pins are checked against independent Decimal trigonometry and the measured Board grid.
+|Arbitrary logical device interfaces |Gated |Reproducible scoped probe |Open |Three real single-function components preserve logical records and package definitions under move/rotate/mirror. Their additional terminal names, electrical usage, mappings and scoped properties are not silently replaced by the bounded transport.
+|Other native features |Gated |Open |Open |Broader technology, typed Board constraint values, non-net target assignments and overrides, dynamic copper, managed routing and manufacturing remain gated. Typed source support does not authorize native construction.
+|ViaStructure / Module |Gated |Open |Open |ViaStructure remains experimental; Module occurrence and dynamic-fillet regeneration remain unsupported.
+|===
+
+This matrix certifies only the listed fixtures. It does not certify every state in a feature family or the original Board corpus.
+
+== Technology field transport
+
+The xref:developer/board-technology-matrix.adoc[Board Technology transport matrix] lists every authored field in the shared Board technology model and records its native API route, default behavior, units, setter order, dependencies, probe, comparator, negative case, and gate classification. The matrix distinguishes the bounded TOP/BOTTOM layer override and stackup/zone routes from fields that are conditional, derived, or readable but unsupported. Matrix inclusion is not native conformance evidence.
+
+The xref:developer/board-constraints-matrix.adoc[Board Constraints transport matrix] inventories authored constraint fields and records their current transport disposition. Sparse Physical, Spacing and SameNet CSet definitions have verified direct API construction. Direct Net associations and direct Physical/Spacing NetClass membership are represented on `logical.nets[*]`; class CSet properties have been proved for all three generic families. The generic `BoardConstraints.assignments` collection remains gated with other typed constraint owners.
+
+== Residual comparison
+
+The residual comparator also has an independent native reorder gate: deleting and recreating an empty net changes enumeration after reopen without changing the audited state.
+Characterized memberships are compared as multisets; ordered geometry and physical stackup sequences retain order. Ambiguous object contexts refuse rather than acquiring a persistent ID.
+
+== Logical device ownership
+
+The retained `R1` fact inventory records a real two-pin `R0402` package on BOTTOM at 123 degrees, with two named nets. The native graph contains one `compdef` (`R0402_DEVICE`), one `funcdef` (`G1`/`MODEL`), two device `funcdefPin` records, one occurrence `function` and two occurrence `functionPin` records. The physical package and the logical-device records have separate owners.
+
+Moving, rotating and mirroring this occurrence preserves the acquired logical records and their references. This proves persistence through those occurrence transforms only. The probe did not independently edit a function name, slot, terminal mapping, usage or property, and it did not remove/re-add a function or recreate the occurrence. The single-function fixture cannot establish multi-function, multi-slot or dissimilar terminal-mapping behavior. A null property value in this fixture proves no property ownership route.
+
+`TF-n` is allocated by the native API and changes on recreation; it is not source identity. The current Board builder emits a bounded default `<FOOTPRINT>_DEVICE` with one `G1`/`MODEL` function, numeric terminal names, `BI` usage and identity terminal-to-package-pin mapping. `Component` owns placement and occurrence properties, `Footprint` owns package geometry, and `BoardLogical.Net` owns named physical-pin membership. There is no canonical owner for arbitrary device/function definitions or a function-to-physical-terminal mapping. `components.read_placement` reads occurrence pose and supported occurrence/pin state, not this logical-device graph. The characterization probe compares its acquired graph across its disposable transforms; this is not a source-to-native logical-device comparator.
+
+[cols="2,2,2,1,1,2,2,2,2,2",options="header"]
+|===
+|Native fact |Semantic meaning |Exact native owner |Persisted? |Independently mutable? |Source representation today |Read route |Public construction route |Compare route |Current gate
+|Device/package definition relation |Logical device definition selects a physical package definition. |`component.compdef` → `compdef.package`; `symbol.definition` → `symdef` |Yes through move/rotate/mirror in the one-function fixture. |Not tested. |`Footprint` describes package geometry; no independent device-definition source. |Characterizer acquires `component`, `compdef`, and `symdef` references; placement extraction does not. |Builder creates `<FOOTPRINT>_DEVICE` and binds it to the placed occurrence. |Characterizer checks that acquired references remain unchanged under its transforms; no source comparator for arbitrary definitions. |Bounded generated default only; alternate definitions gated.
+|Function name, slot and type |Occurrence function identifies its function definition and slot. |Occurrence `function` (`component:R1/slot:G1`) references definition `funcdef` (`device:R0402_DEVICE/slot:G1`). |Yes through move/rotate/mirror. |No independent rename, slot edit, remove/re-add or recreation intervention. |No logical function owner; `Component` identifies refdes and `Footprint` identifies the package. |Characterizer reads `function.name`, `slot`, `type` and owner references. |Builder emits one `G1`/`MODEL` function; API-allocated `TF-n` is not stable identity. |Characterizer-only persistence check; source extraction/comparison does not model the function fields. |Only one generated function; arbitrary function identity and cardinality gated.
+|Device terminal name/number, usage and swap code |A function terminal maps a logical terminal to a package pin and states electrical use and swapping. |Device `funcdefPin` → device `pin`; fields `name`, `use`, `swapCode`. |Yes through move/rotate/mirror in the fixture (`1`/`2`, `BI`, `0`). |No usage or mapping intervention. |No authored logical terminal mapping; package pin numbers are reused as generated terminal names. |Characterizer reads `funcdefPin` records; the bounded placement reader does not. |Builder emits numeric identity mapping, `BI`, and swap code 0. |Characterizer-only persistence check; no independent source comparator. |Other usage, swap groups and name/number mismatches gated.
+|Occurrence function-pin mapping |Occurrence logical terminal resolves to a placed physical package pin. |Occurrence `functionPin.pin` → physical `pin`; reverse `pin.functionPins`. |Yes through move/rotate/mirror in the fixture. |No mapping intervention with physical placement held constant. |`Footprint` plus physical `BoardLogical.Net` membership can express package pins/connectivity, but not a distinct logical-to-physical mapping. |Characterizer reads both relation directions; `components.read_placement` does not. |Builder generates identity mapping from package pin number to physical terminal number. |Characterizer-only relation persistence check; Board residual auditing is not a logical mapping comparator. |Dissimilar, repeated, missing and multi-function mappings gated.
+|Scoped function/device properties |Properties may be owned by a device definition or function rather than an occurrence or physical pin. |`compdef`, `funcdef`, `funcdefPin` and occurrence `function`/`functionPin` property collections. |No such property was present in this fixture. |Not tested. |`BoardProperties` supports `symbols` and physical `pins`, not logical-device scopes. |Characterizer reports these property collections; no canonical extraction route. |No public construction route. |No source comparator or independently edited property observation. |Unresolved; source with required logical-scope properties must remain gated.
+|Multiple functions/slots and non-identity mapping |One occurrence may expose distinct functions, slots and terminal mappings while package geometry remains fixed. |Multiple `function`/`funcdef` and `functionPin`/`funcdefPin` owners and relations. |Not tested. |Not tested. |No source owner. |No fixture or canonical read route. |No public construction route. |No comparator. |Unresolved requirement; do not infer from the G1/MODEL fixture or add a speculative source artifact.
+|===
+
+This inventory narrows the next decision: B-LG03 remains gated until a multi-function fixture or a causal intervention demonstrates persistent authored state that the existing owners cannot express. The native graph alone is not grounds to add `device.toml` or `function.toml`.
+
+== Net-owned properties and explicit membership
+
+The bounded B-LG04 fixture uses the existing `Net.properties` source owner with a visible Board dictionary declared for `nets`. Allegro stores the assignment on the exact native net; `connections.read` decodes it only when the dictionary target is `nets`, and the writer resolves the named net uniquely before assigning values. Unknown assignments remain visible to the complete residual audit.
+
+The fixture keeps `NET_EMPTY` while changing the `BOARD_NET_NOTE` value on `NET_A`, reassigns physical pin `R1.1` from `NET_A` to `NET_C`, and independently verifies that the pin joins the existing NET_C pin/path/via/shape branch. Extraction matches the causal native state; generation two rebuilds after the authored source, first BRD and staging state have been retired. This does not promote higher Board logical relationships or property target scopes other than `symbols`, `pins` and `nets`.
+
+== Directed differential pairs
+
+The bounded B-LG05 route represents a user-defined Allegro `DIFF_PAIR` group as the existing `DiffPair` source record. A native pair is acquired from `design.diffpair`; its two `groupMembers` must be directly named nets. Member order is polarity: the first member is positive and the second is negative. The residual comparator retains that order while treating the design's pair collection as unordered.
+
+The native fixture builds `DP_AB` over `NET_A`/`NET_B`, independently verifies the pair owner, `userDefined` flag and ordered members, then reverses the two native members through `axlDiffPair`. Extraction observes the polarity change and an isolated generation two reproduces it after the first BRD and source state are retired. `DiffPair.gap` remains explicitly refused: the documented constructor exposes no gap argument and the native pair object has no characterized persisted gap owner. An omitted gap therefore uses native constraint inheritance; it does not claim an authored CSet transport. Generated Signoise-owned pairs, XNet members, pair properties and authored gaps remain gated.
+
+== Named NetGroups
+
+The bounded B-LG06 route maps a `NetGroup` to an Allegro top-level `NET_GROUP` in `design.groups` and `design.netGroup`. Its directly named net members are unordered; extraction sorts them for canonical source. The native fixture changes the group name and replaces one member with another named net, then independently observes and extracts that edit before source-only generation two.
+
+Allegro rejects a net that belongs to two `NET_GROUP` objects (`SPMHDB-261`), so the builder refuses overlapping membership before launching native work. Empty groups, nested groups, XNet or DiffPair members, interface groups, group-owned properties, and names colliding with a DiffPair remain outside this gate.
+
+== Ordered Buses
+
+The bounded B-LG06 Bus route maps each source `Bus` to a top-level native `BUS` group. The group has two distinct native indexes: the design owns a `bus` collection, and each member net points back to its one `bus`. The observer handles both the collection and singular member relation, while the audit treats only the design's Bus membership as unordered.
+
+The source Bus name is an exact label. `DATA[3:0]` is not parsed to create `DATA[3]` through `DATA[0]`; every member is declared as a named `Net`, and `Bus.nets` records their order. The native fixture persists this explicit lexical-range group, then removes and reinserts a member so its order changes, renames the group, extracts the live source and rebuilds after retiring the original source, native Board and state.
+
+Empty Buses, overlapping membership across Buses, non-net members, nested groups, Bus-owned properties, and cross-family name collisions remain refused or unclassified. Overlap across Buses has not been established as a Cadence prohibition; it stays outside this support gate until a separate native probe proves its semantics.
+
+== XNets remain gated
+
+The model and source package can preserve an explicit ordered `XNet.nets` path and ordered `bridge_pins`. The current Allegro Board profile refuses that authored relationship before native mutation. Cadence's SKILL reference describes an XNET group as indirectly defined by SigNoise model assignment; it does not establish that an arbitrary ordered list of physical nets and bridge pins can be authored as an equivalent Board object. A future gate must hold physical connectivity constant while proving the relationship across intervening device terminals, native decomposition, causal bridge edits and source-only generation two. A flat merge of the constituent nets would lose the typed relationship and is not an acceptable fallback.
+
+== Complete physical-pin Schedules
+
+The bounded Schedule route maps a complete ordered list of direct physical pin selectors on a named net through `axlScheduleNet`; independent readback uses `axlSchedule(net, t)`. The SKILL setter accepts the inverse token order, while the getter returns the source-facing order, so the adapter reverses only on write. The native fixture changes `R1.1, R1.2` to `R1.2, R1.1` without changing physical pin membership, then extracts and rebuilds the resulting order from source after retiring the original Board and state.
+
+Only schedules with at least two directly assigned physical pins and no omitted net pins are supported. Rat-T tokens, partial user schedules, algorithm-only schedules, and XNet-owned schedules have no matching typed route in this gate.
+
+== Unordered PinPairs and membership-only MatchGroups
+
+Cadence defines a PinPair as an unordered pair of physical pins on one net or XNet. The Board source therefore encodes only two selectors and derives the natural key by sorting them; it does not expose a start/end direction or arbitrary pair ID. Allegro keeps a PinPair only while it belongs to a MatchGroup or has a supported electrical property. This profile supports direct-net pairs retained by a top-level MatchGroup.
+
+MatchGroup membership is unordered and limited to directly named nets and classified PinPairs. The native fixture reverses the PinPair arguments and receives the same object, removes an unrelated direct net from the MatchGroup without changing pin geometry, then extracts and rebuilds the edited membership after retiring the initial Board and source state. Relative propagation delay/tolerance values remain gated because the current source fields do not identify an exact authored RPD owner/value representation; XNet-owned pairs and cross-family name collisions also remain refused.
+
+== Dynamic-shape parameter properties
+
+A native move can materialize design-level backing properties for dynamic-shape parameters.
+Each is checked with the shared parameter-property verifier against the independently read parameter and exact built-in dictionary before classifying the redundant representation.
+Parameter changes, conflicting values, unknown dictionary fields and per-object overrides remain visible to the audit.
+
+The current bounded native surface and the Module/ViaStructure/dynamic-fillet gates are recorded in xref:developer/support.adoc[Implementation support].
+The generated xref:reference/source-format.adoc[field reference] describes the implemented source types.

@@ -1,0 +1,119 @@
+= Owned attachment framing
+:page-category: Footprint
+:page-doc-type: Specification
+
+The owned native attachment preserves only PlainEDA state needed for the artwork round trip.
+It is not a compressed copy of every TOML file and is not a backup of the original DRA.
+
+== Ownership and cardinality
+
+The native name is uniquely owned by PlainEDA and must fit the native attachment-name limit.
+Use at most one logical preservation frame per DRA.
+Its physical transport uses one native attachment for a small frame or a manifest and bounded parts for a large identity catalog.
+
+Do not modify Cadence-owned or foreign attachments.
+Known semantic foreign state is decoded into its proper domain.
+Known derived/editor state is classified and excluded according to the comparator contract.
+Unknown required semantic state cannot silently disappear; it requires classification or an explicit unsupported-state failure.
+
+== Selected string frame
+
+`PLAINEDA_STATE_V1` uses the public string-attachment route.
+Its ASCII JSON envelope contains `magic = "PLAINEDA"`, integer `version = 1`, `flags = "zlib9-base64"`, `raw_length`, `stored_length`, `sha256` and `payload`.
+Lengths refer to raw UTF-8 payload bytes and compressed bytes before Base64, respectively.
+The raw payload uses canonical JSON; compression uses zlib level 9, window bits 15, memory level 8 and the default strategy.
+
+The payload carries stable artifact/document/member identities and certified exact-curve records.
+It retains only the aliases, grouping, authored order and explicit-default presence that native state cannot recover unambiguously.
+For example, a LINE containing one arc needs a primitive-kind witness because native arc geometry alone cannot distinguish it from an authored ARC.
+Unambiguous primitive kinds are read from native objects.
+Hidden unused property dictionaries need only their names for public rediscovery; dictionary definitions and values remain native authority.
+Constraint and property presence witnesses contain keys, never replacement values.
+It contains no native drawing backup or cached complete canonical package.
+Every restored curve must also match the actual live native proxy.
+
+The complete string frame has a 8000000-byte budget and its decompressed payload has a separate 16000000-byte budget.
+The aggregate budget does not bypass the native per-attachment limit.
+The decoder rejects unknown fields/options, invalid lengths, malformed Base64, wrong hashes, truncated compression, trailing compressed bytes and expansion beyond the declared raw length.
+
+== Large-frame transport
+
+A frame of at most 400000 bytes remains directly in `PLAINEDA_STATE_V1`.
+Larger frames use at most twenty 400000-byte parts named `PLAINEDA_STATE_V1_P000` onward.
+Creation checks each payload against the runtime's reported `maxAttachmentSize`.
+The main attachment then holds a `plaineda/native-state-parts/1` manifest with the aggregate byte count and SHA-256, plus each part's name, byte count and SHA-256 in canonical order.
+The part contents are contiguous ASCII segments of the same encoded state frame; they do not introduce another semantic payload.
+
+Observation reacquires the complete owned part namespace through public native APIs.
+Validation checks exact manifest membership, names, order, lengths, per-part hashes and the assembled hash before decoding the state envelope.
+Native enumeration order is immaterial.
+Missing, duplicate, orphaned, renamed, altered or extra parts are refused.
+An earlier single-attachment frame of up to 500000 bytes remains readable.
+
+All parts are constructed in the fresh staged database, with the manifest written last.
+The ordinary build transaction publishes the independently verified complete database; no partial repair protocol applies to a user drawing.
+
+== Binary transport contract
+
+The following binary route is separately characterized and reserved for binary payload transport.
+The current state frame uses the string route above.
+
+[cols="2,4",options="header"]
+|===
+|Field |Purpose
+|Magic |Distinguish the PlainEDA frame from arbitrary binary content.
+|Frame version |Select one complete encoding and compression contract.
+|Flags |Declare only supported, validated options.
+|Raw length |Bound decompression and verify decoded payload size.
+|Stored length |Verify the exact serialized body extent.
+|Raw SHA-256 |Verify decoded semantic payload bytes.
+|Stored payload |Uncompressed or deterministically compressed bytes as the version defines.
+|===
+
+The implementation must freeze byte order, integer widths, magic bytes, and compression parameters with golden vectors before a frame version is released.
+The selected string frame does not implement a binary layout.
+
+== Size
+
+Query `axlDBControl('maxAttachmentSize)` through the adapter.
+The characterized binary-input maximum is 512000 bytes, not 512 KiB.
+Compare the complete frame passed to native creation against that limit.
+An oversize compressed frame fails; do not silently remove canonical data to make it fit.
+
+The decompressed payload can exceed the stored frame size.
+The decoder therefore also enforces a separate bounded raw-length policy before allocation/decompression.
+An unbounded decompression loop is not acceptable merely because stored input was below the native limit.
+
+== Exactly one API sentinel
+
+For the characterized binary file-materialization route:
+
+[source,text]
+----
+materialized = native_binary_input + one trailing NUL byte
+canonical_native_input = materialized[:-1]
+----
+
+The extractor verifies that the final byte is NUL and removes exactly one byte.
+It then validates the frame's stored length, raw length, and raw hash.
+If the true input ended in one or more NUL bytes, those remain part of the input after the single removal.
+Never use `rstrip` to normalize this boundary.
+
+A 512000-byte native input can materialize as 512001 bytes.
+The extra byte does not increase the allowed input capacity.
+String attachment limits and termination behavior are a different API path and must not be substituted for this binary frame contract.
+
+== Temporary file lifetime
+
+The public file-return route can provide a runtime-owned temporary path.
+Copy that file into owned staging while the native process is alive if hashing or decoding will happen later.
+Once the process exits, the temporary file may be gone.
+Its pathname, basename, and timestamp are not semantic content.
+
+== Regression cases
+
+Test empty input, one byte, payloads ending in one and two NULs, exact maximum, maximum plus one, truncated frame, wrong hash, unknown version, inconsistent length, and decompression expansion beyond policy.
+Compare bytes and SHA-256 in build and independent reopen phases.
+Metadata size or successful create return alone does not prove payload preservation.
+The Allegro 25.1 S010 boundary probe creates a 512000-byte binary payload, independently reopens and verifies its exact materialized bytes and digest, then confirms that 512001 bytes is refused.
+This characterizes the native binary API limit; the current PlainEDA state frame still uses the separate string API.

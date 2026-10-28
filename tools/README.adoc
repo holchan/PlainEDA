@@ -1,0 +1,12 @@
+= Repository tools
+
+Run `python tools/repo.py --help` from the repository root.
+`check` validates sources, references, registries, and complete examples.
+`generate` refreshes generated reference; `docs` builds the local site; `serve` previews it.
+
+Development dependencies are pinned here in `requirements-dev.txt` and `package-lock.json`.
+Use `npm ci --prefix tools` to prepare the JavaScript build tools.
+Generated HTML belongs in `docs/site/`; runtime and composition state belongs in the checkout's `.plaineda/`.
+
+`launch.py` is the checkout bootstrap used by `python plaineda.py`.
+It runs this checkout's product code and preserves the caller's working directory.

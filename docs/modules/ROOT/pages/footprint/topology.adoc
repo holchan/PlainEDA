@@ -1,0 +1,72 @@
+= Artwork and electrical topology
+:page-category: Footprint
+:page-doc-type: Specification
+
+== Geometry can carry electrical meaning
+
+A Footprint DRA can contain electrical paths, nets, and cached symbol geometry.
+The format is not limited to a small package outline with pins.
+The engine must classify all observed supported persistent objects, including unusual mechanical or library-derived drawings.
+
+An ETCH path can be a CLINE associated with a net.
+A CLINE can also remain unassigned; an empty net reference expresses that state.
+Assigning no net does not turn it into a drawing LINE.
+A non-electrical drawing line can look identical while having different native semantics.
+The builder preserves that distinction explicitly.
+
+== Artwork object state
+
+Canonical artwork TOML carries each selectable object's kind, layer, net association, width, properties and geometric relations.
+The Max UI edits those facts on the selected object.
+Bulk assignment and pick-from-object workflows use the same semantic state.
+
+The artwork document also declares the registries needed to interpret these typed references.
+At compile time, the registry is reconciled with structured technology and any non-geometric electrical intent.
+Duplicate conflicting authorities are a validation error.
+
+== Native branches are observations
+
+Native branches can merge, split, or be renumbered when connectivity changes.
+Their session/runtime IDs are not canonical source identity.
+Canonical electrical intent refers to stable semantic entities and nets.
+The native branch decomposition is derived during construction and observed independently afterward.
+
+Unassigned paths can connect to pins without acquiring a named signal.
+The observer checks their complete branch membership and reciprocal ownership, whether the native runtime uses no net object or a net with an empty name.
+This does not introduce a named assignment into the canonical source.
+An unexpected net name, unsupported branch member or inconsistent ownership fails verification.
+
+A branch-count difference is not automatically a semantic failure when the complete connected geometry and net ownership satisfy the documented equivalence.
+Conversely, equal branch counts do not prove equal connectivity.
+
+== Layer constraints
+
+`layer` is a contextual registry field, not one global closed enum.
+A CLINE requires an appropriate conductive ETCH layer from the design technology.
+A drawing LINE can use legal non-conductor subclasses.
+User-defined non-conductor layers can be created only through a legal domain route.
+
+Typing a new layer name in a UI does not authorize an impossible native layer.
+Validate context and create capability before build.
+If a requested CLINE on a non-ETCH layer would be silently converted to a drawing line, reject that request rather than accepting a different kind.
+
+== Net registry
+
+Net names are editable registry references.
+Selecting an existing net assigns it.
+Typing a valid new name can create a registry entry through an explicit supported operation.
+The registry is open, but references cannot remain dangling.
+An empty net reference is an unassigned state rather than a missing registry entry.
+
+Renaming a net is a registry operation with dependent-reference updates.
+It is not string replacement across arbitrary documents.
+Deleting a referenced net requires a defined reassignment/deletion policy or a validation error.
+
+== Connectivity comparison
+
+Compare the complete member set, coordinates and segment state, layer, width, net ownership, endpoint relationships, and applicable pin/via connectivity.
+Ordering is preserved where path order is semantic.
+Set-like native member collections use a deterministic semantic sort and retain multiplicity.
+
+Never compare only the first member returned by a finder.
+Never infer topology from a matching bounding box.

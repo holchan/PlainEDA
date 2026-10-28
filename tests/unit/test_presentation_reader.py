@@ -1,0 +1,260 @@
+"""Public native oracles check live ownership, edits, precision and completeness."""
+
+import sys
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.artwork import Point
+from plaineda.footprint.contacts import PadstackRef, Pin, PinText
+from plaineda.footprint.parameters import TextBlock
+from plaineda.footprint.text import Text
+from plaineda.native.allegro import contact_reader, presentation_reader
+from plaineda.native.allegro.observation import Fields, Foreign, read
+from plaineda.native.allegro.text import plan as text_plan
+
+
+class PresentationReaderTests(unittest.TestCase):
+    def setUp(self):
+        self.units = Units("mm", 4)
+        self.artifact = EntityId("footprint:presentation-oracle")
+
+    def decode(self, observation):
+        recipes = contact_reader.read(observation, self.units, self.artifact)
+        return presentation_reader.read(observation, self.units, self.artifact, recipes)
+
+    def test_pin_targets_match_by_public_semantics_and_refuse_differing_duplicate_owners(self):
+        def pin(identity, index):
+            return Pin(
+                EntityId(identity),
+                index,
+                "NUMBERED",
+                "1",
+                "",
+                PadstackRef("PTH"),
+                Point(D(0), D(0)),
+                D(0),
+                False,
+                PinText(1, Point(D(0), D(0)), D(0), False, "CENTER"),
+            )
+
+        expected = (pin("pin:first", 0), pin("pin:second", 1))
+        native = presentation_reader.Presentation(
+            (pin("pin:native-a", 0), pin("pin:native-b", 1)),
+            (),
+            (),
+            ((EntityId("pin:native-a"), "native-a"), (EntityId("pin:native-b"), "native-b")),
+        )
+
+        matched = presentation_reader.match_pin_owners(expected, native)
+
+        self.assertEqual(
+            {identity.value: locator for identity, locator in matched},
+            {"pin:first": "native-a", "pin:second": "native-b"},
+        )
+        with self.assertRaisesRegex(PlainEDAError, "different external owners"):
+            presentation_reader.match_pin_owners(
+                expected, native, {"pin:first": "first-owner", "pin:second": "second-owner"}
+            )
+
+    def test_text_targets_match_by_public_semantics_and_emit_no_private_id(self):
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(0))
+
+        def text(identity, index):
+            return Text(
+                EntityId(identity),
+                index,
+                "Label",
+                Point(D(0), D(0)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                block.id,
+                "LEFT",
+                "utf-8",
+                1,
+            )
+
+        expected = (text("text:first", 0), text("text:second", 1))
+        native = presentation_reader.Presentation(
+            (),
+            (text("text:native-a", 0), text("text:native-b", 1)),
+            (block,),
+            (
+                (EntityId("text:native-a"), "native-a"),
+                (EntityId("text:native-b"), "native-b"),
+            ),
+        )
+
+        matched = presentation_reader.match_text_owners(expected, native, (block,))
+        self.assertEqual(len(matched), 2)
+        with self.assertRaisesRegex(PlainEDAError, "different external assignments"):
+            presentation_reader.match_text_owners(
+                expected,
+                native,
+                (block,),
+                {"text:first": "first-owner", "text:second": "second-owner"},
+            )
+
+        program = "\n".join(
+            text_plan((expected[0],), (block,), self.units, frozenset({"text:first"}))
+        )
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+        self.assertIn('(setarray pedaEntities "text:first" pedaObject)', program)
+
+    def test_physical_contacts_preserve_number_ownership_and_authored_order(self):
+        observation = read(ROOT / "tests/fixtures/native/pin-presentation.sexp")
+        live = self.decode(observation)
+        self.assertEqual(
+            [pin.id.value for pin in live.pins], ["pin:1", "pin:2", "pin:mechanical", "pin:equal"]
+        )
+        self.assertEqual([pin.number for pin in live.pins], ["1", "2", "", "3"])
+        recipe_names = {recipe.name for recipe in contact_reader.read(
+            observation, self.units, self.artifact
+        ).padstacks}
+        self.assertTrue(all(pin.padstack.value in recipe_names for pin in live.pins))
+        self.assertFalse(any(pin.padstack.value.startswith("padstack:") for pin in live.pins))
+        self.assertEqual(live.pins[0].rotation, D(270))
+        self.assertTrue(live.pins[0].presentation.mirrored)
+        self.assertEqual(live.pins[0].presentation.block, 21)
+        self.assertEqual(live.pins[0].presentation.offset.y, D(1))
+        self.assertEqual(live.texts, ())
+        self.assertEqual(
+            Pin.read_all(
+                Table(
+                    (
+                        ("pins", tuple(pin.document() for pin in live.pins)),
+                        ("schema", "plaineda/footprint-pins/1"),
+                    )
+                )
+            ),
+            live.pins,
+        )
+
+    def test_standalone_text_and_unused_blocks_have_readable_shared_sources(self):
+        observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
+        live = self.decode(observation)
+        self.assertEqual(
+            [item.value for item in live.texts], ['Value "A"', "Path \\ library", "PlainEDA 2D"]
+        )
+        self.assertEqual([item.justify for item in live.texts], ["LEFT", "CENTER", "RIGHT"])
+        self.assertEqual(live.pins, ())
+        self.assertEqual(len(live.blocks), 21)
+        self.assertEqual(live.blocks[-1].id.value, "textblock:notes")
+        text_roundtrip = Text.read_all(
+            Table(
+                (
+                    ("schema", "plaineda/footprint-text/1"),
+                    ("texts", tuple(item.document() for item in live.texts)),
+                )
+            )
+        )
+        self.assertEqual(
+            tuple(item.document() for item in text_roundtrip),
+            tuple(item.document() for item in live.texts),
+        )
+        block_roundtrip = TextBlock.read_all(
+            Table(
+                (
+                    ("display", Table()),
+                    ("schema", "plaineda/footprint-parameters/1"),
+                    ("text_blocks", tuple(item.document() for item in live.blocks)),
+                )
+            )
+        )
+        self.assertEqual(
+            tuple(item.document() for item in block_roundtrip),
+            tuple(item.document() for item in live.blocks),
+        )
+
+    def test_missing_private_block_catalog_uses_stable_native_number_keys(self):
+        observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
+        observation = replace(
+            observation,
+            inventory=tuple(
+                (key, value)
+                for key, value in observation.inventory
+                if key not in {"plaineda_state", "plaineda_state_parts"}
+            ),
+        )
+        first = self.decode(observation)
+        other_artifact = EntityId("footprint:another-presentation-oracle")
+        second = presentation_reader.read(
+            observation,
+            self.units,
+            other_artifact,
+            contact_reader.read(observation, self.units, other_artifact),
+        )
+
+        expected = tuple(f"text-block:{number}" for number in range(1, 22))
+        self.assertEqual(tuple(block.id.value for block in first.blocks), expected)
+        self.assertEqual(tuple(block.id.value for block in second.blocks), expected)
+
+    def test_live_text_edits_are_read_even_when_the_catalog_remains_unchanged(self):
+        observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
+        first = next(
+            item for item in observation.objects if item.attributes.get("objType") == "text"
+        )
+        changed = replace(
+            first,
+            attributes=Fields(
+                tuple(
+                    sorted(
+                        (
+                            dict(first.attributes.entries)
+                            | {"text": "Edited note", "xy": (D(-3), D(2))}
+                        ).items()
+                    )
+                )
+            ),
+        )
+        edited = replace(
+            observation,
+            objects=tuple(changed if item == first else item for item in observation.objects),
+        )
+        live = self.decode(edited)
+        self.assertEqual(live.texts[0].value, "Edited note")
+        self.assertEqual((live.texts[0].position.x, live.texts[0].position.y), (D(-3), D(2)))
+
+    def test_unmodeled_relations_styles_and_unknown_fields_are_not_discarded(self):
+        observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
+        first = next(
+            item for item in observation.objects if item.attributes.get("objType") == "text"
+        )
+        for field, value in (
+            ("textBlock", "TrueTypeStyle"),
+            ("text", "one\ntwo"),
+            ("futureControl", True),
+            ("parentGroups", (Foreign("native:group"),)),
+            ("mirrorType", "GEOMETRY"),
+        ):
+            changed = replace(
+                first,
+                attributes=Fields(
+                    tuple(sorted((dict(first.attributes.entries) | {field: value}).items()))
+                ),
+            )
+            edited = replace(
+                observation,
+                objects=tuple(changed if item == first else item for item in observation.objects),
+            )
+            with self.subTest(field=field), self.assertRaises(PlainEDAError):
+                self.decode(edited)
+
+    def test_missing_attached_number_observation_cannot_pass(self):
+        observation = read(ROOT / "tests/fixtures/native/pin-presentation.sexp")
+        inventory = dict(observation.inventory)
+        inventory["pin_text"] = inventory["pin_text"][:-1]
+        with self.assertRaises(PlainEDAError):
+            self.decode(replace(observation, inventory=tuple(inventory.items())))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,19 @@
+schema = "plaineda/board/1"
+
+accuracy = 4
+id = "component-nets"
+name = "Component Nets"
+units = "mm"
+
+[[footprints]]
+file = "board.sources/footprints/R0402/footprint.toml"
+id = "R0402"
+schema = "plaineda/footprint/1"
+
+[logical]
+file = "board.sources/logical.toml"
+schema = "plaineda/board-logical/1"
+
+[placement]
+file = "board.sources/placement.toml"
+schema = "plaineda/board-placement/1"

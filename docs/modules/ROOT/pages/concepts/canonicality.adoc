@@ -1,0 +1,108 @@
+= Canonicality and losslessness
+:page-category: Concepts
+:page-doc-type: Guide
+
+== Canonical state
+
+Canonical state is the minimum complete authored semantic state from which a supported artifact can be rebuilt without consulting its original native source.
+
+Canonical does not mean "whatever the vendor serialized".
+It excludes state that is proven to be administrative, cache-only, session-local, derived, or otherwise outside authorial semantics.
+
+== State classification
+
+Each observed fact has an explicit role.
+Classification is evidence based; a readable vendor field is not automatically authored state.
+
+[cols="2,4",options="header"]
+|===
+|Class |Canonical treatment
+|`AUTHORED` |Required intent owned by one typed source.
+|`AUTHORED_OVERRIDE` |Explicit local departure from an inherited value or default.
+|`REFERENCE` |Declared typed dependency; resolve into the operation snapshot.
+|`DEFAULT` |A schema/profile default with its scope and presence semantics.
+|`PRESENTATION` |Authored font, display, placement or visibility when the domain owns it.
+|`DERIVED` |Recompute from authored inputs, including connectivity and occurrence structure.
+|`GENERATED_GEOMETRY` |Verify against its recipe or source; preserve the recipe as authority.
+|`CACHE_MATERIALIZATION` |Reconstruct; do not promote a native cache to canonical payload.
+|`NATIVE_EPHEMERAL` |Exclude runtime handles and session state.
+|`LOCATOR` |Identify where content is loaded; keep distinct from semantic identity.
+|`UNKNOWN` |Refuse required persistent state until its ownership and reproduction are characterized.
+|===
+
+== Lossless
+
+For a supported capability, PlainEDA calls a round trip lossless when the independent semantic comparator observes equivalent semantic state before and after rebuild.
+
+Byte-for-byte identity of native files is neither required nor sufficient.
+
+The minimum conformance equation for a native source `N0` is:
+
+[source,text]
+----
+P0 = extract(N0)
+N1 = build(P0)
+S0 = observe(N0)
+S1 = observe(reopen(N1))
+
+require semantic_equal(S0, S1)
+----
+
+where `observe` belongs to the comparator path, not to the builder implementation.
+
+== Second-generation stability
+
+A first successful round trip can still hide accumulating defaults, changing ordering, growing sentinels, or lossy canonicalization.
+Therefore every engine's native conformance requires a second-generation test:
+
+[source,text]
+----
+P0 = extract(N0)
+N1 = build(P0)
+P1 = extract(N1)
+N2 = build(P1)
+P2 = extract(N2)
+
+require canonical_equal(P0, P1)
+require canonical_equal(P1, P2)
+require semantic_equal(observe(N1), observe(N2))
+----
+
+A domain may define a justified canonical normalization between the original native source and `P0`.
+It must not permit unbounded drift between later generations.
+
+== Source isolation
+
+A builder MUST NOT require access to the native file from which the package was extracted.
+
+Conformance tests MUST include a physical source-isolation test in which the original native source is unavailable to the build process.
+A hidden pathname in metadata, an incidental file search, a copied cache, or a fallback to the original input is a conformance failure.
+
+== Unsupported state
+
+PlainEDA is fail-closed.
+
+If persistent authorial state is detected and the active capability profile cannot represent and rebuild it, extraction or build MUST fail before publishing a canonical result.
+
+It is forbidden to:
+
+* silently drop the state;
+* silently approximate it outside an explicitly documented canonicalization contract;
+* remove dependent objects to make the remainder buildable;
+* classify an unobserved or vanished object as equivalent merely because both later observations are absent.
+
+== Defaults are state
+
+Absence, inherited/default state, and explicit values are different.
+The semantic model must preserve the distinction where the native domain makes the distinction observable and reproducible.
+
+This is the reason PlainEDA uses explicit value states rather than nullable fields as a universal representation.
+
+== Board authored state
+
+Routes retain durable geometry, net, layer, widths and managed feature intent; native path partitions and Branch/Tee handles are derived.
+Smoothing and tuning contribute final geometry and constraints, without a historical gesture object.
+Dynamic copper retains its boundary, explicit voids and policy; regenerated fill is generated geometry.
+Dynamic fillets retain policy; their native regeneration requires a certified capability.
+Backdrill setup and overrides are authored; actual drilled results and out-of-date status are derived.
+DRC waivers and comments are authored; generated violation markers are diagnostics.

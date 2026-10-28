@@ -1,0 +1,1257 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plaineda.local/v1/padstack.schema.json",
+  "title": "PlainEDA padstack candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "name",
+    "usage",
+    "drill",
+    "pads"
+  ],
+  "properties": {
+    "schema": {
+      "const": "plaineda/footprint-padstack/1"
+    },
+    "source": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Legacy read compatibility only. Canonical recipes and consumers use the native name."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "usage": {
+      "enum": [
+        "SMD",
+        "SURFACE_PIN",
+        "DIE_PAD",
+        "BOND_FINGER",
+        "FIDUCIAL",
+        "THROUGH",
+        "THROUGH_PIN",
+        "THROUGH_VIA",
+        "MECHANICAL",
+        "TOOLING_HOLE",
+        "MOUNTING_HOLE",
+        "SLOT",
+        "BBVIA",
+        "MICRO_VIA"
+      ]
+    },
+    "drill": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "NONE",
+            "CIRCLE_DRILL",
+            "OVAL_SLOT",
+            "RECTANGLE_SLOT",
+            "SQUARE_DRILL"
+          ]
+        },
+        "diameter": {
+          "type": "number",
+          "minimum": 0
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "plating": {
+          "enum": [
+            "PLATED",
+            "NON_PLATED"
+          ]
+        },
+        "offset_x": {
+          "type": "number"
+        },
+        "offset_y": {
+          "type": "number"
+        },
+        "tool_size": {
+          "type": "string"
+        },
+        "tolerance": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "tolerance_y": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "actual": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "diameter": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "tolerance": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "tolerance_y": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "nonstandard": {
+          "enum": [
+            "LASER_DRILL",
+            "PLASMA_DRILL",
+            "PUNCH_DRILL",
+            "PHOTO_DRILL",
+            "COND_INK_DRILL",
+            "WET_DRY_DRILL",
+            "OTHER_DRILL"
+          ]
+        },
+        "symbol": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "shape"
+          ],
+          "properties": {
+            "shape": {
+              "enum": [
+                "NULL",
+                "CIRCLE",
+                "SQUARE",
+                "RECTANGLE",
+                "OBLONG_X",
+                "OBLONG_Y",
+                "HEXAGON",
+                "HEXAGON_X",
+                "HEXAGON_Y",
+                "OCTAGON",
+                "CROSS",
+                "DIAMOND",
+                "TRIANGLE",
+                "TRIANGLE_1"
+              ]
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0
+            },
+            "characters": {
+              "type": "string",
+              "maxLength": 3
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "shape": {
+                    "const": "NULL"
+                  }
+                }
+              },
+              "else": {
+                "required": [
+                  "width",
+                  "height"
+                ],
+                "properties": {
+                  "width": {
+                    "exclusiveMinimum": 0
+                  },
+                  "height": {
+                    "exclusiveMinimum": 0
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "counter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "diameter",
+            "from_bottom"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "BORE",
+                "SINK"
+              ]
+            },
+            "diameter": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "depth": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "angle": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            },
+            "tolerance": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "from_bottom": {
+              "type": "boolean"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "BORE"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "depth"
+                ],
+                "not": {
+                  "required": [
+                    "angle"
+                  ]
+                }
+              },
+              "else": {
+                "required": [
+                  "angle"
+                ],
+                "not": {
+                  "required": [
+                    "depth"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "backdrill": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "diameter",
+            "symbol"
+          ],
+          "properties": {
+            "diameter": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "symbol": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shape"
+              ],
+              "properties": {
+                "shape": {
+                  "enum": [
+                    "NULL",
+                    "CIRCLE",
+                    "SQUARE",
+                    "RECTANGLE",
+                    "OBLONG_X",
+                    "OBLONG_Y",
+                    "HEXAGON",
+                    "HEXAGON_X",
+                    "HEXAGON_Y",
+                    "OCTAGON",
+                    "CROSS",
+                    "DIAMOND",
+                    "TRIANGLE",
+                    "TRIANGLE_1"
+                  ]
+                },
+                "width": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "characters": {
+                  "type": "string",
+                  "maxLength": 3
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "shape": {
+                        "const": "NULL"
+                      }
+                    }
+                  },
+                  "else": {
+                    "required": [
+                      "width",
+                      "height"
+                    ],
+                    "properties": {
+                      "width": {
+                        "exclusiveMinimum": 0
+                      },
+                      "height": {
+                        "exclusiveMinimum": 0
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "multidrill": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rows",
+            "columns",
+            "clearance_x",
+            "clearance_y"
+          ],
+          "properties": {
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "clearance_x": {
+              "type": "number",
+              "minimum": 0
+            },
+            "clearance_y": {
+              "type": "number",
+              "minimum": 0
+            },
+            "staggered": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "NONE"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "diameter"
+                  ]
+                },
+                {
+                  "required": [
+                    "width"
+                  ]
+                },
+                {
+                  "required": [
+                    "height"
+                  ]
+                },
+                {
+                  "required": [
+                    "plating"
+                  ]
+                },
+                {
+                  "required": [
+                    "offset_x"
+                  ]
+                },
+                {
+                  "required": [
+                    "offset_y"
+                  ]
+                },
+                {
+                  "required": [
+                    "tolerance_y"
+                  ]
+                },
+                {
+                  "required": [
+                    "actual"
+                  ]
+                },
+                {
+                  "required": [
+                    "nonstandard"
+                  ]
+                },
+                {
+                  "required": [
+                    "counter"
+                  ]
+                },
+                {
+                  "required": [
+                    "backdrill"
+                  ]
+                },
+                {
+                  "required": [
+                    "multidrill"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "CIRCLE_DRILL"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "diameter",
+              "plating"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "width"
+                  ]
+                },
+                {
+                  "required": [
+                    "height"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "OVAL_SLOT",
+                  "RECTANGLE_SLOT"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "width",
+              "height",
+              "plating"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "diameter"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "SQUARE_DRILL"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "width",
+              "plating"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "diameter"
+                  ]
+                },
+                {
+                  "required": [
+                    "height"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "pads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "selector": {
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "enum": [
+              "REGULAR",
+              "ANTIPAD",
+              "THERMAL",
+              "SOLDERMASK",
+              "PASTEMASK",
+              "KEEPOUT",
+              "MASK"
+            ]
+          },
+          "shape": {
+            "enum": [
+              "NULL",
+              "CIRCLE",
+              "SQUARE",
+              "RECTANGLE",
+              "OCTAGON",
+              "OBLONG_X",
+              "OBLONG_Y",
+              "ROUNDED_RECTANGLE",
+              "CHAMFERED_RECTANGLE",
+              "DONUT",
+              "N_SIDED_POLY",
+              "SHAPE",
+              "FLASH"
+            ]
+          },
+          "diameter": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "offset_x": {
+            "type": "number"
+          },
+          "offset_y": {
+            "type": "number"
+          },
+          "radius": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "corners": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "UR",
+                "UL",
+                "LR",
+                "LL"
+              ]
+            },
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 4
+          },
+          "inside": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "sides": {
+            "type": "integer",
+            "minimum": 6,
+            "maximum": 64
+          },
+          "master": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "selector",
+          "category",
+          "shape",
+          "offset_x",
+          "offset_y"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "NULL"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "diameter"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "width"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "height"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "CIRCLE"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "width"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "height"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "diameter"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "SQUARE"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "diameter"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "height"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "width"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "RECTANGLE"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "diameter"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "width",
+                "height"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "OCTAGON"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "width"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "height"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "diameter"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "OBLONG_X"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "diameter"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "width",
+                "height"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "OBLONG_Y"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "diameter"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "width",
+                "height"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "ROUNDED_RECTANGLE"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "diameter"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "width",
+                "height",
+                "radius",
+                "corners"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "CHAMFERED_RECTANGLE"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "diameter"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "width",
+                "height",
+                "radius",
+                "corners"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "DONUT"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "width"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "height"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "diameter",
+                "inside"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "N_SIDED_POLY"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "width"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "height"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "diameter",
+                "sides"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "shape": {
+                  "enum": [
+                    "SHAPE",
+                    "FLASH"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "master"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "diameter"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "radius"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "corners"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "inside"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sides"
+                    ]
+                  }
+                ]
+              }
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "master"
+                ]
+              }
+            }
+          },
+          {
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "width"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "height"
+                    ]
+                  }
+                ]
+              }
+            },
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "SHAPE"
+                }
+              }
+            }
+          },
+          {
+            "then": {
+              "required": [
+                "width",
+                "height"
+              ]
+            },
+            "if": {
+              "properties": {
+                "shape": {
+                  "const": "FLASH"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "fixed": {
+      "type": "boolean"
+    },
+    "span_locked": {
+      "type": "boolean"
+    },
+    "plural_via": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,421 @@
+"""Run non-native unit tests and retain a fingerprinted, compact result."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import time
+import unittest
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+EXCLUDED_DIRECTORIES = frozenset(
+    {"__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "node_modules"}
+)
+
+
+@dataclass(frozen=True)
+class ProcessResult:
+    status: str
+    returncode: int | None
+    seconds: float
+    summary: dict[str, Any] | None
+    stdout_path: Path
+    stderr_path: Path
+    stdout_sha256: str
+    stderr_sha256: str
+    error: str | None = None
+
+
+def worker() -> int:
+    """Execute the existing complete unittest discovery in one Python mode."""
+    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "src"))
+    suite = unittest.defaultTestLoader.discover(str(ROOT / "tests/unit"))
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    print(
+        json.dumps(
+            {
+                "schema": "plaineda/unit-run/1",
+                "optimized": sys.flags.optimize > 0,
+                "tests": result.testsRun,
+                "failures": len(result.failures),
+                "errors": len(result.errors),
+                "skipped": len(result.skipped),
+                "failure_cases": [test.id() for test, _ in result.failures],
+                "error_cases": [test.id() for test, _ in result.errors],
+                "skipped_cases": [test.id() for test, _ in result.skipped],
+                "successful": result.wasSuccessful(),
+            },
+            separators=(",", ":"),
+        ),
+        flush=True,
+    )
+    return 0 if result.wasSuccessful() else 1
+
+
+def _ordinary(path: Path) -> bool:
+    return not path.is_symlink() and not (hasattr(path, "is_junction") and path.is_junction())
+
+
+def _source_files(paths: tuple[Path, ...]) -> list[Path]:
+    files: set[Path] = set()
+    for root in paths:
+        if root.is_file():
+            if _ordinary(root):
+                files.add(root)
+            continue
+        if not root.is_dir() or not _ordinary(root):
+            continue
+        for directory, names, filenames in os.walk(root, followlinks=False):
+            parent = Path(directory)
+            names[:] = [
+                name
+                for name in names
+                if name not in EXCLUDED_DIRECTORIES and _ordinary(parent / name)
+            ]
+            for name in filenames:
+                candidate = parent / name
+                if candidate.suffix in {".pyc", ".pyo"} or not _ordinary(candidate):
+                    continue
+                files.add(candidate)
+    return sorted(files)
+
+
+def fingerprint(paths: tuple[Path, ...]) -> str:
+    """Hash selected source trees by relative path and complete file contents."""
+    digest = hashlib.sha256(b"plaineda/fingerprint-tree/1\0")
+    for path in _source_files(paths):
+        digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        with path.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def revision_fingerprints(spec_fingerprint: str | None) -> dict[str, str | None]:
+    fingerprints: dict[str, str | None] = {
+        "source": fingerprint((ROOT / "src",)),
+        "tests": fingerprint(
+            (
+                ROOT / "tests/unit",
+                ROOT / "tests/fixtures",
+                ROOT / "tests/__init__.py",
+                ROOT / "tests/support.py",
+            )
+        ),
+        "harness": fingerprint((ROOT / "tools/run_unit_tests.py", ROOT / "pyproject.toml")),
+        "spec": spec_fingerprint,
+    }
+    identity = json.dumps(fingerprints, sort_keys=True, separators=(",", ":"))
+    fingerprints["revision"] = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+    return fingerprints
+
+
+def _worker_summary(stdout: bytes) -> dict[str, Any] | None:
+    for line in reversed(stdout.decode("utf-8", errors="replace").splitlines()):
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and value.get("schema") == "plaineda/unit-run/1":
+            return value
+    return None
+
+
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def run_process(
+    command: list[str],
+    *,
+    timeout: float,
+    stdout_path: Path,
+    stderr_path: Path,
+    environment: dict[str, str],
+) -> ProcessResult:
+    """Run one owned unit worker and stream complete output directly to retained logs."""
+    started = time.monotonic()
+    status: str | None = None
+    returncode: int | None = None
+    error: str | None = None
+    with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=ROOT,
+                env=environment,
+                stdout=stdout,
+                stderr=stderr,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except OSError as exc:
+            status = "ERRORED"
+            error = f"Worker could not start: {type(exc).__name__}."
+            stderr.write(f"{type(exc).__name__}: {exc}\n".encode("utf-8", errors="replace"))
+        else:
+            try:
+                returncode = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                returncode = process.wait(timeout=15)
+                status = "TIMED_OUT"
+                error = f"Worker exceeded its {timeout}s process-exit deadline."
+            except KeyboardInterrupt:
+                process.terminate()
+                try:
+                    returncode = process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    returncode = process.wait(timeout=15)
+                status = "CANCELLED"
+                error = "The owned unit worker was cancelled; its complete logs were retained."
+
+    stdout_content = stdout_path.read_bytes()
+    stdout_hash = hashlib.sha256(stdout_content).hexdigest()
+    stderr_hash = _file_sha256(stderr_path)
+    summary = _worker_summary(stdout_content)
+    if status is not None:
+        return ProcessResult(
+            status,
+            returncode,
+            time.monotonic() - started,
+            summary,
+            stdout_path,
+            stderr_path,
+            stdout_hash,
+            stderr_hash,
+            error,
+        )
+    if summary is None:
+        status = "ERRORED"
+        error = "Worker exited without a structured unittest summary."
+    elif returncode == 0 and summary.get("successful") is True:
+        status = "PASSED"
+        error = None
+    else:
+        status = "FAILED"
+        error = None
+    return ProcessResult(
+        status,
+        returncode,
+        time.monotonic() - started,
+        summary,
+        stdout_path,
+        stderr_path,
+        stdout_hash,
+        stderr_hash,
+        error,
+    )
+
+
+def _write_json(path: Path, value: dict[str, Any]) -> None:
+    staged = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    try:
+        with staged.open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(value, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def _run_directory(run_id: str) -> Path:
+    state = ROOT / ".plaineda"
+    runs = state / "unit-tests"
+    for path in (state, runs):
+        if path.exists() and not _ordinary(path):
+            raise ValueError(f"Refusing a linked unit-evidence path: {path}")
+    runs.mkdir(parents=True, exist_ok=True)
+    if not _ordinary(state) or not _ordinary(runs):
+        raise ValueError("Refusing a linked unit-evidence path.")
+    output = runs / run_id
+    output.mkdir(exist_ok=False)
+    return output
+
+
+def _mode_record(mode: str, result: ProcessResult, run_root: Path) -> dict[str, Any]:
+    summary = result.summary or {}
+    tests = int(summary.get("tests", 0))
+    failures = int(summary.get("failures", 0))
+    errors = int(summary.get("errors", 0))
+    skipped = int(summary.get("skipped", 0))
+    return {
+        "mode": mode,
+        "runner_status": result.status,
+        "returncode": result.returncode,
+        "seconds": round(result.seconds, 3),
+        "counts": {
+            "tests": tests,
+            "passed": max(0, tests - failures - errors - skipped),
+            "failures": failures,
+            "errors": errors,
+            "skipped": skipped,
+        },
+        "failure_cases": list(summary.get("failure_cases", [])),
+        "error_cases": list(summary.get("error_cases", [])),
+        "skipped_cases": list(summary.get("skipped_cases", [])),
+        "logs": {
+            "stdout": {
+                "path": result.stdout_path.relative_to(run_root).as_posix(),
+                "sha256": result.stdout_sha256,
+            },
+            "stderr": {
+                "path": result.stderr_path.relative_to(run_root).as_posix(),
+                "sha256": result.stderr_sha256,
+            },
+        },
+        "error": result.error,
+    }
+
+
+def _git_head() -> str | None:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            capture_output=True,
+            check=False,
+            timeout=5,
+            text=True,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    value = completed.stdout.strip()
+    return value if completed.returncode == 0 and re.fullmatch(r"[0-9a-f]{40,64}", value) else None
+
+
+def _state(records: list[dict[str, Any]]) -> str:
+    statuses = [str(record["runner_status"]) for record in records]
+    if any(status == "CANCELLED" for status in statuses):
+        return "CANCELLED"
+    if any(status == "TIMED_OUT" for status in statuses):
+        return "TIMED_OUT"
+    if any(status == "ERRORED" for status in statuses):
+        return "ERRORED"
+    if any(status == "FAILED" for status in statuses):
+        return "FAILED"
+    return "PASSED"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("normal", "optimized", "both"), default="both")
+    parser.add_argument("--timeout", type=int, default=300, help="Process exit deadline per mode")
+    parser.add_argument(
+        "--spec-fingerprint",
+        default=os.environ.get("PLAINEDA_SPEC_FINGERPRINT"),
+        help="SHA-256 of the audited product/operations specification package",
+    )
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.worker:
+        return worker()
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
+    if args.spec_fingerprint is not None and not re.fullmatch(
+        r"[0-9a-f]{64}", args.spec_fingerprint
+    ):
+        parser.error("--spec-fingerprint must be 64 lowercase hexadecimal characters")
+
+    started_at = datetime.now(UTC).isoformat()
+    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:8]
+    output = _run_directory(run_id)
+    environment = os.environ.copy()
+    environment.pop("PYTHONOPTIMIZE", None)
+    before = revision_fingerprints(args.spec_fingerprint)
+    manifest: dict[str, Any] = {
+        "schema": "plaineda/unit-test-run/1",
+        "run_id": run_id,
+        "suite": "tests/unit",
+        "profile": "python-unit",
+        "runner_status": "RUNNING",
+        "started_at": started_at,
+        "git_head": _git_head(),
+        "fingerprints": before,
+        "revision_id": before["revision"],
+        "evidence_root": output.relative_to(ROOT).as_posix(),
+        "environment": {
+            "python_implementation": sys.implementation.name,
+            "python_version": platform.python_version(),
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+        },
+        "timeout_seconds_per_mode": args.timeout,
+        "modes": [],
+        "acceptance_status": "UNCHANGED",
+    }
+    environment_identity = json.dumps(
+        manifest["environment"], sort_keys=True, separators=(",", ":")
+    )
+    manifest["environment_fingerprint"] = hashlib.sha256(
+        environment_identity.encode("utf-8")
+    ).hexdigest()
+    result_path = output / "result.json"
+    _write_json(result_path, manifest)
+    selected_modes = ("normal", "optimized") if args.mode == "both" else (args.mode,)
+    print(f"Unit run {run_id}: {args.mode}; logs retained in {output}", flush=True)
+    for mode in selected_modes:
+        manifest["runner_status"] = "RUNNING"
+        _write_json(result_path, manifest)
+        command = [
+            sys.executable,
+            *(["-O"] if mode == "optimized" else []),
+            str(Path(__file__).resolve()),
+            "--worker",
+        ]
+        result = run_process(
+            command,
+            timeout=args.timeout,
+            stdout_path=output / f"{mode}.stdout.log",
+            stderr_path=output / f"{mode}.stderr.log",
+            environment=environment,
+        )
+        manifest["modes"].append(_mode_record(mode, result, output))
+        manifest["runner_status"] = result.status
+        _write_json(result_path, manifest)
+        if result.status != "PASSED":
+            break
+
+    after = revision_fingerprints(args.spec_fingerprint)
+    manifest["completed_at"] = datetime.now(UTC).isoformat()
+    manifest["seconds"] = round(
+        sum(float(record["seconds"]) for record in manifest["modes"]), 3
+    )
+    manifest["requested_modes"] = list(selected_modes)
+    completed_modes = {str(record["mode"]) for record in manifest["modes"]}
+    manifest["not_run_modes"] = [mode for mode in selected_modes if mode not in completed_modes]
+    manifest["counts"] = {
+        name: sum(int(record["counts"][name]) for record in manifest["modes"])
+        for name in ("tests", "passed", "failures", "errors", "skipped")
+    }
+    manifest["revision_stable"] = before == after
+    if before != after:
+        manifest["runner_status"] = "INVALIDATED"
+        manifest["revision_after_run"] = after
+    else:
+        manifest["runner_status"] = _state(manifest["modes"])
+    _write_json(result_path, manifest)
+    print(json.dumps(manifest, separators=(",", ":"), sort_keys=True), flush=True)
+    if manifest["runner_status"] == "PASSED":
+        return 0
+    return 130 if manifest["runner_status"] == "CANCELLED" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

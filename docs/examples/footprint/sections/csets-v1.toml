@@ -1,0 +1,17 @@
+schema = "plaineda/constraints/1"
+
+[[csets]]
+family = "physical"
+name = "POWER"
+
+[[csets.layers]]
+names = ["TOP", "BOTTOM"]
+width_min = 0.25
+
+[[csets.layers]]
+names = ["INNER1", "INNER2"]
+neckwidth_min = 0.12
+
+[csets.rules]
+vias = ["V18R8-BGA", "V20R10-BGA"]
+width_min = 0.2

@@ -1,0 +1,7 @@
+schema = "plaineda/collection/1"
+
+domain = "symbol"
+
+[[symbols]]
+file = "collection.sources/symbols/BlankSymbol.toml"
+schema = "plaineda/symbol/1"

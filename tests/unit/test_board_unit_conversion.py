@@ -1,0 +1,190 @@
+"""Exact Board-owned dimensional conversion and explicit unsupported areas."""
+
+from __future__ import annotations
+
+import unittest
+from dataclasses import replace
+from decimal import Decimal
+
+from plaineda.board import model as m
+from plaineda.board.model import Board, BoardDesign, BoardTechnology, Layer, ShapePolicy
+from plaineda.board.unit_conversion import convert_board_units
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import Point
+from plaineda.core.values import EntityId, Units
+from tests.fixtures.board_component import component_board
+from tests.fixtures.board_vias import via_board
+from tests.support import temporary_directory
+
+
+class BoardUnitConversionTests(unittest.TestCase):
+    def board(self, *, width: str = "1.115", accuracy: int = 3) -> Board:
+        return Board(
+            EntityId("board:unit-test"),
+            "Unit conversion",
+            Units("mil", accuracy),
+            technology=BoardTechnology(
+                layers=(Layer("TOP", width=Decimal(width), conductivity=Decimal("5")),)
+            ),
+        )
+
+    def test_policy_a_converts_a_layer_width_and_reports_physical_loss(self) -> None:
+        source = self.board()
+
+        converted = convert_board_units(source, Units("mm", 4))
+
+        layer = converted.board.technology.layers[0]
+        self.assertEqual(layer.width, Decimal("0.0283"))
+        self.assertEqual(layer.conductivity, Decimal("5"))
+        self.assertEqual(converted.board.units, Units("mm", 4))
+        self.assertEqual(len(converted.report), 1)
+        row = converted.report[0]
+        self.assertEqual(row.owner, "technology.layers[TOP]")
+        self.assertEqual(row.field, "width")
+        self.assertEqual(row.observed, Decimal("1.115"))
+        self.assertEqual(row.emitted, Decimal("0.0283"))
+        self.assertEqual(row.difference_mm, Decimal("0.000021"))
+        self.assertTrue(row.quantized)
+        report = converted.report_document(source.units, converted.board.units)
+        self.assertEqual(report.get("quantized_fields"), 1)
+        self.assertEqual(report.get("schema"), "plaineda/length-conversion-report/1")
+
+    def test_accuracy_increase_preserves_representable_dimensions_and_coordinates(self) -> None:
+        source = replace(
+            self.board(width="1.234"),
+            design=BoardDesign(
+                origin=Point(Decimal("-2.345"), Decimal("0"))
+            ),
+        )
+
+        converted = convert_board_units(source, Units("mil", 4))
+
+        self.assertEqual(converted.board.technology.layers[0].width, Decimal("1.234"))
+        self.assertEqual(converted.board.design.origin, Point(Decimal("-2.345"), Decimal("0")))
+        self.assertTrue(converted.report)
+        self.assertFalse(any(row.quantized for row in converted.report))
+
+    def test_area_policy_refuses_until_an_area_grid_is_classified(self) -> None:
+        source = replace(
+            self.board(),
+            technology=BoardTechnology(
+                shape_static=ShapePolicy(minimum_island_area=Decimal("0.25"))
+            ),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_board_units(source, Units("mm", 4))
+
+        self.assertEqual(caught.exception.diagnostic.code, "UNCLASSIFIED_DIMENSIONAL_FIELD")
+        self.assertIn("minimum_island_area", caught.exception.diagnostic.location)
+
+    def test_typed_length_properties_convert_for_every_direct_owner(self) -> None:
+        authored = m.Property("BOARD_DISTANCE", Decimal("1.115"))
+        definition = m.PropertyDefinition(
+            "BOARD_DISTANCE",
+            "REAL",
+            ("design", "symbols", "pins", "nets", "vias"),
+            units="mil",
+            minimum=Decimal("1.115"),
+            maximum=Decimal("2.345"),
+        )
+        with temporary_directory() as temporary:
+            base = component_board(temporary)
+            via_source = via_board()
+            component = replace(
+                base.placement.components[0],
+                properties=(authored,),
+                pin_overrides=(m.PinOverride("1", properties=(authored,)),),
+            )
+            net = replace(via_source.logical.nets[0], properties=(authored,))
+            via = replace(via_source.routing.vias[0], properties=(authored,))
+            source = replace(
+                base,
+                units=Units("mm", 4),
+                technology=via_source.technology,
+                properties=m.BoardProperties(
+                    definitions=(definition,),
+                    values=(authored,),
+                    assignments=(
+                        m.PropertyAssignment(m.Target(net=net.name), (authored,)),
+                    ),
+                ),
+                logical=replace(
+                    via_source.logical,
+                    nets=(net, *via_source.logical.nets[1:]),
+                ),
+                placement=replace(base.placement, components=(component,)),
+                padstacks=via_source.padstacks,
+                routing=replace(
+                    via_source.routing,
+                    vias=(via, *via_source.routing.vias[1:]),
+                ),
+            )
+
+            converted = convert_board_units(source, Units("mm", 5)).board
+
+        self.assertEqual(converted.properties.definitions[0].units, "mm")
+        self.assertEqual(converted.units, Units("mm", 5))
+        self.assertEqual(converted.properties.definitions[0].minimum, Decimal("0.02832"))
+        self.assertEqual(converted.properties.values[0].value, Decimal("0.02832"))
+        self.assertEqual(
+            converted.properties.assignments[0].properties[0].value, Decimal("0.02832")
+        )
+        self.assertEqual(converted.logical.nets[0].properties[0].value, Decimal("0.02832"))
+        self.assertEqual(converted.placement.components[0].properties[0].value, Decimal("0.02832"))
+        self.assertEqual(
+            converted.placement.components[0].pin_overrides[0].properties[0].value,
+            Decimal("0.02832"),
+        )
+        self.assertEqual(converted.routing.vias[0].properties[0].value, Decimal("0.02832"))
+
+    def test_routes_vias_and_board_padstack_dimensions_convert_as_lengths(self) -> None:
+        source = via_board()
+
+        converted = convert_board_units(source, Units("mil", 3))
+
+        self.assertEqual(converted.board.routing.routes[0].width, Decimal("7.874"))
+        self.assertEqual(
+            converted.board.routing.routes[0].segments[0].geometry.start,
+            Point(Decimal("393.701"), Decimal("393.701")),
+        )
+        self.assertEqual(
+            converted.board.routing.vias[0].at,
+            Point(Decimal("393.701"), Decimal("393.701")),
+        )
+        self.assertEqual(converted.board.padstacks[0].drill.width, Decimal("11.811"))
+        self.assertTrue(converted.report)
+
+    def test_unit_conversion_refuses_unreconstructed_embedded_package_extents(self) -> None:
+        with temporary_directory() as temporary:
+            source = component_board(temporary)
+
+            with self.assertRaises(PlainEDAError) as caught:
+                convert_board_units(source, Units("mil", 3))
+
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+        self.assertIn("design.extents", caught.exception.diagnostic.location)
+
+    def test_nested_module_and_via_structure_dimensions_refuse_conversion(self) -> None:
+        for field, update in (
+            (
+                "module_definitions",
+                {"module_definitions": (m.ModuleDefinition(EntityId("module")),)},
+            ),
+            (
+                "via_structure_definitions",
+                {
+                    "via_structure_definitions": (
+                        m.ViaStructureDefinition(EntityId("via-structure")),
+                    )
+                },
+            ),
+        ):
+            with self.subTest(field=field), self.assertRaises(PlainEDAError) as caught:
+                convert_board_units(replace(self.board(), **update), Units("mm", 4))
+            self.assertEqual(caught.exception.diagnostic.code, "UNCLASSIFIED_DIMENSIONAL_FIELD")
+            self.assertEqual(caught.exception.diagnostic.location, field)
+
+
+if __name__ == "__main__":
+    unittest.main()

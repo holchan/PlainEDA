@@ -1,0 +1,750 @@
+= Commands
+:page-category: Reference
+:page-doc-type: Reference
+
+// Generated from authoritative code or registries by tools/generate_reference.py.
+
+The installed `plaineda` command and the checkout entries use the same parser.
+In a source checkout, substitute `python plaineda.py` for `plaineda` on every platform.
+An interactive invocation without arguments opens the terminal menu.
+Place the global `--workspace PATH` option before the command.
+
+== Command interface
+
+[source,text]
+----
+usage: plaineda [-h] [--version] [--workspace PATH] [--json]
+                [--library NAME=PATH]
+                COMMAND ...
+
+Create, inspect, and rebuild electronic design sources.
+
+positional arguments:
+  COMMAND
+    init               Create a workspace in an empty directory
+    status             Inspect workspace and configured locations
+    docs               Open the local documentation
+    footprint          Create, inspect, and edit Footprints
+    doctor             Inspect local prerequisites and runtime readiness
+    artwork            List editable artwork scopes
+    max                Set up the 3ds Max artwork editor
+    recover            Review and recover interrupted publications
+    validate           Validate a canonical artifact and its complete declared
+                       source closure
+    inspect            Read the resolved semantic state of an artifact
+    graph              Inspect declared dependency edges and exact input
+                       digests
+    refs               List the resolved dependency inputs
+    why                Explain a resolved field, its ownership and its origin
+    build              Build and independently verify a native artifact
+    extract            Extract explicit canonical sources from a native file
+    edit               Open a transient geometry editing session
+    diff               Compare resolved canonical semantic state
+    symbol             Create symbol sources
+    schematic          Create schematic sources
+    board              Create and rebuild Board sources
+    refactor           Review and apply typed semantic-key changes
+    reference          Consult canonical schemas and deterministic defaults
+
+options:
+  -h, --help           show this help message and exit
+  --version            show program's version number and exit
+  --workspace PATH     Select a workspace explicitly
+  --json               Emit exact JSON for automation
+  --library NAME=PATH  Add an explicit library provider; repeat to combine
+----
+
+== init
+
+[source,text]
+----
+usage: plaineda init [-h] [--name NAME] [--json] [--workspace PATH]
+                     [--library NAME=PATH]
+                     [path]
+
+positional arguments:
+  path                 Directory to initialize
+
+options:
+  -h, --help           show this help message and exit
+  --name NAME          Workspace display name
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== status
+
+[source,text]
+----
+usage: plaineda status [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== docs
+
+[source,text]
+----
+usage: plaineda docs [-h] [--path PATH] [--port PORT] [--no-open] [--json]
+                     [--workspace PATH] [--library NAME=PATH]
+
+options:
+  -h, --help           show this help message and exit
+  --path PATH          Use a specific built documentation directory
+  --port PORT          Preferred loopback port (0 selects a port)
+  --no-open            Serve without opening a browser
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== footprint
+
+[source,text]
+----
+usage: plaineda footprint [-h] [--json] [--workspace PATH]
+                          [--library NAME=PATH]
+                          COMMAND ...
+
+positional arguments:
+  COMMAND
+    new                Create a minimal Footprint or copy a template
+    inspect            Inspect native DRA or one canonical section
+    compare            Compare two resolved canonical packages
+    replace-padstack   Review or apply a pin padstack replacement
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== footprint new
+
+[source,text]
+----
+usage: plaineda footprint new [-h] [--id IDENTITY] [--output OUTPUT]
+                              [--template TEMPLATE] [--unit {mm,mil,in,um}]
+                              [--accuracy {0,1,2,3,4,5,6}] [--json]
+                              [--workspace PATH] [--library NAME=PATH]
+                              name
+
+positional arguments:
+  name                  Display name
+
+options:
+  -h, --help            show this help message and exit
+  --id IDENTITY         Choose a stable artifact identity
+  --output OUTPUT       Destination (default: workspace library)
+  --template TEMPLATE   Canonical package path or logical Footprint reference
+  --unit {mm,mil,in,um}
+  --accuracy {0,1,2,3,4,5,6}
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== footprint inspect
+
+[source,text]
+----
+usage: plaineda footprint inspect [-h] [--section SECTION] [--attachments]
+                                  [--cadence-root CADENCE_ROOT]
+                                  [--product PRODUCT] [--timeout TIMEOUT]
+                                  [--json] [--workspace PATH]
+                                  [--library NAME=PATH]
+                                  artifact
+
+positional arguments:
+  artifact              Package path or footprint: reference
+
+options:
+  -h, --help            show this help message and exit
+  --section SECTION     Select one resolved section
+  --attachments         Read and hash attachment contents when inspecting a
+                        native .dra
+  --cadence-root CADENCE_ROOT
+                        Select Allegro for native .dra inspection
+  --product PRODUCT     Select the licensed Allegro product
+  --timeout TIMEOUT     Maximum seconds for native inspection
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== footprint compare
+
+[source,text]
+----
+usage: plaineda footprint compare [-h] [--json] [--workspace PATH]
+                                  [--library NAME=PATH]
+                                  left right
+
+positional arguments:
+  left
+  right
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== footprint replace-padstack
+
+[source,text]
+----
+usage: plaineda footprint replace-padstack [-h] --to REPLACEMENT
+                                           [--from PREVIOUS] [--pins PATTERN]
+                                           [--padstack-path PADSTACK_PATH]
+                                           [--apply] [--json]
+                                           [--workspace PATH]
+                                           [--library NAME=PATH]
+                                           artifact
+
+positional arguments:
+  artifact
+
+options:
+  -h, --help            show this help message and exit
+  --to REPLACEMENT      Replacement native padstack name
+  --from PREVIOUS       Select pins using this native padstack name
+  --pins PATTERN        Pin number pattern; repeat to combine
+  --padstack-path PADSTACK_PATH
+                        Import this canonical padstack TOML
+  --apply               Apply the plan after validation
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== reference
+
+[source,text]
+----
+usage: plaineda reference [-h] [--schema SECTION | --blank SECTION] [--json]
+                          [--workspace PATH] [--library NAME=PATH]
+                          {board,footprint,schematic,symbol}
+
+positional arguments:
+  {board,footprint,schematic,symbol}
+
+options:
+  -h, --help            show this help message and exit
+  --schema SECTION      Emit JSON Schema or a typed source-structure
+                        descriptor
+  --blank SECTION       Emit the section's blank TOML
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== doctor
+
+[source,text]
+----
+usage: plaineda doctor [-h] [--cadence-root CADENCE_ROOT] [--product PRODUCT]
+                       [--max-root MAX_ROOT] [--native] [--timeout TIMEOUT]
+                       [--json] [--workspace PATH] [--library NAME=PATH]
+
+options:
+  -h, --help            show this help message and exit
+  --cadence-root CADENCE_ROOT
+                        Select the Cadence installation
+  --product PRODUCT     Select a licensed Allegro product
+  --max-root MAX_ROOT   Select the 3ds Max installation
+  --native              Launch an isolated Allegro session and verify its
+                        fingerprint
+  --timeout TIMEOUT     Maximum seconds for the native check
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== artwork
+
+[source,text]
+----
+usage: plaineda artwork [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+                        COMMAND ...
+
+positional arguments:
+  COMMAND
+    scopes             List declared editable geometry scopes
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== artwork scopes
+
+[source,text]
+----
+usage: plaineda artwork scopes [-h] [--json] [--workspace PATH]
+                               [--library NAME=PATH]
+                               file
+
+positional arguments:
+  file                 Footprint manifest or artwork source
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== max
+
+[source,text]
+----
+usage: plaineda max [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+                    COMMAND ...
+
+positional arguments:
+  COMMAND
+    install            Install the user-scoped Max artwork extension
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== max install
+
+[source,text]
+----
+usage: plaineda max install [-h] [--directory DIRECTORY] [--replace] [--json]
+                            [--workspace PATH] [--library NAME=PATH]
+
+options:
+  -h, --help            show this help message and exit
+  --directory DIRECTORY
+                        Choose an extension directory
+  --replace             Update an existing installation
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== recover
+
+[source,text]
+----
+usage: plaineda recover [-h] [--state STATE] [--apply] [--all] [--json]
+                        [--workspace PATH] [--library NAME=PATH]
+                        [transaction]
+
+positional arguments:
+  transaction          Transaction or publication group UUID
+
+options:
+  -h, --help           show this help message and exit
+  --state STATE        Use a specific recovery-state directory
+  --apply              Apply the guarded recovery plan
+  --all                Include completed transaction history
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== validate
+
+[source,text]
+----
+usage: plaineda validate [-h] [--portable] [--json] [--workspace PATH]
+                         [--library NAME=PATH]
+                         file
+
+positional arguments:
+  file
+
+options:
+  -h, --help           show this help message and exit
+  --portable           Reject absolute source references
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== inspect
+
+[source,text]
+----
+usage: plaineda inspect [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+                        file
+
+positional arguments:
+  file
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== graph
+
+[source,text]
+----
+usage: plaineda graph [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+                      file
+
+positional arguments:
+  file
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== refs
+
+[source,text]
+----
+usage: plaineda refs [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+                     file
+
+positional arguments:
+  file
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== why
+
+[source,text]
+----
+usage: plaineda why [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+                    file field
+
+positional arguments:
+  file
+  field                Dotted field path or semantic key selector
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== build
+
+[source,text]
+----
+usage: plaineda build [-h] [--output OUTPUT] [--replace]
+                      [--cadence-root CADENCE_ROOT] [--timeout TIMEOUT]
+                      [--product PRODUCT] [--curve-tolerance CURVE_TOLERANCE]
+                      [--native-name NATIVE_NAME] [--jobs {1,2,3,4,5,6,7,8}]
+                      [--json] [--workspace PATH] [--library NAME=PATH]
+                      file
+
+positional arguments:
+  file
+
+options:
+  -h, --help            show this help message and exit
+  --output OUTPUT
+  --replace
+  --cadence-root CADENCE_ROOT
+  --timeout TIMEOUT
+  --product PRODUCT     Select the licensed native product where supported
+  --curve-tolerance CURVE_TOLERANCE
+                        Native curve error in source units, where supported
+  --native-name NATIVE_NAME
+                        Native output basename, where supported
+  --jobs {1,2,3,4,5,6,7,8}
+                        Isolated native workers, where supported
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== extract
+
+[source,text]
+----
+usage: plaineda extract [-h] --output OUTPUT [--replace]
+                        [--cadence-root CADENCE_ROOT] [--timeout TIMEOUT]
+                        [--product PRODUCT] [--unit {mm,mil,in,um}]
+                        [--accuracy {0,1,2,3,4,5,6}] [--json]
+                        [--workspace PATH] [--library NAME=PATH]
+                        file
+
+positional arguments:
+  file
+
+options:
+  -h, --help            show this help message and exit
+  --output OUTPUT
+  --replace
+  --cadence-root CADENCE_ROOT
+  --timeout TIMEOUT
+  --product PRODUCT     Select the licensed native product where supported
+  --unit {mm,mil,in,um}
+                        Convert dimensional Footprint values to this unit
+  --accuracy {0,1,2,3,4,5,6}
+                        Set target fractional digits independently from --unit
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== edit
+
+[source,text]
+----
+usage: plaineda edit [-h] [--max] [--owner OWNER] [--artwork ARTWORK] [--json]
+                     [--workspace PATH] [--library NAME=PATH]
+                     file
+
+positional arguments:
+  file
+
+options:
+  -h, --help           show this help message and exit
+  --max                Use Max geometry editing (default)
+  --owner OWNER        Explicit owning Footprint
+  --artwork ARTWORK    Select CLASS/SUBCLASS or a named pad master key
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== diff
+
+[source,text]
+----
+usage: plaineda diff [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+                     left right
+
+positional arguments:
+  left
+  right
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== symbol
+
+[source,text]
+----
+usage: plaineda symbol [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+                       COMMAND ...
+
+positional arguments:
+  COMMAND
+    new                Create a minimal symbol source
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== symbol new
+
+[source,text]
+----
+usage: plaineda symbol new [-h] [--id IDENTITY] [--template TEMPLATE]
+                           [--output OUTPUT] [--json] [--workspace PATH]
+                           [--library NAME=PATH]
+                           name
+
+positional arguments:
+  name
+
+options:
+  -h, --help           show this help message and exit
+  --id IDENTITY        Choose a stable source identity
+  --template TEMPLATE  Copy a canonical template as an independent source
+  --output OUTPUT      Destination (default: workspace source location)
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== schematic
+
+[source,text]
+----
+usage: plaineda schematic [-h] [--json] [--workspace PATH]
+                          [--library NAME=PATH]
+                          COMMAND ...
+
+positional arguments:
+  COMMAND
+    new                Create a minimal schematic source
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== schematic new
+
+[source,text]
+----
+usage: plaineda schematic new [-h] [--id IDENTITY] [--template TEMPLATE]
+                              [--output OUTPUT] [--json] [--workspace PATH]
+                              [--library NAME=PATH]
+                              name
+
+positional arguments:
+  name
+
+options:
+  -h, --help           show this help message and exit
+  --id IDENTITY        Choose a stable source identity
+  --template TEMPLATE  Copy a canonical template as an independent source
+  --output OUTPUT      Destination (default: workspace source location)
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== board
+
+[source,text]
+----
+usage: plaineda board [-h] [--json] [--workspace PATH] [--library NAME=PATH]
+                      COMMAND ...
+
+positional arguments:
+  COMMAND
+    new                Create a minimal Board source
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== board new
+
+[source,text]
+----
+usage: plaineda board new [-h] [--id IDENTITY] [--template TEMPLATE]
+                          [--output OUTPUT] [--unit {mm,mil,in,um}]
+                          [--accuracy {0,1,2,3,4,5,6}] [--json]
+                          [--workspace PATH] [--library NAME=PATH]
+                          name
+
+positional arguments:
+  name
+
+options:
+  -h, --help            show this help message and exit
+  --id IDENTITY         Choose a source key
+  --template TEMPLATE   Copy an independent source package
+  --output OUTPUT       Destination Board TOML file
+  --unit {mm,mil,in,um}
+  --accuracy {0,1,2,3,4,5,6}
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== refactor
+
+[source,text]
+----
+usage: plaineda refactor [-h] [--json] [--workspace PATH]
+                         [--library NAME=PATH]
+                         {keys,rename} ...
+
+positional arguments:
+  {keys,rename}
+    keys               List supported semantic keys and parent scopes
+    rename             Preview a semantic rename; --apply publishes it
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== refactor keys
+
+[source,text]
+----
+usage: plaineda refactor keys [-h] [--json] [--workspace PATH]
+                              [--library NAME=PATH]
+                              file
+
+positional arguments:
+  file
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== refactor rename
+
+[source,text]
+----
+usage: plaineda refactor rename [-h] [--scope SCOPE] [--within SOURCE]
+                                [--apply] [--json] [--workspace PATH]
+                                [--library NAME=PATH]
+                                file kind old new
+
+positional arguments:
+  file
+  kind
+  old
+  new
+
+options:
+  -h, --help           show this help message and exit
+  --scope SCOPE        Exact parent scope from refactor keys
+  --within SOURCE      Include an explicit consumer or shared source; repeat
+                       to extend the closure
+  --apply              Apply the validated preview atomically
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== Operation scope
+
+`init` preserves an existing valid workspace and refuses unrelated files.
+`status` validates workspace configuration; it does not inspect CAD state.
+`docs` serves the bundled manual on loopback and prints its exact URL.
+
+== CAD interface
+
+Domain operation syntax is specified separately in xref:architecture/command-contract.adoc[CAD command contract].
+See xref:developer/support.adoc[Implementation support] for execution coverage.
+

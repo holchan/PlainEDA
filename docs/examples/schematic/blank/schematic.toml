@@ -1,0 +1,9 @@
+schema = "plaineda/schematic/1"
+
+id = "BlankSchematic"
+name = "BlankSchematic"
+
+[[pages]]
+id = "main"
+name = "main"
+schema = "plaineda/schematic-page/1"

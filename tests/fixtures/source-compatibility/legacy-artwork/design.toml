@@ -1,0 +1,11 @@
+accuracy = 4
+design_type = "PACKAGE"
+schema = "plaineda/footprint-design/1"
+source = ""
+unit = "mm"
+
+[extents]
+max_x = 10
+max_y = 10
+min_x = -10
+min_y = -10

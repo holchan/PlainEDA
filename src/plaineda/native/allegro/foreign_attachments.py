@@ -1,0 +1,345 @@
+"""Characterized default and generated foreign payloads, with complete framing."""
+
+import re
+import xml.etree.ElementTree as ET
+from collections import Counter
+from datetime import datetime
+from decimal import localcontext
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, Value, canonical_json, freeze, read_json, table
+from plaineda.footprint.artwork import Circle, Kind, Line
+from plaineda.native.allegro import layer_state
+from plaineda.native.allegro.observation import Observation
+from plaineda.native.allegro.source_reader import Decoded
+
+EMPTY_TABLES = frozenset(
+    {
+        "NEW_DB_FEATURES",
+        "DFACSET_DBAttachFile",
+        "QBR_DBAttachFile",
+        "THREEDCSET_DBAttachFile",
+    }
+)
+SELECTION_TYPES = frozenset(
+    {
+        "Clines",
+        "Lines",
+        "Text",
+        "Pins",
+        "Vias",
+        "Shapes",
+        "Rectangles",
+        "Symbols",
+        "Masks",
+        "Dielectrics",
+    }
+)
+
+
+def last_save_provenance(payload: bytes) -> bool:
+    """Recognize complete vendor writer/release/date provenance, without a payload tail."""
+    if len(payload) > 120:
+        return False
+    match = re.fullmatch(
+        rb"(?:allegro|dump_libraries|sym_3d_update) [0-9]+\.[0-9]+ [SP][0-9]+ - "
+        rb"([0-9]{1,2}/[0-9]{1,2}/[0-9]{4})[\r\n]*",
+        payload,
+    )
+    if match is None:
+        return False
+    try:
+        datetime.strptime(match[1].decode("ascii"), "%m/%d/%Y")
+    except ValueError:
+        return False
+    return True
+
+
+def _json(payload: bytes) -> Value | None:
+    try:
+        return read_json(payload.decode("utf-8"))
+    except (PlainEDAError, ValueError, UnicodeError):
+        return None
+
+
+def default_state(name: str, payload: bytes) -> object | None:
+    """Return a typed default only for a fully understood payload vocabulary."""
+    if name in EMPTY_TABLES:
+        return ("empty-native-table", name) if payload in {b"", b"\0"} else None
+    if name == "afcFontCacheAttachmentName":
+        return ("empty-font-cache", "1.1") if payload == b"1.1" + bytes(18) else None
+    if name == "3DSelectState":
+        declaration = b"<!DOCTYPE Allegro3DSelectState_version_1_0>"
+        if not payload.startswith(declaration) or b"<!" in payload[len(declaration) :]:
+            return None
+        try:
+            root = ET.fromstring(payload[len(declaration) :])
+        except ET.ParseError:
+            return None
+        if (
+            root.tag != "Allegro3DSelectState_version_1_0"
+            or root.attrib
+            or (root.text or "").strip()
+        ):
+            return None
+        if (
+            len(root) != len(SELECTION_TYPES)
+            or frozenset(child.tag for child in root) != SELECTION_TYPES
+        ):
+            return None
+        if any(
+            child.attrib != {"selected": "true"}
+            or len(child)
+            or (child.text or "").strip()
+            or (child.tail or "").strip()
+            for child in root
+        ):
+            return None
+        return ("3d-selection-default", tuple(sorted(SELECTION_TYPES)))
+    if name not in {"DESIGN_WORKFLOW_SETTINGS", "MARKUP_DB_JSON"}:
+        return None
+    value = _json(payload)
+    if name == "DESIGN_WORKFLOW_SETTINGS":
+        expected = table(freeze({"PCB Editor": {"Expanded Sections": [], "items": []}}))
+        return ("empty-workflow-presentation",) if value == expected else None
+    expected = table(
+        freeze(
+            {
+                "comments": [],
+                "settings": {
+                    "last_display_id": "0",
+                    "restore_layer_visibility": "1",
+                    "show_markup": "1",
+                },
+                "version": 1,
+            }
+        )
+    )
+    return ("empty-markup-presentation",) if value == expected else None
+
+
+def _geometry_preview(value: Value | None, observed: Observation, decoded: Decoded) -> bool:
+    """Match supported Package Geometry primitives and the native palette to the preview."""
+    if not isinstance(value, tuple) or not value or value[-1] != Table():
+        return False
+    if any(not isinstance(row, Table) or not row.entries for row in value[:-1]):
+        return False
+    palette = layer_state.palette(observed)
+    if palette is None:
+        return False
+    styles = dict(layer_state.records(observed))
+    expected: list[Table] = []
+    quantum = decoded.sources.units.quantum
+    for artwork in decoded.sources.artworks:
+        for entity in artwork.entities:
+            is_etch = entity.layer.startswith("ETCH/")
+            if not is_etch and not entity.layer.startswith("PACKAGE GEOMETRY/"):
+                continue
+            geometry = entity.geometry
+            fields = styles.get(entity.layer)
+            color = fields.get("color") if fields is not None else None
+            if type(color) is not int or not 1 <= color <= len(palette.colors):
+                return False
+            red, green, blue = palette.colors[color - 1]
+            class_name, subclass = entity.layer.split("/")
+            if is_etch:
+                if (
+                    entity.kind not in {Kind.SHAPE, Kind.VOID}
+                    or not isinstance(geometry, Circle)
+                    or (entity.kind is Kind.SHAPE and not entity.filled)
+                    or (entity.kind is Kind.VOID and not entity.parent)
+                ):
+                    return False
+                with localcontext() as context:
+                    context.prec = 160
+                    coordinates = tuple(
+                        value / quantum
+                        for value in (
+                            geometry.center.x - geometry.radius,
+                            geometry.center.y - geometry.radius,
+                            geometry.center.x + geometry.radius,
+                            geometry.center.y + geometry.radius,
+                            geometry.radius,
+                        )
+                    )
+                if any(value != value.to_integral_value() for value in coordinates):
+                    return False
+                left, bottom, right, top, size = (int(value) for value in coordinates)
+                fields = {
+                    "points": [{"x": left, "y": bottom}, {"x": right, "y": top}],
+                    "type": 3,
+                    "text": "",
+                    "orientation": 3,
+                    "radius": size,
+                    "width": 0,
+                    "color": [{"r": red, "g": green, "b": blue, "a": 255}],
+                    "class": class_name,
+                    "subclass": subclass,
+                }
+                if entity.kind is Kind.SHAPE:
+                    fields["bgcolor"] = [{"r": red, "g": green, "b": blue, "a": 127}]
+                expected.append(table(freeze(fields)))
+                continue
+            if isinstance(geometry, Circle):
+                x, y, radius = geometry.center.x, geometry.center.y, geometry.radius
+                with localcontext() as context:
+                    context.prec = 160
+                    coordinates = tuple(
+                        v / quantum
+                        for v in (x - radius, y - radius, x + radius, y + radius, radius)
+                    )
+                if any(v != v.to_integral_value() for v in coordinates):
+                    return False
+                left, bottom, right, top, size = (int(v) for v in coordinates)
+                fields = {
+                    "points": [{"x": left, "y": bottom}, {"x": right, "y": top}],
+                    "type": 3,
+                    "text": "",
+                    "orientation": 3,
+                    "radius": size,
+                    # The characterized preview pen is zero; native stroke width is
+                    # independently checked by the artwork observation/comparator.
+                    "width": 0,
+                    "color": [{"r": red, "g": green, "b": blue, "a": 255}],
+                    "class": class_name,
+                    "subclass": subclass,
+                }
+                expected.append(table(freeze(fields)))
+                continue
+            if entity.kind not in {Kind.LINE, Kind.SHAPE}:
+                return False
+            for segment in geometry.segments:
+                if not isinstance(segment, Line):
+                    return False
+                with localcontext() as context:
+                    context.prec = 160
+                    coordinates = tuple(
+                        value / quantum
+                        for value in (
+                            segment.start.x,
+                            segment.start.y,
+                            segment.end.x,
+                            segment.end.y,
+                        )
+                    )
+                if any(value != value.to_integral_value() for value in coordinates):
+                    return False
+                x1, y1, x2, y2 = (int(value) for value in coordinates)
+                if y1 == y2:
+                    orientation = 2
+                elif x1 != x2:
+                    orientation = 3
+                else:
+                    # The QuickView orientation for vertical strokes has not been
+                    # characterized. Keep this cached-payload proof narrow.
+                    return False
+                expected.append(
+                    table(
+                        freeze(
+                            {
+                                "points": [{"x": x1, "y": y1}, {"x": x2, "y": y2}],
+                                "type": 2,
+                                "text": "",
+                                "orientation": orientation,
+                                "radius": 0,
+                                # Preview width is characterized as zero; native stroke width
+                                # is independently checked by the artwork observation.
+                                "width": 0,
+                                "color": [
+                                    {"r": red, "g": green, "b": blue, "a": 255}
+                                ],
+                                "class": class_name,
+                                "subclass": subclass,
+                            }
+                        )
+                    )
+                )
+    # Typed canonical values distinguish JSON false from numeric zero while
+    # normalizing equivalent decimal spelling and retaining multiplicity.
+    def key(row: Value) -> str:
+        if isinstance(row, Table) and row.get("type") == 2:
+            points = row.get("points")
+            if isinstance(points, tuple) and len(points) == 2:
+                first, second = points
+                if isinstance(first, Table) and isinstance(second, Table):
+                    x1, y1 = first.get("x"), first.get("y")
+                    x2, y2 = second.get("x"), second.get("y")
+                    if (
+                        type(x1) is int
+                        and type(y1) is int
+                        and type(x2) is int
+                        and type(y2) is int
+                        and (x1, y1) > (x2, y2)
+                    ):
+                        fields = dict(row.entries)
+                        fields["points"] = (second, first)
+                        row = table(freeze(fields))
+        return canonical_json(row)
+
+    return Counter(key(row) for row in value[:-1]) == Counter(key(row) for row in expected)
+
+
+def generated_preview(name: str, payload: bytes, observed: Observation, decoded: Decoded) -> bool:
+    """Verify the complete generated preview summary against independently read semantics."""
+    design = dict(observed.parameters).get("paramDesign")
+    if design is None:
+        return False
+    unit = {"mm": "Millimeters", "mil": "Mils", "in": "Inches", "um": "Microns"}[
+        decoded.sources.units.name
+    ]
+    family = observed.design_type[1].title()
+    pins = len(decoded.sources.pins)
+    if name == "_QuickViewJson":
+        value = _json(payload)
+        if not isinstance(value, Table) or {key for key, _ in value.entries} != {"design", "text"}:
+            return False
+        texts = value.get("text")
+        if (
+            not isinstance(value.get("design"), Table)
+            or not isinstance(texts, Table)
+            or {key for key, _ in texts.entries} != {"comps"}
+        ):
+            return False
+        drawing = table(value.require("design"))
+        if {key for key, _ in drawing.entries} != {"comps"}:
+            return False
+        if drawing.get("comps") != (Table(),) and not _geometry_preview(
+            drawing.get("comps"), observed, decoded
+        ):
+            return False
+        rows = texts.get("comps")
+        if not isinstance(rows, tuple) or len(rows) != 1 or not isinstance(rows[0], Table):
+            return False
+        row = rows[0]
+        return (
+            {key for key, _ in row.entries} == {"name", "type", "units", "accuracy", "pins"}
+            and row.get("name") == "plaineda_build"
+            and row.get("type") == family
+            and row.get("units") == unit
+            and type(row.get("accuracy")) is int
+            and row.get("accuracy") == decoded.sources.units.accuracy
+            and type(row.get("pins")) is int
+            and row.get("pins") == pins
+        )
+    if name != "_QuickViewText":
+        return False
+    try:
+        value = payload.decode("ascii")
+    except UnicodeError:
+        return False
+    match = re.fullmatch(
+        r"MINX=(-?\d+)\|MINY=(-?\d+)\|MAXX=(-?\d+)\|MAXY=(-?\d+)\|"
+        r"BK_RED=(\d+)\|BK_GRN=(\d+)\|BK_BLU=(\d+)\|STRING=Name: ([^\r\n]+)\r?\n"
+        r"Type: ([^\r\n]+)\r?\n\r?\nUnits: +([^\r\n]+)\r?\n"
+        r"Accuracy: +(\d+)\r?\n\r?\nPins: (\d+)\r?\n",
+        value,
+    )
+    return bool(
+        match
+        and match[8] == decoded.sources.name
+        and match[9] == family
+        and match[10] == unit
+        and int(match[11]) == decoded.sources.units.accuracy
+        and int(match[12]) == pins
+        and all(0 <= int(match[index]) <= 255 for index in (5, 6, 7))
+    )

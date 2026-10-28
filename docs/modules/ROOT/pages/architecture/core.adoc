@@ -1,0 +1,45 @@
+= Core architecture
+:page-category: Architecture
+:page-doc-type: Specification
+
+== Responsibilities
+
+Domain models own electronic design meaning and depend on exact Core values.
+Source codecs own readable, sparse and deterministic authored encoding.
+Domain engines coordinate resolution, validation, native materialization and independent comparison.
+Commands provide the public interface and coordinate grouped operations such as source creation and library registration.
+Vendor adapters own runtime details and native translation. Host extensions project selected geometry for editing.
+
+The executable coordination lives in `src/plaineda/commands/` and the domain engines.
+There is no separate Project or orchestrator package required for an independent artifact operation.
+
+== Source contracts
+
+Inline owns content here; File owns split content; Ref deliberately shares a definition; Compose explicitly derives a value at a supported scope.
+Ownership follows source relationships, never directory containment.
+Complete-artifact template creation copies owned source and assets while preserving intentional sharing and source organization.
+Natural semantic keys remain visible in source. A renamed key requires updating its textual references.
+
+Core provides exact documents and geometry, explicit provider resolution, immutable input snapshots, source relationship evaluation, comparison and publication primitives.
+Domain services provide schema and cross-reference validation; Core does not introduce a second EDA model.
+
+== Operation boundary
+
+An operation resolves its declared source closure and captures the bytes it actually consumes.
+Inputs include referenced assets and library indexes used for selection; unrelated sibling files remain outside that closure.
+Staged sources retain their final declaration locations when resolving relative paths.
+
+Native workflows reconstruct from source-isolated inputs and compare independently reopened observations.
+Publication checks source digests and destination generations, retains recoverable previous state and rolls back failed grouped operations.
+Unsupported required native state refuses before publication.
+
+== Native and host boundaries
+
+Pure domain models do not invoke vendor applications.
+An engine owns authored validation and equality; adapters own vendor-specific observable normalization.
+A native comparator does not use builder internals to compute expected state.
+Runtime profiles identify characterized capabilities and diagnostics rather than silently repairing unsupported data.
+
+Max edits supported Footprint geometry scopes through evaluated projection and scoped replacement.
+It is optional and is outside the native lossless proof.
+Host code and its resources stay under `src/extensions/`; schemas stay with their domains and profiles with their adapters.

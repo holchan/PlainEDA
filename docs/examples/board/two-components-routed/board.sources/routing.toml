@@ -1,0 +1,22 @@
+schema = "plaineda/board-routing/1"
+
+[[routes]]
+end_pin = "J1.1"
+layer = "TOP"
+net = "SIGNAL"
+start = [10.95, 2]
+start_pin = "R1.2"
+width = 0.2
+
+[[routes.segments]]
+kind = "line"
+to = [15, 2]
+
+[[routes.segments]]
+kind = "line"
+to = [15, 4]
+width = 0.25
+
+[[routes.segments]]
+kind = "line"
+to = [19.05, 4]

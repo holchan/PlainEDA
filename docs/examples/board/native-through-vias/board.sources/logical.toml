@@ -1,0 +1,7 @@
+schema = "plaineda/board-logical/1"
+
+[[nets]]
+name = "SIG_A"
+
+[[nets]]
+name = "SIG_B"

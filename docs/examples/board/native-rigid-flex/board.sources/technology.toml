@@ -1,0 +1,39 @@
+schema = "plaineda/board-technology/1"
+
+[[layers]]
+name = "BOTTOM"
+width = 0.127
+
+[[layers]]
+name = "TOP"
+si_ignore = false
+thickness = 0.04
+
+[[stackups]]
+layers = ["TOP"]
+name = "FLEX"
+
+[[zones]]
+name = "FLEX_TAIL"
+stackup = "FLEX"
+
+[zones.boundary]
+closed = true
+start = [10, 30]
+type = "path"
+
+[[zones.boundary.segments]]
+kind = "line"
+to = [10, 10]
+
+[[zones.boundary.segments]]
+kind = "line"
+to = [40, 10]
+
+[[zones.boundary.segments]]
+kind = "line"
+to = [40, 30]
+
+[[zones.boundary.segments]]
+kind = "line"
+to = [10, 30]

@@ -1,0 +1,53 @@
+= Native adapter boundary
+:page-category: Architecture
+:page-doc-type: Specification
+
+== Purpose
+
+A native adapter translates between PlainEDA semantic operations and a vendor/runtime surface.
+It is deliberately narrower than the complete vendor API.
+
+For Allegro Footprint, the supported backend is based on public Allegro automation/database interfaces and documented native tools needed for specific import/export operations.
+GUI automation is not a semantic mechanism for the Footprint engine.
+
+A different domain can legitimately require UI automation when the vendor offers no programmatic export path, but that automation remains inside the domain's native adapter and must materialize a deterministic intermediate before semantic decoding.
+
+== Adapter input
+
+The adapter receives typed plans and staged assets.
+It must not reach back into canonical project files through undeclared global paths.
+
+== Adapter output
+
+The adapter returns typed observations and materialization results.
+Native handles such as dbids are ephemeral observations.
+They never become stable semantic identities.
+
+== Return-value normalization
+
+Vendor APIs frequently return typed handles, lists containing handles, status tuples, or context-dependent values.
+An adapter must normalize these values immediately into explicit internal result types.
+
+A variable must not sometimes mean `dbid` and sometimes mean `(dbid status)`.
+This requirement exists because delayed normalization has already proven capable of producing silent target mismatches.
+
+== Save and reopen
+
+A successful mutation call is not proof of persistence.
+When a capability contract concerns persisted state, the adapter or conformance harness must save and reacquire the state in a new observation phase.
+
+Build-time presence followed by first-reopen absence is always a loss unless the capability contract explicitly defines the build-time object as transient.
+Equality of two later `absent` observations can never erase that loss.
+
+== Foreign state
+
+Adapters must not modify vendor-owned or foreign application state unless the operation contract explicitly owns it.
+For example, PlainEDA must not replace arbitrary Allegro attachments created by Cadence or other applications.
+
+== Board port
+
+The Board engine owns a typed `BoardPort`: native inspection, plan materialization and independent reopened observation.
+Its observation can report persistent unknowns as well as decoded Board values.
+Unknown properties, attachments or other required state block canonical publication.
+Capability validation occurs before native mutation; a successful process cannot bypass comparison or destination guards.
+Module occurrences, uncertified ViaStructures and dynamic-fillet regeneration remain explicit gates until their bounded native proofs pass.

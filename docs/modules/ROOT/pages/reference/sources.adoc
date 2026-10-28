@@ -1,0 +1,40 @@
+= Reference sources
+:page-category: Reference
+:page-doc-type: Guide
+
+PlainEDA separates normative product contracts from source material used to derive them.
+The product documentation must remain understandable without access to historical experiment archives.
+
+== Editorial and documentation standards
+
+* https://developers.google.com/style[Google developer documentation style guide]
+* https://docs.antora.org/antora/latest/[Antora documentation]
+* https://www.rfc-editor.org/rfc/rfc8174[RFC 8174: Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words]
+* https://www.rfc-editor.org/rfc/rfc2119[RFC 2119: Key words for use in RFCs to Indicate Requirement Levels]
+
+== Vendor documentation baseline
+
+The Allegro Footprint backend contract was derived against Cadence Allegro X/PCB Editor documentation, including the SKILL reference and library-development documentation for the targeted runtime family.
+
+Important API families include:
+
+* database object creation and property operations;
+* padstack creation/copy/export operations;
+* XSection and layer APIs;
+* parameter and text-block APIs;
+* constraint APIs;
+* database attachments;
+* design save/open and transaction behavior.
+
+Production code must cite the exact vendor API page/function in adapter-level comments or generated backend reference when a non-obvious native behavior is relied on.
+The xref:reference/native-api.adoc[Cadence API map] lists exact original reference-page names and their PlainEDA responsibilities.
+
+== Source and native transport
+
+The shared exact TOML reader, domain codecs, source graph and deterministic serializer define canonical source contracts.
+STEP and raster images retain naturally external authored payloads with explicit references.
+Max sessions exchange transient geometry witnesses with the engine.
+Capture XML exists only in adapter staging and is decoded into typed Symbol and Page state.
+
+The source contracts include xref:footprint/geometry-source.adoc[text-canonical geometry], xref:reference/capture-sources.adoc[Capture source relationships] and xref:reference/board-sources.adoc[Board source relationships].
+Native files, runtime caches and editor sessions cannot create parallel canonical authorities.

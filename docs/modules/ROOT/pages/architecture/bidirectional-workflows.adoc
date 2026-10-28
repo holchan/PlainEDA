@@ -1,0 +1,47 @@
+= Native editing and conflict detection
+:page-category: Architecture
+:page-doc-type: Specification
+
+`extract` and `build` are explicit directions.
+PlainEDA does not continuously synchronize native and canonical files in the background.
+This makes ownership and conflict handling inspectable.
+
+== Change states
+
+[cols="2,2,4",options="header"]
+|===
+|Canonical source |Native materialization |Meaning
+|Unchanged |Unchanged |Reuse the recorded build if its toolchain/cache key remains valid.
+|Changed |Unchanged |Native output is stale; rebuild is a deliberate operation.
+|Unchanged |Changed |Native contains edits; extract into a staged candidate for review.
+|Changed |Changed |Refuse automatic publication; choose an explicit extraction candidate or rebuild direction.
+|Unknown base |Any |Re-establish the common content generation before replacement.
+|===
+
+The baseline records content digests, not timestamps alone.
+A native byte hash identifies a changed transport; the semantic observer determines whether that change matters.
+
+Losing a comparison record MUST NOT imply that either side is unchanged.
+Session identity includes the source generation from which the native document was opened.
+Before publication, the coordinator MUST verify that the destination still has that generation.
+A branch switch or another session's publication can invalidate it while a CAD session remains open.
+
+Each checkout or Git worktree owns separate mutable native working files, transaction state, and locks.
+Semantic artifact IDs remain stable across those locations.
+Reusable cache entries require content, schema, backend profile, and toolchain identity; a branch name is insufficient.
+
+== Source and provenance
+
+An extraction may record the source file's hash and adapter identity in an import report.
+The canonical package cannot require the source pathname to rebuild.
+Operational reports can contain host paths for diagnosis; those reports do not become canonical data.
+The `why` operation explains declared PlainEDA File/Ref/Compose relationships; it does not guess historical native library provenance.
+There is no general automatic three-way semantic merge. Max uses the same source-generation conflict rule for scoped geometry replacement.
+
+== Build manifests
+
+A build manifest records the resolved canonical digest, dependency closure, schema/profile versions, toolchain identity, output hash, and applicable validation outcomes.
+This supports reuse and reverse dependency queries without contaminating semantic hashes with timestamps or machine paths.
+
+Changing a referenced padstack or footprint invalidates dependent outputs.
+Changing an unrelated editor preference should not invalidate semantic content, unless the selected native profile requires that preference as materialization input.

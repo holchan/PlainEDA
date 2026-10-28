@@ -1,0 +1,48 @@
+schema = "plaineda/footprint-parameters/1"
+
+[display]
+active_layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+alternate_layer = "ETCH/BOTTOM"
+highlight_color = 7
+
+[display.layers]
+
+[display.layers."PACKAGE GEOMETRY/SILKSCREEN_TOP"]
+color = 4
+visible = false
+
+[fillets]
+allow_drcs = false
+dynamic = false
+
+[grids]
+
+[grids.non_etch]
+x_spacing = 0.1
+y_spacing = 0.2
+
+[shapes]
+
+[shapes.static]
+combine_pin_voids = false
+thermal_width = 0
+
+[smoothing]
+allow_electrical_drcs = true
+corner = "ARC"
+fixed_pad_entry = "ALL"
+iterations = 7
+minimum_pad_entry_length = 1.25
+
+[test_preparation]
+auto_insert = false
+minimum_spacing = 0
+
+[[text_blocks]]
+character_spacing = 0.12
+height = 1
+line_spacing = 1.2
+line_width = 0.1
+name = "Dimensions"
+number = 8
+width = 0.8
