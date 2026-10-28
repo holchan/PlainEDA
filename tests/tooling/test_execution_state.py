@@ -521,6 +521,16 @@ class ExecutionStateTests(unittest.TestCase):
             self.assertEqual(report["state_source"], "legacy")
             self.assertEqual(report["state_path"], str(legacy.absolute()))
 
+    def test_missing_unconfigured_legacy_state_does_not_create_checkout_state(self):
+        with temporary_directory() as root:
+            absent_legacy = root / "checkout" / ".plaineda" / "ops-execution-state.json"
+            with patch.object(execution_state, "LEGACY_STATE_PATH", absent_legacy):
+                code, report = run_state_command(["next"])
+            self.assertEqual(code, 1)
+            self.assertEqual(report["state_source"], "legacy")
+            self.assertEqual(report["state_path"], str(absent_legacy.absolute()))
+            self.assertFalse(absent_legacy.parent.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
