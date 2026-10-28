@@ -1,19 +1,28 @@
 """The OPS queue keeps task lifecycle, evidence, and acceptance state separate."""
 
+import contextlib
+import csv
+import io
+import json
+import os
 import sys
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
+import execution_state  # noqa: E402
 from execution_state import (  # noqa: E402
     atomic_write_state,
     checkpoint_status,
     evidence_errors,
     impact_plan,
     next_ready_task,
+    resolve_state_path,
+    sha256_file,
     validate_state,
 )
 
@@ -81,6 +90,105 @@ def state_fixture() -> dict:
             },
         },
     }
+
+
+def runnable_state_fixture(root: Path) -> dict:
+    product_archive = root / "product-spec.zip"
+    operations_archive = root / "operations-spec.zip"
+    product_archive.write_bytes(b"product authority")
+    operations_archive.write_bytes(b"operations authority")
+    operations_matrix = root / "operations.csv"
+    with operations_matrix.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["id"])
+        writer.writeheader()
+        writer.writerow({"id": "OPS-A-007"})
+    index_path = root / "index.json"
+    index = {
+        "product_acceptance": [
+            {"id": "ID1-001", "execution_work_packages": ["WP-08"]}
+        ],
+        "operations_acceptance": [{"id": "OPS-A-007"}],
+        "specifications": {
+            "product": {
+                "archive": str(product_archive),
+                "sha256": sha256_file(product_archive),
+            },
+            "operations": {
+                "archive": str(operations_archive),
+                "sha256": sha256_file(operations_archive),
+            },
+        },
+    }
+    index_path.write_text(json.dumps(index), encoding="utf-8")
+    active_id = "OPS-TASK-ACTIVE"
+    return {
+        "schema": "plaineda/ops-execution-state/1",
+        "acceptance_statuses_changed": False,
+        "authority_refs": ["isolated test authority"],
+        "authority": {
+            "spec_index_path": str(index_path),
+            "spec_index_sha256": sha256_file(index_path),
+            "operations_matrix_path": str(operations_matrix),
+            "operations_matrix_sha256": sha256_file(operations_matrix),
+            "product_spec_sha256": index["specifications"]["product"]["sha256"],
+            "operations_spec_sha256": index["specifications"]["operations"]["sha256"],
+        },
+        "evidence": {},
+        "tasks": [
+            {
+                "work_id": active_id,
+                "state": "ACTIVE",
+                "kind": "HARNESS",
+                "priority": "P0",
+                "lane": "mutation",
+                "owner_groups": ["runner"],
+                "work_packages": ["WP-08"],
+                "acceptance_ids": ["ID1-001"],
+                "evidence_ids": [],
+                "owner_oracle": "isolated runner fixture",
+                "exit_condition": "runner resolves one selected state path",
+                "next_action": "finish fixture verification",
+            },
+            {
+                "work_id": "OPS-TASK-READY",
+                "state": "READY",
+                "kind": "HARNESS",
+                "priority": "P1",
+                "lane": "independent_pure",
+                "owner_groups": ["isolated"],
+                "work_packages": ["WP-08"],
+                "acceptance_ids": ["OPS-A-007"],
+                "evidence_ids": [],
+                "owner_oracle": "isolated runner fixture",
+                "exit_condition": "ready task is selected",
+                "next_action": "finish fixture verification",
+            },
+        ],
+        "checkpoint": {
+            "active_work_id": active_id,
+            "revision_id": "stale-fixture-revision",
+            "next_command": "fixture",
+            "next_step_reason": "exercise the state resolver",
+            "fingerprints": {
+                "source": "a",
+                "tests": "b",
+                "harness": "c",
+                "product_spec": index["specifications"]["product"]["sha256"],
+                "operations_spec": index["specifications"]["operations"]["sha256"],
+                "environment": "d",
+                "revision": "stale-fixture-revision",
+            },
+        },
+    }
+
+
+def run_state_command(
+    arguments: list[str], environment: dict[str, str] | None = None
+) -> tuple[int, dict]:
+    output = io.StringIO()
+    with patch.dict(os.environ, environment or {}, clear=True), contextlib.redirect_stdout(output):
+        code = execution_state.main(arguments)
+    return code, json.loads(output.getvalue())
 
 
 class ExecutionStateTests(unittest.TestCase):
@@ -276,6 +384,142 @@ class ExecutionStateTests(unittest.TestCase):
             atomic_write_state(path, state)
             self.assertEqual(__import__("json").loads(path.read_text(encoding="utf-8")), state)
             self.assertEqual(list(root.glob("*.tmp")), [])
+
+    def test_state_resolution_precedence_and_legacy_fallback(self):
+        explicit = Path("explicit-state.json")
+        control = Path.cwd() / "control-state.json"
+        legacy = Path("legacy-state.json")
+        self.assertEqual(
+            resolve_state_path(
+                explicit,
+                environ={"PLAINEDA_OPS_STATE": str(control)},
+                legacy_path=legacy,
+            ),
+            (explicit.absolute(), "explicit"),
+        )
+        self.assertEqual(
+            resolve_state_path(
+                None,
+                environ={"PLAINEDA_OPS_STATE": str(control)},
+                legacy_path=legacy,
+            ),
+            (control.absolute(), "control"),
+        )
+        self.assertEqual(
+            resolve_state_path(None, environ={}, legacy_path=legacy),
+            (legacy.absolute(), "legacy"),
+        )
+        with self.assertRaisesRegex(ValueError, "configured but empty"):
+            resolve_state_path(None, environ={"PLAINEDA_OPS_STATE": " "}, legacy_path=legacy)
+        with self.assertRaisesRegex(ValueError, "must be an absolute path"):
+            resolve_state_path(
+                None, environ={"PLAINEDA_OPS_STATE": "control/state.json"}, legacy_path=legacy
+            )
+
+    def test_all_state_commands_use_configured_control_and_explicit_override(self):
+        with temporary_directory() as root:
+            control_dir = root / "control"
+            legacy_dir = root / "legacy"
+            control_dir.mkdir()
+            legacy_dir.mkdir()
+            control = control_dir / "state.json"
+            legacy = legacy_dir / "state.json"
+            atomic_write_state(control, runnable_state_fixture(control_dir))
+            atomic_write_state(legacy, runnable_state_fixture(legacy_dir))
+
+            code, control_report = run_state_command(
+                ["validate"], {"PLAINEDA_OPS_STATE": str(control)}
+            )
+            self.assertEqual(code, 2, control_report)
+            self.assertEqual(control_report["queue"], "VALID")
+            self.assertEqual(control_report["state_path"], str(control.absolute()))
+            self.assertEqual(control_report["state_source"], "control")
+
+            code, next_report = run_state_command(
+                ["next"], {"PLAINEDA_OPS_STATE": str(control)}
+            )
+            self.assertEqual(code, 0, next_report)
+            self.assertEqual(next_report["state_path"], str(control.absolute()))
+            self.assertEqual(next_report["task"]["work_id"], "OPS-TASK-READY")
+
+            code, explicit_report = run_state_command(
+                ["validate", "--state", str(legacy)], {"PLAINEDA_OPS_STATE": str(control)}
+            )
+            self.assertEqual(code, 2, explicit_report)
+            self.assertEqual(explicit_report["state_path"], str(legacy.absolute()))
+            self.assertEqual(explicit_report["state_source"], "explicit")
+
+            legacy_before = sha256_file(legacy)
+            code, write_report = run_state_command(
+                [
+                    "checkpoint",
+                    "--active-work-id",
+                    "OPS-TASK-ACTIVE",
+                    "--next-command",
+                    "fixture next",
+                    "--reason",
+                    "verify the configured write destination",
+                ],
+                {"PLAINEDA_OPS_STATE": str(control)},
+            )
+            self.assertEqual(code, 0, write_report)
+            self.assertEqual(write_report["state_path"], str(control.absolute()))
+            self.assertEqual(write_report["state_source"], "control")
+            self.assertEqual(sha256_file(legacy), legacy_before)
+            saved = json.loads(control.read_text(encoding="utf-8"))
+            self.assertEqual(saved["checkpoint"]["next_command"], "fixture next")
+            self.assertEqual(
+                saved["checkpoint"]["next_step_reason"],
+                "verify the configured write destination",
+            )
+
+    def test_configured_missing_or_invalid_control_fails_without_legacy_fallback(self):
+        with temporary_directory() as root:
+            legacy_dir = root / "legacy"
+            legacy_dir.mkdir()
+            legacy = legacy_dir / "state.json"
+            atomic_write_state(legacy, runnable_state_fixture(legacy_dir))
+            legacy_before = sha256_file(legacy)
+
+            missing = root / "missing-control.json"
+            code, missing_report = run_state_command(
+                ["validate"], {"PLAINEDA_OPS_STATE": str(missing)}
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual(missing_report["state_path"], str(missing.absolute()))
+            self.assertIn("no fallback", missing_report["errors"][0])
+            self.assertFalse(missing.exists())
+
+            invalid = root / "invalid-control.json"
+            invalid.write_text("{not json", encoding="utf-8")
+            code, invalid_report = run_state_command(
+                ["next"], {"PLAINEDA_OPS_STATE": str(invalid)}
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual(invalid_report["state_path"], str(invalid.absolute()))
+            self.assertIn("cannot be read or parsed", invalid_report["errors"][0])
+
+            invalid_state = root / "invalid-state.json"
+            invalid_state.write_text(json.dumps({"schema": "wrong"}), encoding="utf-8")
+            code, semantic_report = run_state_command(
+                ["validate"], {"PLAINEDA_OPS_STATE": str(invalid_state)}
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual(semantic_report["state_path"], str(invalid_state.absolute()))
+            self.assertIn("authority object", semantic_report["errors"][0])
+            self.assertEqual(sha256_file(legacy), legacy_before)
+
+    def test_unconfigured_fallback_reads_legacy(self):
+        with temporary_directory() as root:
+            legacy_dir = root / "legacy"
+            legacy_dir.mkdir()
+            legacy = legacy_dir / "state.json"
+            atomic_write_state(legacy, runnable_state_fixture(legacy_dir))
+            with patch.object(execution_state, "LEGACY_STATE_PATH", legacy):
+                code, report = run_state_command(["next"])
+            self.assertEqual(code, 0, report)
+            self.assertEqual(report["state_source"], "legacy")
+            self.assertEqual(report["state_path"], str(legacy.absolute()))
 
 
 if __name__ == "__main__":

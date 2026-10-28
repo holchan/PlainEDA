@@ -36,7 +36,7 @@ product acceptance criterion; the acceptance status remains unchanged.
 
 == Resume the OPS execution queue
 
-The local `.plaineda/ops-execution-state.json` records the active operational task, its product and OPS acceptance links, owner groups, evidence references, and next command. It is development state; it does not replace either acceptance matrix or the audited specification.
+The OPS execution runner resolves its state in this order: an explicit `--state PATH`, the external Control binding in `PLAINEDA_OPS_STATE`, then the legacy `.plaineda/ops-execution-state.json` path. The environment variable points directly to an absolute state-file path and is independent of the product workspace. If it is configured but the file is missing or invalid, the runner fails without falling back. Every state command reports the effective path. The selected state records the active operational task, its product and OPS acceptance links, owner groups, evidence references, and next command. It is development state; it does not replace either acceptance matrix or the audited specification.
 
 Validate task references, lane conflicts, checkpoint freshness, authority hashes, and retained evidence with:
 
@@ -45,6 +45,16 @@ Validate task references, lane conflicts, checkpoint freshness, authority hashes
 python tools/execution_state.py validate
 python tools/execution_state.py next
 ----
+
+To bind the runner to a separate engineering Control repository, configure the path for the current process or shell:
+
+[source,shell]
+----
+$env:PLAINEDA_OPS_STATE = "C:\path\to\control\ops-execution-state.json"
+python tools/execution_state.py validate
+----
+
+Pass `--state PATH` to explicitly audit or recover another state file; that option takes precedence over the external binding.
 
 A stale checkpoint must be reviewed and rebound to the current revision:
 
