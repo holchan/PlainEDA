@@ -19,6 +19,7 @@ from plaineda.board import model as board_model
 from plaineda.board.source import write_source
 from plaineda.cli import main
 from plaineda.commands import convert as convert_command
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import load, table
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
@@ -243,6 +244,68 @@ class ConvertCommandTests(unittest.TestCase):
             self.assertTrue(Path(result["report"]).is_file())
             self.assertTrue(result["in_place"])
 
+    def test_explicit_project_overrides_the_automatically_discovered_project(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            self.project(workspace, units="mm", accuracy=2)
+            explicit = root / "explicit-project.toml"
+            explicit.write_text(
+                'schema = "plaineda/project/1"\n'
+                'name = "Explicit"\n'
+                'units = "in"\n'
+                "accuracy = 3\n",
+                encoding="utf-8",
+            )
+            package = self.board(workspace, root)
+
+            code, output = self.invoke(
+                [
+                    "convert",
+                    str(package / "board.toml"),
+                    "--project",
+                    str(explicit),
+                    "--workspace",
+                    str(workspace.root),
+                    "--json",
+                ]
+            )
+
+            self.assertEqual(code, 0, output)
+            result = json.loads(output)
+            converted = load(package / "board.toml")
+            self.assertEqual(converted.require("units"), "in")
+            self.assertEqual(converted.require("accuracy"), 3)
+            self.assertEqual(result["target_units"], "in")
+            self.assertEqual(result["target_accuracy"], 3)
+
+    def test_convert_auto_discovers_workspace_project_and_accuracy_flag_overrides(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            self.project(workspace, units="mil", accuracy=2)
+            package = self.board(workspace, root)
+            destination = root / "converted-board"
+
+            with patch("plaineda.cli.Path.cwd", return_value=workspace.root):
+                code, output = self.invoke(
+                    [
+                        "convert",
+                        str(package / "board.toml"),
+                        "--accuracy",
+                        "3",
+                        "--output",
+                        str(destination),
+                        "--json",
+                    ]
+                )
+
+            self.assertEqual(code, 0, output)
+            result = json.loads(output)
+            converted = load(destination / "board.toml")
+            self.assertEqual(converted.require("units"), "mil")
+            self.assertEqual(converted.require("accuracy"), 3)
+            self.assertEqual(result["target_units"], "mil")
+            self.assertEqual(result["target_accuracy"], 3)
+
     def test_existing_output_failure_preserves_both_packages(self):
         with temporary_directory() as root:
             workspace = self.workspace(root)
@@ -336,7 +399,7 @@ class ConvertCommandTests(unittest.TestCase):
             self.assertFalse(destination.exists())
             self.assertEqual(note.read_text(encoding="utf-8"), "concurrent author edit\n")
 
-    def test_native_binary_input_is_refused_before_output_publication(self):
+    def test_native_output_requires_the_same_extension_before_publication(self):
         with temporary_directory() as root:
             workspace = self.workspace(root)
             native = root / "source.brd"
@@ -358,9 +421,126 @@ class ConvertCommandTests(unittest.TestCase):
             )
 
             self.assertEqual(code, 1)
-            self.assertIn("NATIVE_CONVERSION_UNAVAILABLE", output)
+            self.assertIn("NATIVE_OUTPUT_EXTENSION_MISMATCH", output)
             self.assertFalse(destination.exists())
             self.assertEqual(native.read_bytes(), b"opaque fixture")
+
+    def test_native_in_place_replaces_only_after_verified_candidate_is_staged(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            native = root / "source.brd"
+            native.write_bytes(b"original board")
+            candidate = root / "verified-candidate.brd"
+            candidate.write_bytes(b"verified converted board")
+            prepared = convert_command._NativeConversion(
+                candidate,
+                Units("mm", 4),
+                Units("mil", 4),
+                convert_command._empty_conversion_report(Units("mm", 4), Units("mil", 4)),
+                "test-independent-reopen",
+            )
+
+            with patch.object(
+                convert_command, "_prepare_native_board", return_value=prepared
+            ):
+                code, output = self.invoke(
+                    [
+                        "convert",
+                        str(native),
+                        "--unit",
+                        "mil",
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                )
+
+            self.assertEqual(code, 0, output)
+            result = json.loads(output)
+            self.assertTrue(result["in_place"])
+            self.assertEqual(native.read_bytes(), b"verified converted board")
+            self.assertTrue(Path(result["report"]).is_file())
+
+    def test_native_in_place_race_preserves_concurrent_source_and_publishes_no_report(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            native = root / "source.brd"
+            native.write_bytes(b"original board")
+            candidate = root / "verified-candidate.brd"
+            candidate.write_bytes(b"verified converted board")
+            prepared = convert_command._NativeConversion(
+                candidate,
+                Units("mm", 4),
+                Units("mil", 4),
+                convert_command._empty_conversion_report(Units("mm", 4), Units("mil", 4)),
+                "test-independent-reopen",
+            )
+
+            def concurrent_edit(source: Path, *_args, **_kwargs):
+                source.write_bytes(b"concurrent operator edit")
+                return prepared
+
+            with patch.object(
+                convert_command, "_prepare_native_board", side_effect=concurrent_edit
+            ):
+                code, output = self.invoke(
+                    [
+                        "convert",
+                        str(native),
+                        "--unit",
+                        "mil",
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                )
+
+            self.assertEqual(code, 1)
+            self.assertIn("INPUT_CHANGED", output)
+            self.assertEqual(native.read_bytes(), b"concurrent operator edit")
+            report_directory = workspace.root / workspace.paths.analysis / "unit-conversions"
+            reports = list(report_directory.glob("*.toml")) if report_directory.exists() else []
+            self.assertFalse(reports)
+
+    def test_explicit_mil5_refuses_before_allegro_and_output_publication(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            native = root / "source.brd"
+            native.write_bytes(b"opaque fixture")
+            destination = root / "converted.brd"
+
+            with patch("plaineda.native.allegro.runtime.Runtime.discover") as discover:
+                code, output = self.invoke(
+                    [
+                        "convert",
+                        str(native),
+                        "--unit",
+                        "mil",
+                        "--accuracy",
+                        "5",
+                        "--output",
+                        str(destination),
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                )
+
+            self.assertEqual(code, 1)
+            self.assertIn("BOARD_ACCURACY_NOT_CERTIFIED", output)
+            discover.assert_not_called()
+            self.assertFalse(destination.exists())
+            self.assertEqual(native.read_bytes(), b"opaque fixture")
+
+    def test_original_mil5_profile_is_preserved_and_refused_for_conversion(self):
+        with self.assertRaises(PlainEDAError) as raised:
+            convert_command._require_native_source_profile(
+                Units("mil", 5), Units("mm", 4), ".dra"
+            )
+
+        self.assertEqual(
+            raised.exception.diagnostic.code, "NATIVE_SOURCE_ACCURACY_UNCERTIFIED"
+        )
 
 
 if __name__ == "__main__":

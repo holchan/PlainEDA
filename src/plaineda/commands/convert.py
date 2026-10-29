@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
@@ -21,31 +22,47 @@ from plaineda.core.source_clone import clone
 from plaineda.core.source_documents import resource_key
 from plaineda.core.source_graph import Inline, Snapshot, SourceGraph, source
 from plaineda.core.transactions import Publication, content_digest
-from plaineda.core.values import QuantizationPolicy, Units
+from plaineda.core.values import EntityId, QuantizationPolicy, Units
 from plaineda.core.workspace import Workspace
 from plaineda.footprint import artwork_io
 from plaineda.footprint import package as footprint_package
 from plaineda.footprint.package import Footprint
 from plaineda.footprint.sources import Sources, clone_document
 from plaineda.footprint.unit_conversion import ConvertedFootprint, convert_sources_units
+from plaineda.native.allegro.observation import NativeValue, Observation
 
 
 class CommandGroup(Protocol):
     def add_parser(self, name: str, *, help: str = "") -> argparse.ArgumentParser: ...
 
 
+@dataclass(frozen=True)
+class _NativeConversion:
+    candidate: Path
+    source_units: Units
+    target_units: Units
+    report: Table
+    method: str
+    normalizations: tuple[Table, ...] = ()
+
+
 def parser(sub: CommandGroup) -> argparse.ArgumentParser:
     command = sub.add_parser(
-        "convert", help="Convert units in an extracted Footprint or Board source package"
+        "convert", help="Convert units in extracted sources or native Allegro designs"
     )
-    command.add_argument("manifest", type=Path, help="Complete footprint.toml or board.toml")
+    command.add_argument(
+        "manifest", type=Path, help="Complete Footprint/Board TOML manifest or .dra/.brd file"
+    )
     command.add_argument("--unit", choices=("mm", "mil", "in", "um"))
     command.add_argument("--accuracy", type=int, choices=range(7))
     command.add_argument(
         "--output",
         type=Path,
-        metavar="DIRECTORY",
-        help="Write a converted package copy (default: convert the input package in place)",
+        metavar="DESTINATION",
+        help=(
+            "Write a package directory for TOML input or a same-extension native file; "
+            "default: convert in place"
+        ),
     )
     command.add_argument(
         "--project",
@@ -63,7 +80,7 @@ def run(
     resolver: Resolver,
     project: Project | None,
 ) -> int:
-    """Validate, convert, and transactionally publish one complete source package."""
+    """Validate, convert, and transactionally publish one complete source package or design."""
     selected_project = project
     manifest = args.manifest.absolute()
     if manifest.is_symlink() or manifest.is_junction():
@@ -71,13 +88,7 @@ def run(
             "SYMLINK_NOT_ALLOWED", "A conversion manifest must be a regular file.", str(manifest)
         )
     if manifest.suffix.casefold() in {".dra", ".brd"}:
-        raise PlainEDAError(
-            "NATIVE_CONVERSION_UNAVAILABLE",
-            "This command converts extracted TOML sources. Direct Allegro binary conversion "
-            "needs a separately qualified native operation.",
-            str(manifest),
-            "Extract the native file first, then pass its footprint.toml or board.toml manifest.",
-        )
+        return _run_native(manifest, args, workspace, resolver, selected_project)
     if manifest.name.casefold() not in {"footprint.toml", "board.toml"}:
         raise PlainEDAError(
             "CONVERSION_MANIFEST_REQUIRED",
@@ -253,6 +264,445 @@ def run(
     )
     print(canonical_json(output) if args.json else _human(output))
     return 0
+
+
+def _run_native(
+    source: Path,
+    args: argparse.Namespace,
+    workspace: Workspace | None,
+    resolver: Resolver,
+    project: Project | None,
+) -> int:
+    """Convert one native Allegro file and publish only an independently verified candidate."""
+    source = source.resolve()
+    if not source.is_file():
+        raise PlainEDAError("SOURCE_NOT_FOUND", "The native design does not exist.", str(source))
+    suffix = source.suffix.casefold()
+    if suffix not in {".dra", ".brd"}:
+        raise PlainEDAError("NATIVE_FILE_REQUIRED", "Select a .dra or .brd design.", str(source))
+
+    # If the requested profile is fully known from CLI and Project inputs,
+    # reject unsupported profiles before launching Allegro or creating outputs.
+    _preflight_native_profile(args, project, suffix)
+
+    destination = args.output.absolute() if args.output is not None else source
+    if args.output is not None:
+        if destination.suffix.casefold() != suffix:
+            raise PlainEDAError(
+                "NATIVE_OUTPUT_EXTENSION_MISMATCH",
+                f"Native {suffix} conversion output must also use {suffix}.",
+                str(destination),
+            )
+        if destination.is_dir():
+            raise PlainEDAError(
+                "NATIVE_OUTPUT_FILE_REQUIRED",
+                "--output must be a native file path.",
+                str(destination),
+            )
+        if destination.resolve() == source:
+            raise PlainEDAError(
+                "OUTPUT_EQUALS_INPUT",
+                "--output must differ from the input when the original must remain unchanged.",
+                str(destination),
+            )
+        if destination.exists():
+            raise PlainEDAError(
+                "DESTINATION_EXISTS",
+                "Native conversion does not overwrite an existing --output file.",
+                str(destination),
+            )
+
+    context = Context(resolver, workspace, project)
+    context.writable(destination)
+    if args.output is None:
+        context.writable(source)
+    source_digest = content_digest(source)
+    state = context.state(destination)
+    report_path = _report_path(workspace, destination)
+    context.writable(report_path)
+
+    native_publication = Publication(
+        destination,
+        state,
+        replace=args.output is None,
+        inputs=((source, source_digest),),
+    )
+    report_publication = Publication(report_path, state)
+    with PublicationGroup((native_publication, report_publication)) as group:
+        work = native_publication.directory / "native-work"
+        work.mkdir()
+        if suffix == ".brd":
+            prepared = _prepare_native_board(source, work, args, resolver, project)
+        else:
+            prepared = _prepare_native_footprint(source, work, args, project)
+
+        if content_digest(source) != source_digest:
+            raise PlainEDAError(
+                "INPUT_CHANGED", "The native source changed during conversion.", str(source)
+            )
+        candidate_digest = content_digest(prepared.candidate)
+        if candidate_digest == "absent":
+            raise PlainEDAError(
+                "NATIVE_CANDIDATE_MISSING", "The converted native candidate is absent."
+            )
+        shutil.copyfile(prepared.candidate, native_publication.staged)
+        report_document = table(
+            freeze(
+                {
+                    "schema": "plaineda/native-unit-conversion/1",
+                    "domain": "board" if suffix == ".brd" else "footprint",
+                    "source": str(source),
+                    "destination": str(destination.resolve()),
+                    "method": prepared.method,
+                    "source_units": prepared.source_units.name,
+                    "source_accuracy": prepared.source_units.accuracy,
+                    "target_units": prepared.target_units.name,
+                    "target_accuracy": prepared.target_units.accuracy,
+                    "conversion": prepared.report,
+                    "native_normalizations": prepared.normalizations,
+                    "typed_owner_comparison": "PASSED",
+                    "lossless_extraction_claimed": False,
+                    "source_sha256": source_digest,
+                    "candidate_sha256": candidate_digest,
+                }
+            )
+        )
+        report_publication.staged.write_text(
+            dumps(report_document), encoding="utf-8", newline="\n"
+        )
+
+        def verify_published_candidate() -> None:
+            if content_digest(native_publication.destination) != candidate_digest:
+                raise PlainEDAError(
+                    "NATIVE_CANDIDATE_CHANGED",
+                    "The published native candidate differs from the verified bytes.",
+                    str(native_publication.destination),
+                )
+
+        group.commit(verify_published_candidate)
+
+    output = table(
+        freeze(
+            {
+                "ok": True,
+                "native": True,
+                "domain": "board" if suffix == ".brd" else "footprint",
+                "source": str(source),
+                "output": str(destination.resolve()),
+                "source_units": prepared.source_units.name,
+                "source_accuracy": prepared.source_units.accuracy,
+                "target_units": prepared.target_units.name,
+                "target_accuracy": prepared.target_units.accuracy,
+                "converted_fields": prepared.report.get("converted_fields", 0),
+                "quantized_fields": prepared.report.get("quantized_fields", 0),
+                "report": str(report_path.resolve()),
+                "in_place": args.output is None,
+                "method": prepared.method,
+            }
+        )
+    )
+    print(canonical_json(output) if args.json else _native_human(output))
+    return 0
+
+
+def _preflight_native_profile(
+    args: argparse.Namespace, project: Project | None, suffix: str
+) -> None:
+    unit = args.unit if args.unit is not None else project.units if project else None
+    accuracy = (
+        args.accuracy
+        if args.accuracy is not None
+        else project.accuracy if project else None
+    )
+    if unit is not None and accuracy is not None:
+        _require_native_profile(Units(unit, accuracy), suffix)
+
+
+def _target_native_units(
+    args: argparse.Namespace, project: Project | None, source: Units
+) -> Units:
+    unit = (
+        args.unit
+        if args.unit is not None
+        else project.units if project and project.units is not None else source.name
+    )
+    accuracy = (
+        args.accuracy
+        if args.accuracy is not None
+        else project.accuracy if project and project.accuracy is not None else source.accuracy
+    )
+    return Units(unit, accuracy)
+
+
+def _require_native_profile(units: Units, suffix: str) -> None:
+    if suffix == ".brd":
+        from plaineda.native.allegro.board.port import bootstrap
+
+        bootstrap(units)
+    else:
+        from plaineda.native.allegro.build import require_certified_accuracy
+
+        require_certified_accuracy(units)
+
+
+def _require_native_source_profile(source: Units, target: Units, suffix: str) -> None:
+    """Refuse conversions that cannot faithfully reconstruct an observed source grid."""
+    if source == target:
+        return
+    if source.name == "mil" and source.accuracy == 5:
+        raise PlainEDAError(
+            "NATIVE_SOURCE_ACCURACY_UNCERTIFIED",
+            "The original native design uses mil/5. Its observed precision is preserved, "
+            "but faithful geometric conversion is not certified; no downgrade or output "
+            "was published.",
+            "design.units=mil, design.accuracy=5",
+        )
+    _require_native_profile(source, suffix)
+
+
+def _empty_conversion_report(source: Units, target: Units) -> Table:
+    return table(
+        freeze(
+            {
+                "schema": "plaineda/length-conversion-report/1",
+                "source_units": source.name,
+                "source_accuracy": source.accuracy,
+                "target_units": target.name,
+                "target_accuracy": target.accuracy,
+                "converted_fields": 0,
+                "quantized_fields": 0,
+                "conversions": (),
+            }
+        )
+    )
+
+
+def _prepare_native_board(
+    source: Path,
+    work: Path,
+    args: argparse.Namespace,
+    resolver: Resolver,
+    project: Project | None,
+) -> _NativeConversion:
+    from plaineda.board import engine as board_engine
+    from plaineda.board.comparison import compare as compare_board
+    from plaineda.native.allegro.board.port import AllegroBoardPort
+    from plaineda.native.allegro.runtime import Runtime
+
+    runtime = Runtime.discover(timeout=240)
+    port = AllegroBoardPort(runtime)
+    observed = port.inspect_native(source, work / "source-observation")
+    source_units = observed.board.units
+    target_units = _target_native_units(args, project, source_units)
+    if source_units == target_units:
+        return _NativeConversion(
+            source,
+            source_units,
+            target_units,
+            _empty_conversion_report(source_units, target_units),
+            "native-copy-no-change",
+        )
+
+    # Changing units from an uncertified source grid could silently discard
+    # original precision, so require both profiles before source reconstruction.
+    _require_native_source_profile(source_units, target_units, ".brd")
+    _require_native_profile(target_units, ".brd")
+    board_engine.audit(observed, port)
+    converted = convert_board_units(observed.board, target_units, source_only=True)
+
+    source_manifest = work / "converted-source" / "board.toml"
+    board_source.write_source(converted.board, source_manifest)
+    resolved = board_source.load(source_manifest, resolver.source_graph())
+    if compare_board(
+        converted.board,
+        resolved.value,
+        technology_defaults=observed.technology_defaults,
+    ):
+        raise PlainEDAError(
+            "NATIVE_CONVERSION_SOURCE_MISMATCH",
+            "Converted Board source changed during serialization.",
+            str(source_manifest),
+        )
+
+    candidate = work / "converted.brd"
+    board_engine.build(
+        source_manifest,
+        candidate,
+        work / "build-state",
+        port,
+        graph=resolver.source_graph(),
+    )
+    return _NativeConversion(
+        candidate,
+        source_units,
+        target_units,
+        converted.report_document(source_units, target_units),
+        "typed-source-rebuild-independent-reopen",
+    )
+
+
+def _prepare_native_footprint(
+    source: Path,
+    work: Path,
+    args: argparse.Namespace,
+    project: Project | None,
+) -> _NativeConversion:
+    from plaineda.native.allegro import metadata, observation, source_comparator, source_reader
+    from plaineda.native.allegro.profile import BASE_FUNCTIONS
+    from plaineda.native.allegro.runtime import Runtime
+    from plaineda.native.allegro.skill import string
+
+    runtime = Runtime.discover(timeout=240)
+    before = observation.observe(source, work / "source-observation", runtime)
+    source_units = source_reader.read_units(before)
+    target_units = _target_native_units(args, project, source_units)
+    if source_units == target_units:
+        return _NativeConversion(
+            source,
+            source_units,
+            target_units,
+            _empty_conversion_report(source_units, target_units),
+            "native-copy-no-change",
+        )
+
+    _require_native_source_profile(source_units, target_units, ".dra")
+    _require_native_profile(target_units, ".dra")
+    frame = metadata.read(before)
+    label = frame.catalog.name if frame is not None else source.stem
+    artifact = frame.catalog.artifact if frame is not None else EntityId("footprint:native-convert")
+    decoded = source_reader.read(before, artifact, label)
+    conversion_policy = QuantizationPolicy(
+        "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+    )
+    converted = convert_sources_units(
+        decoded.sources,
+        target_units,
+        default_quantization=conversion_policy,
+    )
+
+    native_units = {
+        "mm": "millimeters",
+        "mil": "mils",
+        "in": "inches",
+        "um": "microns",
+    }
+    operation = work / "native-conversion"
+    runtime.run(
+        operation,
+        f"(axlDBChangeDesignUnits {string(native_units[target_units.name])} "
+        f"{target_units.accuracy} nil)\n"
+        '(unless (axlSaveDesign ?design "converted.dra" ?noMru t ?noConfirm t) '
+        '(error "SAVE_FAILED"))',
+        source=source,
+        required=(*BASE_FUNCTIONS, "axlDBChangeDesignUnits"),
+    )
+    candidate = operation / "converted.dra"
+    if not candidate.is_file():
+        raise PlainEDAError(
+            "NATIVE_CANDIDATE_MISSING", "Allegro did not produce a converted DRA.", str(candidate)
+        )
+
+    after = observation.observe(candidate, work / "independent-reopen", runtime)
+    actual = source_reader.read(after, artifact, label)
+    try:
+        normalizations = source_comparator.verify(
+            converted.sources, actual.sources, master_frames=actual.master_frames
+        )
+    except PlainEDAError as exc:
+        if exc.diagnostic.code != "NATIVE_SOURCE_MISMATCH":
+            raise
+        raise PlainEDAError(
+            "NATIVE_CONVERSION_UNACCOUNTED_CHANGE",
+            "The independently reopened DRA differs from the owner-level conversion result; "
+            "the candidate and report were not published.",
+            exc.diagnostic.location,
+            "Keep the original design. This owner/unit route needs a native oracle before it "
+            "can convert the observed difference safely.",
+        ) from exc
+    _verify_native_property_names(before, after)
+    return _NativeConversion(
+        candidate,
+        source_units,
+        target_units,
+        converted.report_document(source_units, target_units),
+        "native-allegro-unit-change-independent-reopen",
+        tuple(item.document() for item in normalizations),
+    )
+
+
+def _verify_native_property_names(before: Observation, after: Observation) -> None:
+    """Require stable visible dictionary name/visibility inventories around DRA conversion."""
+    before_inventory = dict(before.inventory)
+    after_inventory = dict(after.inventory)
+    before_definitions = _property_definition_names(before_inventory.get("property_definitions"))
+    after_definitions = _property_definition_names(after_inventory.get("property_definitions"))
+    if before_definitions != after_definitions:
+        raise PlainEDAError(
+            "NATIVE_CONVERSION_STATE_MISMATCH",
+            "Native property dictionary names changed during conversion.",
+            "property_definitions",
+        )
+    for key in ("property_user", "property_visibility"):
+        left, right = before_inventory.get(key), after_inventory.get(key)
+        if left != right:
+            raise PlainEDAError(
+                "NATIVE_CONVERSION_STATE_MISMATCH",
+                "Visible native property name/visibility inventory changed during conversion.",
+                key,
+            )
+
+
+def _property_definition_names(value: NativeValue) -> tuple[str, ...]:
+    if not isinstance(value, tuple):
+        return ()
+    names: list[str] = []
+    for row in value:
+        if not isinstance(row, tuple) or len(row) % 2:
+            raise PlainEDAError(
+                "NATIVE_CONVERSION_STATE_UNCLASSIFIED",
+                "Native property dictionary inventory is malformed.",
+                "property_definitions",
+            )
+        fields: dict[str, NativeValue] = {}
+        for index in range(0, len(row), 2):
+            key = row[index]
+            if not isinstance(key, str):
+                raise PlainEDAError(
+                    "NATIVE_CONVERSION_STATE_UNCLASSIFIED",
+                    "Native property dictionary field has no string key.",
+                    "property_definitions",
+                )
+            fields[key] = row[index + 1]
+        name = fields.get("name")
+        if not isinstance(name, str):
+            raise PlainEDAError(
+                "NATIVE_CONVERSION_STATE_UNCLASSIFIED",
+                "Native property dictionary entry has no name.",
+                "property_definitions",
+            )
+        names.append(name.casefold())
+    if len(names) != len(set(names)):
+        raise PlainEDAError(
+            "NATIVE_CONVERSION_STATE_UNCLASSIFIED",
+            "Native property dictionary inventory has duplicate names.",
+            "property_definitions",
+        )
+    return tuple(sorted(names))
+
+
+def _native_human(value: Table) -> str:
+    action = "copied" if not value.require("in_place") else "converted in place"
+    return "\n".join(
+        (
+            f"Native {value.require('domain')} {action}: {value.require('output')}",
+            f"Units: {value.require('source_units')}/{value.require('source_accuracy')} -> "
+            f"{value.require('target_units')}/{value.require('target_accuracy')}",
+            f"Changed {value.require('converted_fields')} dimension fields; "
+            f"{value.require('quantized_fields')} were quantized.",
+            f"Verification: {value.require('method')}",
+            f"Conversion report: {value.require('report')}",
+        )
+    )
 
 
 def _target_units(args: argparse.Namespace, project: Project | None, source: Units) -> Units:
