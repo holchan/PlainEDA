@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import freeze, table
+from plaineda.core.document import freeze, sequence, table
 from plaineda.core.values import EntityId, QuantizationPolicy, Units
 from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints
@@ -138,6 +138,17 @@ class FootprintUnitConversionTests(unittest.TestCase):
         report = converted.report_document(sources.units, Units("in", 2))
         self.assertEqual(report.require("quantized_fields"), 4)
         self.assertEqual(report.require("converted_fields"), 4)
+        rows = tuple(table(item) for item in sequence(report.require("conversions")))
+        self.assertEqual(len(rows), len(converted.report))
+        for conversion, serialized in zip(converted.report, rows, strict=True):
+            self.assertEqual(serialized.require("owner"), conversion.owner)
+            self.assertEqual(serialized.require("field"), conversion.field)
+            self.assertEqual(serialized.require("observed"), conversion.observed)
+            self.assertEqual(serialized.require("observed_unit"), conversion.observed_units.name)
+            self.assertEqual(serialized.require("emitted"), conversion.emitted)
+            self.assertEqual(serialized.require("emitted_unit"), conversion.emitted_units.name)
+            self.assertEqual(serialized.require("difference_mm"), conversion.difference_mm)
+            self.assertEqual(serialized.require("count"), conversion.count)
         with self.assertRaises(PlainEDAError) as caught:
             convert_sources_units(
                 sources,

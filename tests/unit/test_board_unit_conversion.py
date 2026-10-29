@@ -10,6 +10,7 @@ from plaineda.board import model as m
 from plaineda.board.model import Board, BoardDesign, BoardTechnology, Layer, ShapePolicy
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import sequence, table
 from plaineda.core.geometry import Point
 from plaineda.core.values import EntityId, Units
 from tests.fixtures.board_component import component_board
@@ -48,6 +49,17 @@ class BoardUnitConversionTests(unittest.TestCase):
         report = converted.report_document(source.units, converted.board.units)
         self.assertEqual(report.get("quantized_fields"), 1)
         self.assertEqual(report.get("schema"), "plaineda/length-conversion-report/1")
+        rows = sequence(report.require("conversions"))
+        self.assertEqual(len(rows), 1)
+        serialized = table(rows[0])
+        self.assertEqual(serialized.require("owner"), row.owner)
+        self.assertEqual(serialized.require("field"), row.field)
+        self.assertEqual(serialized.require("observed"), row.observed)
+        self.assertEqual(serialized.require("observed_unit"), row.observed_units.name)
+        self.assertEqual(serialized.require("emitted"), row.emitted)
+        self.assertEqual(serialized.require("emitted_unit"), row.emitted_units.name)
+        self.assertEqual(serialized.require("difference_mm"), row.difference_mm)
+        self.assertEqual(serialized.require("count"), row.count)
 
     def test_accuracy_increase_preserves_representable_dimensions_and_coordinates(self) -> None:
         source = replace(
