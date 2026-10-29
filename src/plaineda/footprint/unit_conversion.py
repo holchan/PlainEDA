@@ -56,6 +56,7 @@ class ConvertedFootprint:
                         "emitted": item.emitted,
                         "emitted_unit": item.emitted_units.name,
                         "difference_mm": item.difference_mm,
+                        "count": item.count,
                         "quantized": item.quantized,
                         "quantization_rounding": item.quantization_rounding or "",
                         "quantization_evidence": item.quantization_evidence or "",
