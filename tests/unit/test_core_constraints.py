@@ -18,6 +18,7 @@ from plaineda.core.constraints import (
     ConstraintRuleValue,
     CSet,
     CSetLayerGroup,
+    RuleScope,
     catalog_from_data,
     convert_cset_lengths,
     csets_document,
@@ -69,6 +70,58 @@ class CSetSourceTests(unittest.TestCase):
         self.assertEqual(vias.api_layer, "TOP")
         self.assertEqual(vias.special_values, ("empty_ordered_list",))
         self.assertEqual(len(CATALOG.rules), 8)
+
+    def test_global_bbvia_gap_scope_is_not_the_top_query_argument(self):
+        rule = CATALOG.find("spacing", "bbvia_gap")
+        self.assertEqual(rule.scope, RuleScope.GLOBAL_CSET)
+        self.assertEqual(rule.owner, ConstraintOwner.CSET)
+        self.assertEqual(rule.query_api, "axlCNSGetSpacing")
+        self.assertEqual(rule.setter_api, "axlCNSSetSpacing")
+        self.assertEqual(rule.api_layer, "TOP")
+
+        document = source(
+            """
+[[csets]]
+name = "SIGNAL"
+family = "spacing"
+[csets.rules]
+bbvia_gap = 0.2
+"""
+        )
+        (normalized,) = normalize_csets(
+            document,
+            CATALOG,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        self.assertEqual(normalized.global_rules, (ConstraintRule("bbvia_gap", D("0.2")),))
+        self.assertEqual(normalized.common_rules, ())
+        self.assertEqual(normalized.layer_rules, ())
+
+        csets = csets_from_document(document, CATALOG)
+        constraints = Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA)
+        setters = [
+            line
+            for line in native_plan(constraints, units=Units("mm", 4))
+            if "axlCNSSetSpacing" in line
+        ]
+        self.assertEqual(len(setters), 1)
+        self.assertIn("\"SIGNAL\" \"TOP\" 'bbvia_gap 0.2", setters[0])
+
+        top_layer_rule = source(
+            """
+[[csets]]
+name = "SIGNAL"
+family = "spacing"
+[[csets.layers]]
+names = ["TOP"]
+bbvia_gap = 0.2
+"""
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            csets_from_document(top_layer_rule, CATALOG)
+        self.assertEqual(caught.exception.diagnostic.code, "GLOBAL_RULE_IN_LAYER_SCOPE")
+        self.assertEqual(caught.exception.diagnostic.location, "csets[0].layers[0].bbvia_gap")
 
     def test_legacy_rule_catalog_remains_readable_without_native_route_metadata(self):
         legacy = loads(
