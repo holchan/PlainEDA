@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import freeze, sequence, table
+from plaineda.core.document import freeze, load, sequence, table
 from plaineda.core.values import EntityId, QuantizationPolicy, Units
 from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints
@@ -21,6 +21,7 @@ from plaineda.footprint.package import blank
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
+from tests.support import temporary_directory
 
 
 class FootprintUnitConversionTests(unittest.TestCase):
@@ -156,6 +157,71 @@ class FootprintUnitConversionTests(unittest.TestCase):
                 policies={("design", "extents.min_x"): policy},
             )
         self.assertEqual(caught.exception.diagnostic.code, "UNUSED_QUANTIZATION_POLICY")
+
+    def test_persisted_quantization_keeps_original_only_in_separate_report(self):
+        authored = Sources.empty(
+            EntityId("footprint:source-report"), "Source/report separation", Units("mil", 3)
+        )
+        authored = replace(
+            authored,
+            design=authored.design.with_field(
+                "extents",
+                table(
+                    freeze(
+                        {
+                            "min_x": D("1.115"),
+                            "min_y": D("0"),
+                            "max_x": D("3"),
+                            "max_y": D("1"),
+                        }
+                    )
+                ),
+            ),
+        )
+        converted = convert_sources_units(
+            authored,
+            Units("mm", 4),
+            policies={
+                ("design", "extents.min_x"): QuantizationPolicy(
+                    "ROUND_HALF_EVEN", "test-fixture:UN1-022-explicit-request"
+                )
+            },
+        )
+
+        with temporary_directory() as temporary:
+            original = authored.write(temporary / "original", temporary / "original-state")
+            emitted = converted.sources.write(
+                temporary / "converted", temporary / "converted-state"
+            )
+            original_design_path = original.root / "footprint.sources" / "design.toml"
+            emitted_design_path = emitted.root / "footprint.sources" / "design.toml"
+            original_design = load(original_design_path)
+            emitted_design = load(emitted_design_path)
+            original_extents = table(original_design.get("extents"))
+            emitted_extents = table(emitted_design.get("extents"))
+            original_text = original_design_path.read_text(encoding="utf-8")
+            emitted_source_text = "\n".join(
+                path.read_text(encoding="utf-8")
+                for path in (emitted.root / "footprint.sources").rglob("*.toml")
+            )
+
+        self.assertEqual(original_extents.get("min_x"), D("1.115"))
+        self.assertEqual(emitted_design.require("units"), "mm")
+        self.assertEqual(emitted_design.require("accuracy"), 4)
+        self.assertEqual(emitted_extents.get("min_x"), D("0.0283"))
+        self.assertIn("1.115", original_text)
+        self.assertNotIn("1.115", emitted_source_text)
+        self.assertNotIn("observed", emitted_source_text)
+
+        report = converted.report_document(authored.units, converted.sources.units)
+        report_rows = tuple(table(item) for item in sequence(report.require("conversions")))
+        quantized_row = next(row for row in report_rows if row.get("field") == "extents.min_x")
+        self.assertEqual(quantized_row.get("owner"), "design")
+        self.assertEqual(quantized_row.get("observed"), D("1.115"))
+        self.assertEqual(quantized_row.get("observed_unit"), "mil")
+        self.assertEqual(quantized_row.get("emitted"), D("0.0283"))
+        self.assertEqual(quantized_row.get("emitted_unit"), "mm")
+        self.assertEqual(quantized_row.get("difference_mm"), D("0.000021"))
 
     def test_cset_and_dimension_property_values_follow_the_design_unit_change(self):
         sources = Sources.empty(EntityId("footprint:unit-test"), "Unit test", Units("mm", 4))
