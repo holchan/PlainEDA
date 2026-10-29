@@ -23,6 +23,33 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardUnitExtractionTests(unittest.TestCase):
+    def test_no_flags_preserve_native_mil2_units_on_board_extraction(self):
+        root = ROOT / ".plaineda/native-tests" / f"default-board-units-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Default Board unit extraction evidence: {root}", flush=True)
+
+        authored = replace(
+            from_data(blank("Default Board units", "board:default-units", "mil", 2)),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+        )
+        source = write_source(authored, root / "authored" / "board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        original = engine.build(source, root / "original.brd", root / "state", port)
+        original_digest = content_digest(original)
+
+        observed = port.inspect_native(original, root / "independent-native-readback")
+        self.assertEqual(observed.board.units, Units("mil", 2))
+
+        extracted = engine.extract(original, root / "extracted", root / "state", port)
+        actual = load(extracted).value
+        self.assertEqual(actual.units, Units("mil", 2))
+        with extracted.open("rb") as stream:
+            document = tomllib.load(stream)
+        self.assertEqual(document["units"], "mil")
+        self.assertEqual(document["accuracy"], 2)
+        self.assertEqual(content_digest(original), original_digest)
+
     def test_single_unit_flags_change_only_the_requested_native_source_dimension(self):
         root = ROOT / ".plaineda/native-tests" / f"unit-flags-{uuid4()}"
         root.mkdir(parents=True)
