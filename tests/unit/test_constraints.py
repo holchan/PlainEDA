@@ -15,6 +15,7 @@ from plaineda.core.values import EntityId, Units
 from plaineda.footprint.constraints import Assignment, Constraints, Definition, Mode, Value
 from plaineda.native.allegro import constraints as native_constraints
 from plaineda.native.allegro.constraints import Decoded
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from tests.support import temporary_directory
 
 
@@ -27,6 +28,40 @@ class ConstraintTests(unittest.TestCase):
         self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn('(setarray pedaEntities "constraint:authored-id" pedaConstraint)', program)
 
+    def test_electrical_composite_value_is_refused_without_flattening(self):
+        root = NativeObject(
+            "root", Fields((("ecsets", (Foreign("ecset"),)),)), None
+        )
+        cset = NativeObject("ecset", Fields((("name", "TIMING"),)), None)
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (root, cset),
+            (),
+            (),
+            (
+                (
+                    "electrical_constraints",
+                    (
+                        (
+                            Foreign("ecset"),
+                            "TIMING",
+                            None,
+                            (("Array_Formula", ("R=1", ("term", "VCORE"))),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            native_constraints.read(observed, Units("mm", 4))
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED"
+        )
+        self.assertEqual(caught.exception.diagnostic.location, "Array_Formula")
+
     def test_native_cset_readback_matches_name_and_returns_source_id_alias(self):
         expected_definition = Definition(
             EntityId("constraint:authored-id"), "Electrical", "HIGH", (Value("Rule", 3),)
@@ -36,9 +71,16 @@ class ConstraintTests(unittest.TestCase):
         )
         expected = Constraints((expected_definition,))
         actual = Decoded(Constraints((actual_definition,)), ((actual_definition.id, "cset"),))
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (NativeObject("root", Fields(()), None),),
+            (),
+            (),
+        )
 
         with patch("plaineda.native.allegro.constraints.read", return_value=actual):
-            locators = native_constraints.verify(expected, None, Units("mm", 4))
+            locators = native_constraints.verify(expected, observed, Units("mm", 4))
 
         self.assertEqual(locators, ((expected_definition.id, "cset"),))
 
