@@ -161,6 +161,63 @@ class NativeConstraintsTests(unittest.TestCase):
                 eligible_layers=("TOP", "BOTTOM"),
             )
 
+    def test_physical_zero_not_used_sentinels_survive_independent_reopen_and_generation_two(
+        self,
+    ):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Physical CSet zero-sentinel evidence: {root}", flush=True)
+        names = ("dp_neck_gap", "dp_primary_gap", "necklength_max", "width_max")
+        state = Constraints(
+            csets=(
+                CSet(
+                    "DEFAULT",
+                    "physical",
+                    tuple(ConstraintRule(name, D("0.4")) for name in names),
+                ),
+                CSet(
+                    "NO_LIMIT",
+                    "physical",
+                    tuple(ConstraintRule(name, D("0")) for name in names),
+                ),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        authored = replace(sources(), padstacks=(), masters=(), constraints=state)
+        runtime = Runtime.discover(timeout=120)
+
+        def assert_zero_sentinels(dra: Path, label: str) -> None:
+            observed = observe(dra, root / label, runtime)
+            native_constraints.verify(
+                state,
+                observed,
+                authored.units,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            )
+            families = dict(dict(observed.inventory)["generic_constraints"])
+            physical = {row[0]: row for row in families["physical"]}
+            defaults = {layer: dict(rows) for layer, rows in physical["DEFAULT"][2]}
+            no_limit = {layer: dict(rows) for layer, rows in physical["NO_LIMIT"][2]}
+            for layer in ("TOP", "BOTTOM"):
+                for name in names:
+                    with self.subTest(generation=label, layer=layer, rule=name):
+                        self.assertEqual(
+                            native_constraints.numeric(defaults[layer][name], authored.units),
+                            D("0.4"),
+                        )
+                        self.assertEqual(
+                            native_constraints.numeric(no_limit[layer][name], authored.units),
+                            D("0"),
+                        )
+
+        for source_root, output_name, observation_root in (
+            ("sources", "first.dra", "first-independent"),
+            ("relocated/sources", "second.dra", "second-independent"),
+        ):
+            package = authored.write(root / source_root, root / "state")
+            result = build(package, root / output_name, root / "state", runtime)
+            assert_zero_sentinels(result.output, observation_root)
+
     def test_empty_electrical_cset_survives_independent_reopen_and_generation_two(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Empty Electrical CSet evidence: {root}", flush=True)
