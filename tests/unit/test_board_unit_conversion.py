@@ -12,7 +12,8 @@ from plaineda.board.model import Board, BoardDesign, BoardTechnology, Layer, Sha
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import sequence, table
-from plaineda.core.geometry import Point
+from plaineda.core.geometry import Line, Point
+from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.values import EntityId, Units
 from tests.fixtures.board_component import component_board
 from tests.fixtures.board_vias import via_board
@@ -180,6 +181,90 @@ class BoardUnitConversionTests(unittest.TestCase):
         self.assertEqual(report.require("quantized_fields"), 3)
         self.assertEqual(report_rows["origin.x"].require("difference_mm"), Decimal("0.000127"))
         self.assertEqual(report_rows["reference.x"].require("difference_mm"), Decimal("0"))
+
+    def test_mil3_to_mm4_quantizes_route_coordinates_and_reports_physical_loss(self) -> None:
+        first = Point(Decimal("1.115"), Decimal("1.125"))
+        second = Point(Decimal("3"), Decimal("4"))
+        boundary = GeometryPath(
+            (
+                Line(Point(Decimal("0"), Decimal("0")), Point(Decimal("10"), Decimal("0"))),
+                Line(Point(Decimal("10"), Decimal("0")), Point(Decimal("10"), Decimal("10"))),
+                Line(Point(Decimal("10"), Decimal("10")), Point(Decimal("0"), Decimal("10"))),
+                Line(Point(Decimal("0"), Decimal("10")), Point(Decimal("0"), Decimal("0"))),
+            ),
+            closed=True,
+        )
+        route = m.Route(
+            "ACCURACY_TRACE",
+            "TOP",
+            Decimal("0.2"),
+            (m.RouteSegment(Line(first, second)),),
+        )
+        original = replace(
+            self.board(width="0.2"),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+            logical=m.BoardLogical(nets=(m.Net("ACCURACY_TRACE"),)),
+            copper=m.BoardCopper(
+                shapes=(m.CopperShape("ACCURACY_TRACE", "TOP", boundary),)
+            ),
+            routing=m.BoardRouting(routes=(route,)),
+        )
+
+        converted = convert_board_units(original, Units("mm", 4))
+        expected = Line(
+            Point(Decimal("0.0283"), Decimal("0.0286")),
+            Point(Decimal("0.0762"), Decimal("0.1016")),
+        )
+        self.assertEqual(converted.board.units, Units("mm", 4))
+        self.assertEqual(converted.board.routing.routes[0].segments[0].geometry, expected)
+        self.assertEqual(original.units, Units("mil", 3))
+        self.assertEqual(original.routing.routes[0].segments[0].geometry, Line(first, second))
+
+        owner = "routing.routes[index=0,net=ACCURACY_TRACE]"
+        rows = {
+            row.field: row
+            for row in converted.report
+            if row.owner == owner
+        }
+        expected_rows = {
+            "segments[0].geometry.start.x": (
+                Decimal("1.115"), Decimal("0.0283"), Decimal("0.000021"), True
+            ),
+            "segments[0].geometry.start.y": (
+                Decimal("1.125"), Decimal("0.0286"), Decimal("0.000025"), True
+            ),
+            "segments[0].geometry.end.x": (
+                Decimal("3"), Decimal("0.0762"), Decimal("0"), False
+            ),
+            "segments[0].geometry.end.y": (
+                Decimal("4"), Decimal("0.1016"), Decimal("0"), False
+            ),
+            "width": (Decimal("0.2"), Decimal("0.0051"), Decimal("0.00002"), True),
+        }
+        self.assertEqual(set(rows), set(expected_rows))
+        for field, expected_row in expected_rows.items():
+            row = rows[field]
+            self.assertEqual(
+                (row.observed, row.emitted, row.difference_mm, row.quantized),
+                expected_row,
+                field,
+            )
+
+        report = converted.report_document(original.units, converted.board.units)
+        report_rows = {
+            table(item).require("field"): table(item)
+            for item in sequence(report.require("conversions"))
+            if table(item).require("owner") == owner
+        }
+        self.assertEqual(report.require("quantized_fields"), 3)
+        self.assertEqual(
+            report_rows["segments[0].geometry.start.x"].require("difference_mm"),
+            Decimal("0.000021"),
+        )
+        self.assertEqual(
+            report_rows["segments[0].geometry.start.y"].require("difference_mm"),
+            Decimal("0.000025"),
+        )
 
     def test_preserves_electrical_delay_and_impedance_during_length_conversion(self) -> None:
         source = replace(
