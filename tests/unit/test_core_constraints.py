@@ -207,7 +207,7 @@ line_line = 0.2
     def test_named_generic_csets_are_created_before_authored_default_mutations(self):
         cases = (
             ("physical", "width_min", "PHYSICAL_SNAPSHOT"),
-            ("spacing", "shape_shape", "SPACING_SNAPSHOT"),
+            ("spacing", "line_line", "SPACING_SNAPSHOT"),
             ("same_net", "shape_shape", "SAMENET_SNAPSHOT"),
         )
         for family, rule, snapshot_name in cases:

@@ -107,7 +107,7 @@ class NativeConstraintsTests(unittest.TestCase):
         print(f"Generic CSet DEFAULT snapshot evidence: {root}", flush=True)
         values = (
             ("Physical", "physical", "physical", "PHYSICAL_SNAPSHOT", "width_min"),
-            ("Spacing", "spacing", "spacing", "SPACING_SNAPSHOT", "shape_shape"),
+            ("Spacing", "spacing", "spacing", "SPACING_SNAPSHOT", "line_line"),
             ("SameNet", "same_net", "sameNet", "SAMENET_SNAPSHOT", "shape_shape"),
         )
         runtime = Runtime.discover(timeout=120)
