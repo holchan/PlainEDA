@@ -352,8 +352,12 @@ class Footprint:
         return digest(self.semantic_state)
 
 
-def _unique(rows: tuple[Value, ...], label: str) -> None:
+def _unique(
+    rows: tuple[Value, ...], label: str, *, check_names: bool = True
+) -> None:
     for field in ("id", "index", "name"):
+        if field == "name" and not check_names:
+            continue
         values = [
             table(row).get(field)
             for row in rows
@@ -411,7 +415,9 @@ def validate_state(footprint: Footprint) -> None:
     for section in footprint.sections:
         for key, value in section.document.entries:
             if isinstance(value, tuple) and all(isinstance(row, Table) for row in value):
-                _unique(value, f"{section.name}.{key}")
+                typed_cset_names = section.name == "constraints" and key == "csets"
+                # Constraints.read above already enforces (family, casefolded name).
+                _unique(value, f"{section.name}.{key}", check_names=not typed_cset_names)
     recipes = tuple(Padstack.read(section.document) for section in footprint.padstacks)
     padstacks = padstack_registry(
         recipes, documents=tuple(section.document for section in footprint.padstacks)

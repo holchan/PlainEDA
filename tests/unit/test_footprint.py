@@ -43,6 +43,27 @@ class FootprintTests(unittest.TestCase):
         shutil.copytree(ROOT / "docs/examples/footprint/smd-pair", self.package)
         return read(self.package)
 
+    def write_constraints_source(self, csets: str) -> None:
+        constraints = self.package / "footprint.sources" / "constraints.toml"
+        constraints.write_text(
+            'schema = "plaineda/constraints/1"\n\n' + csets,
+            encoding="utf-8",
+        )
+        manifest_path = self.package / "footprint.toml"
+        manifest = load(manifest_path)
+        domains = table(manifest.require("domains"))
+        manifest_path.write_text(
+            dumps(
+                manifest.with_field(
+                    "domains",
+                    domains.with_field(
+                        "constraints", constraints.relative_to(self.package).as_posix()
+                    ),
+                )
+            ),
+            encoding="utf-8",
+        )
+
     def section_path(self, name, root=None):
         return next(
             section.path for section in read(root or self.package).sections if section.name == name
@@ -159,6 +180,42 @@ class FootprintTests(unittest.TestCase):
         self.assertFalse(any("PLAINEDA_ENTITY_ID" in line for line in native_plan))
         canonical = dict(Sources.resolved(package).documents())["constraints"]
         self.assertEqual(canonical.get("schema"), "plaineda/constraints/1")
+
+    def test_cset_names_remain_family_typed_through_package_roundtrip(self):
+        self.example()
+        self.write_constraints_source(
+            '[[csets]]\nname = "POWER"\nfamily = "physical"\n\n'
+            '[[csets]]\nname = "POWER"\nfamily = "spacing"\n'
+        )
+
+        from plaineda.footprint.constraints import Constraints
+        from plaineda.footprint.sources import Sources
+
+        package = read(self.package)
+        state = Constraints.read(package.section("constraints"))
+        self.assertEqual(
+            tuple((cset.family, cset.name) for cset in state.csets),
+            (("physical", "POWER"), ("spacing", "POWER")),
+        )
+
+        reopened = Sources.resolved(package).write(self.root / "canonical", self.state)
+        reopened_state = Constraints.read(reopened.section("constraints"))
+        self.assertEqual(
+            tuple((cset.family, cset.name) for cset in reopened_state.csets),
+            (("physical", "POWER"), ("spacing", "POWER")),
+        )
+
+    def test_package_rejects_casefold_duplicate_cset_names_within_family(self):
+        self.example()
+        self.write_constraints_source(
+            '[[csets]]\nname = "POWER"\nfamily = "physical"\n\n'
+            '[[csets]]\nname = "power"\nfamily = "physical"\n'
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            read(self.package)
+
+        self.assertEqual(caught.exception.diagnostic.code, "CSET_KEY_CONFLICT")
 
     def test_relocated_package_has_identical_semantics(self):
         first = create(self.package, "Example", self.state)
