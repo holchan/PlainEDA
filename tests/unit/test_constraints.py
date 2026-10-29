@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import dumps, equal, load
+from plaineda.core.document import dumps, equal, load, loads, sequence, table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.constraints import (
     CONSTRAINTS_SCHEMA,
@@ -32,6 +32,148 @@ from tests.support import temporary_directory
 
 
 class ConstraintTests(unittest.TestCase):
+    def test_legacy_constraints_explicitly_migrate_to_cset_v1_without_loss(self):
+        legacy_document = loads(
+            '''
+schema = "plaineda/footprint-constraints/1"
+assignments = []
+modes = []
+
+[[sets]]
+id = "constraint:legacy-power"
+family = "Physical"
+name = "POWER"
+locked = true
+
+[[sets.values]]
+name = "width_min"
+value = 0.20
+
+[[sets.values]]
+name = "neckwidth_min"
+value = 0.25
+layer = "TOP"
+'''
+        )
+        legacy = Constraints.read(legacy_document)
+        legacy_before = legacy.document()
+        migrated = legacy.to_cset_v1(
+            layers=("TOP", "INNER1", "BOTTOM"),
+            eligible_layers=("TOP", "INNER1", "BOTTOM"),
+        )
+
+        self.assertEqual(legacy.source_schema, "plaineda/footprint-constraints/1")
+        self.assertEqual(legacy.document(), legacy_before)
+        self.assertEqual(migrated.source_schema, CONSTRAINTS_SCHEMA)
+        self.assertEqual((migrated.definitions, migrated.assignments, migrated.modes), ((), (), ()))
+        (cset,) = migrated.csets
+        self.assertEqual((cset.family, cset.name, cset.locked), ("physical", "POWER", True))
+        self.assertEqual(
+            tuple((rule.name, rule.value) for rule in cset.rules),
+            (("width_min", D("0.2")),),
+        )
+        self.assertEqual(cset.layers[0].names, ("TOP",))
+        self.assertEqual(
+            tuple((rule.name, rule.value) for rule in cset.layers[0].rules),
+            (("neckwidth_min", D("0.25")),),
+        )
+
+        canonical = migrated.document()
+        (encoded_cset,) = sequence(canonical.require("csets"))
+        encoded_cset = table(encoded_cset)
+        self.assertEqual(canonical.get("schema"), CONSTRAINTS_SCHEMA)
+        self.assertIsNone(canonical.get("sets"))
+        self.assertIsNone(encoded_cset.get("id"))
+        readback = Constraints.read(
+            loads(dumps(canonical)),
+            layers=("TOP", "INNER1", "BOTTOM"),
+            eligible_layers=("TOP", "INNER1", "BOTTOM"),
+        )
+        self.assertEqual(readback.document(), canonical)
+        self.assertEqual(readback.csets, migrated.csets)
+
+    def test_legacy_cset_migration_refuses_unrepresentable_state_and_owners(self):
+        document = loads(
+            '''
+schema = "plaineda/footprint-constraints/1"
+assignments = []
+modes = []
+[[sets]]
+id = "constraint:legacy-power"
+family = "Physical"
+name = "POWER"
+[[sets.values]]
+name = "width_min"
+value = 0.20
+layer = "TOP"
+'''
+        )
+        legacy = Constraints.read(document)
+        legacy_before = legacy.document()
+        cases = (
+            (
+                replace(
+                    legacy,
+                    assignments=(Assignment("net:1", legacy.definitions[0].id),),
+                ),
+                "assignments",
+            ),
+            (replace(legacy, modes=(Mode("Physical", "DRC", True),)), "modes"),
+        )
+        for state, location in cases:
+            with self.subTest(location=location), self.assertRaises(PlainEDAError) as caught:
+                state.to_cset_v1(layers=("TOP", "BOTTOM"), eligible_layers=("TOP",))
+            self.assertEqual(
+                caught.exception.diagnostic.code, "LEGACY_CSET_MIGRATION_UNSUPPORTED"
+            )
+            self.assertEqual(caught.exception.diagnostic.location, location)
+
+        ineligible = legacy.to_cset_v1
+        with self.assertRaises(PlainEDAError) as caught:
+            ineligible(layers=("TOP", "BOTTOM"), eligible_layers=("BOTTOM",))
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_LAYER_SCOPE")
+
+        unknown_family = replace(
+            legacy,
+            definitions=(replace(legacy.definitions[0], family="Assembly"),),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            unknown_family.to_cset_v1(layers=("TOP", "BOTTOM"), eligible_layers=("TOP",))
+        self.assertEqual(caught.exception.diagnostic.code, "UNSUPPORTED_CSET_FAMILY")
+
+        unknown_rule = replace(
+            legacy,
+            definitions=(
+                replace(
+                    legacy.definitions[0],
+                    values=(Value("uncatalogued", D("0.2"), "TOP"),),
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            unknown_rule.to_cset_v1(layers=("TOP", "BOTTOM"), eligible_layers=("TOP",))
+        self.assertEqual(caught.exception.diagnostic.code, "UNKNOWN_CONSTRAINT_RULE")
+
+        duplicate_owner = loads(
+            '''
+schema = "plaineda/footprint-constraints/1"
+assignments = []
+modes = []
+[[sets]]
+id = "constraint:legacy-power-a"
+family = "Physical"
+name = "POWER"
+[[sets]]
+id = "constraint:legacy-power-b"
+family = "Physical"
+name = "POWER"
+'''
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            Constraints.read(duplicate_owner)
+        self.assertEqual(caught.exception.diagnostic.code, "SCHEMA_VIOLATION")
+        self.assertEqual(legacy.document(), legacy_before)
+
     def test_native_electrical_csets_use_name_unless_an_external_owner_targets_them(self):
         definition = Definition(EntityId("constraint:authored-id"), "Electrical", "HIGH")
         state = Constraints((definition,))

@@ -8,11 +8,14 @@ from plaineda.core.constraints import (
     AnalysisMode as Mode,
 )
 from plaineda.core.constraints import (
+    ConstraintRule,
     CSet,
+    CSetLayerGroup,
     RuleCatalog,
     catalog_from_data,
     csets_document,
     csets_from_document,
+    normalize_csets,
 )
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Scalar, Table, freeze, load, sequence, table, text
@@ -163,6 +166,84 @@ class Constraints:
                 ("schema", LEGACY_SCHEMA),
                 ("sets", tuple(item.document() for item in self.definitions)),
             )
+        )
+
+    def to_cset_v1(
+        self,
+        *,
+        layers: tuple[str, ...],
+        eligible_layers: tuple[str, ...],
+    ) -> "Constraints":
+        """Explicitly migrate representable legacy definitions to CSet/1.
+
+        Ordinary legacy reads stay in their original schema. Assignments and
+        checker modes have no CSet/1 owner in this model, so migration refuses
+        them instead of silently dropping their state.
+        """
+        if self.source_schema == CONSTRAINTS_SCHEMA:
+            return self
+        if self.assignments:
+            raise PlainEDAError(
+                "LEGACY_CSET_MIGRATION_UNSUPPORTED",
+                "Legacy constraint assignments have no lossless CSet/1 mapping.",
+                "assignments",
+                "Preserve the legacy source until its target owner has an explicit CSet/1 mapping.",
+            )
+        if self.modes:
+            raise PlainEDAError(
+                "LEGACY_CSET_MIGRATION_UNSUPPORTED",
+                "Legacy constraint modes have no lossless CSet/1 mapping.",
+                "modes",
+                "Preserve the legacy source until checker mode has an explicit CSet/1 owner.",
+            )
+
+        family_names = {
+            "physical": "physical",
+            "spacing": "spacing",
+            "samenet": "same_net",
+            "same_net": "same_net",
+            "electrical": "electrical",
+        }
+        csets: list[CSet] = []
+        for index, definition in enumerate(self.definitions):
+            family = family_names.get(definition.family.casefold())
+            if family is None:
+                raise PlainEDAError(
+                    "UNSUPPORTED_CSET_FAMILY",
+                    f"Legacy family {definition.family!r} has no CSet/1 owner mapping.",
+                    f"sets[{index}].family",
+                )
+            common_rules: list[ConstraintRule] = []
+            layer_rules: dict[str, list[ConstraintRule]] = {}
+            for value in definition.values:
+                rule = ConstraintRule(value.name, value.value)
+                if value.layer:
+                    layer_rules.setdefault(value.layer, []).append(rule)
+                else:
+                    common_rules.append(rule)
+            csets.append(
+                CSet(
+                    definition.name,
+                    family,
+                    tuple(common_rules),
+                    tuple(
+                        CSetLayerGroup((layer,), tuple(rules))
+                        for layer, rules in layer_rules.items()
+                    ),
+                    definition.locked,
+                )
+            )
+
+        catalog = cset_catalog()
+        normalized = normalize_csets(
+            csets_document(tuple(csets)),
+            catalog,
+            layers=layers,
+            eligible_layers=eligible_layers,
+        )
+        return Constraints(
+            csets=tuple(item.source for item in normalized),
+            source_schema=CONSTRAINTS_SCHEMA,
         )
 
     @classmethod
