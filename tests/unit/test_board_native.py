@@ -17,7 +17,8 @@ from plaineda.core.geometry import Arc as GeometryArc
 from plaineda.core.geometry import Line as GeometryLine
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.geometry import Point as GeometryPoint
-from plaineda.core.values import Units
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.constraints import Definition
 from plaineda.native.allegro.board import observation as board_observation
 from plaineda.native.allegro.board import property_dictionary, stackups, technology
 from plaineda.native.allegro.board.audit import differences, records
@@ -520,6 +521,30 @@ class BoardNativeAuditTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             preflight(typed_values)
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_CAPABILITY")
+
+    def test_board_native_cset_reader_preserves_generic_lock_owners(self):
+        definitions = (
+            Definition(EntityId("constraint:physical:POWER"), "Physical", "POWER", locked=True),
+            Definition(
+                EntityId("constraint:spacing:CLEARANCE"), "Spacing", "CLEARANCE", locked=True
+            ),
+            Definition(EntityId("constraint:same_net:LOCAL"), "SameNet", "LOCAL", locked=True),
+        )
+        expected = (
+            CSet("POWER", "physical", locked=True),
+            CSet("CLEARANCE", "spacing", locked=True),
+            CSet("LOCAL", "same_net", locked=True),
+        )
+        board = from_data(blank(unit="mm", accuracy=4))
+        with patch(
+            "plaineda.board.constraints.native.read_generic",
+            return_value=(definitions, ()),
+        ):
+            observed = board_constraints.read(observation(), Units("mm", 4), board)
+        self.assertEqual(
+            observed,
+            tuple(sorted(expected, key=lambda item: (item.family, item.name))),
+        )
 
     def test_net_owned_cset_assignments_are_limited_to_supported_families(self):
         base = from_data(blank(unit="mm", accuracy=4))

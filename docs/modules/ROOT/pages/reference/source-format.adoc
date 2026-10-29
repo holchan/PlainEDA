@@ -345,6 +345,10 @@ Required
 |declared variant +
 Required
 |Alternatives: `"physical"`, `"spacing"`, `"same_net"`, `"electrical"`
+|`csets[].locked`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
 |`csets[].rules`
 |object +
 Optional
@@ -377,6 +381,7 @@ schema = "plaineda/constraints/1"
 
 [[csets]]
 family = "physical"
+locked = true
 name = "POWER"
 
 [[csets.layers]]
@@ -5027,6 +5032,9 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`layers`
 |Array of <<type-CSetLayerGroup,CSetLayerGroup>>
 |deterministic. Default: `[]`.
+|`locked`
+|Boolean
+|deterministic. Default: `false`.
 |===
 
 [[type-CSetLayerGroup]]

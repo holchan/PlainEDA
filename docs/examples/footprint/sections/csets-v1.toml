@@ -2,6 +2,7 @@ schema = "plaineda/constraints/1"
 
 [[csets]]
 family = "physical"
+locked = true
 name = "POWER"
 
 [[csets.layers]]

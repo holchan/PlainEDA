@@ -268,6 +268,7 @@ class BoardSourceTests(unittest.TestCase):
             "physical",
             rules=(ConstraintRule("width_min", D("0.20")),),
             layers=(CSetLayerGroup(("TOP", "BOTTOM"), (ConstraintRule("width_min", D("0.25")),)),),
+            locked=True,
         )
         value = board(
             technology=technology(),
@@ -277,6 +278,7 @@ class BoardSourceTests(unittest.TestCase):
         raw_constraints = table(document.require("constraints"))
         (raw_cset,) = sequence(raw_constraints.require("csets"))
         self.assertEqual(table(raw_cset).require("rules"), table(freeze({"width_min": D("0.20")})))
+        self.assertIs(table(raw_cset).get("locked"), True)
         reopened = source.from_data(document)
         self.assertEqual(reopened.constraints.csets, (authored,))
         self.assertEqual(source.data(reopened), document)

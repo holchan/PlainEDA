@@ -17,6 +17,7 @@
         "properties": {
           "name": {"type": "string", "minLength": 1},
           "family": {"enum": ["physical", "spacing", "same_net", "electrical"]},
+          "locked": {"type": "boolean"},
           "rules": {
             "type": "object",
             "additionalProperties": {
