@@ -2,6 +2,7 @@
 
 import os
 import sys
+import tomllib
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
@@ -59,8 +60,25 @@ class NativeConstraintsTests(unittest.TestCase):
             newline="\n",
         )
 
-        result = build(package, root / "converted.dra", root / "native-state", runtime)
+        output = root / "converted.dra"
+        self.assertFalse(output.exists())
+        result = build(package, output, root / "native-state", runtime)
         observed = observe(result.output, root / "independent-observation", runtime)
+
+        with (root / "converted/sources/footprint.sources/design.toml").open("rb") as stream:
+            source_design = tomllib.load(stream)
+        native_design = dict(observed.parameters)["paramDesign"]
+        self.assertEqual(
+            (source_design["units"], source_design["accuracy"]),
+            (target_units.name, target_units.accuracy),
+        )
+        self.assertEqual(
+            native_design.get("units"),
+            {"mil": "mils", "mm": "millimeters", "in": "inches", "um": "microns"}[
+                source_design["units"]
+            ],
+        )
+        self.assertEqual(native_design.get("accuracy"), source_design["accuracy"])
 
         native_constraints.verify(
             converted.sources.constraints,
