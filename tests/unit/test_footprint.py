@@ -6,6 +6,7 @@ import json
 import shutil
 import sys
 import unittest
+from decimal import Decimal as D
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -180,6 +181,33 @@ class FootprintTests(unittest.TestCase):
         self.assertFalse(any("PLAINEDA_ENTITY_ID" in line for line in native_plan))
         canonical = dict(Sources.resolved(package).documents())["constraints"]
         self.assertEqual(canonical.get("schema"), "plaineda/constraints/1")
+
+    def test_canonical_cset_writer_omits_legacy_sets_in_package_output(self):
+        self.example()
+        self.write_constraints_source(
+            '[[csets]]\nname = "POWER"\nfamily = "physical"\n'
+            '[csets.rules]\nwidth_min = 0.20\n'
+        )
+
+        from plaineda.footprint.constraints import Constraints
+        from plaineda.footprint.sources import Sources
+
+        package = read(self.package)
+        canonical = Sources.resolved(package).write(self.root / "canonical", self.state)
+        document = canonical.section("constraints")
+        self.assertEqual(document.get("schema"), "plaineda/constraints/1")
+        self.assertIsNotNone(document.get("csets"))
+        self.assertIsNone(document.get("sets"))
+
+        serialized = (
+            self.root / "canonical" / "footprint.sources" / "constraints.toml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('schema = "plaineda/constraints/1"', serialized)
+        self.assertNotRegex(serialized, r"(?m)^\s*sets\s*=")
+
+        (cset,) = Constraints.read(document).csets
+        self.assertEqual((cset.family, cset.name), ("physical", "POWER"))
+        self.assertEqual((cset.rules[0].name, cset.rules[0].value), ("width_min", D("0.2")))
 
     def test_cset_names_remain_family_typed_through_package_roundtrip(self):
         self.example()
