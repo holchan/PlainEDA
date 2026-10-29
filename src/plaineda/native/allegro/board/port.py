@@ -146,7 +146,7 @@ def preflight(board: Board) -> None:
 
 
 def bootstrap(units: Units, body: tuple[str, ...] = ()) -> str:
-    """Create explicit source units over this profile's documented factory defaults."""
+    """Create units and symmetric native work extents before authored Board geometry."""
     minimum = {"mm": 1, "mil": 0, "in": 2, "um": 0}[units.name]
     if not minimum <= units.accuracy <= 4:
         code = (
@@ -166,6 +166,11 @@ def bootstrap(units: Units, body: tuple[str, ...] = ()) -> str:
         (
             f"(unless (axlDBChangeDesignUnits {string(NATIVE_UNITS[units.name])} "
             f'{units.accuracy} nil) (error "BOARD_UNITS_FAILED"))',
+            (
+                "(unless (axlDBChangeDesignExtents "
+                "(list (list -10000 -10000) (list 10000 10000))) "
+                '(error "BOARD_DESIGN_EXTENTS_FAILED"))'
+            ),
             *body,
             '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
             '(error "BOARD_SAVE_FAILED"))',

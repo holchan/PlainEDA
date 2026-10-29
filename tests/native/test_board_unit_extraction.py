@@ -371,6 +371,152 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         self.assertEqual(content_digest(original_source.parent), original_source_digest)
         self.assertEqual(content_digest(original), original_brd_digest)
 
+    def test_mil3_to_mil2_negative_coordinate_rounding_reopens_native_geometry(self):
+        root = ROOT / ".plaineda/native-tests" / f"negative-accuracy-decrease-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Board negative-coordinate rounding evidence: {root}", flush=True)
+
+        first = Point(Decimal("-1.115"), Decimal("-1.125"))
+        second = Point(Decimal("-3.375"), Decimal("-4.25"))
+        boundary = GeometryPath(
+            (
+                Line(Point(Decimal("-10"), Decimal("-10")), Point(Decimal("10"), Decimal("-10"))),
+                Line(Point(Decimal("10"), Decimal("-10")), Point(Decimal("10"), Decimal("10"))),
+                Line(Point(Decimal("10"), Decimal("10")), Point(Decimal("-10"), Decimal("10"))),
+                Line(Point(Decimal("-10"), Decimal("10")), Point(Decimal("-10"), Decimal("-10"))),
+            ),
+            closed=True,
+        )
+        route = board_model.Route(
+            "ACCURACY_TRACE",
+            "TOP",
+            Decimal("0.2"),
+            (board_model.RouteSegment(Line(first, second)),),
+        )
+        authored = replace(
+            from_data(
+                blank("Negative accuracy decrease", "board:negative-accuracy-decrease", "mil", 3)
+            ),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+            logical=board_model.BoardLogical(nets=(board_model.Net("ACCURACY_TRACE"),)),
+            copper=board_model.BoardCopper(
+                shapes=(board_model.CopperShape("ACCURACY_TRACE", "TOP", boundary),)
+            ),
+            routing=board_model.BoardRouting(routes=(route,)),
+        )
+        original_source = write_source(authored, root / "mil3-source" / "board.toml")
+        original_source_digest = content_digest(original_source.parent)
+        port = AllegroBoardPort(Runtime.discover(timeout=240))
+        original = engine.build(original_source, root / "mil3.brd", root / "state", port)
+        original_brd_digest = content_digest(original)
+        report_path = root / "state" / "extraction-reports" / "mil2.toml"
+
+        extracted = engine.extract(
+            original,
+            root / "mil2-source",
+            root / "state",
+            port,
+            accuracy=2,
+            report_output=report_path,
+        )
+
+        expected = Line(
+            Point(Decimal("-1.12"), Decimal("-1.12")),
+            Point(Decimal("-3.38"), Decimal("-4.25")),
+        )
+
+        def endpoints(line: Line) -> set[tuple[Decimal, Decimal]]:
+            return {
+                (line.start.x, line.start.y),
+                (line.end.x, line.end.y),
+            }
+
+        actual = load(extracted).value
+        self.assertEqual(actual.units, Units("mil", 2))
+        self.assertEqual(
+            endpoints(actual.routing.routes[0].segments[0].geometry),
+            endpoints(expected),
+        )
+        self.assertEqual(actual.routing.routes[0].width, Decimal("0.2"))
+        self.assertEqual(content_digest(original_source.parent), original_source_digest)
+        self.assertEqual(content_digest(original), original_brd_digest)
+        self.assertTrue(report_path.is_file())
+        source_text = extracted.read_text(encoding="utf-8").lower()
+        for shadow_key in (
+            "original_units",
+            "original_accuracy",
+            "native_units",
+            "native_accuracy",
+        ):
+            self.assertNotIn(shadow_key, source_text)
+
+        with report_path.open("rb") as stream:
+            report = tomllib.load(stream, parse_float=Decimal)
+        self.assertEqual(
+            (
+                report["source_units"],
+                report["source_accuracy"],
+                report["target_units"],
+                report["target_accuracy"],
+            ),
+            ("mil", 3, "mil", 2),
+        )
+        owner = "routing.routes[index=0,net=ACCURACY_TRACE]"
+        rows = {row["field"]: row for row in report["conversions"] if row["owner"] == owner}
+        self.assertEqual(
+            set(rows),
+            {
+                "segments[0].geometry.start.x",
+                "segments[0].geometry.start.y",
+                "segments[0].geometry.end.x",
+                "segments[0].geometry.end.y",
+                "width",
+            },
+        )
+        self.assertCountEqual(
+            [
+                (row["observed"], row["emitted"], row["difference_mm"], row["quantized"])
+                for field, row in rows.items()
+                if field != "width"
+            ],
+            [
+                (Decimal("-1.115"), Decimal("-1.12"), Decimal("0.000127"), True),
+                (Decimal("-1.125"), Decimal("-1.12"), Decimal("0.000127"), True),
+                (Decimal("-3.375"), Decimal("-3.38"), Decimal("0.000127"), True),
+                (Decimal("-4.25"), Decimal("-4.25"), Decimal("0"), False),
+            ],
+        )
+        self.assertEqual(
+            (
+                rows["width"]["observed"],
+                rows["width"]["emitted"],
+                rows["width"]["difference_mm"],
+                rows["width"]["quantized"],
+            ),
+            (Decimal("0.2"), Decimal("0.2"), Decimal("0"), False),
+        )
+        self.assertEqual(report["quantized_fields"], 3)
+
+        proof_dirs = list((root / "state" / "transactions").glob("*/proof/generation-1"))
+        self.assertEqual(len(proof_dirs), 1)
+        proof = proof_dirs[0].parent
+        for generation in (1, 2):
+            with self.subTest(generation=generation):
+                reopen = proof / f"generation-{generation}" / "reopen" / "independent"
+                execution = json.loads((reopen / "execution.json").read_text(encoding="utf-8"))
+                self.assertEqual(execution.get("returncode"), 0)
+                self.assertEqual(execution.get("errors"), [])
+                reopened = read_board(read_observation(reopen / "observation.sexp"))
+                self.assertEqual(reopened.units, Units("mil", 2))
+                self.assertEqual(
+                    endpoints(reopened.routing.routes[0].segments[0].geometry),
+                    endpoints(expected),
+                )
+                self.assertEqual(reopened.routing.routes[0].width, Decimal("0.2"))
+
+        self.assertEqual(content_digest(original_source.parent), original_source_digest)
+        self.assertEqual(content_digest(original), original_brd_digest)
+
     def test_single_unit_flags_change_only_the_requested_native_source_dimension(self):
         root = ROOT / ".plaineda/native-tests" / f"unit-flags-{uuid4()}"
         root.mkdir(parents=True)

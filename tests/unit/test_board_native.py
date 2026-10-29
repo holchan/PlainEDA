@@ -479,8 +479,16 @@ class BoardNativeAuditTests(unittest.TestCase):
         )
         self.assertIn("mil/5", caught_mil_five.exception.diagnostic.message)
         self.assertIn("not certified", caught_mil_five.exception.diagnostic.message)
-        program = bootstrap(Units("mm", 4))
+        program = bootstrap(Units("mm", 4), ("BOARD_GEOMETRY_SENTINEL",))
         self.assertIn('"millimeters" 4 nil', program)
+        self.assertIn(
+            "axlDBChangeDesignExtents (list (list -10000 -10000) (list 10000 10000))",
+            program,
+        )
+        self.assertLess(
+            program.index("axlDBChangeDesignExtents"),
+            program.index("BOARD_GEOMETRY_SENTINEL"),
+        )
         self.assertIn('axlSaveDesign ?design "result.brd"', program)
 
     def test_board_cset_preflight_is_bounded_to_supported_generic_families(self):
