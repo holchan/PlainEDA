@@ -332,6 +332,108 @@ class BoardUnitConversionTests(unittest.TestCase):
         report = converted.report_document(original.units, converted.board.units)
         self.assertEqual(report.require("quantized_fields"), 3)
 
+    def test_mil3_to_mil2_route_width_tie_uses_half_even_and_reports_owner_loss(self) -> None:
+        first = Point(Decimal("1"), Decimal("2"))
+        second = Point(Decimal("3"), Decimal("4"))
+        boundary = GeometryPath(
+            (
+                Line(Point(Decimal("0"), Decimal("0")), Point(Decimal("10"), Decimal("0"))),
+                Line(Point(Decimal("10"), Decimal("0")), Point(Decimal("10"), Decimal("10"))),
+                Line(Point(Decimal("10"), Decimal("10")), Point(Decimal("0"), Decimal("10"))),
+                Line(Point(Decimal("0"), Decimal("10")), Point(Decimal("0"), Decimal("0"))),
+            ),
+            closed=True,
+        )
+        route = m.Route(
+            "ACCURACY_TRACE",
+            "TOP",
+            Decimal("0.205"),
+            (m.RouteSegment(Line(first, second)),),
+        )
+        original = replace(
+            self.board(width="0.2"),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+            logical=m.BoardLogical(nets=(m.Net("ACCURACY_TRACE"),)),
+            copper=m.BoardCopper(
+                shapes=(m.CopperShape("ACCURACY_TRACE", "TOP", boundary),)
+            ),
+            routing=m.BoardRouting(routes=(route,)),
+        )
+
+        converted = convert_board_units(original, Units("mil", 2))
+        self.assertEqual(converted.board.units, Units("mil", 2))
+        self.assertEqual(converted.board.routing.routes[0].width, Decimal("0.20"))
+        self.assertEqual(
+            converted.board.routing.routes[0].segments[0].geometry,
+            Line(first, second),
+        )
+        self.assertEqual(original.routing.routes[0].width, Decimal("0.205"))
+        self.assertEqual(
+            original.routing.routes[0].segments[0].geometry,
+            Line(first, second),
+        )
+
+        owner = "routing.routes[index=0,net=ACCURACY_TRACE]"
+        rows = {row.field: row for row in converted.report if row.owner == owner}
+        self.assertEqual(
+            set(rows),
+            {
+                "segments[0].geometry.start.x",
+                "segments[0].geometry.start.y",
+                "segments[0].geometry.end.x",
+                "segments[0].geometry.end.y",
+                "width",
+            },
+        )
+        for field, value in (
+            ("segments[0].geometry.start.x", Decimal("1")),
+            ("segments[0].geometry.start.y", Decimal("2")),
+            ("segments[0].geometry.end.x", Decimal("3")),
+            ("segments[0].geometry.end.y", Decimal("4")),
+        ):
+            with self.subTest(field=field):
+                row = rows[field]
+                self.assertEqual((row.observed, row.emitted), (value, value))
+                self.assertEqual(row.difference_mm, Decimal("0"))
+                self.assertFalse(row.quantized)
+
+        width = rows["width"]
+        self.assertEqual(
+            (width.observed, width.emitted, width.difference_mm, width.quantized),
+            (Decimal("0.205"), Decimal("0.20"), Decimal("0.000127"), True),
+        )
+        self.assertEqual(width.quantization_rounding, "ROUND_HALF_EVEN")
+        self.assertEqual(
+            width.quantization_evidence,
+            "footprint/units.adoc#policy-a-half-even",
+        )
+
+        report = converted.report_document(original.units, converted.board.units)
+        report_rows = {
+            table(item).require("field"): table(item)
+            for item in sequence(report.require("conversions"))
+            if table(item).require("owner") == owner
+        }
+        self.assertEqual(report.require("quantized_fields"), 1)
+        self.assertEqual(
+            (
+                report_rows["width"].require("observed"),
+                report_rows["width"].require("emitted"),
+                report_rows["width"].require("difference_mm"),
+                report_rows["width"].require("quantized"),
+                report_rows["width"].require("quantization_rounding"),
+                report_rows["width"].require("quantization_evidence"),
+            ),
+            (
+                Decimal("0.205"),
+                Decimal("0.20"),
+                Decimal("0.000127"),
+                True,
+                "ROUND_HALF_EVEN",
+                "footprint/units.adoc#policy-a-half-even",
+            ),
+        )
+
     def test_preserves_electrical_delay_and_impedance_during_length_conversion(self) -> None:
         source = replace(
             self.board(),
