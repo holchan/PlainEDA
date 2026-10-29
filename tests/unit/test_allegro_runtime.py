@@ -29,7 +29,13 @@ class RuntimeIsolationTests(unittest.TestCase):
         self.addCleanup(temporary.__exit__, None, None, None)
         self.launches = []
 
-    def launcher(self, error=""):
+    def launcher(
+        self,
+        error="",
+        *,
+        required: tuple[str, ...] = BASE_FUNCTIONS,
+        unavailable: tuple[str, ...] = (),
+    ):
         def launch(command, **options):
             self.launches.append((command, options["env"]))
             directory = options["cwd"]
@@ -37,17 +43,46 @@ class RuntimeIsolationTests(unittest.TestCase):
                 (
                     "plaineda/allegro-runtime/1",
                     release(),
-                    tuple((name, True) for name in BASE_FUNCTIONS),
+                    tuple((name, name not in unavailable) for name in required),
                 )
             ).replace("(list ", "(")
             (directory / "runtime.sexp").write_text(attestation, encoding="utf-8")
-            (directory / "operation.complete").write_text(
-                "plaineda/operation-complete/1\n", encoding="utf-8"
-            )
+            if not unavailable:
+                (directory / "operation.complete").write_text(
+                    "plaineda/operation-complete/1\n", encoding="utf-8"
+                )
             options["stdout"].write(error.encode("utf-8"))
             return CompletedProcess()
 
         return launch
+
+    def test_missing_cset_function_fails_capability_gate_before_payload(self):
+        cset_function = "axlCNSEcsetCreate"
+        required = (*BASE_FUNCTIONS, cset_function)
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
+        evidence = self.root / "cset-capability-failure"
+
+        with (
+            patch.object(
+                runtime.subprocess,
+                "Popen",
+                side_effect=self.launcher(required=required, unavailable=(cset_function,)),
+            ),
+            self.assertRaises(PlainEDAError) as caught,
+        ):
+            native._run(  # pyright: ignore[reportPrivateUsage]
+                evidence,
+                '(setq pedaCsetFallbackReached t)',
+                required=required,
+            )
+
+        self.assertEqual(caught.exception.diagnostic.code, "CAPABILITY_PROFILE_MISMATCH")
+        wrapper = (evidence / "operation.il").read_text(encoding="utf-8")
+        missing_check = wrapper.index("CAPABILITY_PROFILE_MISMATCH: missing function")
+        payload_load = wrapper.index('(unless (load "payload.il")')
+        self.assertIn(cset_function, wrapper)
+        self.assertLess(missing_check, payload_load)
+        self.assertFalse((evidence / "operation.complete").exists())
 
     def test_batch_jobs_have_separate_ipc_and_filesystem_namespaces(self):
         native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
