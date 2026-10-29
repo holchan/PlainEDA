@@ -6,7 +6,7 @@ from decimal import Decimal as D
 from plaineda.board import model as m
 from plaineda.board.source import blank, from_data
 from plaineda.core.geometry import Line, Point
-from plaineda.core.values import EntityId
+from plaineda.core.values import EntityId, Units
 from plaineda.footprint.contacts import Drill, Pad, Padstack
 
 
@@ -38,4 +38,29 @@ def via_board():
                 m.Via("SIG_D", Point(D(50), D(15)), pin_recipe.name, "TOP", "BOTTOM"),
             ),
         ),
+    )
+
+
+def unit_conversion_via_board():
+    """Board fixture with independent off-grid pad, drill, via and layer owners."""
+    board = via_board()
+    recipe = board.padstacks[0]
+    target = replace(
+        recipe,
+        drill=replace(recipe.drill, width=D(".205"), height=D(".205")),
+        pads=(
+            replace(recipe.pads[0], width=D(".205"), height=D(".205")),
+            *recipe.pads[1:],
+        ),
+    )
+    vias = list(board.routing.vias)
+    vias[1] = replace(vias[1], at=Point(D("30.205"), D("15.125")))
+    return replace(
+        board,
+        units=Units("mil", 3),
+        technology=m.BoardTechnology(
+            layers=(m.Layer("TOP", thickness=D(".205")), m.Layer("BOTTOM"))
+        ),
+        padstacks=(target, *board.padstacks[1:]),
+        routing=replace(board.routing, vias=tuple(vias)),
     )

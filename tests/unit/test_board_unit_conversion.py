@@ -16,7 +16,7 @@ from plaineda.core.geometry import Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.values import EntityId, Units
 from tests.fixtures.board_component import component_board
-from tests.fixtures.board_vias import via_board
+from tests.fixtures.board_vias import unit_conversion_via_board, via_board
 from tests.support import temporary_directory
 
 
@@ -553,6 +553,74 @@ class BoardUnitConversionTests(unittest.TestCase):
         )
         self.assertEqual(converted.board.padstacks[0].drill.width, Decimal("11.811"))
         self.assertTrue(converted.report)
+
+    def test_mil3_to_mil2_pad_hole_via_and_layer_owners_report_each_tie(self) -> None:
+        source = unit_conversion_via_board()
+
+        converted = convert_board_units(source, Units("mil", 2))
+        board = converted.board
+        recipe = next(item for item in board.padstacks if item.name == "BOARD_THROUGH")
+        via = next(item for item in board.routing.vias if item.net == "SIG_B")
+        top = next(item for item in board.technology.layers if item.name == "TOP")
+        pad = next(
+            item
+            for item in recipe.pads
+            if item.selector == "TOP" and item.category == "REGULAR"
+        )
+
+        self.assertEqual(recipe.drill.width, Decimal(".20"))
+        self.assertEqual(recipe.drill.height, Decimal(".20"))
+        self.assertEqual(
+            (pad.width, pad.height),
+            (Decimal(".20"), Decimal(".20")),
+        )
+        self.assertEqual(via.at, Point(Decimal("30.20"), Decimal("15.12")))
+        self.assertEqual(top.thickness, Decimal(".20"))
+
+        owner_fields = {
+            ("padstacks.padstack[name=BOARD_THROUGH]", "drill.width"): (
+                Decimal(".205"),
+                Decimal(".20"),
+            ),
+            ("padstacks.padstack[name=BOARD_THROUGH]", "drill.height"): (
+                Decimal(".205"),
+                Decimal(".20"),
+            ),
+            ("padstacks.padstack[name=BOARD_THROUGH]", "pads[TOP:REGULAR].width"): (
+                Decimal(".205"),
+                Decimal(".20"),
+            ),
+            ("padstacks.padstack[name=BOARD_THROUGH]", "pads[TOP:REGULAR].height"): (
+                Decimal(".205"),
+                Decimal(".20"),
+            ),
+            ("routing.vias[index=1,net=SIG_B]", "at.x"): (
+                Decimal("30.205"),
+                Decimal("30.20"),
+            ),
+            ("routing.vias[index=1,net=SIG_B]", "at.y"): (
+                Decimal("15.125"),
+                Decimal("15.12"),
+            ),
+            ("technology.layers[TOP]", "thickness"): (Decimal(".205"), Decimal(".20")),
+        }
+        rows = {
+            (row.owner, row.field): row for row in converted.report if row.quantized
+        }
+        self.assertEqual(set(rows), set(owner_fields))
+        for key, expected in owner_fields.items():
+            with self.subTest(owner=key[0], field=key[1]):
+                row = rows[key]
+                self.assertEqual((row.observed, row.emitted), expected)
+                self.assertEqual(row.difference_mm, Decimal(".000127"))
+                self.assertTrue(row.quantized)
+                self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                self.assertEqual(
+                    row.quantization_evidence, "footprint/units.adoc#policy-a-half-even"
+                )
+
+        report = converted.report_document(source.units, board.units)
+        self.assertEqual(report.get("quantized_fields"), 7)
 
     def test_unit_conversion_refuses_unreconstructed_embedded_package_extents(self) -> None:
         with temporary_directory() as temporary:
