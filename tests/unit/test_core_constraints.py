@@ -6,6 +6,7 @@ import sys
 import unittest
 from decimal import Decimal as D
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -97,7 +98,7 @@ locked = "true"
         with self.assertRaises(PlainEDAError):
             Constraints.read(invalid)
         with self.assertRaises(PlainEDAError) as caught:
-            CSet("POWER", "physical", locked=1)
+            CSet("POWER", "physical", locked=cast(bool, 1))
         self.assertEqual(caught.exception.diagnostic.code, "INVALID_CSET_LOCK")
 
     def test_generic_locked_cset_plan_and_signature_cover_each_family(self):
@@ -701,6 +702,31 @@ neckwidth_min = 0.12
             layer_order={name: index for index, name in enumerate(expanded_stackup)},
         )
         self.assertEqual(future.values_for("INNER3"), (ConstraintRule("width_min", D("0.20")),))
+
+    def test_common_per_layer_rule_applies_to_every_current_eligible_layer(self):
+        document = source(
+            '''
+[[csets]]
+name = "POWER"
+family = "physical"
+[csets.rules]
+width_min = 0.20
+'''
+        )
+        layers = ("TOP", "INNER1", "BOTTOM")
+        (normalized,) = normalize_csets(
+            document,
+            CATALOG,
+            layers=layers,
+            eligible_layers=layers,
+        )
+        common_rule = (ConstraintRule("width_min", D("0.20")),)
+
+        self.assertEqual(normalized.common_rules, common_rule)
+        self.assertEqual(
+            tuple(normalized.values_for(layer) for layer in layers),
+            (common_rule, common_rule, common_rule),
+        )
 
     def test_distinct_layer_group_conflict_reports_both_values_and_origins(self):
         cset = CSet(
