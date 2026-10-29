@@ -85,6 +85,7 @@ class FootprintParameterUnitTests(unittest.TestCase):
             (blocks[0].width, blocks[0].height, blocks[0].line_width),
             (D("0.1000"), D("0.0500"), D("0.0100")),
         )
+        self.assertEqual(blocks[0].index, block.index)
         self.assertEqual(len(report), 19)
         self.assertTrue(all(not row.quantized for row in report))
 

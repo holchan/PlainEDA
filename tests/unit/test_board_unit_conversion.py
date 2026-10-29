@@ -76,6 +76,35 @@ class BoardUnitConversionTests(unittest.TestCase):
         self.assertTrue(converted.report)
         self.assertFalse(any(row.quantized for row in converted.report))
 
+    def test_preserves_electrical_delay_and_impedance_during_length_conversion(self) -> None:
+        source = replace(
+            self.board(),
+            constraints=m.BoardConstraints(
+                sets=(
+                    m.ConstraintSet(
+                        name="PHYSICAL",
+                        family=m.ConstraintFamily.PHYSICAL,
+                        minimum_width=Decimal("1.115"),
+                    ),
+                    m.ConstraintSet(
+                        name="ELECTRICAL",
+                        family=m.ConstraintFamily.ELECTRICAL,
+                        maximum_delay=Decimal("9.7"),
+                        relative_delay=Decimal("3.25"),
+                        impedance=Decimal("50"),
+                    ),
+                )
+            ),
+        )
+
+        converted = convert_board_units(source, Units("mm", 4))
+
+        physical, electrical = converted.board.constraints.sets
+        self.assertEqual(physical.minimum_width, Decimal("0.0283"))
+        self.assertEqual(electrical.maximum_delay, Decimal("9.7"))
+        self.assertEqual(electrical.relative_delay, Decimal("3.25"))
+        self.assertEqual(electrical.impedance, Decimal("50"))
+
     def test_area_policy_refuses_until_an_area_grid_is_classified(self) -> None:
         source = replace(
             self.board(),
