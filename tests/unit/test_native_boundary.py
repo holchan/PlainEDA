@@ -3,12 +3,14 @@
 import contextlib
 import io
 import json
+import shutil
 import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal
 from decimal import Decimal as D
 from pathlib import Path
+from typing import cast
 from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,18 +18,22 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.cli import command_interface, main
 from plaineda.core.composition import Composition, Source, lookup, resolve
+from plaineda.core.constraints import ConstraintRule, CSet, csets_document
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, freeze, table
+from plaineda.core.document import Table, dumps, freeze, load, table
+from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Artwork, Cubic, Entity, Kind, Line, Point
 from plaineda.footprint.artwork import Path as Curve
 from plaineda.footprint.operations import create
+from plaineda.footprint.package import read as read_footprint
 from plaineda.native.allegro import metadata
 from plaineda.native.allegro.build import build, plan
 from plaineda.native.allegro.build import verify as verify_build
 from plaineda.native.allegro.identities import IDENTITY_PROPERTY
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation, read
 from plaineda.native.allegro.profile import BASE_FUNCTIONS, release, verify
+from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.skill import literal
 from tests.fixtures.native_legacy_state import encode_legacy_state
 from tests.support import temporary_directory
@@ -91,6 +97,42 @@ class NativeBoundaryTests(unittest.TestCase):
                 verify(path)
         self.assertEqual(literal(True), "t")
         self.assertEqual(literal(False), "nil")
+
+    def test_authored_off_grid_build_refuses_before_mutating_source_or_publication(self):
+        source = self.root / "off-grid-source"
+        shutil.copytree(ROOT / "docs/examples/footprint/blank", source)
+        manifest_path = source / "footprint.toml"
+        manifest = load(manifest_path)
+        domains = table(manifest.require("domains"))
+        constraints = csets_document(
+            (CSet("POWER", "physical", (ConstraintRule("width_min", D("0.20001")),)),)
+        )
+        declaration = table(freeze({"inline": constraints}))
+        manifest_path.write_text(
+            dumps(manifest.with_field("domains", domains.with_field("constraints", declaration))),
+            encoding="utf-8",
+        )
+        footprint = read_footprint(source)
+        source_before = content_digest(footprint.root)
+        destination = self.root / "existing.dra"
+        destination.write_bytes(b"previous published artifact")
+        state = self.root / "build-state"
+        runtime = Mock()
+
+        with self.assertRaises(PlainEDAError) as caught:
+            build(
+                footprint,
+                destination,
+                state,
+                cast(Runtime, runtime),
+                replace=True,
+            )
+
+        self.assertEqual(caught.exception.diagnostic.code, "VALUE_OFF_GRID")
+        self.assertEqual(content_digest(footprint.root), source_before)
+        self.assertEqual(destination.read_bytes(), b"previous published artifact")
+        self.assertFalse(state.exists())
+        self.assertEqual(runtime.method_calls, [])
 
     def test_native_plan_refuses_off_grid_values_and_unimplemented_sections(self):
         footprint = create(self.root / "package", "Example", self.root / "state")
@@ -174,7 +216,7 @@ class NativeBoundaryTests(unittest.TestCase):
             self.assertEqual(caught.exception.diagnostic.code, "PROFILE_NOT_FOUND")
             self.assertEqual(destination.read_bytes(), b"unextracted user edits")
             self.assertFalse((self.root / "build-state").exists())
-            runtime.run.assert_not_called()
+            self.assertEqual(runtime.method_calls, [])
 
     def test_stable_entity_filters_keep_identity_and_missing_selector_never_matches_a_table(self):
         source = table(freeze({"pins": [{"id": "pin:a", "x": 1, "y": 2}, {"id": "pin:b", "x": 9}]}))
