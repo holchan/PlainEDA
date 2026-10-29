@@ -329,6 +329,79 @@ neckwidth_min = 0.12
         )
         self.assertEqual(future.values_for("INNER3"), (ConstraintRule("width_min", D("0.20")),))
 
+    def test_distinct_layer_group_conflict_reports_both_values_and_origins(self):
+        cset = CSet(
+            "POWER",
+            "physical",
+            layers=(
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.25")),)),
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.30")),)),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            normalize_cset(
+                cset,
+                CATALOG,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers={"TOP", "BOTTOM"},
+                layer_order={"TOP": 0, "BOTTOM": 1},
+            )
+        diagnostic = caught.exception.diagnostic
+        self.assertEqual(diagnostic.code, "CONSTRAINT_LAYER_CONFLICT")
+        self.assertIn("layers[0].width_min", diagnostic.message)
+        self.assertIn("layers[1].width_min", diagnostic.message)
+        self.assertIn("0.25", diagnostic.message)
+        self.assertIn("0.30", diagnostic.message)
+
+    def test_cset_group_order_does_not_change_normalized_source(self):
+        top_first = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[[csets.layers]]
+names = ["TOP"]
+width_min = 0.25
+[[csets.layers]]
+names = ["BOTTOM"]
+neckwidth_min = 0.12
+"""
+        )
+        bottom_first = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[[csets.layers]]
+names = ["BOTTOM"]
+neckwidth_min = 0.12
+[[csets.layers]]
+names = ["TOP"]
+width_min = 0.25
+"""
+        )
+        kwargs = {"layers": ("TOP", "BOTTOM"), "eligible_layers": ("TOP", "BOTTOM")}
+        self.assertEqual(
+            csets_from_document(top_first, CATALOG, **kwargs),
+            csets_from_document(bottom_first, CATALOG, **kwargs),
+        )
+
+    def test_unknown_layer_diagnostic_identifies_its_source_path(self):
+        missing = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[[csets.layers]]
+names = ["MISSING"]
+width_min = 0.20
+"""
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            csets_from_document(missing, CATALOG, layers=("TOP", "BOTTOM"))
+        self.assertEqual(caught.exception.diagnostic.code, "UNKNOWN_LAYER")
+        self.assertEqual(caught.exception.diagnostic.location, "csets[0].layers[0].names")
+
     def test_layer_group_conflict_is_order_independent_even_for_equal_values(self):
         cset = CSet(
             "POWER",
