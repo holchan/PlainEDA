@@ -45,8 +45,8 @@ positional arguments:
     board              Create and rebuild Board sources
     refactor           Review and apply typed semantic-key changes
     reference          Consult canonical schemas and deterministic defaults
-    convert            Convert units in an extracted Footprint or Board source
-                       package
+    convert            Convert units in extracted sources or native Allegro
+                       designs
 
 options:
   -h, --help           show this help message and exit
@@ -255,20 +255,21 @@ options:
 [source,text]
 ----
 usage: plaineda convert [-h] [--unit {mm,mil,in,um}]
-                        [--accuracy {0,1,2,3,4,5,6}] [--output DIRECTORY]
+                        [--accuracy {0,1,2,3,4,5,6}] [--output DESTINATION]
                         [--project TOML] [--json] [--workspace PATH]
                         [--library NAME=PATH]
                         manifest
 
 positional arguments:
-  manifest              Complete footprint.toml or board.toml
+  manifest              Complete Footprint/Board TOML manifest or .dra/.brd
+                        file
 
 options:
   -h, --help            show this help message and exit
   --unit {mm,mil,in,um}
   --accuracy {0,1,2,3,4,5,6}
-  --output DIRECTORY    Write a converted package copy (default: convert the
-                        input package in place)
+  --output DESTINATION  Write a package directory for TOML input or a same-
+                        extension native file; default: convert in place
   --project TOML        Use this Project's unit and accuracy defaults
   --json                Emit JSON for automation
   --workspace PATH      Select a workspace explicitly
