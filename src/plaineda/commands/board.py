@@ -7,6 +7,7 @@ from plaineda.application import Context, CreateRequest, registry
 from plaineda.commands import artifacts
 from plaineda.commands.footprint import CommandGroup
 from plaineda.core.document import canonical_json
+from plaineda.core.project import Project
 from plaineda.core.resolution import Resolver
 from plaineda.core.workspace import Workspace
 
@@ -24,7 +25,12 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     return root, created, *artifacts.parsers(commands, compatibility=True)
 
 
-def run(args: argparse.Namespace, workspace: Workspace | None, resolver: Resolver) -> int:
+def run(
+    args: argparse.Namespace,
+    workspace: Workspace | None,
+    resolver: Resolver,
+    project: Project | None = None,
+) -> int:
     if args.board_command == "new":
         result = registry().create(
             "board",
@@ -36,4 +42,4 @@ def run(args: argparse.Namespace, workspace: Workspace | None, resolver: Resolve
         print(canonical_json(result.document) if args.json else f"Created Board: {result.path}")
         return 0
     selected = argparse.Namespace(**{**vars(args), "command": args.board_command})
-    return artifacts.run(selected, workspace, resolver, domain="board")
+    return artifacts.run(selected, workspace, resolver, domain="board", project=project)

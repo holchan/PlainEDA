@@ -272,9 +272,14 @@ def extract(request: ExtractRequest, context: Context) -> Result:
     from plaineda.native.allegro.extraction import extract as native_extract
     from plaineda.native.allegro.runtime import Runtime
 
+    project_unit = context.project.units if context.project is not None else None
+    project_accuracy = context.project.accuracy if context.project is not None else None
     report_output = (
         context.state(request.output) / "extraction-reports" / f"{uuid4()}.toml"
-        if request.unit is not None or request.accuracy is not None
+        if request.unit is not None
+        or request.accuracy is not None
+        or project_unit is not None
+        or project_accuracy is not None
         else None
     )
     value = native_extract(
@@ -285,6 +290,8 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         replace=request.replace,
         unit=request.unit,
         accuracy=request.accuracy,
+        project_unit=project_unit,
+        project_accuracy=project_accuracy,
         report_output=report_output,
     )
     result = summary(value).with_field("verified", True)

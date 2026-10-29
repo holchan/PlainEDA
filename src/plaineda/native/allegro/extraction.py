@@ -173,6 +173,8 @@ def extract(
     replace: bool = False,
     unit: str | None = None,
     accuracy: int | None = None,
+    project_unit: str | None = None,
+    project_accuracy: int | None = None,
     report_output: Path | None = None,
 ) -> Footprint:
     source = source.resolve()
@@ -190,7 +192,13 @@ def extract(
     artifact = frame.catalog.artifact if frame else EntityId("footprint:" + label)
     decoded = _decode(source, observed, diagnostics / "original-step", runtime, artifact, name)
     units = decoded.sources.units
-    target_units = resolve_extraction_units(units, unit=unit, accuracy=accuracy)
+    target_units = resolve_extraction_units(
+        units,
+        unit=unit,
+        accuracy=accuracy,
+        project_unit=project_unit,
+        project_accuracy=project_accuracy,
+    )
     _require_certified_target(
         source,
         units,

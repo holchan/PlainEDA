@@ -21,6 +21,7 @@ from plaineda.commands import refactor as refactor_commands
 from plaineda.commands import reference as reference_command
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, table
+from plaineda.core.project import Project, load_project
 from plaineda.core.resolution import Provider, Resolver
 from plaineda.core.workspace import (
     Workspace,
@@ -60,7 +61,7 @@ class ProductParser(argparse.ArgumentParser):
                 remaining.extend(tokens[index:])
                 break
             option = token.split("=", 1)[0]
-            if option in {"--workspace", "--library", "--json"}:
+            if option in {"--workspace", "--library", "--json", "--project"}:
                 shared.append(token)
                 if option != "--json" and "=" not in token and index + 1 < len(tokens):
                     index += 1
@@ -89,6 +90,12 @@ def command_interface() -> CommandInterface:
     parser.add_argument("--version", action="version", version=f"PlainEDA {__version__}")
     parser.add_argument(
         "--workspace", type=Path, metavar="PATH", help="Select a workspace explicitly"
+    )
+    parser.add_argument(
+        "--project",
+        type=Path,
+        metavar="TOML",
+        help="Select a Project's unit and accuracy preferences for extraction",
     )
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     parser.add_argument("--json", action="store_true", help="Emit exact JSON for automation")
@@ -317,6 +324,19 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
     """Run the same shared operations from installed and portable entry points."""
     args = command_interface().root.parse_args(argv)
     try:
+        project: Project | None = None
+        if args.project is not None:
+            supported = args.command == "extract" or (
+                args.command == "footprint" and args.footprint_command == "extract"
+            ) or (args.command == "board" and args.board_command == "extract")
+            if not supported:
+                raise PlainEDAError(
+                    "PROJECT_CONTEXT_UNSUPPORTED",
+                    "--project currently supplies unit preferences to Footprint and Board "
+                    "extraction.",
+                    str(args.project),
+                )
+            project = load_project(args.project)
         if args.command == "init":
             if args.path is not None and args.workspace is not None:
                 raise WorkspaceError("Select the init destination using PATH or --workspace, once.")
@@ -345,7 +365,7 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
             return capture_commands.run(args, workspace, _resolver(args, workspace))
         elif args.command == "board":
             workspace = discover_workspace(Path.cwd(), args.workspace, checkout)
-            return board_commands.run(args, workspace, _resolver(args, workspace))
+            return board_commands.run(args, workspace, _resolver(args, workspace), project)
         elif args.command == "max":
             workspace = discover_workspace(Path.cwd(), args.workspace, checkout)
             return max_commands.run(args, workspace, checkout)
@@ -369,9 +389,9 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
             workspace = discover_workspace(Path.cwd(), args.workspace, checkout)
             resolver = _resolver(args, workspace)
             return (
-                footprint_commands.run(args, workspace, resolver)
+                footprint_commands.run(args, workspace, resolver, project)
                 if args.command == "footprint"
-                else artifact_commands.run(args, workspace, resolver, checkout)
+                else artifact_commands.run(args, workspace, resolver, checkout, project=project)
             )
         elif args.command == "reference":
             return reference_command.run(args)

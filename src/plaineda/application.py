@@ -15,6 +15,7 @@ from plaineda.core.composition import Origin
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, table
 from plaineda.core.package_layout import PackageLayout
+from plaineda.core.project import Project
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_clone import DocumentRewriter
@@ -28,6 +29,7 @@ from plaineda.core.workspace import Workspace
 class Context:
     resolver: Resolver
     workspace: Workspace | None = None
+    project: Project | None = None
 
     def state(self, destination: Path) -> Path:
         return state_directory(self.workspace, destination)
@@ -478,12 +480,17 @@ class Registry:
                 ),
             )
         self._expected(descriptor, domain)
-        if (request.unit is not None or request.accuracy is not None) and (
+        if (
+            request.unit is not None
+            or request.accuracy is not None
+            or context.project is not None
+        ) and (
             descriptor.domain not in {"footprint", "board"}
         ):
             raise PlainEDAError(
                 "EXTRACTION_UNIT_UNSUPPORTED",
-                "Unit and accuracy overrides are supported for Footprint and Board extraction.",
+                "Project unit preferences and unit/accuracy overrides are supported for "
+                "Footprint and Board extraction.",
                 descriptor.domain,
             )
         operation = descriptor.extract

@@ -11,13 +11,17 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
+from plaineda.application import Context, ExtractRequest
 from plaineda.board import engine
 from plaineda.board import model as board_model
+from plaineda.board.application import extract as board_extract
 from plaineda.board.model import BoardTechnology, Layer
 from plaineda.board.source import blank, from_data, load, write_source
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.geometry import Line, Point
 from plaineda.core.geometry import Path as GeometryPath
+from plaineda.core.project import load_project
+from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
 from plaineda.native.allegro.board.port import AllegroBoardPort
@@ -32,6 +36,41 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardUnitExtractionTests(unittest.TestCase):
+    def test_project_preferences_set_board_extraction_profile(self):
+        root = ROOT / ".plaineda/native-tests" / f"project-board-units-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Project Board unit preference evidence: {root}", flush=True)
+
+        authored = replace(
+            from_data(blank("Project Board units", "board:project-units", "mil", 2)),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+        )
+        source = write_source(authored, root / "authored" / "board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        native = engine.build(source, root / "original.brd", root / "state", port)
+        native_digest = content_digest(native)
+        project_path = root / "xeon-project.toml"
+        project_path.write_text(
+            'schema = "plaineda/project/1"\n'
+            'name = "Xeon Board"\n'
+            'units = "mm"\n'
+            "accuracy = 4\n",
+            encoding="utf-8",
+        )
+
+        result = board_extract(
+            ExtractRequest(native, root / "project-extracted"),
+            Context(EMPTY_RESOLVER, project=load_project(project_path)),
+        )
+        extracted = result.path
+
+        self.assertEqual(load(extracted).value.units, Units("mm", 4))
+        with extracted.open("rb") as stream:
+            document = tomllib.load(stream)
+        self.assertEqual((document["units"], document["accuracy"]), ("mm", 4))
+        self.assertEqual(content_digest(native), native_digest)
+
     def test_no_flags_preserve_native_mil2_units_on_board_extraction(self):
         root = ROOT / ".plaineda/native-tests" / f"default-board-units-{uuid4()}"
         root.mkdir(parents=True)

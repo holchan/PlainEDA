@@ -98,6 +98,8 @@ def extract(
     replace: bool = False,
     unit: str | None = None,
     accuracy: int | None = None,
+    project_unit: str | None = None,
+    project_accuracy: int | None = None,
     report_output: Path | None = None,
 ) -> Path:
     native = native.resolve()
@@ -113,7 +115,13 @@ def extract(
         observed = port.inspect_native(snapshot, isolated / "observation")
         audit(observed, port)
         observed_units = observed.board.units
-        target_units = resolve_extraction_units(observed_units, unit=unit, accuracy=accuracy)
+        target_units = resolve_extraction_units(
+            observed_units,
+            unit=unit,
+            accuracy=accuracy,
+            project_unit=project_unit,
+            project_accuracy=project_accuracy,
+        )
         converted = convert_board_units(observed.board, target_units)
         board = converted.board
         publication.staged.mkdir()

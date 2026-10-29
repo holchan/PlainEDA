@@ -13,7 +13,7 @@ Place the global `--workspace PATH` option before the command.
 
 [source,text]
 ----
-usage: plaineda [-h] [--version] [--workspace PATH] [--json]
+usage: plaineda [-h] [--version] [--workspace PATH] [--project TOML] [--json]
                 [--library NAME=PATH]
                 COMMAND ...
 
@@ -50,6 +50,8 @@ options:
   -h, --help           show this help message and exit
   --version            show program's version number and exit
   --workspace PATH     Select a workspace explicitly
+  --project TOML       Select a Project's unit and accuracy preferences for
+                       extraction
   --json               Emit exact JSON for automation
   --library NAME=PATH  Add an explicit library provider; repeat to combine
 ----
@@ -486,9 +488,9 @@ options:
 ----
 usage: plaineda extract [-h] --output OUTPUT [--replace]
                         [--cadence-root CADENCE_ROOT] [--timeout TIMEOUT]
-                        [--product PRODUCT] [--unit {mm,mil,in,um}]
-                        [--accuracy {0,1,2,3,4,5,6}] [--json]
-                        [--workspace PATH] [--library NAME=PATH]
+                        [--product PRODUCT] [--project TOML]
+                        [--unit {mm,mil,in,um}] [--accuracy {0,1,2,3,4,5,6}]
+                        [--json] [--workspace PATH] [--library NAME=PATH]
                         file
 
 positional arguments:
@@ -501,6 +503,7 @@ options:
   --cadence-root CADENCE_ROOT
   --timeout TIMEOUT
   --product PRODUCT     Select the licensed native product where supported
+  --project TOML        Use this Project's unit and accuracy defaults
   --unit {mm,mil,in,um}
                         Convert dimensional Footprint values to this unit
   --accuracy {0,1,2,3,4,5,6}
