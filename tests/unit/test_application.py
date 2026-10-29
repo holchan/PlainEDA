@@ -22,6 +22,9 @@ from plaineda.application import (
     SourceType,
     registry,
 )
+from plaineda.board import source as board_source
+from plaineda.board.capabilities import Feature, Gate, Profile, Status
+from plaineda.board.ports import BoardBuildPlan
 from plaineda.cli import command_interface, main
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, table
@@ -286,6 +289,49 @@ class ApplicationTests(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertEqual(calls[0].unit, "mm")
             self.assertIsNone(calls[0].accuracy)
+
+    def test_board_build_timeout_is_reported_as_cli_error_not_refusal_or_success(self):
+        with temporary_directory() as root:
+            source = root / "board.toml"
+            source.write_text(dumps(board_source.blank()), encoding="utf-8")
+            original = source.read_bytes()
+            output_path = root / "output.brd"
+
+            class TimeoutPort:
+                def __init__(self):
+                    self.profile = Profile(
+                        "timeout-fixture",
+                        tuple(
+                            Gate(feature, Status.SUPPORTED, "Pure timeout fixture")
+                            for feature in Feature
+                        ),
+                    )
+
+                def materialize(self, plan: BoardBuildPlan, staging: Path) -> Path:
+                    raise PlainEDAError(
+                        "NATIVE_TIMEOUT",
+                        "Injected Board materialization timeout.",
+                        "native/timeout-attempt",
+                        "Inspect the retained operation diagnostics.",
+                    )
+
+            with patch(
+                "plaineda.native.allegro.board.port.connect", return_value=TimeoutPort()
+            ):
+                status, result = invoke(
+                    ["board", "build", str(source), "--output", str(output_path)]
+                )
+
+            self.assertEqual(status, 1)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["error"], "NATIVE_TIMEOUT")
+            self.assertEqual(result["message"], "Injected Board materialization timeout.")
+            self.assertEqual(result["location"], "native/timeout-attempt")
+            self.assertEqual(result["remedy"], "Inspect the retained operation diagnostics.")
+            self.assertNotIn(result.get("status"), {"passed", "refused"})
+            self.assertNotIn("verified", result)
+            self.assertFalse(output_path.exists())
+            self.assertEqual(source.read_bytes(), original)
 
     def test_extraction_unit_overrides_still_refuse_unimplemented_domains(self):
         with temporary_directory() as root:
