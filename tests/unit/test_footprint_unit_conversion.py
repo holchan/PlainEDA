@@ -21,6 +21,7 @@ from plaineda.footprint.package import blank
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
+from tests.fixtures.csets import cset_conversion_loss_fixture
 from tests.support import temporary_directory
 
 
@@ -272,6 +273,97 @@ class FootprintUnitConversionTests(unittest.TestCase):
         self.assertEqual((definition.minimum, definition.maximum), (D("0.1000"), D("0.2000")))
         self.assertEqual(converted.sources.assignments[0].value, D("0.0500"))
         self.assertEqual(len(converted.report), 8)
+
+    def test_cset_family_lengths_quantize_only_with_owner_scoped_policy(self):
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        csets = cset_conversion_loss_fixture()
+        authored = replace(
+            Sources.empty(EntityId("footprint:cset-unit-loss"), "CSet unit loss", source_units),
+            constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
+        )
+        policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+        policies = {
+            ("cset[physical:PHYSICAL_UNIT]", "rules.width_min"): policy,
+            ("cset[spacing:SPACING_UNIT]", "rules.line_line"): policy,
+            ("cset[same_net:SAMENET_UNIT]", "rules.shape_shape"): policy,
+        }
+
+        converted = convert_sources_units(authored, target_units, policies=policies)
+
+        authored_values = {
+            (item.family, item.name): item.rules[0].value
+            for item in authored.constraints.csets
+        }
+        self.assertEqual(
+            authored_values,
+            {
+                ("physical", "PHYSICAL_UNIT"): D("0.205"),
+                ("spacing", "SPACING_UNIT"): D("0.205"),
+                ("same_net", "SAMENET_UNIT"): D("0.205"),
+            },
+        )
+        converted_values = {
+            (item.family, item.name): item.rules[0].value
+            for item in converted.sources.constraints.csets
+        }
+        self.assertEqual(
+            converted_values,
+            {
+                ("physical", "PHYSICAL_UNIT"): D("0.20"),
+                ("spacing", "SPACING_UNIT"): D("0.20"),
+                ("same_net", "SAMENET_UNIT"): D("0.20"),
+            },
+        )
+        cset_rows = tuple(item for item in converted.report if item.owner.startswith("cset["))
+        self.assertEqual(len(cset_rows), 3)
+        for row in cset_rows:
+            with self.subTest(owner=row.owner):
+                expected_field = {
+                    "cset[physical:PHYSICAL_UNIT]": "rules.width_min",
+                    "cset[spacing:SPACING_UNIT]": "rules.line_line",
+                    "cset[same_net:SAMENET_UNIT]": "rules.shape_shape",
+                }[row.owner]
+                self.assertEqual(row.field, expected_field)
+                self.assertEqual((row.observed, row.observed_units), (D("0.205"), source_units))
+                self.assertEqual((row.emitted, row.emitted_units), (D("0.20"), target_units))
+                self.assertEqual(row.difference_mm, D("0.000127"))
+                self.assertEqual(row.count, 1)
+                self.assertTrue(row.quantized)
+                self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                self.assertEqual(
+                    row.quantization_evidence, "footprint/units.adoc#policy-a-half-even"
+                )
+
+        report = converted.report_document(source_units, target_units)
+        serialized = tuple(table(item) for item in sequence(report.require("conversions")))
+        serialized_csets = tuple(
+            row for row in serialized if str(row.require("owner")).startswith("cset[")
+        )
+        self.assertEqual(len(serialized_csets), 3)
+        self.assertTrue(all(row.require("count") == 1 for row in serialized_csets))
+        with temporary_directory() as temporary:
+            converted_package = converted.sources.write(
+                temporary / "converted-sources", temporary / "state"
+            )
+            canonical = load(
+                converted_package.root / "footprint.sources" / "constraints.toml"
+            )
+            design = load(converted_package.root / "footprint.sources" / "design.toml")
+        self.assertEqual(canonical.require("schema"), CONSTRAINTS_SCHEMA)
+        self.assertEqual(
+            {
+                (table(row).require("family"), table(row).require("name")): table(
+                    table(row).require("rules")
+                ).entries[0][1]
+                for row in sequence(canonical.require("csets"))
+            },
+            converted_values,
+        )
+        self.assertEqual(design.require("units"), "mil")
+        self.assertEqual(design.require("accuracy"), 2)
 
 
 if __name__ == "__main__":
