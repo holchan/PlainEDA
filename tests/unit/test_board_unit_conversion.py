@@ -266,6 +266,72 @@ class BoardUnitConversionTests(unittest.TestCase):
             Decimal("0.000025"),
         )
 
+    def test_mil3_to_mil2_quantizes_negative_route_coordinates_and_reports_loss(self) -> None:
+        first = Point(Decimal("-1.115"), Decimal("-1.125"))
+        second = Point(Decimal("-3.375"), Decimal("-4.25"))
+        boundary = GeometryPath(
+            (
+                Line(Point(Decimal("-10"), Decimal("-10")), Point(Decimal("10"), Decimal("-10"))),
+                Line(Point(Decimal("10"), Decimal("-10")), Point(Decimal("10"), Decimal("10"))),
+                Line(Point(Decimal("10"), Decimal("10")), Point(Decimal("-10"), Decimal("10"))),
+                Line(Point(Decimal("-10"), Decimal("10")), Point(Decimal("-10"), Decimal("-10"))),
+            ),
+            closed=True,
+        )
+        route = m.Route(
+            "ACCURACY_TRACE",
+            "TOP",
+            Decimal("0.2"),
+            (m.RouteSegment(Line(first, second)),),
+        )
+        original = replace(
+            self.board(width="0.2"),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+            logical=m.BoardLogical(nets=(m.Net("ACCURACY_TRACE"),)),
+            copper=m.BoardCopper(
+                shapes=(m.CopperShape("ACCURACY_TRACE", "TOP", boundary),)
+            ),
+            routing=m.BoardRouting(routes=(route,)),
+        )
+
+        converted = convert_board_units(original, Units("mil", 2))
+        expected = Line(
+            Point(Decimal("-1.12"), Decimal("-1.12")),
+            Point(Decimal("-3.38"), Decimal("-4.25")),
+        )
+        self.assertEqual(converted.board.units, Units("mil", 2))
+        self.assertEqual(converted.board.routing.routes[0].segments[0].geometry, expected)
+        self.assertEqual(original.units, Units("mil", 3))
+        self.assertEqual(original.routing.routes[0].segments[0].geometry, Line(first, second))
+
+        owner = "routing.routes[index=0,net=ACCURACY_TRACE]"
+        rows = {row.field: row for row in converted.report if row.owner == owner}
+        expected_rows = {
+            "segments[0].geometry.start.x": (
+                Decimal("-1.115"), Decimal("-1.12"), Decimal("0.000127"), True
+            ),
+            "segments[0].geometry.start.y": (
+                Decimal("-1.125"), Decimal("-1.12"), Decimal("0.000127"), True
+            ),
+            "segments[0].geometry.end.x": (
+                Decimal("-3.375"), Decimal("-3.38"), Decimal("0.000127"), True
+            ),
+            "segments[0].geometry.end.y": (
+                Decimal("-4.25"), Decimal("-4.25"), Decimal("0"), False
+            ),
+            "width": (Decimal("0.2"), Decimal("0.2"), Decimal("0"), False),
+        }
+        self.assertEqual(set(rows), set(expected_rows))
+        for field, expected_row in expected_rows.items():
+            row = rows[field]
+            self.assertEqual(
+                (row.observed, row.emitted, row.difference_mm, row.quantized),
+                expected_row,
+                field,
+            )
+        report = converted.report_document(original.units, converted.board.units)
+        self.assertEqual(report.require("quantized_fields"), 3)
+
     def test_preserves_electrical_delay_and_impedance_during_length_conversion(self) -> None:
         source = replace(
             self.board(),
