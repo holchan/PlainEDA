@@ -163,6 +163,16 @@ class RuleCatalog:
             (item for item in self.rules if (item.family, item.name) == (family, name)), None
         )
         if rule is None:
+            known_families = tuple(
+                sorted({item.family for item in self.rules if item.name == name})
+            )
+            if known_families:
+                raise PlainEDAError(
+                    "INVALID_RULE_FAMILY",
+                    f"Rule {name!r} is classified for family {', '.join(known_families)!r}, "
+                    f"not {family!r} in profile {self.profile}.",
+                    f"csets.{family}.rules.{name}",
+                )
             raise PlainEDAError(
                 "UNKNOWN_CONSTRAINT_RULE",
                 f"Rule {name!r} is not classified for family {family!r} in profile {self.profile}.",

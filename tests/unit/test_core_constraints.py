@@ -23,6 +23,7 @@ from plaineda.core.constraints import (
     csets_document,
     csets_from_document,
     normalize_cset,
+    normalize_csets,
 )
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, load, loads, sequence, table
@@ -107,6 +108,173 @@ class CSetSourceTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             native_plan(electrical)
         self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+
+    def test_rule_from_another_family_fails_before_native_planning(self):
+        wrong_family = Constraints(
+            csets=(
+                CSet("SIGNAL", "spacing", (ConstraintRule("width_min", D("0.20")),)),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            native_plan(wrong_family, units=Units("mm", 4))
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_RULE_FAMILY")
+        self.assertEqual(caught.exception.diagnostic.location, "csets.spacing.rules.width_min")
+
+        unknown_rule = source(
+            """
+[[csets]]
+name = "SIGNAL"
+family = "spacing"
+[csets.rules]
+not_in_profile = 0.20
+"""
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            csets_from_document(unknown_rule, CATALOG)
+        self.assertEqual(caught.exception.diagnostic.code, "UNKNOWN_CONSTRAINT_RULE")
+
+    def test_profile_value_types_and_owners_are_enforced_without_cadence(self):
+        typed_catalog = catalog_from_data(
+            loads(
+                'schema = "plaineda/constraint-rule-catalog/1"\n'
+                'profile = "typed-values"\n'
+                "[[rules]]\n"
+                'family = "physical"\n'
+                'name = "allow_ts"\n'
+                'scope = "global_cset"\n'
+                'type = "boolean"\n'
+                'unit = "none"\n'
+                'evidence = "synthetic type-validation fixture"\n'
+                "[[rules]]\n"
+                'family = "physical"\n'
+                'name = "padconnect"\n'
+                'scope = "global_cset"\n'
+                'type = "enum"\n'
+                'unit = "none"\n'
+                'evidence = "synthetic type-validation fixture"\n'
+                'choices = ["ALL_ALLOWED", "NO_ALLOWED"]\n'
+                "[[rules]]\n"
+                'family = "physical"\n'
+                'name = "vias"\n'
+                'scope = "global_cset"\n'
+                'type = "ordered_padstack_list"\n'
+                'unit = "none"\n'
+                'evidence = "synthetic type-validation fixture"\n'
+                "[[rules]]\n"
+                'family = "physical"\n'
+                'name = "width_min"\n'
+                'scope = "per_layer"\n'
+                'type = "length"\n'
+                'unit = "design"\n'
+                'evidence = "synthetic type-validation fixture"\n'
+                'eligible_layers = "conductor"\n'
+            )
+        )
+        self.assertEqual(typed_catalog.find("physical", "allow_ts").owner, ConstraintOwner.CSET)
+        self.assertEqual(typed_catalog.find("physical", "padconnect").owner, ConstraintOwner.CSET)
+        self.assertEqual(typed_catalog.find("physical", "vias").owner, ConstraintOwner.CSET)
+        self.assertEqual(
+            typed_catalog.find("physical", "width_min").owner, ConstraintOwner.PER_LAYER
+        )
+
+        valid = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[csets.rules]
+allow_ts = true
+padconnect = "ALL_ALLOWED"
+vias = ["VIA_A", "VIA_B"]
+width_min = 0.20
+[[csets.layers]]
+names = ["TOP"]
+width_min = 0.25
+"""
+        )
+        (expanded,) = normalize_csets(
+            valid,
+            typed_catalog,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        self.assertEqual(
+            expanded.global_rules,
+            (
+                ConstraintRule("allow_ts", True),
+                ConstraintRule("padconnect", "ALL_ALLOWED"),
+                ConstraintRule("vias", ("VIA_A", "VIA_B")),
+            ),
+        )
+        self.assertEqual(expanded.common_rules, (ConstraintRule("width_min", D("0.20")),))
+        self.assertEqual(expanded.values_for("TOP"), (ConstraintRule("width_min", D("0.25")),))
+        self.assertEqual(expanded.values_for("BOTTOM"), (ConstraintRule("width_min", D("0.20")),))
+
+        invalid_documents = (
+            ("allow_ts = \"true\"", "INVALID_RULE_TYPE"),
+            ('padconnect = "UNPROFILED"', "INVALID_RULE_TYPE"),
+            ('vias = ["", "VIA_A"]', "INVALID_RULE_TYPE"),
+            ("width_min = true", "INVALID_RULE_TYPE"),
+        )
+        for assignment, code in invalid_documents:
+            document = source(
+                f"""
+[[csets]]
+name = "POWER"
+family = "physical"
+[csets.rules]
+{assignment}
+"""
+            )
+            with self.subTest(assignment=assignment), self.assertRaises(PlainEDAError) as caught:
+                csets_from_document(document, typed_catalog)
+            self.assertEqual(caught.exception.diagnostic.code, code)
+
+        global_rule_in_layer = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[[csets.layers]]
+names = ["TOP"]
+allow_ts = true
+"""
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            csets_from_document(global_rule_in_layer, typed_catalog)
+        self.assertEqual(caught.exception.diagnostic.code, "GLOBAL_RULE_IN_LAYER_SCOPE")
+
+    def test_cset_names_are_unique_case_insensitively_per_family(self):
+        duplicates = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[[csets]]
+name = "power"
+family = "physical"
+"""
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            csets_from_document(duplicates, CATALOG)
+        self.assertEqual(caught.exception.diagnostic.code, "CSET_KEY_CONFLICT")
+
+        shared_name = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[[csets]]
+name = "POWER"
+family = "spacing"
+"""
+        )
+        result = csets_from_document(shared_name, CATALOG)
+        self.assertEqual(
+            tuple((item.family, item.name) for item in result),
+            (("physical", "POWER"), ("spacing", "POWER")),
+        )
 
     def test_common_rules_are_open_layer_scope_and_groups_are_closed(self):
         document = source(
