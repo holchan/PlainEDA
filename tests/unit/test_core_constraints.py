@@ -30,6 +30,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, load, loads, sequence, table
 from plaineda.core.values import QuantizationPolicy, Units
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints, Mode
+from plaineda.native.allegro.constraints import cset_signature as native_cset_signature
 from plaineda.native.allegro.constraints import default_values as native_defaults
 from plaineda.native.allegro.constraints import plan as native_plan
 
@@ -54,6 +55,102 @@ class CSetSourceTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             AnalysisMode("Physical", "", "on")
         self.assertEqual(caught.exception.diagnostic.code, "INVALID_ANALYSIS_MODE")
+
+    def test_cset_lock_is_typed_optional_and_preserved_by_canonicalization(self):
+        default = CSet("POWER", "physical")
+        self.assertIs(default.locked, False)
+        self.assertIsNone(default.document().get("locked"))
+
+        authored = CSet(
+            "POWER",
+            "physical",
+            (ConstraintRule("width_min", D("0.25")),),
+            locked=True,
+        )
+        self.assertIs(authored.document().get("locked"), True)
+        document = source('''
+[[csets]]
+name = "POWER"
+family = "physical"
+locked = true
+[csets.rules]
+width_min = 0.25
+''')
+        state = Constraints.read(document)
+        self.assertEqual(state.csets, (authored,))
+        self.assertEqual(Constraints.read(state.document()), state)
+        self.assertIs(csets_from_document(document, CATALOG)[0].locked, True)
+
+        (normalized,) = normalize_csets(document, CATALOG)
+        self.assertIs(normalized.source.locked, True)
+        converted, _ = convert_cset_lengths(
+            (authored,), CATALOG, Units("mm", 4), Units("mm", 3)
+        )
+        self.assertIs(converted[0].locked, True)
+
+        invalid = source('''
+[[csets]]
+name = "POWER"
+family = "physical"
+locked = "true"
+''')
+        with self.assertRaises(PlainEDAError):
+            Constraints.read(invalid)
+        with self.assertRaises(PlainEDAError) as caught:
+            CSet("POWER", "physical", locked=1)
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_CSET_LOCK")
+
+    def test_generic_locked_cset_plan_and_signature_cover_each_family(self):
+        state = Constraints(
+            csets=(
+                CSet(
+                    "POWER",
+                    "physical",
+                    (ConstraintRule("width_min", D("0.25")),),
+                    locked=True,
+                ),
+                CSet(
+                    "CLEARANCE",
+                    "spacing",
+                    (ConstraintRule("shape_shape", D("0.25")),),
+                    locked=True,
+                ),
+                CSet(
+                    "LOCAL",
+                    "same_net",
+                    (ConstraintRule("shape_shape", D("0.25")),),
+                    locked=True,
+                ),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        program = native_plan(state, units=Units("mm", 4))
+        locks = tuple(line for line in program if "axlCNSCsetLock" in line)
+        self.assertEqual(
+            locks,
+            (
+                '(unless (axlCNSCsetLock \'physical "POWER" t) (error "CONSTRAINT_LOCK_FAILED"))',
+                '(unless (axlCNSCsetLock \'sameNet "LOCAL" t) (error "CONSTRAINT_LOCK_FAILED"))',
+                '(unless (axlCNSCsetLock \'spacing "CLEARANCE" t) '
+                '(error "CONSTRAINT_LOCK_FAILED"))',
+            ),
+        )
+        for setter, lock in (
+            ("axlCNSSetPhysical", locks[0]),
+            ("axlCNSSetSameNet", locks[1]),
+            ("axlCNSSetSpacing", locks[2]),
+        ):
+            setter_index = next(index for index, line in enumerate(program) if setter in line)
+            self.assertGreater(program.index(lock), setter_index)
+
+        signature = native_cset_signature(
+            state,
+            Units("mm", 4),
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        self.assertEqual(len(signature), 3)
+        self.assertTrue(all(row[2] is True for row in signature))
 
     def test_profile_records_typed_owner_routes_and_context_evidence(self):
         physical = CATALOG.find("physical", "width_min")

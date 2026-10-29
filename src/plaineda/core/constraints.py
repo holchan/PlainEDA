@@ -232,8 +232,11 @@ class CSet:
     family: str
     rules: tuple[ConstraintRuleValue, ...] = ()
     layers: tuple[CSetLayerGroup, ...] = ()
+    locked: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.locked) is not bool:
+            raise PlainEDAError("INVALID_CSET_LOCK", "CSet locked must be a boolean.")
         object.__setattr__(self, "rules", tuple(sorted(self.rules, key=lambda rule: rule.name)))
 
     def document(self) -> Table:
@@ -242,6 +245,8 @@ class CSet:
             fields["rules"] = {rule.name: rule.value for rule in self.rules}
         if self.layers:
             fields["layers"] = tuple(group.document() for group in self.layers)
+        if self.locked:
+            fields["locked"] = True
         return table(freeze(fields))
 
 
@@ -321,6 +326,11 @@ def catalog_from_data(document: Table) -> RuleCatalog:
 def cset_from_document(row: Table) -> CSet:
     name = text(row.require("name"))
     family = text(row.require("family"))
+    locked = row.get("locked", False)
+    if type(locked) is not bool:
+        raise PlainEDAError(
+            "INVALID_CSET_LOCK", "CSet locked must be a boolean.", f"csets.{name}.locked"
+        )
     raw_rules = table(row.get("rules", Table()))
     rules = tuple(
         ConstraintRuleValue(key, _source_value(value, f"csets.{name}.rules.{key}"))
@@ -338,7 +348,7 @@ def cset_from_document(row: Table) -> CSet:
             if key != "names"
         )
         layers.append(CSetLayerGroup(names, group_rules))
-    return CSet(name, family, rules, tuple(layers))
+    return CSet(name, family, rules, tuple(layers), locked)
 
 
 def csets_from_document(
@@ -509,6 +519,7 @@ def normalize_cset(
                 ),
             )
         ),
+        cset.locked,
     )
     return NormalizedCSet(
         canonical,
@@ -600,6 +611,7 @@ def convert_cset_lengths(
                 )
                 for index, group in enumerate(cset.layers)
             ),
+            cset.locked,
         )
         for cset in csets
     )

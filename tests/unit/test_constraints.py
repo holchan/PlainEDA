@@ -69,6 +69,38 @@ class ConstraintTests(unittest.TestCase):
         self.assertIn("removes repeated identical", diagnostic.message)
         self.assertIn("source is left unchanged", diagnostic.remedy)
 
+    def test_electrical_cset_lock_fails_before_runtime_or_publication(self):
+        state = Constraints(
+            csets=(CSet("TIMING", "electrical", locked=True),),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        authored = replace(pad_master_sources(), padstacks=(), masters=(), constraints=state)
+        with temporary_directory() as directory:
+            footprint = authored.write(directory / "sources", directory / "source-state")
+            source_file = directory / "sources" / "footprint.sources" / "constraints.toml"
+            original_source = source_file.read_bytes()
+            destination = directory / "output.dra"
+            runtime = Runtime(directory / "unused-cadence-root", "Allegro_Enterprise_PCB_Designe")
+            with (
+                patch("plaineda.native.allegro.build.Publication") as publication,
+                patch.object(Runtime, "run") as runtime_run,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                native_build(footprint, destination, directory / "build-state", runtime)
+
+            self.assertEqual(
+                caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE"
+            )
+            self.assertEqual(caught.exception.diagnostic.location, "csets[0].locked")
+            self.assertIn(
+                "Electrical CSet locks are not characterized",
+                caught.exception.diagnostic.message,
+            )
+            publication.assert_not_called()
+            runtime_run.assert_not_called()
+            self.assertFalse(destination.exists())
+            self.assertEqual(source_file.read_bytes(), original_source)
+
     def test_repeated_via_build_stops_before_publication_or_runtime(self):
         state = Constraints(
             csets=(

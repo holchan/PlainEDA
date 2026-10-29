@@ -154,6 +154,12 @@ def _normalized_csets(
     normalized: list[NormalizedCSet] = []
     for index, cset in enumerate(state.csets):
         if cset.family == "electrical":
+            if cset.locked:
+                raise PlainEDAError(
+                    "NATIVE_CAPABILITY_UNAVAILABLE",
+                    "Electrical CSet locks are not characterized for this Allegro slice.",
+                    f"csets[{index}].locked",
+                )
             if cset.rules or cset.layers:
                 location = f"csets[{index}].layers" if cset.layers else f"csets[{index}].rules"
                 raise PlainEDAError(
@@ -289,6 +295,11 @@ def _generic_cset_plan(
                     f"{literal(_native_rule_value(rule.name, rule.value))}) "
                     '(error "CONSTRAINT_VALUE_FAILED"))'
                 )
+        if normalized_cset.source.locked:
+            result.append(
+                f"(unless (axlCNSCsetLock '{native_family} {cset_name} t) "
+                '(error "CONSTRAINT_LOCK_FAILED"))'
+            )
     return tuple(result)
 
 
@@ -802,12 +813,12 @@ def _cset_signature(
                     )
                 if native_value != baseline[rule.name]:
                     values.append((layer, rule.name, native_value))
-        if values or value.source.name != "DEFAULT":
+        if values or value.source.locked or value.source.name != "DEFAULT":
             result.append(
                 (
                     family,
                     value.source.name,
-                    False,
+                    value.source.locked,
                     tuple(sorted(values, key=lambda item: (item[0], item[1]))),
                 )
             )

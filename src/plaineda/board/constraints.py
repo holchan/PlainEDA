@@ -93,12 +93,6 @@ def read(
             raise PlainEDAError(
                 "BOARD_NATIVE_CSET_UNCLASSIFIED", "Unknown native CSet family.", definition.family
             )
-        if definition.locked:
-            raise PlainEDAError(
-                "BOARD_NATIVE_CSET_LOCK_UNSUPPORTED",
-                "Locked Board CSets have no authored lock field in this source model.",
-                definition.name,
-            )
         common: dict[str, ConstraintRuleValue] = {}
         per_layer: dict[str, dict[str, ConstraintRuleValue]] = defaultdict(dict)
         global_values: dict[str, set[Scalar | tuple[str, ...]]] = defaultdict(set)
@@ -168,6 +162,7 @@ def read(
                 family,
                 tuple(common[name] for name in sorted(common)),
                 groups,
+                definition.locked,
             )
         )
     return tuple(sorted(result, key=lambda value: (value.family, value.name)))

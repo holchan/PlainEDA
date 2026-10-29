@@ -7,6 +7,7 @@ from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
 
+from plaineda.board import constraints as board_constraints
 from plaineda.board import engine
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
@@ -102,6 +103,62 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         retire(root, source.parent, "retired-authored")
         second = engine.build(initial, root / "second.brd", root / "state", port)
         self.assert_same_net_only_owner(second, root / "second-independent", runtime)
+        repeated = engine.extract(second, root / "repeated", root / "state", port)
+        self.assertEqual(compare(authored, load(repeated).value), ())
+
+    def test_locked_generic_csets_survive_independent_reopen_and_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board locked CSet evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        csets = (
+            CSet(
+                "POWER_LOCKED",
+                "physical",
+                (ConstraintRule("width_min", D("0.25")),),
+                locked=True,
+            ),
+            CSet(
+                "CLEARANCE_LOCKED",
+                "spacing",
+                (ConstraintRule("shape_shape", D("0.25")),),
+                locked=True,
+            ),
+            CSet(
+                "LOCAL_LOCKED",
+                "same_net",
+                (ConstraintRule("shape_shape", D("0.25")),),
+                locked=True,
+            ),
+        )
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            constraints=m.BoardConstraints(csets=csets),
+        )
+        source = write_source(authored, root / "authored/board.toml")
+
+        def assert_locked(board_path: Path, label: str) -> None:
+            observed = self.assert_no_private_identity_or_state(
+                board_path, root / label, runtime
+            )
+            decoded = board_constraints.read(observed, authored.units, authored)
+            self.assertEqual(
+                tuple((item.family, item.name, item.locked) for item in decoded),
+                (
+                    ("physical", "POWER_LOCKED", True),
+                    ("same_net", "LOCAL_LOCKED", True),
+                    ("spacing", "CLEARANCE_LOCKED", True),
+                ),
+            )
+
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        assert_locked(first, "first-independent")
+        second_source = write_source(authored, root / "relocated/board.toml")
+        retire(root, first, "retired-first.brd")
+        retire(root, source.parent, "retired-authored")
+        second = engine.build(second_source, root / "second.brd", root / "state", port)
+        assert_locked(second, "second-independent")
         repeated = engine.extract(second, root / "repeated", root / "state", port)
         self.assertEqual(compare(authored, load(repeated).value), ())
 

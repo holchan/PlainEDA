@@ -65,9 +65,10 @@ SUPPORTED = {
     ),
     Feature.CONSTRAINT_CSETS: (
         "Sparse Physical, Spacing and SameNet CSet definitions through Allegro's direct CSet APIs; "
-        "native-profile defaults are canonicalized to absence. Net-owned CSet assignment is "
-        "separately feature-gated; locks, checker modes, Electrical CSets and typed Board target "
-        "overrides remain gated."
+        "native-profile defaults are canonicalized to absence. Net-owned CSet assignment remains "
+        "separately feature-gated; optional CSet/1 locks are supported for Physical, Spacing and "
+        "SameNet definitions. Electrical locks, checker modes and typed Board target overrides "
+        "remain gated."
     ),
     Feature.CONSTRAINT_ASSIGNMENTS: (
         "A Net owns at most one direct Physical, Spacing and SameNet CSet association per family, "
@@ -238,6 +239,7 @@ class AllegroBoardPort:
                         "axlCnsGetViaList",
                         "axlCnsDeleteVia",
                         "axlCNSIsCsetLocked",
+                        "axlCNSCsetLock",
                         "axlCnsList",
                     )
                     if plan.board.constraints.csets

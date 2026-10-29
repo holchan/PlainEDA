@@ -102,6 +102,65 @@ class NativeConstraintsTests(unittest.TestCase):
             eligible_layers=("TOP", "BOTTOM"),
         )
 
+    def test_locked_generic_csets_survive_independent_reopen_and_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Locked generic CSet evidence: {root}", flush=True)
+        state = Constraints(
+            csets=(
+                CSet(
+                    "POWER_LOCKED",
+                    "physical",
+                    (ConstraintRule("width_min", D("0.25")),),
+                    locked=True,
+                ),
+                CSet(
+                    "CLEARANCE_LOCKED",
+                    "spacing",
+                    (ConstraintRule("shape_shape", D("0.25")),),
+                    locked=True,
+                ),
+                CSet(
+                    "LOCAL_LOCKED",
+                    "same_net",
+                    (ConstraintRule("shape_shape", D("0.25")),),
+                    locked=True,
+                ),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        authored = replace(sources(), padstacks=(), masters=(), constraints=state)
+        runtime = Runtime.discover(timeout=120)
+
+        for generation, source_root, output_name, observation_name in (
+            ("first", "sources", "first.dra", "first-independent"),
+            ("second", "relocated/sources", "second.dra", "second-independent"),
+        ):
+            package = authored.write(root / source_root, root / "state")
+            output = build(package, root / output_name, root / "state", runtime)
+            observed = observe(output.output, root / observation_name, runtime)
+            decoded = native_constraints.read(observed, authored.units)
+            generic = tuple(
+                item
+                for item in decoded.state.definitions
+                if item.family in {"Physical", "Spacing", "SameNet"}
+            )
+            self.assertEqual(
+                tuple((item.family, item.name, item.locked) for item in generic),
+                (
+                    ("Physical", "POWER_LOCKED", True),
+                    ("SameNet", "LOCAL_LOCKED", True),
+                    ("Spacing", "CLEARANCE_LOCKED", True),
+                ),
+                generation,
+            )
+            native_constraints.verify(
+                state,
+                observed,
+                authored.units,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            )
+
     def test_empty_electrical_cset_survives_independent_reopen_and_generation_two(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Empty Electrical CSet evidence: {root}", flush=True)
