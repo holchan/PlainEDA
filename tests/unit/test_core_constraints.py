@@ -268,9 +268,30 @@ line_line = 0.2
             csets=(CSet("TIMING", "electrical"),),
             source_schema=CONSTRAINTS_SCHEMA,
         )
-        with self.assertRaises(PlainEDAError) as caught:
-            native_plan(electrical)
-        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+        plan = native_plan(electrical)
+        self.assertEqual(
+            tuple(line for line in plan if "axlCNSEcsetCreate" in line),
+            ('(setq pedaConstraint (axlCNSEcsetCreate "TIMING"))',),
+        )
+        self.assertFalse(any("axlCNSEcsetValueSet" in line for line in plan))
+        self.assertFalse(any("DEFAULT" in line for line in plan))
+
+        unsupported = (
+            CSet("TIMING", "electrical", (ConstraintRule("Rule", D(1)),)),
+            CSet(
+                "TIMING",
+                "electrical",
+                layers=(CSetLayerGroup(("TOP",), (ConstraintRule("Rule", D(1)),)),),
+            ),
+        )
+        for cset in unsupported:
+            with self.subTest(cset=cset):
+                populated = Constraints(csets=(cset,), source_schema=CONSTRAINTS_SCHEMA)
+                with self.assertRaises(PlainEDAError) as caught:
+                    native_plan(populated)
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE"
+                )
 
     def test_rule_from_another_family_fails_before_native_planning(self):
         wrong_family = Constraints(

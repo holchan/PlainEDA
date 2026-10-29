@@ -137,6 +137,48 @@ class ConstraintTests(unittest.TestCase):
         )
         self.assertEqual(caught.exception.diagnostic.location, "Array_Formula")
 
+    def test_empty_electrical_cset_v1_readback_is_typed_and_value_free(self):
+        state = Constraints(
+            csets=(CSet("TIMING", "electrical"),),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        root = NativeObject(
+            "root", Fields((("ecsets", (Foreign("ecset"),)),)), None
+        )
+        cset = NativeObject("ecset", Fields((("name", "TIMING"),)), None)
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (root, cset),
+            (),
+            (),
+            (
+                (
+                    "electrical_constraints",
+                    ((Foreign("ecset"), "TIMING", None, ()),),
+                ),
+            ),
+        )
+
+        native_constraints.verify(state, observed, Units("mm", 4))
+
+        populated = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (root, cset),
+            (),
+            (),
+            (
+                (
+                    "electrical_constraints",
+                    ((Foreign("ecset"), "TIMING", None, (("Rule", 1),)),),
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            native_constraints.verify(state, populated, Units("mm", 4))
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_MISMATCH")
+
     def test_native_cset_readback_matches_name_and_returns_source_id_alias(self):
         expected_definition = Definition(
             EntityId("constraint:authored-id"), "Electrical", "HIGH", (Value("Rule", 3),)
