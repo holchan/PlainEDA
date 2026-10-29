@@ -153,6 +153,15 @@ def _normalized_csets(
     catalog = cset_catalog()
     normalized: list[NormalizedCSet] = []
     for index, cset in enumerate(state.csets):
+        if cset.family == "electrical":
+            if cset.rules or cset.layers:
+                location = f"csets[{index}].layers" if cset.layers else f"csets[{index}].rules"
+                raise PlainEDAError(
+                    "NATIVE_CAPABILITY_UNAVAILABLE",
+                    "Only an empty Electrical CSet is characterized for this Allegro slice.",
+                    location,
+                )
+            continue
         if cset.family not in CSET_FAMILIES:
             raise PlainEDAError(
                 "NATIVE_CAPABILITY_UNAVAILABLE",
@@ -231,6 +240,14 @@ def _generic_cset_plan(
     normalized = _normalized_csets(state, units, layers, eligible_layers)
     catalog = cset_catalog()
     result: list[str] = []
+    for cset in state.csets:
+        if cset.family == "electrical":
+            result.extend(
+                (
+                    f"(setq pedaConstraint (axlCNSEcsetCreate {string(cset.name)}))",
+                    '(unless pedaConstraint (error "CONSTRAINT_CREATE_FAILED"))',
+                )
+            )
     for value in normalized:
         family = CSET_FAMILIES[value.source.family]
         native_family = GENERIC_FAMILIES[family][0]
@@ -823,12 +840,26 @@ def verify(
 ) -> tuple[tuple[EntityId, str], ...]:
     actual = read(observed, units, locators)
     if state.source_schema == CONSTRAINTS_SCHEMA:
-        if actual.state.assignments or actual.state.modes or any(
-            item.family not in GENERIC_FAMILIES for item in actual.state.definitions
+        electrical = tuple(
+            item for item in actual.state.definitions if item.family == "Electrical"
+        )
+        expected_electrical = tuple(
+            sorted(cset.name for cset in state.csets if cset.family == "electrical")
+        )
+        actual_electrical = tuple(sorted(item.name for item in electrical))
+        if (
+            actual.state.assignments
+            or actual.state.modes
+            or any(
+                item.family not in GENERIC_FAMILIES and item.family != "Electrical"
+                for item in actual.state.definitions
+            )
+            or any(item.values or item.locked for item in electrical)
+            or actual_electrical != expected_electrical
         ):
             raise PlainEDAError(
                 "NATIVE_CONSTRAINT_MISMATCH",
-                "Reopened native constraints contain state outside the CSet v1 source.",
+                "Reopened native constraints contain state outside the authored CSet v1 slice.",
             )
         if _generic_signature(actual.state.definitions) != _cset_signature(
             state, units, layers, eligible_layers

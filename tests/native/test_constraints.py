@@ -102,6 +102,45 @@ class NativeConstraintsTests(unittest.TestCase):
             eligible_layers=("TOP", "BOTTOM"),
         )
 
+    def test_empty_electrical_cset_survives_independent_reopen_and_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Empty Electrical CSet evidence: {root}", flush=True)
+        state = Constraints(
+            csets=(CSet("TIMING", "electrical"),),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        plan = native_constraints.plan(state)
+        self.assertEqual(
+            tuple(line for line in plan if "axlCNSEcsetCreate" in line),
+            ('(setq pedaConstraint (axlCNSEcsetCreate "TIMING"))',),
+        )
+        self.assertFalse(any("axlCNSEcsetValueSet" in line for line in plan))
+        self.assertFalse(any("DEFAULT" in line for line in plan))
+
+        authored = replace(sources(), padstacks=(), masters=(), constraints=state)
+        runtime = Runtime.discover(timeout=120)
+
+        def assert_empty_electrical(dra: Path, label: str) -> None:
+            observed = observe(dra, root / label, runtime)
+            decoded = native_constraints.read(observed, authored.units)
+            electrical = tuple(
+                item for item in decoded.state.definitions if item.family == "Electrical"
+            )
+            self.assertEqual(tuple(item.name for item in electrical), ("TIMING",))
+            self.assertEqual(tuple(item.values for item in electrical), ((),))
+            native_constraints.verify(state, observed, authored.units)
+
+        first_package = authored.write(root / "sources", root / "state")
+        first = build(first_package, root / "first.dra", root / "state", runtime)
+        assert_empty_electrical(first.output, "first-independent")
+
+        second_package = authored.write(root / "relocated/sources", root / "state")
+        self.assertEqual(
+            second_package.section("constraints").get("schema"), CONSTRAINTS_SCHEMA
+        )
+        second = build(second_package, root / "second.dra", root / "state", runtime)
+        assert_empty_electrical(second.output, "second-independent")
+
     def test_default_mutation_preserves_named_generic_cset_snapshots(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Generic CSet DEFAULT snapshot evidence: {root}", flush=True)
