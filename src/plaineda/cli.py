@@ -13,6 +13,7 @@ from plaineda.commands import artifacts as artifact_commands
 from plaineda.commands import artwork as artwork_command
 from plaineda.commands import board as board_commands
 from plaineda.commands import capture as capture_commands
+from plaineda.commands import convert as convert_command
 from plaineda.commands import doctor as doctor_command
 from plaineda.commands import footprint as footprint_commands
 from plaineda.commands import max as max_commands
@@ -21,7 +22,7 @@ from plaineda.commands import refactor as refactor_commands
 from plaineda.commands import reference as reference_command
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, table
-from plaineda.core.project import Project, load_project
+from plaineda.core.project import Project, resolve_project
 from plaineda.core.resolution import Provider, Resolver
 from plaineda.core.workspace import (
     Workspace,
@@ -95,7 +96,7 @@ def command_interface() -> CommandInterface:
         "--project",
         type=Path,
         metavar="TOML",
-        help="Select a Project's unit and accuracy preferences for extraction",
+        help="Select a Project's unit and accuracy preferences where supported",
     )
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     parser.add_argument("--json", action="store_true", help="Emit exact JSON for automation")
@@ -128,6 +129,7 @@ def command_interface() -> CommandInterface:
     reference = sub.add_parser(
         "reference", help="Consult canonical schemas and deterministic defaults"
     )
+    conversion = convert_command.parser(sub)
     from plaineda.application import registry
 
     reference.add_argument("domain", choices=registry().domains)
@@ -144,6 +146,7 @@ def command_interface() -> CommandInterface:
         docs,
         *footprint,
         reference,
+        conversion,
         doctor,
         *artwork,
         *max_editor,
@@ -325,18 +328,29 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
     args = command_interface().root.parse_args(argv)
     try:
         project: Project | None = None
-        if args.project is not None:
-            supported = args.command == "extract" or (
-                args.command == "footprint" and args.footprint_command == "extract"
-            ) or (args.command == "board" and args.board_command == "extract")
-            if not supported:
-                raise PlainEDAError(
-                    "PROJECT_CONTEXT_UNSUPPORTED",
-                    "--project currently supplies unit preferences to Footprint and Board "
-                    "extraction.",
-                    str(args.project),
-                )
-            project = load_project(args.project)
+        is_extract = (
+            args.command == "extract"
+            or (args.command == "footprint" and args.footprint_command == "extract")
+            or (args.command == "board" and args.board_command == "extract")
+        )
+        supports_project = is_extract or args.command == "convert"
+        workspace_context: Workspace | None = None
+        if args.project is not None and not supports_project:
+            raise PlainEDAError(
+                "PROJECT_CONTEXT_UNSUPPORTED",
+                "--project supplies unit and accuracy preferences to extraction and conversion.",
+                str(args.project),
+            )
+        if supports_project:
+            workspace_context = discover_workspace(Path.cwd(), args.workspace, checkout)
+            project = resolve_project(args.project, workspace_context)
+        if args.command == "convert":
+            return convert_command.run(
+                args,
+                workspace_context,
+                _resolver(args, workspace_context),
+                project,
+            )
         if args.command == "init":
             if args.path is not None and args.workspace is not None:
                 raise WorkspaceError("Select the init destination using PATH or --workspace, once.")

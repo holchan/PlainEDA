@@ -23,7 +23,7 @@ from plaineda.core.geometry import (
     Path,
     Point,
 )
-from plaineda.core.source_graph import Inline
+from plaineda.core.source_graph import Inline, Ref
 from plaineda.core.values import (
     LengthConversion,
     QuantizationPolicy,
@@ -186,9 +186,11 @@ class _Conversion:
 
 
 def _convert_footprint(
-    definition: m.FootprintDefinition, target: Units
+    definition: m.FootprintDefinition, target: Units, *, source_only: bool = False
 ) -> tuple[m.FootprintDefinition, tuple[LengthConversion, ...]]:
-    if not isinstance(definition.relationship, Inline):
+    if isinstance(definition.relationship, Ref) or (
+        not source_only and not isinstance(definition.relationship, Inline)
+    ):
         raise PlainEDAError(
             "BOARD_SHARED_FOOTPRINT_UNIT_CONVERSION",
             "Unit conversion cannot rewrite a deliberately shared Footprint source.",
@@ -196,10 +198,24 @@ def _convert_footprint(
             "Extract the Board's embedded Footprint as an owned source before conversion.",
         )
     footprint = definition.footprint
+    if (
+        source_only
+        and footprint.snapshot is not None
+        and any(edge.relationship in {"ref", "compose"} for edge in footprint.snapshot.edges)
+    ):
+        raise PlainEDAError(
+            "BOARD_SHARED_FOOTPRINT_UNIT_CONVERSION",
+            "Source-only Board conversion cannot flatten a Footprint Ref or composition.",
+            definition.id.value,
+            "Convert shared sources separately or make this Footprint's dimensional owners "
+            "explicit.",
+        )
     source = Sources.resolved(footprint)
     converted = convert_sources_units(source, target, default_quantization=POLICY_A)
     target_defaults = Sources.empty(footprint.id, footprint.name, target)
-    if converted.sources.design.without("source") != target_defaults.design.without("source"):
+    if not source_only and converted.sources.design.without(
+        "source"
+    ) != target_defaults.design.without("source"):
         raise PlainEDAError(
             "NATIVE_CAPABILITY_UNAVAILABLE",
             "Board unit conversion changes embedded Footprint design extents, which this native "
@@ -235,11 +251,19 @@ def _convert_footprint(
         replace(item, owner=f"footprints[id={definition.id.value}].{item.owner}")
         for item in converted.report
     )
-    return replace(definition, footprint=result, relationship=Inline(Table())), rows
+    relationship = definition.relationship if source_only else Inline(Table())
+    return replace(definition, footprint=result, relationship=relationship), rows
 
 
-def convert_board_units(board: m.Board, target: Units) -> ConvertedBoard:
-    """Convert classified Board lengths, retaining loss rows and rejecting unknown owners."""
+def convert_board_units(
+    board: m.Board, target: Units, *, source_only: bool = False
+) -> ConvertedBoard:
+    """Convert classified Board lengths, retaining loss rows and rejecting unknown owners.
+
+    Source-only conversion may rewrite Board-owned File Footprints as canonical
+    owned sources. Native extraction keeps the stricter default because that route
+    additionally needs native reconstruction evidence for embedded extents.
+    """
     source = board.units
     if source == target:
         return ConvertedBoard(board, ())
@@ -768,8 +792,7 @@ def convert_board_units(board: m.Board, target: Units) -> ConvertedBoard:
             replace(
                 net,
                 properties=tuple(
-                    property_value(value, f"logical.nets[{net.name}]")
-                    for value in net.properties
+                    property_value(value, f"logical.nets[{net.name}]") for value in net.properties
                 ),
             )
             for net in logical.nets
@@ -864,7 +887,7 @@ def convert_board_units(board: m.Board, target: Units) -> ConvertedBoard:
 
     footprints: list[m.FootprintDefinition] = []
     for definition in board.footprints:
-        converted, rows = _convert_footprint(definition, target)
+        converted, rows = _convert_footprint(definition, target, source_only=source_only)
         footprints.append(converted)
         conversion.report.extend(rows)
 

@@ -13,7 +13,10 @@ An invalid explicit selection fails without falling back to a different workspac
 Discovery uses the nearest manifest in the working directory ancestry, then an available checkout default.
 Discovery does not mutate the selected workspace.
 
+For Footprint and Board extraction and source-unit conversion, an explicit `--project PATH` selects that Project. Otherwise the resolved Workspace's `paths.project` directory is checked for one top-level TOML file. Exactly one file is selected automatically; no file means no Project preferences; multiple files fail with an ambiguity diagnostic. The lookup does not search a design's parent folders or register the design in the Project.
+
 A configured workspace has a manifest with portable storage paths and optional named library mounts; workspace UUIDs are not persisted.
+The configured `project` path is Workspace storage for Project TOML files. Project files do not define their own storage paths.
 Its storage-role paths are constrained portable workspace paths; these configuration rules do not prohibit absolute references inside an artifact.
 Workspace and installation paths never define artifact semantic identity.
 

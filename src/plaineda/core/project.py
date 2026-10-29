@@ -8,6 +8,7 @@ from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units
+from plaineda.core.workspace import Workspace
 
 SCHEMA = "plaineda/project/1"
 
@@ -67,9 +68,7 @@ def load_project(path: Path) -> Project:
     units = parsed.get("units")
     accuracy = parsed.get("accuracy")
     if units is not None and not isinstance(units, str):
-        raise PlainEDAError(
-            "PROJECT_UNITS_INVALID", "Project units must be text.", str(selected)
-        )
+        raise PlainEDAError("PROJECT_UNITS_INVALID", "Project units must be text.", str(selected))
     if accuracy is not None and type(accuracy) is not int:
         raise PlainEDAError(
             "PROJECT_ACCURACY_INVALID", "Project accuracy must be an integer.", str(selected)
@@ -81,3 +80,53 @@ def load_project(path: Path) -> Project:
             raise PlainEDAError(exc.diagnostic.code, exc.diagnostic.message, str(selected)) from exc
 
     return Project(selected, name.strip(), units, accuracy)
+
+
+def resolve_project(explicit: Path | None, workspace: Workspace | None) -> Project | None:
+    """Resolve an explicit Project or the sole top-level Workspace Project file.
+
+    Project files are discovered only inside the resolved Workspace's configured
+    project directory. A missing directory or no TOML files means standalone
+    operation; multiple files are an ambiguity that the operator must resolve.
+    """
+    if explicit is not None:
+        return load_project(explicit)
+    if workspace is None:
+        return None
+    directory = (workspace.root / workspace.paths.project).resolve()
+    if not directory.is_relative_to(workspace.root.resolve()):
+        raise PlainEDAError(
+            "PROJECT_PATH_INVALID", "Workspace Project path escapes the Workspace.", str(directory)
+        )
+    if not directory.exists():
+        return None
+    if directory.is_symlink() or directory.is_junction() or not directory.is_dir():
+        raise PlainEDAError(
+            "PROJECT_DIRECTORY_INVALID",
+            "Workspace Project location must be a regular directory.",
+            str(directory),
+        )
+    candidates: list[Path] = sorted(
+        [
+            path
+            for path in directory.iterdir()
+            if path.suffix.casefold() == ".toml" and (path.is_file() or path.is_symlink())
+        ],
+        key=lambda path: path.name.casefold(),
+    )
+    if not candidates:
+        return None
+    if len(candidates) > 1:
+        names = ", ".join(path.name for path in candidates)
+        raise PlainEDAError(
+            "PROJECT_SELECTION_AMBIGUOUS",
+            f"Workspace contains multiple top-level Project TOML files: {names}.",
+            str(directory),
+            "Select one explicitly with --project PATH.",
+        )
+    selected = candidates[0]
+    if selected.is_symlink() or selected.is_junction():
+        raise PlainEDAError(
+            "PROJECT_FILE_INVALID", "A discovered Project must be a regular file.", str(selected)
+        )
+    return load_project(selected)

@@ -10,19 +10,68 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.project import Project, load_project
+from plaineda.core.project import Project, load_project, resolve_project
+from plaineda.core.workspace import initialize_workspace
 from tests.support import temporary_directory
 
 
 class ProjectTests(unittest.TestCase):
+    def test_workspace_discovers_its_sole_top_level_project_and_explicit_wins(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            directory = workspace.root / workspace.paths.project
+            automatic = directory / "automatic.toml"
+            automatic.write_text(
+                'schema = "plaineda/project/1"\nname = "Automatic"\nunits = "mm"\n',
+                encoding="utf-8",
+            )
+            explicit = root / "explicit.toml"
+            explicit.write_text(
+                'schema = "plaineda/project/1"\nname = "Explicit"\nunits = "mil"\n',
+                encoding="utf-8",
+            )
+
+            self.assertEqual(resolve_project(None, workspace), load_project(automatic))
+            self.assertEqual(resolve_project(explicit, workspace), load_project(explicit))
+
+    def test_workspace_without_project_uses_standalone_context(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+
+            self.assertIsNone(resolve_project(None, workspace))
+            self.assertIsNone(resolve_project(None, None))
+
+    def test_multiple_workspace_projects_fail_closed(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            directory = workspace.root / workspace.paths.project
+            for name in ("one.toml", "two.toml"):
+                (directory / name).write_text(
+                    'schema = "plaineda/project/1"\nname = "Project"\n',
+                    encoding="utf-8",
+                )
+
+            with self.assertRaises(PlainEDAError) as raised:
+                resolve_project(None, workspace)
+
+        self.assertEqual(raised.exception.diagnostic.code, "PROJECT_SELECTION_AMBIGUOUS")
+
+    def test_invalid_sole_workspace_project_does_not_fall_back(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            invalid = workspace.root / workspace.paths.project / "invalid.toml"
+            invalid.write_text('schema = "wrong"\nname = "Invalid"\n', encoding="utf-8")
+
+            with self.assertRaises(PlainEDAError) as raised:
+                resolve_project(None, workspace)
+
+        self.assertEqual(raised.exception.diagnostic.code, "PROJECT_SCHEMA_UNSUPPORTED")
+
     def test_loads_optional_unit_preferences_without_paths_or_design_membership(self):
         with temporary_directory() as root:
             manifest = root / "xeon.toml"
             manifest.write_text(
-                'schema = "plaineda/project/1"\n'
-                'name = "Xeon Board"\n'
-                'units = "mm"\n'
-                "accuracy = 4\n",
+                'schema = "plaineda/project/1"\nname = "Xeon Board"\nunits = "mm"\naccuracy = 4\n',
                 encoding="utf-8",
             )
 
@@ -50,10 +99,7 @@ class ProjectTests(unittest.TestCase):
         with temporary_directory() as root:
             manifest = root / "project.toml"
             manifest.write_text(
-                'schema = "plaineda/project/1"\n'
-                'name = "Board"\n'
-                '[paths]\n'
-                'design = "design"\n',
+                'schema = "plaineda/project/1"\nname = "Board"\n[paths]\ndesign = "design"\n',
                 encoding="utf-8",
             )
 

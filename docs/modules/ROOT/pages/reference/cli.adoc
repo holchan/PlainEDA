@@ -45,13 +45,15 @@ positional arguments:
     board              Create and rebuild Board sources
     refactor           Review and apply typed semantic-key changes
     reference          Consult canonical schemas and deterministic defaults
+    convert            Convert units in an extracted Footprint or Board source
+                       package
 
 options:
   -h, --help           show this help message and exit
   --version            show program's version number and exit
   --workspace PATH     Select a workspace explicitly
-  --project TOML       Select a Project's unit and accuracy preferences for
-                       extraction
+  --project TOML       Select a Project's unit and accuracy preferences where
+                       supported
   --json               Emit exact JSON for automation
   --library NAME=PATH  Add an explicit library provider; repeat to combine
 ----
@@ -243,6 +245,31 @@ options:
   --schema SECTION      Emit JSON Schema or a typed source-structure
                         descriptor
   --blank SECTION       Emit the section's blank TOML
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== convert
+
+[source,text]
+----
+usage: plaineda convert [-h] [--unit {mm,mil,in,um}]
+                        [--accuracy {0,1,2,3,4,5,6}] [--output DIRECTORY]
+                        [--project TOML] [--json] [--workspace PATH]
+                        [--library NAME=PATH]
+                        manifest
+
+positional arguments:
+  manifest              Complete footprint.toml or board.toml
+
+options:
+  -h, --help            show this help message and exit
+  --unit {mm,mil,in,um}
+  --accuracy {0,1,2,3,4,5,6}
+  --output DIRECTORY    Write a converted package copy (default: convert the
+                        input package in place)
+  --project TOML        Use this Project's unit and accuracy defaults
   --json                Emit JSON for automation
   --workspace PATH      Select a workspace explicitly
   --library NAME=PATH   Add an explicit library provider
