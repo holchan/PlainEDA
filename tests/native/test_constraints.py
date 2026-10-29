@@ -102,6 +102,104 @@ class NativeConstraintsTests(unittest.TestCase):
             eligible_layers=("TOP", "BOTTOM"),
         )
 
+    def test_default_mutation_preserves_named_generic_cset_snapshots(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Generic CSet DEFAULT snapshot evidence: {root}", flush=True)
+        values = (
+            ("Physical", "physical", "physical", "PHYSICAL_SNAPSHOT", "width_min"),
+            ("Spacing", "spacing", "spacing", "SPACING_SNAPSHOT", "shape_shape"),
+            ("SameNet", "same_net", "sameNet", "SAMENET_SNAPSHOT", "shape_shape"),
+        )
+        runtime = Runtime.discover(timeout=120)
+
+        def assert_snapshot(
+            dra: Path,
+            observation_root: Path,
+            state: Constraints,
+            authored,
+            source_family: str,
+            native_family: str,
+            snapshot_name: str,
+            rule_name: str,
+        ) -> None:
+            observed = observe(dra, observation_root, runtime)
+            native_constraints.verify(
+                state,
+                observed,
+                authored.units,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            )
+            native_families = dict(dict(observed.inventory)["generic_constraints"])
+            csets = native_families[native_family]
+            default = next(row for row in csets if row[0] == "DEFAULT")
+            snapshot = next(row for row in csets if row[0] == snapshot_name)
+            default_values = {layer: dict(rows) for layer, rows in default[2]}
+            snapshot_values = {layer: dict(rows) for layer, rows in snapshot[2]}
+            for layer in ("TOP", "BOTTOM"):
+                with self.subTest(family=source_family, layer=layer):
+                    expected_default = native_constraints.default_values(
+                        source_family, layer, authored.units
+                    )[rule_name]
+                    actual_default = native_constraints.numeric(
+                        default_values[layer][rule_name], authored.units
+                    )
+                    actual_snapshot = native_constraints.numeric(
+                        snapshot_values[layer][rule_name], authored.units
+                    )
+                    self.assertEqual(actual_default, D("0.4"))
+                    self.assertEqual(actual_snapshot, expected_default)
+
+        for source_family, cset_family, native_family, snapshot_name, rule_name in values:
+            with self.subTest(family=source_family):
+                state = Constraints(
+                    csets=(
+                        CSet("DEFAULT", cset_family, (ConstraintRule(rule_name, D("0.4")),)),
+                        CSet(snapshot_name, cset_family),
+                    ),
+                    source_schema=CONSTRAINTS_SCHEMA,
+                )
+                authored = replace(sources(), padstacks=(), masters=(), constraints=state)
+                family_root = root / cset_family
+
+                first_package = authored.write(family_root / "sources", family_root / "state")
+                first = build(
+                    first_package,
+                    family_root / "first.dra",
+                    family_root / "state",
+                    runtime,
+                )
+                assert_snapshot(
+                    first.output,
+                    family_root / "first-independent-reopen",
+                    state,
+                    authored,
+                    source_family,
+                    native_family,
+                    snapshot_name,
+                    rule_name,
+                )
+
+                second_package = authored.write(
+                    family_root / "relocated" / "sources", family_root / "state"
+                )
+                second = build(
+                    second_package,
+                    family_root / "second.dra",
+                    family_root / "state",
+                    runtime,
+                )
+                assert_snapshot(
+                    second.output,
+                    family_root / "second-independent-reopen",
+                    state,
+                    authored,
+                    source_family,
+                    native_family,
+                    snapshot_name,
+                    rule_name,
+                )
+
     def test_generic_family_layers_default_snapshot_and_modes_survive_two_generations(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Generic constraint evidence: {root}", flush=True)
