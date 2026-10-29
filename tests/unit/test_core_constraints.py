@@ -903,6 +903,25 @@ width_min = 0.25
         encoded = loads(dumps(written))
         self.assertEqual(table(sequence(encoded.require("csets"))[0]), cset.document())
 
+    def test_canonical_writer_emits_csets_schema_without_legacy_sets(self):
+        authored = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[csets.rules]
+width_min = 0.20
+"""
+        )
+        (cset,) = csets_from_document(authored, CATALOG)
+        emitted = csets_document((cset,))
+        self.assertEqual(emitted.get("schema"), CONSTRAINTS_SCHEMA)
+        self.assertEqual(sequence(emitted.require("csets")), (cset.document(),))
+        self.assertIsNone(emitted.get("sets"))
+
+        state = Constraints(csets=(cset,), source_schema=CONSTRAINTS_SCHEMA)
+        self.assertEqual(state.document(), emitted)
+
     def test_cset_unit_conversion_touches_only_typed_lengths_and_reports_losses(self):
         source_cset = CSet(
             "POWER",
