@@ -123,6 +123,35 @@ bbvia_gap = 0.2
         self.assertEqual(caught.exception.diagnostic.code, "GLOBAL_RULE_IN_LAYER_SCOPE")
         self.assertEqual(caught.exception.diagnostic.location, "csets[0].layers[0].bbvia_gap")
 
+    def test_named_generic_csets_are_created_before_authored_default_mutations(self):
+        cases = (
+            ("physical", "width_min", "PHYSICAL_SNAPSHOT"),
+            ("spacing", "shape_shape", "SPACING_SNAPSHOT"),
+            ("same_net", "shape_shape", "SAMENET_SNAPSHOT"),
+        )
+        for family, rule, snapshot_name in cases:
+            with self.subTest(family=family):
+                state = Constraints(
+                    csets=(
+                        CSet("DEFAULT", family, (ConstraintRule(rule, D("0.4")),)),
+                        CSet(snapshot_name, family),
+                    ),
+                    source_schema=CONSTRAINTS_SCHEMA,
+                )
+                plan = native_plan(state, units=Units("mm", 4))
+                create_positions = [
+                    index for index, line in enumerate(plan) if "axlCNSCreate" in line
+                ]
+                default_write_positions = [
+                    index
+                    for index, line in enumerate(plan)
+                    if "axlCNSSet" in line and '"DEFAULT"' in line
+                ]
+
+                self.assertEqual(len(create_positions), 1)
+                self.assertTrue(default_write_positions)
+                self.assertLess(max(create_positions), min(default_write_positions))
+
     def test_legacy_rule_catalog_remains_readable_without_native_route_metadata(self):
         legacy = loads(
             'schema = "plaineda/constraint-rule-catalog/1"\n'
