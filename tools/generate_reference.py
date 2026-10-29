@@ -600,6 +600,16 @@ def rendered_outputs() -> dict[str, str]:
         lines += [f"== `{code}`", ""]
         for rule in errors[code]:
             lines += [f"* `{rule['id']}`: {rule['description']} xref:{rule['doc']}[Contract]"]
+        if code == "NATIVE_CAPABILITY_UNAVAILABLE":
+            lines += [
+                "",
+                "Implementation-specific behavior:",
+                "",
+                "* `constraints.via_list`: Allegro 25.1 S010 removes repeated identical Physical "
+                "Via List entries. CSet/1 source with a repeated padstack name fails before "
+                "native execution instead of silently changing the authored list; the source "
+                "remains unchanged. xref:footprint/properties-constraints.adoc[Contract]",
+            ]
         lines += [""]
     output["errors.adoc"] = "\n".join(lines) + "\n"
     output["source-format.adoc"] = schema_reference()

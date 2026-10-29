@@ -167,11 +167,27 @@ def _normalized_csets(
             layer_order=order,
             cset_index=index,
         )
-        for rule in (*selected.global_rules, *selected.common_rules):
+        selected_rules = (
+            *selected.global_rules,
+            *selected.common_rules,
+            *(rule for _, rules in selected.layer_rules for rule in rules),
+        )
+        for rule in selected_rules:
+            if (
+                cset.family == "physical"
+                and rule.name == "vias"
+                and isinstance(rule.value, tuple)
+                and len(rule.value) != len(set(rule.value))
+            ):
+                raise PlainEDAError(
+                    "NATIVE_CAPABILITY_UNAVAILABLE",
+                    "Allegro 25.1 S010 removes repeated identical Physical Via List entries; "
+                    "this authored list cannot be round-tripped.",
+                    f"csets[{index}].vias",
+                    "Remove repeated padstack names from the authored CSet; "
+                    "the source is left unchanged.",
+                )
             _validate_grid_value(catalog.find(cset.family, rule.name), rule.value, units, index)
-        for _, rules in selected.layer_rules:
-            for rule in rules:
-                _validate_grid_value(catalog.find(cset.family, rule.name), rule.value, units, index)
         normalized.append(selected)
     return tuple(normalized)
 
