@@ -8,7 +8,6 @@ A Footprint, Symbol, Schematic or Board remains usable from its own source witho
 
 == Project file
 
-Pass the TOML file explicitly with `--project` on a supported command.
 The current format stores a name and optional unit preferences:
 
 [source,toml]
@@ -22,13 +21,30 @@ accuracy = 4
 `units` and `accuracy` can be omitted independently.
 The format does not accept storage paths or require a list of designs.
 You can use the Project preferences for an operation without registering that operation's input design in the Project.
-The Project file may live in a Workspace's configured `project` directory, but the Workspace does not discover it automatically.
+The Project file may live in a Workspace's configured `project` directory. For extraction and `convert`, PlainEDA uses that file automatically when the resolved Workspace contains exactly one top-level TOML file in that directory. No file means standalone operation. Multiple files are ambiguous and require `--project`.
 
-For Footprint and Board extraction, each explicit CLI flag overrides that Project preference for its dimension.
-If a dimension has no CLI flag or Project preference, extraction keeps the independently observed native input value.
-An invalid `--project` file fails before native work; it never falls through to another Project.
+An explicit `--project PATH` always selects that file and overrides automatic selection.
+For Footprint and Board extraction, each explicit CLI flag overrides that Project preference for its dimension. If a dimension has no CLI flag or Project preference, extraction keeps the independently observed native input value.
+For source conversion, each explicit CLI flag overrides the Project preference for that dimension. A dimension without either value keeps the source profile. At least one target dimension must be supplied by a flag or Project preference.
+An invalid explicit or automatically selected `--project` file fails before the operation; it never falls through to another Project.
 `--workspace` and `--project` are independent options and can be supplied together.
 Workspace settings continue to supply storage paths and library mounts; Project does not define paths.
+
+== Converting extracted sources
+
+Use `convert` on a complete extracted package manifest:
+
+[source,shell]
+----
+plaineda convert path/to/footprint.toml --unit mm
+plaineda convert path/to/board.toml --unit mm --accuracy 4 --output converted-board
+----
+
+The command converts typed dimensional values in the package's TOML sources and writes an explicit loss report. Without `--output`, it converts the package in place through a recoverable publication. With `--output DIRECTORY`, it writes a new package copy and leaves the input unchanged. The Project never chooses where the package is saved. Files unrelated to the package's declared sources are retained.
+
+Shared `Ref` sources and composed sources are not rewritten as if they were owned. If conversion would need to change a shared source, the command fails and asks for an owned copy. Source conversion of Board-owned Footprints is supported when their dimensional sources are owned; native extraction keeps its separate native reconstruction gates.
+
+`convert` currently expects `footprint.toml` or `board.toml`. Direct conversion of `.dra` or `.brd` binaries is a separate native operation and is not qualified by this source command.
 
 == Relationships
 

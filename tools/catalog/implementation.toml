@@ -139,9 +139,15 @@ path = "src/plaineda/core/constraints.py"
 status = "partial"
 
 [[areas]]
-description = "A small versioned Project TOML can provide optional units/accuracy preferences to Footprint and Board extraction via --project. It defines no storage paths and does not require the input design to be listed. Independent artifacts remain self-contained; cross-domain Project bindings are not implemented."
+description = "A small versioned Project TOML can provide optional units/accuracy preferences to Footprint and Board extraction and source conversion. Explicit --project wins; when omitted, a resolved Workspace selects its sole top-level Project TOML and fails closed on ambiguity. Projects define no storage paths and do not require input designs to be listed. Independent artifacts remain self-contained; cross-domain Project bindings are not implemented."
 id = "project"
 path = "docs/modules/ROOT/pages/domains/project.adoc"
+status = "partial"
+
+[[areas]]
+description = "Converts complete extracted Footprint and Board TOML packages in place or to an optional output package, resolving independent unit/accuracy overrides from CLI, Project and source profile. Owned Board Footprints are converted through the source-only typed route; shared Refs, compositions, and unsupported dimensional owners fail without partial publication. An explicit loss report is retained under Workspace analysis when available, or in an adjacent report directory. Native .dra/.brd binary conversion is not yet available."
+id = "source-unit-conversion"
+path = "src/plaineda/commands/convert.py"
 status = "partial"
 
 [[areas]]
