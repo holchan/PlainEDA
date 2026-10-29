@@ -48,13 +48,35 @@ Outside a workspace, supply `--output`.
 
 == Projects and libraries
 
-A workspace can contain several projects.
-A project binds selected designs and study definitions; it does not own the shared library's lifetime.
-An independent Footprint or Symbol remains usable without creating a project first.
+A Workspace can hold several Project TOML files, or you can keep one Workspace and one Project for a single Board or other design effort.
+The Workspace does not need to serve a large collection of unrelated designs.
+A Project can hold unit and accuracy defaults and, when supported, explicit relationships such as a Schematic-to-Board binding.
+Selecting a Project for preferences does not require listing the input design in that Project.
+An independent Footprint, Symbol, Schematic or Board remains usable without a Project.
+
+Pass a Project file explicitly with `--project`; it is not discovered from the current directory.
+`--workspace` and `--project` select separate contexts, and you can pass both.
+The Project file supplies preferences or relationships; the Workspace supplies storage paths and library mounts.
+The Project has no output-path settings.
+
+[source,toml]
+----
+schema = "plaineda/project/1"
+name = "Xeon Board"
+units = "mm"
+accuracy = 4
+----
+
+The example file can be stored under the Workspace's configured `project/` location.
+Use `--output PATH` to choose an operation's destination explicitly; that override applies with or without a Project.
 
 Shared library artifacts have stable identities.
 Private dependencies extracted from a design remain scoped to that design until explicitly promoted.
 Equal names alone do not authorize deduplication or substitution.
+
+A library mount is a named location the Workspace can search for reusable library sources.
+For example, `local` maps to the configured `library/` directory, and `footprint@local:connector` selects the `connector` Footprint there.
+The mount records where a provider can be found; it does not copy its files or make a design a Project member.
 
 Use a declared library reference wherever a command selects source:
 
@@ -86,5 +108,6 @@ Creating independent artifacts requires explicit clone semantics rather than han
 `plaineda.toml` describes shared workspace organization.
 `plaineda.lock.toml` can record an explicitly saved dependency closure. Every operation captures a concrete immutable resolution snapshot without requiring that file.
 Native installation paths and personal preferences belong to local runtime configuration.
+Project unit and accuracy preferences belong to the explicitly selected Project, not to `plaineda.toml`.
 
 See xref:reference/configuration.adoc[Configuration] for exact manifest keys and xref:user/git.adoc[Version control] for tracking policy.

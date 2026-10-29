@@ -103,15 +103,15 @@ Planned:: The listed audit or feature is not implemented.
 |`design-units-source-migration`
 |partial
 |`src/plaineda/footprint/package.py`
-|Footprint design, Board, and Artwork source writers emit the authoritative units and accuracy pair; legacy singular unit is normalized during reads. Cadence documents native design accuracy 0..4. The mil/5 setter persisted its setting, but no geometric build is certified: Footprint preflight refuses before publication with the observed grid retained in a diagnostic, and original mil/5 extraction does not downgrade or publish unless a supported target is explicitly requested. Quantization remains extraction-only under an explicit target and produces a Policy A loss report. Accuracy limits are specific to design units and do not classify dimensional properties, thicknesses, or other owners; project-preference resolution and broad Board conversion proof remain incomplete.
+|Footprint design, Board, and Artwork source writers emit the authoritative units and accuracy pair; legacy singular unit is normalized during reads. Cadence documents native design accuracy 0..4. The mil/5 setter persisted its setting, but no geometric build is certified: Footprint preflight refuses before publication with the observed grid retained in a diagnostic, and original mil/5 extraction does not downgrade or publish unless a supported target is explicitly requested. Quantization remains extraction-only under an explicit target and produces a Policy A loss report. Accuracy limits are specific to design units and do not classify dimensional properties, thicknesses, or other owners; explicit Project preference resolution is available for Footprint and Board extraction, while broader conversion proof remains incomplete.
 |`shared-cset-source-model`
 |partial
 |`src/plaineda/core/constraints.py`
 |A shared immutable CSet source model validates Footprint and Board definitions, open common rules, closed layer groups, typed profile rules, layer eligibility, explicit-cell conflicts and Board target assignments. Catalog-classified dimensional values can be converted across common and layer scopes with exact physical-delta rows; uncharacterized quantization is refused. Eight Allegro 25.1 S010 Footprint rules record native keys, query/set APIs, API-layer behavior, default references, and verified versus unverified drawing contexts. Footprint and Board share the immutable AnalysisMode type. Allegro Footprint builds independently save and reopen the eight classified Physical/Spacing/SameNet rules, including ordered/empty via lists and per-layer expansion. Electrical, broader rules, native extraction compaction, Board mode serialization/construction, consumers and precedence remain gated.
 |`project`
-|boundary
+|partial
 |`docs/modules/ROOT/pages/domains/project.adoc`
-|Project optionally binds designs and shared dependencies. Independent artifacts do not require a Project.
+|A small versioned Project TOML can provide optional units/accuracy preferences to Footprint and Board extraction via --project. It defines no storage paths and does not require the input design to be listed. Independent artifacts remain self-contained; cross-domain Project bindings are not implemented.
 |`analysis`
 |outside-scope
 |`docs/modules/ROOT/pages/domains/analysis.adoc`
@@ -131,7 +131,7 @@ Planned:: The listed audit or feature is not implemented.
 |`workspace-cli`
 |available
 |`src/plaineda/cli.py`
-|The common CLI supports source workflows, optional workspaces and providers, domain-aware commands, references, JSON output, and native build and extraction routes. New workspace manifests omit UUID identity and the redundant local mount; readers preserve compatibility with legacy manifests.
+|The common CLI supports source workflows, automatically discovered or explicitly selected workspaces, explicitly selected Project unit preferences for Footprint and Board extraction, providers, domain-aware commands, references, JSON output, and native build and extraction routes. Workspace and Project contexts can be combined; Project preferences do not configure output paths. New workspace manifests omit UUID identity and the redundant local mount; readers preserve compatibility with legacy manifests.
 |`portable-launcher`
 |available
 |`tools/launch.py`

@@ -2,16 +2,41 @@
 :page-category: Domains
 :page-doc-type: Specification
 
-Project groups selected design artifacts and explicit cross-domain relationships.
-It is optional orchestration data, not another CAD domain or geometry engine.
-A supported independent Symbol, Schematic, Footprint or Board builds directly from its source path without a Project.
+Project is an optional context for operation preferences and explicit relationships between designs.
+It is not a CAD domain or geometry engine.
+A Footprint, Symbol, Schematic or Board remains usable from its own source without being listed in a Project.
 
-Project is a small orchestration boundary for explicit artifact selections and build targets.
-Cross-domain Schematic-to-Board bindings belong here if implemented later; neither engine requires the other.
-Board inheritance, automatic net binding, variants, studies and solver execution are not active Project features.
+== Project file
+
+Pass the TOML file explicitly with `--project` on a supported command.
+The current format stores a name and optional unit preferences:
+
+[source,toml]
+----
+schema = "plaineda/project/1"
+name = "Xeon Board"
+units = "mm"
+accuracy = 4
+----
+
+`units` and `accuracy` can be omitted independently.
+The format does not accept storage paths or require a list of designs.
+You can use the Project preferences for an operation without registering that operation's input design in the Project.
+The Project file may live in a Workspace's configured `project` directory, but the Workspace does not discover it automatically.
+
+For Footprint and Board extraction, each explicit CLI flag overrides that Project preference for its dimension.
+If a dimension has no CLI flag or Project preference, extraction keeps the independently observed native input value.
+An invalid `--project` file fails before native work; it never falls through to another Project.
+`--workspace` and `--project` are independent options and can be supplied together.
+Workspace settings continue to supply storage paths and library mounts; Project does not define paths.
+
+== Relationships
+
+A Project can describe explicit cross-domain relationships and build targets, such as a Schematic-to-Board binding, when that orchestration is implemented.
+Those relationships do not make either design a child of the other.
 Directory names never create relationships.
+Board inheritance, automatic net binding, variants, studies and solver execution are not active Project features.
 The orchestration layer reuses Core resolution, immutable snapshots, dependency ordering and publication.
-It does not own a private native-cache decoder or another semantic model.
+It does not own a private native-cache decoder or a second semantic model.
 
 Detailed execution availability belongs to xref:developer/support.adoc[Implementation support].
-A responsibility boundary does not justify an empty placeholder directory or an invented source format.

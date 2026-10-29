@@ -215,9 +215,14 @@ def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
 def extract(request: ExtractRequest, context: Context) -> Result:
     from plaineda.native.allegro.board.port import connect
 
+    project_unit = context.project.units if context.project is not None else None
+    project_accuracy = context.project.accuracy if context.project is not None else None
     report_output = (
         context.state(request.output) / "extraction-reports" / f"{uuid4()}.toml"
-        if request.unit is not None or request.accuracy is not None
+        if request.unit is not None
+        or request.accuracy is not None
+        or project_unit is not None
+        or project_accuracy is not None
         else None
     )
     path = engine.extract(
@@ -228,6 +233,8 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         replace=request.replace,
         unit=request.unit,
         accuracy=request.accuracy,
+        project_unit=project_unit,
+        project_accuracy=project_accuracy,
         report_output=report_output,
     )
     result = {"path": str(path.resolve()), "verified": True}

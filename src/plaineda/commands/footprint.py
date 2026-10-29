@@ -11,6 +11,7 @@ from plaineda.application import BuildControls, BuildRequest, Context, ExtractRe
 from plaineda.application import state_directory as state_directory
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, table
+from plaineda.core.project import Project
 from plaineda.core.resolution import Resolver
 from plaineda.core.values import number
 from plaineda.core.workspace import Workspace
@@ -118,6 +119,13 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     extract.add_argument("--cadence-root", type=Path)
     extract.add_argument("--product")
     extract.add_argument("--timeout", type=int, default=120)
+    extract.add_argument(
+        "--project",
+        type=Path,
+        metavar="TOML",
+        default=argparse.SUPPRESS,
+        help="Use this Project's unit and accuracy defaults",
+    )
     extract.add_argument("--unit", choices=("mm", "mil", "in", "um"))
     extract.add_argument("--accuracy", type=int, choices=range(7))
     return root, new, validate, inspect, diff, replace, build, extract
@@ -132,7 +140,12 @@ def emit(value: Table, message: str, machine: bool) -> None:
     print(canonical_json(value) if machine else message)
 
 
-def run(args: argparse.Namespace, workspace: Workspace | None, resolver: Resolver) -> int:
+def run(
+    args: argparse.Namespace,
+    workspace: Workspace | None,
+    resolver: Resolver,
+    project: Project | None = None,
+) -> int:
     action: str = args.footprint_command
     if action == "extract":
         from plaineda.commands.artifacts import extract
@@ -148,7 +161,7 @@ def run(args: argparse.Namespace, workspace: Workspace | None, resolver: Resolve
                 args.unit,
                 args.accuracy,
             ),
-            Context(resolver, workspace),
+            Context(resolver, workspace, project),
             args.json,
             "footprint",
         )

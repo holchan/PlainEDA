@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from plaineda.application import (
@@ -22,13 +23,17 @@ from plaineda.application import (
     SourceType,
     registry,
 )
+from plaineda.board import application as board_application
 from plaineda.board import source as board_source
 from plaineda.board.capabilities import Feature, Gate, Profile, Status
 from plaineda.board.ports import BoardBuildPlan
 from plaineda.cli import command_interface, main
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, table
+from plaineda.core.project import Project
 from plaineda.core.resolution import EMPTY_RESOLVER
+from plaineda.core.values import Units, resolve_extraction_units
+from plaineda.footprint import application as footprint_application
 from plaineda.footprint.operations import create
 from plaineda.native.allegro.build import BuildResult
 from plaineda.schematic.authoring import blank_page
@@ -304,6 +309,166 @@ class ApplicationTests(unittest.TestCase):
                             (expected_unit, expected_accuracy),
                         )
             self.assertEqual(len(calls), len(cases))
+
+    def test_explicit_project_context_composes_with_workspace_for_extraction(self):
+        with temporary_directory() as root:
+            from plaineda.core.workspace import initialize_workspace
+
+            workspace = initialize_workspace(root / "workspace", "Xeon workspace")[0]
+            project_path = root / "project.toml"
+            project_path.write_text(
+                'schema = "plaineda/project/1"\n'
+                'name = "Xeon Board"\n'
+                'units = "mm"\n'
+                "accuracy = 4\n",
+                encoding="utf-8",
+            )
+            calls = []
+
+            def extract(request, context):
+                calls.append((request, context))
+                return Result(request.output, Table())
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "board-test",
+                        "board",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".fake",),
+                    ),
+                )
+            )
+            with patch("plaineda.application.registry", return_value=selected):
+                status, _ = invoke(
+                    [
+                        "extract",
+                        "source.fake",
+                        "--output",
+                        str(root / "output"),
+                        "--workspace",
+                        str(workspace.root),
+                        "--project",
+                        str(project_path),
+                    ]
+                )
+                override_status, _ = invoke(
+                    [
+                        "extract",
+                        "source.fake",
+                        "--output",
+                        str(root / "override-output"),
+                        "--workspace",
+                        str(workspace.root),
+                        "--project",
+                        str(project_path),
+                        "--unit",
+                        "um",
+                    ]
+                )
+
+        self.assertEqual(status, 0)
+        self.assertEqual(override_status, 0)
+        request, context = calls[0]
+        self.assertEqual(
+            (context.workspace.root, context.project.name), (workspace.root, "Xeon Board")
+        )
+        self.assertEqual((context.project.units, context.project.accuracy), ("mm", 4))
+        self.assertIsNone(request.unit)
+        self.assertIsNone(request.accuracy)
+        overridden_request, overridden_context = calls[1]
+        self.assertEqual(overridden_request.unit, "um")
+        self.assertIsNone(overridden_request.accuracy)
+        self.assertEqual(overridden_context.project.units, "mm")
+        self.assertEqual(
+            resolve_extraction_units(
+                Units("mil", 3),
+                project_unit=overridden_context.project.units,
+                project_accuracy=overridden_context.project.accuracy,
+                unit=overridden_request.unit,
+                accuracy=overridden_request.accuracy,
+            ),
+            Units("um", 4),
+        )
+
+    def test_invalid_explicit_project_fails_before_extraction_dispatch(self):
+        with temporary_directory() as root:
+            calls = []
+
+            def extract(request, context):
+                calls.append(request)
+                return Result(request.output, Table())
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "board-test",
+                        "board",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".fake",),
+                    ),
+                )
+            )
+            with patch("plaineda.application.registry", return_value=selected):
+                status, output = invoke(
+                    [
+                        "extract",
+                        "source.fake",
+                        "--output",
+                        str(root / "output"),
+                        "--project",
+                        str(root / "missing.toml"),
+                    ]
+                )
+
+        self.assertEqual(status, 1)
+        self.assertEqual(output["error"], "PROJECT_FILE_REQUIRED")
+        self.assertEqual(calls, [])
+
+    def test_project_is_rejected_for_commands_that_do_not_use_project_preferences(self):
+        with temporary_directory() as root:
+            project = root / "project.toml"
+            project.write_text(
+                'schema = "plaineda/project/1"\nname = "Xeon"\n', encoding="utf-8"
+            )
+            source = ROOT / "docs/examples/footprint/blank/footprint.toml"
+            status, output = invoke(["validate", str(source), "--project", str(project)])
+
+        self.assertEqual(status, 1)
+        self.assertEqual(output["error"], "PROJECT_CONTEXT_UNSUPPORTED")
+
+    def test_project_preferences_reach_both_extraction_adapters(self):
+        with temporary_directory() as root:
+            project = Project(root / "project.toml", "Xeon", units="mm", accuracy=3)
+            context = Context(EMPTY_RESOLVER, project=project)
+            request = ExtractRequest(root / "native.fake", root / "out")
+            footprint_value = SimpleNamespace(root=root / "out")
+            with (
+                patch(
+                    "plaineda.native.allegro.extraction.extract", return_value=footprint_value
+                ) as footprint_extract,
+                patch("plaineda.native.allegro.runtime.Runtime.discover"),
+                patch("plaineda.footprint.application.summary", return_value=Table()),
+            ):
+                footprint_application.extract(request, context)
+            self.assertEqual(footprint_extract.call_args.kwargs["project_unit"], "mm")
+            self.assertEqual(footprint_extract.call_args.kwargs["project_accuracy"], 3)
+
+            board_output = root / "board-output" / "board.toml"
+            with (
+                patch(
+                    "plaineda.native.allegro.board.port.connect", return_value=object()
+                ) as board_connect,
+                patch("plaineda.board.engine.extract", return_value=board_output) as board_extract,
+            ):
+                board_application.extract(request, context)
+            self.assertEqual(board_extract.call_args.kwargs["project_unit"], "mm")
+            self.assertEqual(board_extract.call_args.kwargs["project_accuracy"], 3)
+            board_connect.assert_called_once()
 
     def test_board_build_timeout_is_reported_as_cli_error_not_refusal_or_success(self):
         with temporary_directory() as root:

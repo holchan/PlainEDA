@@ -47,6 +47,26 @@ Storage-role paths must be disjoint, including under case-insensitive comparison
 Host paths, traversal, reserved Windows names, and paths escaping through symlinks are rejected.
 An empty directory can be absent after cloning; reading the manifest does not create it.
 
+== Project preferences
+
+A Project is a separate TOML file selected explicitly with `--project PATH` on Footprint or Board extraction.
+It can provide `units` and `accuracy` defaults independently:
+
+[source,toml]
+----
+schema = "plaineda/project/1"
+name = "Xeon Board"
+units = "mm"
+accuracy = 4
+----
+
+Project preferences do not define storage paths or require the input design to be listed.
+You can combine `--project` with an explicit `--workspace`; the Workspace still supplies storage and library configuration.
+The Workspace may still be discovered automatically when `--workspace` is omitted.
+Each explicit `--unit` or `--accuracy` flag overrides only its matching Project preference.
+An omitted dimension keeps the native input value when no Project preference supplies it.
+An invalid explicit Project fails before native work.
+
 == Dependency lock
 
 `plaineda.lock.toml` optionally records a deliberately saved exact dependency closure. Normal operation does not require a persistent lock.

@@ -19,6 +19,7 @@ from plaineda.commands.footprint import CommandGroup
 from plaineda.core.composition import field_path, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, digest, freeze, sequence, table
+from plaineda.core.project import Project
 from plaineda.core.resolution import Resolver
 from plaineda.core.values import number
 from plaineda.core.workspace import Workspace
@@ -63,6 +64,13 @@ def parsers(
                 "--product", help="Select the licensed native product where supported"
             )
             if action == "extract":
+                parser.add_argument(
+                    "--project",
+                    type=Path,
+                    metavar="TOML",
+                    default=argparse.SUPPRESS,
+                    help="Use this Project's unit and accuracy defaults",
+                )
                 parser.add_argument(
                     "--unit",
                     choices=("mm", "mil", "in", "um"),
@@ -114,6 +122,7 @@ def run(
     checkout: Path | None = None,
     *,
     domain: str | None = None,
+    project: Project | None = None,
 ) -> int:
     action = args.command
     if action == "edit":
@@ -151,7 +160,7 @@ def run(
             args.unit,
             args.accuracy,
         )
-        return extract(request, Context(resolver, workspace), args.json, domain)
+        return extract(request, Context(resolver, workspace, project), args.json, domain)
     if action == "diff":
         before, _, changes = application.registry().diff(
             args.left, args.right, Context(resolver, workspace)

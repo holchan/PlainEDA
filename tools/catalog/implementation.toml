@@ -127,7 +127,7 @@ path = "src/plaineda/footprint/sources.py"
 status = "available"
 
 [[areas]]
-description = "Footprint design, Board, and Artwork source writers emit the authoritative units and accuracy pair; legacy singular unit is normalized during reads. Cadence documents native design accuracy 0..4. The mil/5 setter persisted its setting, but no geometric build is certified: Footprint preflight refuses before publication with the observed grid retained in a diagnostic, and original mil/5 extraction does not downgrade or publish unless a supported target is explicitly requested. Quantization remains extraction-only under an explicit target and produces a Policy A loss report. Accuracy limits are specific to design units and do not classify dimensional properties, thicknesses, or other owners; project-preference resolution and broad Board conversion proof remain incomplete."
+description = "Footprint design, Board, and Artwork source writers emit the authoritative units and accuracy pair; legacy singular unit is normalized during reads. Cadence documents native design accuracy 0..4. The mil/5 setter persisted its setting, but no geometric build is certified: Footprint preflight refuses before publication with the observed grid retained in a diagnostic, and original mil/5 extraction does not downgrade or publish unless a supported target is explicitly requested. Quantization remains extraction-only under an explicit target and produces a Policy A loss report. Accuracy limits are specific to design units and do not classify dimensional properties, thicknesses, or other owners; explicit Project preference resolution is available for Footprint and Board extraction, while broader conversion proof remains incomplete."
 id = "design-units-source-migration"
 path = "src/plaineda/footprint/package.py"
 status = "partial"
@@ -139,10 +139,10 @@ path = "src/plaineda/core/constraints.py"
 status = "partial"
 
 [[areas]]
-description = "Project optionally binds designs and shared dependencies. Independent artifacts do not require a Project."
+description = "A small versioned Project TOML can provide optional units/accuracy preferences to Footprint and Board extraction via --project. It defines no storage paths and does not require the input design to be listed. Independent artifacts remain self-contained; cross-domain Project bindings are not implemented."
 id = "project"
 path = "docs/modules/ROOT/pages/domains/project.adoc"
-status = "boundary"
+status = "partial"
 
 [[areas]]
 description = "Existing study and solver integrations remain separate. This implementation adds no new Analysis semantics."
@@ -169,7 +169,7 @@ path = "docs/modules/ROOT/pages/architecture/native-boundary.adoc"
 status = "boundary"
 
 [[areas]]
-description = "The common CLI supports source workflows, optional workspaces and providers, domain-aware commands, references, JSON output, and native build and extraction routes. New workspace manifests omit UUID identity and the redundant local mount; readers preserve compatibility with legacy manifests."
+description = "The common CLI supports source workflows, automatically discovered or explicitly selected workspaces, explicitly selected Project unit preferences for Footprint and Board extraction, providers, domain-aware commands, references, JSON output, and native build and extraction routes. Workspace and Project contexts can be combined; Project preferences do not configure output paths. New workspace manifests omit UUID identity and the redundant local mount; readers preserve compatibility with legacy manifests."
 id = "workspace-cli"
 path = "src/plaineda/cli.py"
 status = "available"
