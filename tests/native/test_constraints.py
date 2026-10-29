@@ -12,8 +12,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
-from plaineda.core.values import EntityId
+from plaineda.core.document import dumps
+from plaineda.core.values import EntityId, QuantizationPolicy, Units
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints, Definition, Mode, Value
+from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro import constraints as native_constraints
 from plaineda.native.allegro import metadata
 from plaineda.native.allegro.build import build
@@ -21,12 +23,71 @@ from plaineda.native.allegro.observation import observe
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_comparator import verify
 from plaineda.native.allegro.source_reader import read
-from tests.fixtures.csets import shared_cset_transport_fixture
+from tests.fixtures.csets import cset_conversion_loss_fixture, shared_cset_transport_fixture
 from tests.fixtures.pad_masters import sources
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeConstraintsTests(unittest.TestCase):
+    def test_quantized_cset_families_reopen_from_converted_footprint(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Quantized CSet unit conversion evidence: {root}", flush=True)
+        authored_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        state = Constraints(
+            csets=cset_conversion_loss_fixture(), source_schema=CONSTRAINTS_SCHEMA
+        )
+        authored = replace(sources(authored_units), padstacks=(), masters=(), constraints=state)
+        policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+        converted = convert_sources_units(
+            authored,
+            target_units,
+            policies={
+                ("cset[physical:PHYSICAL_UNIT]", "rules.width_min"): policy,
+                ("cset[spacing:SPACING_UNIT]", "rules.line_line"): policy,
+                ("cset[same_net:SAMENET_UNIT]", "rules.shape_shape"): policy,
+            },
+        )
+        runtime = Runtime.discover(timeout=120)
+        authored.write(root / "authored/sources", root / "authored-state")
+        package = converted.sources.write(root / "converted/sources", root / "converted-state")
+        (root / "conversion-report.toml").write_text(
+            dumps(converted.report_document(authored_units, target_units)),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        result = build(package, root / "converted.dra", root / "native-state", runtime)
+        observed = observe(result.output, root / "independent-observation", runtime)
+
+        native_constraints.verify(
+            converted.sources.constraints,
+            observed,
+            target_units,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        decoded = native_constraints.read(observed, target_units)
+        native_csets = {
+            (item.family.casefold(), item.name): item
+            for item in decoded.state.definitions
+            if item.family in {"Physical", "Spacing", "SameNet"}
+        }
+        expected = {
+            ("physical", "PHYSICAL_UNIT"): ("width_min", D("0.20")),
+            ("spacing", "SPACING_UNIT"): ("line_line", D("0.20")),
+            ("samenet", "SAMENET_UNIT"): ("shape_shape", D("0.20")),
+        }
+        for (family, name), (rule, value) in expected.items():
+            with self.subTest(family=family):
+                native = native_csets[(family, name)]
+                self.assertEqual(
+                    {(item.name, item.layer): item.value for item in native.values},
+                    {(rule, "TOP"): value, (rule, "BOTTOM"): value},
+                )
+
     def test_cset_v1_generic_families_survive_independent_reopen_and_generation_two(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"CSet v1 evidence: {root}", flush=True)
