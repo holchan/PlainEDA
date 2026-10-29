@@ -7,6 +7,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from plaineda.board import model as m
+from plaineda.board import source
 from plaineda.board.model import Board, BoardDesign, BoardTechnology, Layer, ShapePolicy
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
@@ -60,6 +61,58 @@ class BoardUnitConversionTests(unittest.TestCase):
         self.assertEqual(serialized.require("emitted_unit"), row.emitted_units.name)
         self.assertEqual(serialized.require("difference_mm"), row.difference_mm)
         self.assertEqual(serialized.require("count"), row.count)
+
+    def test_mil_mm_mil_roundtrip_reports_loss_without_reversibility_metadata(self) -> None:
+        original = self.board()
+
+        with temporary_directory() as temporary:
+            original_path = source.write_source(original, temporary / "original.toml")
+            authored = source.load(original_path).value
+            first = convert_board_units(authored, Units("mm", 4))
+            first_report = first.report_document(authored.units, first.board.units)
+            first_path = source.write_source(first.board, temporary / "mm4.toml")
+            first_reopened = source.load(first_path).value
+            second = convert_board_units(first_reopened, Units("mil", 3))
+            second_report = second.report_document(first_reopened.units, second.board.units)
+            second_path = source.write_source(second.board, temporary / "mil3.toml")
+            final = source.load(second_path).value
+
+        first_row = table(sequence(first_report.require("conversions"))[0])
+        second_row = table(sequence(second_report.require("conversions"))[0])
+        original_width = original.technology.layers[0].width
+        final_width = final.technology.layers[0].width
+        self.assertEqual(first.board.units, Units("mm", 4))
+        self.assertEqual(first.board.technology.layers[0].width, Decimal("0.0283"))
+        self.assertEqual(first_row.require("observed"), Decimal("1.115"))
+        self.assertEqual(first_row.require("observed_unit"), "mil")
+        self.assertEqual(first_row.require("emitted"), Decimal("0.0283"))
+        self.assertEqual(first_row.require("emitted_unit"), "mm")
+        self.assertEqual(first_row.require("difference_mm"), Decimal("0.000021"))
+        self.assertTrue(first_row.require("quantized"))
+        self.assertEqual(final.units, Units("mil", 3))
+        self.assertEqual(final_width, Decimal("1.114"))
+        self.assertNotEqual(final_width, original_width)
+        self.assertEqual(second_row.require("observed"), Decimal("0.0283"))
+        self.assertEqual(second_row.require("observed_unit"), "mm")
+        self.assertEqual(second_row.require("emitted"), Decimal("1.114"))
+        self.assertEqual(second_row.require("emitted_unit"), "mil")
+        self.assertEqual(second_row.require("difference_mm"), Decimal("0.0000044"))
+        self.assertTrue(second_row.require("quantized"))
+        for document in (
+            source.data(authored),
+            source.data(first_reopened),
+            source.data(final),
+            first_report,
+            second_report,
+        ):
+            serialized = str(document.entries).lower()
+            for forbidden in (
+                "reversible",
+                "original_units",
+                "original_accuracy",
+                "native_accuracy",
+            ):
+                self.assertNotIn(forbidden, serialized)
 
     def test_accuracy_increase_preserves_representable_dimensions_and_coordinates(self) -> None:
         source = replace(
