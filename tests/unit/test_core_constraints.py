@@ -181,7 +181,99 @@ locked = "true"
         self.assertEqual(vias.owner, ConstraintOwner.CSET)
         self.assertEqual(vias.api_layer, "TOP")
         self.assertEqual(vias.special_values, ("empty_ordered_list",))
-        self.assertEqual(len(CATALOG.rules), 9)
+        self.assertEqual(len(CATALOG.rules), 11)
+
+    def test_physical_zero_means_unused_rules_are_catalogued_and_written_explicitly(self):
+        names = ("dp_neck_gap", "dp_primary_gap", "necklength_max", "width_max")
+        for name in names:
+            with self.subTest(rule=name):
+                spec = CATALOG.find("physical", name)
+                self.assertEqual(spec.owner, ConstraintOwner.PER_LAYER)
+                self.assertEqual(spec.value_type.value, "length")
+                self.assertEqual(spec.native_name, name)
+                self.assertEqual(spec.query_api, "axlCNSGetPhysical")
+                self.assertEqual(spec.setter_api, "axlCNSSetPhysical")
+                self.assertEqual(spec.api_layer, "layer_argument")
+                self.assertEqual(spec.profile_default, f"Physical.{name}")
+                self.assertEqual(spec.special_values, ("zero_means_unused",))
+                self.assertEqual(spec.special_values_status, "characterized")
+                self.assertEqual(spec.verified_contexts, ("footprint_dra_25.1_s010",))
+                self.assertEqual(spec.unverified_contexts, ("board_brd",))
+
+        document = source(
+            """
+[[csets]]
+name = "DEFAULT"
+family = "physical"
+[csets.rules]
+width_max = 0.4
+dp_neck_gap = 0.4
+dp_primary_gap = 0.4
+necklength_max = 0.4
+
+[[csets]]
+name = "NO_LIMIT"
+family = "physical"
+[csets.rules]
+width_max = 0
+dp_neck_gap = 0
+dp_primary_gap = 0
+necklength_max = 0
+"""
+        )
+        state = Constraints.read(document)
+        no_limit = next(item for item in state.csets if item.name == "NO_LIMIT")
+        self.assertEqual(tuple(rule.name for rule in no_limit.rules), names)
+        self.assertTrue(all(rule.value == 0 for rule in no_limit.rules))
+        self.assertEqual(Constraints.read(state.document()), state)
+
+        (normalized,) = normalize_csets(
+            source(
+                """
+[[csets]]
+name = "NO_LIMIT"
+family = "physical"
+[csets.rules]
+width_max = 0
+dp_neck_gap = 0
+dp_primary_gap = 0
+necklength_max = 0
+"""
+            ),
+            CATALOG,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        self.assertEqual(
+            tuple((rule.name, rule.value) for rule in normalized.values_for("TOP")),
+            tuple((name, 0) for name in names),
+        )
+        converted, losses = convert_cset_lengths(
+            (no_limit,), CATALOG, Units("mm", 4), Units("mm", 3)
+        )
+        self.assertTrue(
+            all(loss.difference_mm == 0 and loss.quantization_rounding is None for loss in losses)
+        )
+        self.assertTrue(all(rule.value == 0 for rule in converted[0].rules))
+
+        program = native_plan(state, units=Units("mm", 4))
+        zero_setters = tuple(
+            line
+            for line in program
+            if "axlCNSSetPhysical" in line and '"NO_LIMIT"' in line
+        )
+        self.assertEqual(len(zero_setters), 8)
+        for layer in ("TOP", "BOTTOM"):
+            for name in names:
+                with self.subTest(layer=layer, rule=name):
+                    matching = tuple(
+                        line
+                        for line in zero_setters
+                        if f'"NO_LIMIT" "{layer}" \'{name} ' in line
+                    )
+                    self.assertEqual(len(matching), 1)
+                    value = matching[0].split(f"'{name} ", 1)[1].split(" (error", 1)[0]
+                    self.assertEqual(D(value.rstrip(")")), D("0"))
 
     def test_global_bbvia_gap_scope_is_not_the_top_query_argument(self):
         rule = CATALOG.find("spacing", "bbvia_gap")

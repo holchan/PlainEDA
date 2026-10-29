@@ -1475,10 +1475,52 @@ api_layer = "layer_argument"
 verified_contexts = ["footprint_dra_25.1_s010"]
 unverified_contexts = ["board_brd"]
 nullability = "uncharacterized"
-special_values = []
-special_values_status = "uncharacterized"
+special_values = ["zero_means_unused"]
+special_values_status = "characterized"
 side_effects_status = "uncharacterized"
 profile_default = "Physical.width_max"
+
+[[rules]]
+family = "physical"
+name = "dp_neck_gap"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "dp_neck_gap"
+native_family = "physical"
+query_api = "axlCNSGetPhysical"
+setter_api = "axlCNSSetPhysical"
+api_layer = "layer_argument"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = ["zero_means_unused"]
+special_values_status = "characterized"
+side_effects_status = "uncharacterized"
+profile_default = "Physical.dp_neck_gap"
+
+[[rules]]
+family = "physical"
+name = "dp_primary_gap"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "dp_primary_gap"
+native_family = "physical"
+query_api = "axlCNSGetPhysical"
+setter_api = "axlCNSSetPhysical"
+api_layer = "layer_argument"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = ["zero_means_unused"]
+special_values_status = "characterized"
+side_effects_status = "uncharacterized"
+profile_default = "Physical.dp_primary_gap"
 
 [[rules]]
 family = "physical"
@@ -1517,8 +1559,8 @@ api_layer = "layer_argument"
 verified_contexts = ["footprint_dra_25.1_s010"]
 unverified_contexts = ["board_brd"]
 nullability = "uncharacterized"
-special_values = []
-special_values_status = "uncharacterized"
+special_values = ["zero_means_unused"]
+special_values_status = "characterized"
 side_effects_status = "uncharacterized"
 profile_default = "Physical.necklength_max"
 
