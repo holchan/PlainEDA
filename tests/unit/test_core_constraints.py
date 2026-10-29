@@ -30,6 +30,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, load, loads, sequence, table
 from plaineda.core.values import QuantizationPolicy, Units
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints, Mode
+from plaineda.native.allegro.constraints import default_values as native_defaults
 from plaineda.native.allegro.constraints import plan as native_plan
 
 PROFILE = load(ROOT / "src/plaineda/native/allegro/profiles/constraints-25.1-s010.toml")
@@ -57,6 +58,7 @@ class CSetSourceTests(unittest.TestCase):
     def test_profile_records_typed_owner_routes_and_context_evidence(self):
         physical = CATALOG.find("physical", "width_min")
         vias = CATALOG.find("physical", "vias")
+        spacing_line_line = CATALOG.find("spacing", "line_line")
         self.assertEqual(physical.owner, ConstraintOwner.PER_LAYER)
         self.assertEqual(physical.native_name, "width_min")
         self.assertEqual(physical.native_family, "physical")
@@ -66,10 +68,23 @@ class CSetSourceTests(unittest.TestCase):
         self.assertEqual(physical.unverified_contexts, ("board_brd",))
         self.assertEqual(physical.nullability, "uncharacterized")
         self.assertEqual(physical.side_effects_status, "uncharacterized")
+        self.assertEqual(spacing_line_line.scope, RuleScope.PER_LAYER)
+        self.assertEqual(spacing_line_line.owner, ConstraintOwner.PER_LAYER)
+        self.assertEqual(spacing_line_line.value_type.value, "length")
+        self.assertEqual(spacing_line_line.unit, "design")
+        self.assertEqual(spacing_line_line.eligible_layers, "conductor")
+        self.assertEqual(spacing_line_line.native_name, "line_line")
+        self.assertEqual(spacing_line_line.native_family, "spacing")
+        self.assertEqual(spacing_line_line.query_api, "axlCNSGetSpacing")
+        self.assertEqual(spacing_line_line.setter_api, "axlCNSSetSpacing")
+        self.assertEqual(spacing_line_line.api_layer, "layer_argument")
+        self.assertEqual(spacing_line_line.profile_default, "Spacing.line_line")
+        self.assertEqual(spacing_line_line.verified_contexts, ("footprint_dra_25.1_s010",))
+        self.assertEqual(spacing_line_line.unverified_contexts, ("board_brd",))
         self.assertEqual(vias.owner, ConstraintOwner.CSET)
         self.assertEqual(vias.api_layer, "TOP")
         self.assertEqual(vias.special_values, ("empty_ordered_list",))
-        self.assertEqual(len(CATALOG.rules), 8)
+        self.assertEqual(len(CATALOG.rules), 9)
 
     def test_global_bbvia_gap_scope_is_not_the_top_query_argument(self):
         rule = CATALOG.find("spacing", "bbvia_gap")
@@ -122,6 +137,72 @@ bbvia_gap = 0.2
             csets_from_document(top_layer_rule, CATALOG)
         self.assertEqual(caught.exception.diagnostic.code, "GLOBAL_RULE_IN_LAYER_SCOPE")
         self.assertEqual(caught.exception.diagnostic.location, "csets[0].layers[0].bbvia_gap")
+
+    def test_spacing_line_line_is_a_per_layer_rule_with_its_profile_default(self):
+        rule = CATALOG.find("spacing", "line_line")
+        self.assertEqual(rule.owner, ConstraintOwner.PER_LAYER)
+        self.assertEqual(rule.scope, RuleScope.PER_LAYER)
+        self.assertEqual(rule.value_type.value, "length")
+        self.assertEqual(rule.unit, "design")
+        self.assertEqual(rule.eligible_layers, "conductor")
+        self.assertEqual(rule.profile_default, "Spacing.line_line")
+        for layer in ("TOP", "BOTTOM"):
+            self.assertEqual(
+                native_defaults("Spacing", layer, Units("mm", 4))["line_line"], D("0.1270")
+            )
+
+        common_source = source(
+            """
+[[csets]]
+name = "SIGNAL"
+family = "spacing"
+[csets.rules]
+line_line = 0.2
+"""
+        )
+        (normalized,) = normalize_csets(
+            common_source,
+            CATALOG,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        self.assertEqual(normalized.global_rules, ())
+        self.assertEqual(normalized.common_rules, (ConstraintRule("line_line", D("0.2")),))
+        self.assertEqual(normalized.values_for("TOP"), (ConstraintRule("line_line", D("0.2")),))
+        self.assertEqual(
+            normalized.values_for("BOTTOM"), (ConstraintRule("line_line", D("0.2")),)
+        )
+        common_constraints = Constraints(
+            csets=csets_from_document(common_source, CATALOG),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        setters = [
+            line
+            for line in native_plan(common_constraints, units=Units("mm", 4))
+            if "axlCNSSetSpacing" in line
+        ]
+        self.assertEqual(len(setters), 2)
+        self.assertIn('"SIGNAL" "TOP" \'line_line 0.2', setters[0])
+        self.assertIn('"SIGNAL" "BOTTOM" \'line_line 0.2', setters[1])
+
+        top_only_source = source(
+            """
+[[csets]]
+name = "SIGNAL"
+family = "spacing"
+[[csets.layers]]
+names = ["TOP"]
+line_line = 0.2
+"""
+        )
+        (top_only,) = normalize_csets(
+            top_only_source,
+            CATALOG,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        self.assertEqual(top_only.values_for("TOP"), (ConstraintRule("line_line", D("0.2")),))
+        self.assertEqual(top_only.values_for("BOTTOM"), ())
 
     def test_named_generic_csets_are_created_before_authored_default_mutations(self):
         cases = (

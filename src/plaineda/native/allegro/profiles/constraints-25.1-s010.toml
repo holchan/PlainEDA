@@ -1544,6 +1544,27 @@ profile_default = "Spacing.bbvia_gap"
 
 [[rules]]
 family = "spacing"
+name = "line_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+native_name = "line_line"
+native_family = "spacing"
+query_api = "axlCNSGetSpacing"
+setter_api = "axlCNSSetSpacing"
+api_layer = "layer_argument"
+verified_contexts = ["footprint_dra_25.1_s010"]
+unverified_contexts = ["board_brd"]
+nullability = "uncharacterized"
+special_values = []
+special_values_status = "uncharacterized"
+side_effects_status = "uncharacterized"
+profile_default = "Spacing.line_line"
+
+[[rules]]
+family = "spacing"
 name = "shape_shape"
 scope = "per_layer"
 type = "length"
