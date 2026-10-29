@@ -11,8 +11,12 @@ from pathlib import Path
 from uuid import uuid4
 
 from plaineda.board import engine
+from plaineda.board import model as board_model
 from plaineda.board.model import BoardTechnology, Layer
 from plaineda.board.source import blank, from_data, load, write_source
+from plaineda.board.unit_conversion import convert_board_units
+from plaineda.core.geometry import Line, Point
+from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
 from plaineda.native.allegro.board.port import AllegroBoardPort
@@ -49,6 +53,75 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         self.assertEqual(document["units"], "mil")
         self.assertEqual(document["accuracy"], 2)
         self.assertEqual(content_digest(original), original_digest)
+
+    def test_mil3_to_mil4_accuracy_increase_preserves_reopened_route_positions(self):
+        root = ROOT / ".plaineda/native-tests" / f"accuracy-increase-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Board mil/3 to mil/4 accuracy evidence: {root}", flush=True)
+
+        first = Point(Decimal("1.115"), Decimal("2.125"))
+        second = Point(Decimal("3.375"), Decimal("4.25"))
+        boundary = GeometryPath(
+            (
+                Line(Point(Decimal("0"), Decimal("0")), Point(Decimal("10"), Decimal("0"))),
+                Line(Point(Decimal("10"), Decimal("0")), Point(Decimal("10"), Decimal("10"))),
+                Line(Point(Decimal("10"), Decimal("10")), Point(Decimal("0"), Decimal("10"))),
+                Line(Point(Decimal("0"), Decimal("10")), Point(Decimal("0"), Decimal("0"))),
+            ),
+            closed=True,
+        )
+        route = board_model.Route(
+            "ACCURACY_TRACE",
+            "TOP",
+            Decimal("0.2"),
+            (board_model.RouteSegment(Line(first, second)),),
+        )
+        authored = replace(
+            from_data(blank("Accuracy increase", "board:accuracy-increase", "mil", 3)),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+            logical=board_model.BoardLogical(nets=(board_model.Net("ACCURACY_TRACE"),)),
+            copper=board_model.BoardCopper(
+                shapes=(board_model.CopperShape("ACCURACY_TRACE", "TOP", boundary),)
+            ),
+            routing=board_model.BoardRouting(routes=(route,)),
+        )
+        self.assertEqual(authored.units, Units("mil", 3))
+        original_source = write_source(authored, root / "mil3-source" / "board.toml")
+        original_source_digest = content_digest(original_source.parent)
+
+        converted = convert_board_units(authored, Units("mil", 4))
+        self.assertEqual(converted.board.units, Units("mil", 4))
+        self.assertEqual(
+            converted.board.routing.routes[0].segments[0].geometry,
+            Line(first, second),
+        )
+        self.assertFalse(any(row.quantized for row in converted.report))
+        before_line = authored.routing.routes[0].segments[0].geometry
+        after_line = converted.board.routing.routes[0].segments[0].geometry
+        for before, after in (
+            (before_line.start, after_line.start),
+            (before_line.end, after_line.end),
+        ):
+            self.assertEqual(
+                Units("mil", 3).convert(before.x, Units("mm", 4)),
+                Units("mil", 4).convert(after.x, Units("mm", 4)),
+            )
+            self.assertEqual(
+                Units("mil", 3).convert(before.y, Units("mm", 4)),
+                Units("mil", 4).convert(after.y, Units("mm", 4)),
+            )
+
+        target_source = write_source(converted.board, root / "mil4-source" / "board.toml")
+        self.assertEqual(content_digest(original_source.parent), original_source_digest)
+        port = AllegroBoardPort(Runtime.discover(timeout=240))
+        native = engine.build(target_source, root / "mil4.brd", root / "state", port)
+        native_digest = content_digest(native)
+        observed = port.inspect_native(native, root / "independent-native-readback")
+        self.assertEqual(observed.board.units, Units("mil", 4))
+        reopened_line = observed.board.routing.routes[0].segments[0].geometry
+        self.assertEqual(reopened_line, Line(first, second))
+        self.assertEqual(content_digest(native), native_digest)
+        self.assertEqual(content_digest(original_source.parent), original_source_digest)
 
     def test_single_unit_flags_change_only_the_requested_native_source_dimension(self):
         root = ROOT / ".plaineda/native-tests" / f"unit-flags-{uuid4()}"
