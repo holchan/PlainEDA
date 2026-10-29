@@ -129,6 +129,58 @@ class BoardUnitConversionTests(unittest.TestCase):
         self.assertTrue(converted.report)
         self.assertFalse(any(row.quantized for row in converted.report))
 
+    def test_accuracy_decrease_quantizes_negative_coordinates_and_reports_loss(self) -> None:
+        source = replace(
+            self.board(width="1.12"),
+            design=BoardDesign(
+                origin=Point(Decimal("-1.115"), Decimal("1.125")),
+                reference=Point(Decimal("0"), Decimal("-1.125")),
+            ),
+        )
+
+        converted = convert_board_units(source, Units("mil", 2))
+
+        self.assertEqual(converted.board.units, Units("mil", 2))
+        self.assertEqual(
+            converted.board.design.origin,
+            Point(Decimal("-1.12"), Decimal("1.12")),
+        )
+        self.assertEqual(
+            converted.board.design.reference,
+            Point(Decimal("0"), Decimal("-1.12")),
+        )
+        rows = {
+            row.field: row
+            for row in converted.report
+            if row.owner == "design"
+        }
+        self.assertEqual(set(rows), {"origin.x", "origin.y", "reference.x", "reference.y"})
+        for field, observed, emitted in (
+            ("origin.x", Decimal("-1.115"), Decimal("-1.12")),
+            ("origin.y", Decimal("1.125"), Decimal("1.12")),
+            ("reference.x", Decimal("0"), Decimal("0")),
+            ("reference.y", Decimal("-1.125"), Decimal("-1.12")),
+        ):
+            with self.subTest(field=field):
+                row = rows[field]
+                self.assertEqual(row.observed, observed)
+                self.assertEqual(row.emitted, emitted)
+                expected_difference = (
+                    Decimal("0.000127") if observed != emitted else Decimal("0")
+                )
+                self.assertEqual(row.difference_mm, expected_difference)
+                self.assertEqual(row.quantized, observed != emitted)
+
+        report = converted.report_document(source.units, converted.board.units)
+        report_rows = {
+            table(item).require("field"): table(item)
+            for item in sequence(report.require("conversions"))
+            if table(item).require("owner") == "design"
+        }
+        self.assertEqual(report.require("quantized_fields"), 3)
+        self.assertEqual(report_rows["origin.x"].require("difference_mm"), Decimal("0.000127"))
+        self.assertEqual(report_rows["reference.x"].require("difference_mm"), Decimal("0"))
+
     def test_preserves_electrical_delay_and_impedance_during_length_conversion(self) -> None:
         source = replace(
             self.board(),
