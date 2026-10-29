@@ -2,23 +2,27 @@
 
 import unittest
 from dataclasses import replace
+from decimal import Decimal
 
 from plaineda.board import engine, source
+from plaineda.board import model as m
 from plaineda.board.capabilities import Feature, Gate, Profile, Status
 from plaineda.board.ports import BoardObservation, UnknownPersistent
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import dumps
+from plaineda.core.document import dumps, sequence, table
+from plaineda.core.document import load as load_document
 from plaineda.core.values import Units
 from tests.support import temporary_directory
 
 
 class FakePort:
-    def __init__(self, board):
+    def __init__(self, board: m.Board):
         self.board = board
+        self.reopened_board: m.Board | None = None
         self.profile = Profile(
             "fake", tuple(Gate(feature, Status.SUPPORTED, "Fixture") for feature in Feature)
         )
-        self.calls = []
+        self.calls: list[str] = []
         self.unknowns = ()
         self.mutate = lambda: None
         self.observed_profile = "fake"
@@ -37,7 +41,11 @@ class FakePort:
 
     def observe_reopened(self, native, staging):
         self.calls.append("reopen")
-        return BoardObservation(self.board, self.observed_profile, self.unknowns)
+        return BoardObservation(
+            self.board if self.reopened_board is None else self.reopened_board,
+            self.observed_profile,
+            self.unknowns,
+        )
 
 
 class BoardEngineTests(unittest.TestCase):
@@ -120,6 +128,57 @@ class BoardEngineTests(unittest.TestCase):
             again = engine.extract(root / "first.brd", root / "second", root / "state", port)
             engine.build(again, root / "second.brd", root / "state", port)
             self.assertEqual(extracted.read_bytes(), again.read_bytes())
+
+    def test_unit_conversion_reopen_uses_postconversion_board_for_validation(self):
+        with temporary_directory() as root:
+            artifact = root / "board.toml"
+            artifact.write_text(dumps(source.blank()), encoding="utf-8")
+            port = FakePort(source.load(artifact).value)
+            original = replace(
+                port.board,
+                units=Units("mil", 3),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("1.115")),)
+                ),
+            )
+            post_conversion = replace(
+                original,
+                units=Units("mm", 4),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("0.0283")),)
+                ),
+            )
+            port.board = original
+            port.reopened_board = post_conversion
+            native = root / "original.brd"
+            native.write_bytes(b"native-input")
+            source_bytes = native.read_bytes()
+            report_path = root / "conversion-report.toml"
+
+            converted_path = engine.extract(
+                native,
+                root / "converted",
+                root / "state",
+                port,
+                unit="mm",
+                accuracy=4,
+                report_output=report_path,
+            )
+
+            converted = source.load(converted_path).value
+            self.assertEqual(converted.units, Units("mm", 4))
+            self.assertEqual(converted.technology.layers[0].width, Decimal("0.0283"))
+            self.assertEqual(native.read_bytes(), source_bytes)
+            self.assertEqual(
+                port.calls,
+                ["inspect", "materialize", "reopen", "materialize", "reopen"],
+            )
+            report_row = table(sequence(load_document(report_path).require("conversions"))[0])
+            self.assertEqual(report_row.require("observed"), Decimal("1.115"))
+            self.assertEqual(report_row.require("observed_unit"), "mil")
+            self.assertEqual(report_row.require("emitted"), Decimal("0.0283"))
+            self.assertEqual(report_row.require("emitted_unit"), "mm")
+            self.assertEqual(report_row.require("difference_mm"), Decimal("0.000021"))
 
     def test_unknown_attachment_refuses_extraction_without_replacing_source(self):
         with temporary_directory() as root:
