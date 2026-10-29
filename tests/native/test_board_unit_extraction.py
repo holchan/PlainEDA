@@ -22,8 +22,10 @@ from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.board.routing import read as read_board
+from plaineda.native.allegro.board.technology import layers as read_technology_layers
 from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
+from tests.fixtures.board_vias import unit_conversion_via_board
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -675,6 +677,168 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
 
         self.assertEqual(content_digest(original_source.parent), original_source_digest)
         self.assertEqual(content_digest(original), original_brd_digest)
+
+    def test_mil3_to_mil2_pad_hole_via_and_layer_owners_reopen_natively(self):
+        root = ROOT / ".plaineda/native-tests" / f"pad-hole-via-technology-units-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Board pad/hole/via/technology unit evidence: {root}", flush=True)
+
+        authored = unit_conversion_via_board()
+        original_source = write_source(authored, root / "mil3-source" / "board.toml")
+        source_digest = content_digest(original_source.parent)
+        port = AllegroBoardPort(Runtime.discover(timeout=240))
+        original = engine.build(original_source, root / "mil3.brd", root / "state", port)
+        original_digest = content_digest(original)
+
+        def top_regular_pad(recipe):
+            return next(
+                item
+                for item in recipe.pads
+                if item.selector == "TOP" and item.category == "REGULAR"
+            )
+
+        observed = port.inspect_native(original, root / "source-native-observation").board
+        observed_recipe = next(item for item in observed.padstacks if item.name == "BOARD_THROUGH")
+        observed_via = next(item for item in observed.routing.vias if item.net == "SIG_B")
+        observed_top = next(item for item in observed.technology.layers if item.name == "TOP")
+        observed_pad = top_regular_pad(observed_recipe)
+        self.assertEqual(observed.units, Units("mil", 3))
+        self.assertEqual(
+            (observed_recipe.drill.width, observed_recipe.drill.height),
+            (Decimal(".205"), Decimal(".205")),
+        )
+        self.assertEqual(
+            (observed_pad.width, observed_pad.height),
+            (Decimal(".205"), Decimal(".205")),
+        )
+        self.assertEqual(observed_via.at, Point(Decimal("30.205"), Decimal("15.125")))
+        self.assertEqual(observed_top.thickness, Decimal(".205"))
+
+        report_path = root / "state" / "extraction-reports" / "mil2-owners.toml"
+        extracted = engine.extract(
+            original,
+            root / "mil2-source",
+            root / "state",
+            port,
+            accuracy=2,
+            report_output=report_path,
+        )
+        converted = load(extracted).value
+        converted_recipe = next(
+            item for item in converted.padstacks if item.name == "BOARD_THROUGH"
+        )
+        converted_via = next(item for item in converted.routing.vias if item.net == "SIG_B")
+        converted_top = next(item for item in converted.technology.layers if item.name == "TOP")
+        converted_pad = top_regular_pad(converted_recipe)
+        self.assertEqual(converted.units, Units("mil", 2))
+        self.assertEqual(
+            (converted_recipe.drill.width, converted_recipe.drill.height),
+            (Decimal(".20"), Decimal(".20")),
+        )
+        self.assertEqual(
+            (converted_pad.width, converted_pad.height),
+            (Decimal(".20"), Decimal(".20")),
+        )
+        self.assertEqual(converted_via.at, Point(Decimal("30.20"), Decimal("15.12")))
+        self.assertEqual(converted_top.thickness, Decimal(".20"))
+        self.assertEqual(content_digest(original_source.parent), source_digest)
+        self.assertEqual(content_digest(original), original_digest)
+
+        source_text = extracted.read_text(encoding="utf-8").lower()
+        for shadow_key in (
+            "original_units",
+            "original_accuracy",
+            "native_units",
+            "native_accuracy",
+        ):
+            self.assertNotIn(shadow_key, source_text)
+        with report_path.open("rb") as stream:
+            report = tomllib.load(stream, parse_float=Decimal)
+        self.assertEqual(
+            (
+                report["source_units"],
+                report["source_accuracy"],
+                report["target_units"],
+                report["target_accuracy"],
+            ),
+            ("mil", 3, "mil", 2),
+        )
+        owner_fields = {
+            ("padstacks.padstack[name=BOARD_THROUGH]", "drill.width"): (
+                Decimal(".205"),
+                Decimal(".20"),
+            ),
+            ("padstacks.padstack[name=BOARD_THROUGH]", "drill.height"): (
+                Decimal(".205"),
+                Decimal(".20"),
+            ),
+            ("padstacks.padstack[name=BOARD_THROUGH]", "pads[TOP:REGULAR].width"): (
+                Decimal(".205"),
+                Decimal(".20"),
+            ),
+            ("padstacks.padstack[name=BOARD_THROUGH]", "pads[TOP:REGULAR].height"): (
+                Decimal(".205"),
+                Decimal(".20"),
+            ),
+            ("routing.vias[index=1,net=SIG_B]", "at.x"): (
+                Decimal("30.205"),
+                Decimal("30.20"),
+            ),
+            ("routing.vias[index=1,net=SIG_B]", "at.y"): (
+                Decimal("15.125"),
+                Decimal("15.12"),
+            ),
+            ("technology.layers[TOP]", "thickness"): (Decimal(".205"), Decimal(".20")),
+        }
+        rows = {
+            (row["owner"], row["field"]): row
+            for row in report["conversions"]
+            if row["quantized"]
+        }
+        self.assertEqual(set(rows), set(owner_fields))
+        self.assertEqual(report["quantized_fields"], 7)
+        for key, (observed_value, emitted_value) in owner_fields.items():
+            with self.subTest(owner=key[0], field=key[1]):
+                row = rows[key]
+                self.assertEqual((row["observed"], row["emitted"]), (observed_value, emitted_value))
+                self.assertEqual(row["difference_mm"], Decimal(".000127"))
+                self.assertEqual(row["quantization_rounding"], "ROUND_HALF_EVEN")
+                self.assertEqual(
+                    row["quantization_evidence"], "footprint/units.adoc#policy-a-half-even"
+                )
+
+        proof_dirs = list((root / "state" / "transactions").glob("*/proof/generation-1"))
+        self.assertEqual(len(proof_dirs), 1)
+        proof = proof_dirs[0].parent
+        for generation in (1, 2):
+            with self.subTest(generation=generation):
+                reopen = proof / f"generation-{generation}" / "reopen" / "independent"
+                execution = json.loads((reopen / "execution.json").read_text(encoding="utf-8"))
+                self.assertEqual(execution.get("returncode"), 0)
+                self.assertEqual(execution.get("errors"), [])
+                observation = read_observation(reopen / "observation.sexp")
+                reopened = read_board(observation)
+                recipe = next(item for item in reopened.padstacks if item.name == "BOARD_THROUGH")
+                via = next(item for item in reopened.routing.vias if item.net == "SIG_B")
+                top = next(
+                    item
+                    for item in read_technology_layers(observation).layers
+                    if item.name == "TOP"
+                )
+                pad = top_regular_pad(recipe)
+                self.assertEqual(reopened.units, Units("mil", 2))
+                self.assertEqual(
+                    (recipe.drill.width, recipe.drill.height),
+                    (Decimal(".20"), Decimal(".20")),
+                )
+                self.assertEqual(
+                    (pad.width, pad.height),
+                    (Decimal(".20"), Decimal(".20")),
+                )
+                self.assertEqual(via.at, Point(Decimal("30.20"), Decimal("15.12")))
+                self.assertEqual(top.thickness, Decimal(".20"))
+        self.assertEqual(content_digest(original_source.parent), source_digest)
+        self.assertEqual(content_digest(original), original_digest)
 
     def test_single_unit_flags_change_only_the_requested_native_source_dimension(self):
         root = ROOT / ".plaineda/native-tests" / f"unit-flags-{uuid4()}"
