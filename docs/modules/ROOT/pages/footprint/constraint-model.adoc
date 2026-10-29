@@ -37,6 +37,8 @@ The source normalizer checks a partial Allegro profile catalog; unclassified rul
 
 The ten generic rule records and the separate Physical Via List record carry their native key/family, query and setter functions, API layer argument, profile-default reference, and verified drawing context. The profile marks `zero_means_unused` characterized only for the four documented Physical owners, alongside the existing empty Via List special value. Board `.brd` construction remains unverified for these rule values. Nullability, other special values and side effects remain explicitly uncharacterized; this catalog does not imply broader capability.
 
+Legacy `plaineda/footprint-constraints/1` sources remain readable and writable in their original form. `Constraints.to_cset_v1(layers=..., eligible_layers=...)` is an explicit migration for definitions representable by the selected CSet profile. It preserves common/layer rule ownership, exact values, and lock state; it refuses legacy assignments, checker modes, or unsupported owners because CSet/1 does not represent them. Reading a legacy source does not migrate or rewrite it automatically.
+
 Footprint and Board also share the immutable `AnalysisMode` value type. The old Footprint `Mode` and Board `ConstraintMode` import names remain aliases during source migration; Board mode serialization and native transport remain unsupported.
 
 [source,toml]
