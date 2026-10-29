@@ -23,6 +23,50 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardUnitExtractionTests(unittest.TestCase):
+    def test_single_unit_flags_change_only_the_requested_native_source_dimension(self):
+        root = ROOT / ".plaineda/native-tests" / f"unit-flags-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Independent unit flag evidence: {root}", flush=True)
+
+        authored = replace(
+            from_data(blank("Independent unit flags", "board:unit-flags", "mil", 3)),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+        )
+        source = write_source(authored, root / "authored" / "board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        original = engine.build(source, root / "original.brd", root / "state", port)
+        original_digest = content_digest(original)
+
+        unit_only = engine.extract(
+            original,
+            root / "unit-only",
+            root / "state",
+            port,
+            unit="mm",
+        )
+        accuracy_only = engine.extract(
+            original,
+            root / "accuracy-only",
+            root / "state",
+            port,
+            accuracy=4,
+        )
+
+        for extracted, expected_unit, expected_accuracy in (
+            (unit_only, "mm", 3),
+            (accuracy_only, "mil", 4),
+        ):
+            with self.subTest(units=expected_unit, accuracy=expected_accuracy):
+                actual = load(extracted).value
+                self.assertEqual(actual.units, Units(expected_unit, expected_accuracy))
+                with extracted.open("rb") as stream:
+                    document = tomllib.load(stream)
+                self.assertEqual(document["units"], expected_unit)
+                self.assertEqual(document["accuracy"], expected_accuracy)
+
+        self.assertEqual(content_digest(original), original_digest)
+
     def test_mil_board_converts_to_mm_with_loss_report_and_two_source_only_generations(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         root.mkdir(parents=True)

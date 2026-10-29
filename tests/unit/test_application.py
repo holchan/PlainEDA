@@ -282,13 +282,28 @@ class ApplicationTests(unittest.TestCase):
                     ),
                 )
             )
+            cases = (
+                (("--unit", "mm"), "mm", None),
+                (("--accuracy", "4"), None, 4),
+            )
             with patch("plaineda.application.registry", return_value=selected):
-                status, error = invoke(
-                    ["extract", "input.fake", "--output", str(root / "out"), "--unit", "mm"]
-                )
-            self.assertEqual(status, 0)
-            self.assertEqual(calls[0].unit, "mm")
-            self.assertIsNone(calls[0].accuracy)
+                for index, (flags, expected_unit, expected_accuracy) in enumerate(cases):
+                    with self.subTest(flags=flags):
+                        status, error = invoke(
+                            [
+                                "extract",
+                                "input.fake",
+                                "--output",
+                                str(root / f"out-{index}"),
+                                *flags,
+                            ]
+                        )
+                        self.assertEqual(status, 0)
+                        self.assertEqual(
+                            (calls[-1].unit, calls[-1].accuracy),
+                            (expected_unit, expected_accuracy),
+                        )
+            self.assertEqual(len(calls), len(cases))
 
     def test_board_build_timeout_is_reported_as_cli_error_not_refusal_or_success(self):
         with temporary_directory() as root:
