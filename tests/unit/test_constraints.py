@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 from unittest.mock import patch
@@ -9,13 +10,24 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, equal, load
 from plaineda.core.values import EntityId, Units
-from plaineda.footprint.constraints import Assignment, Constraints, Definition, Mode, Value
+from plaineda.footprint.constraints import (
+    CONSTRAINTS_SCHEMA,
+    Assignment,
+    Constraints,
+    Definition,
+    Mode,
+    Value,
+)
 from plaineda.native.allegro import constraints as native_constraints
+from plaineda.native.allegro.build import build as native_build
 from plaineda.native.allegro.constraints import Decoded
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
+from plaineda.native.allegro.runtime import Runtime
+from tests.fixtures.pad_masters import sources as pad_master_sources
 from tests.support import temporary_directory
 
 
@@ -27,6 +39,69 @@ class ConstraintTests(unittest.TestCase):
 
         self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn('(setarray pedaEntities "constraint:authored-id" pedaConstraint)', program)
+
+    def test_repeated_via_list_is_refused_by_the_native_plan(self):
+        distinct = Constraints(
+            csets=(
+                CSet("VIA_LIST", "physical", (ConstraintRule("vias", ("VIA_A", "VIA_B")),)),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        code = "\n".join(native_constraints.plan(distinct))
+        self.assertIn("VIA:VIA_A:VIA_B:", code)
+
+        repeated = Constraints(
+            csets=(
+                CSet(
+                    "VIA_LIST",
+                    "physical",
+                    (ConstraintRule("vias", ("VIA_A", "VIA_B", "VIA_A")),),
+                ),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            native_constraints.plan(repeated)
+
+        diagnostic = caught.exception.diagnostic
+        self.assertEqual(diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+        self.assertEqual(diagnostic.location, "csets[0].vias")
+        self.assertIn("removes repeated identical", diagnostic.message)
+        self.assertIn("source is left unchanged", diagnostic.remedy)
+
+    def test_repeated_via_build_stops_before_publication_or_runtime(self):
+        state = Constraints(
+            csets=(
+                CSet(
+                    "VIA_LIST",
+                    "physical",
+                    (ConstraintRule("vias", ("VIA_A", "VIA_B", "VIA_A")),),
+                ),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        authored = replace(pad_master_sources(), padstacks=(), masters=(), constraints=state)
+        with temporary_directory() as directory:
+            footprint = authored.write(directory / "sources", directory / "source-state")
+            source_file = directory / "sources" / "footprint.sources" / "constraints.toml"
+            original_source = source_file.read_bytes()
+            destination = directory / "output.dra"
+            build_state = directory / "build-state"
+            runtime = Runtime(directory / "unused-cadence-root", "Allegro_Enterprise_PCB_Designe")
+            with (
+                patch("plaineda.native.allegro.build.Publication") as publication,
+                patch.object(Runtime, "run") as runtime_run,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                native_build(footprint, destination, build_state, runtime)
+
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+            self.assertEqual(caught.exception.diagnostic.location, "csets[0].vias")
+            publication.assert_not_called()
+            runtime_run.assert_not_called()
+            self.assertFalse(destination.exists())
+            self.assertFalse((build_state / "transactions").exists())
+            self.assertEqual(source_file.read_bytes(), original_source)
 
     def test_electrical_composite_value_is_refused_without_flattening(self):
         root = NativeObject(

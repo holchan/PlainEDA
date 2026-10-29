@@ -64,6 +64,10 @@ Codes identify backend semantic failures independently of the command interface.
 * `parameter.static_shapes`: Persist static shape aperture, island-suppression length, splitting, inline-pin voiding, acute-corner trim, six clearance modes and applicable default amounts, pin/via thermals, thermal count and width. Partial hatch fill has one canonical owner and uses the dynamic setter. Independent reopen and readable-source reconstruction cover four units. Enabled static hatch-void snapping is ignored by this setter and fails preflight. xref:footprint/parameter-families.adoc[Contract]
 * `padstack.internal_null`: Preserve explicit internal NULL suppression of non-NULL defaults with source-derived Pad Editor XML and transient PAD files. Circular THROUGH_PIN recipes require centered, plated circular drills, circular outer/default regular, antipad and thermal figures, default flags and manufacturing controls, and an optional circular drill symbol. Individual NULL categories compile effective inherited companions without adding authored fields. Internal circular overrides remain explicit. Final DRA reopens without staging resources; independent readback and two readable-source generations check four units. Compiled PSM/PAD output also loads into a fresh board. Other required variants fail preflight. xref:footprint/padstack-recipes.adoc[Contract]
 
+Implementation-specific behavior:
+
+* `constraints.via_list`: Allegro 25.1 S010 removes repeated identical Physical Via List entries. CSet/1 source with a repeated padstack name fails before native execution instead of silently changing the authored list; the source remains unchanged. xref:footprint/properties-constraints.adoc[Contract]
+
 == `NATIVE_DEPENDENCY_LEAK`
 
 * `padstack.named_masters`: SSM/FSM are staging only; final DRA must reopen without them. xref:footprint/padstack-recipes.adoc[Contract]
