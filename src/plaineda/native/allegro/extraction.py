@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from plaineda.core.diagnostics import PlainEDAError
@@ -176,7 +177,14 @@ def extract(
     project_unit: str | None = None,
     project_accuracy: int | None = None,
     report_output: Path | None = None,
+    mode: Literal["normal", "debug"] = "normal",
 ) -> Footprint:
+    if mode not in {"normal", "debug"}:
+        raise PlainEDAError(
+            "EXTRACTION_MODE_INVALID",
+            "Select the normal or debug extraction mode.",
+            str(mode),
+        )
     source = source.resolve()
     fingerprint = content_digest(source)
     diagnostics = state.resolve() / "extractions" / str(uuid4())
@@ -259,6 +267,21 @@ def extract(
     audit = preservation.audit(observed, decoded, baseline, attachments, defaults)
     report = diagnostics / "preservation.toml"
     report.write_text(dumps(audit.document()), encoding="utf-8")
+    if mode == "normal":
+        # The normal route retains observation, a fresh native baseline and the
+        # preservation audit, then publishes the decoded canonical source. It
+        # does not claim either source-isolated rebuild comparison.
+        audit.require(str(report))
+        if content_digest(source) != fingerprint:
+            raise PlainEDAError("INPUT_CHANGED", "Native source changed during extraction.")
+        if report_output is not None:
+            report_output.parent.mkdir(parents=True, exist_ok=True)
+            report_output.write_text(
+                dumps(converted.report_document(units, target_units)),
+                encoding="utf-8",
+                newline="\n",
+            )
+        return authored.write(destination, state, replace=replace, inputs=((source, fingerprint),))
     if not decoded.sources.step.models and not decoded.sources.vias:
         audit.require(str(report))
     package = authored.write(diagnostics / "canonical", proof_state)

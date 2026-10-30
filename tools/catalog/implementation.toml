@@ -49,7 +49,7 @@ path = "src/plaineda/application.py"
 status = "partial"
 
 [[areas]]
-description = "Supports Footprint source authoring, templates, scoped geometry, pad recipes, validation, inspection, edits, and profile-gated Allegro extraction and build. Native coverage remains bounded by the documented profile and corpus gates."
+description = "Supports Footprint source authoring, templates, scoped geometry, pad recipes, validation, inspection, edits, profile-gated Allegro extraction and build, plus explicit normal/debug extraction stage selection. Current Allegro 25.1 S010 R0402 extraction remains fail-closed before publication because exhaustive unused hidden STRING_ID discovery is unavailable; mode routing has no positive native extraction proof yet. Native coverage remains bounded by the documented profile and corpus gates."
 id = "footprint"
 path = "src/plaineda/footprint/"
 status = "partial"

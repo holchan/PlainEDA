@@ -64,6 +64,13 @@ def parsers(
                 "--product", help="Select the licensed native product where supported"
             )
             if action == "extract":
+                if not compatibility:
+                    parser.add_argument(
+                        "--mode",
+                        choices=("normal", "debug"),
+                        default="normal",
+                        help="Select Footprint extraction stages (default: normal)",
+                    )
                 parser.add_argument(
                     "--project",
                     type=Path,
@@ -159,6 +166,7 @@ def run(
             args.product,
             args.unit,
             args.accuracy,
+            getattr(args, "mode", "normal"),
         )
         return extract(request, Context(resolver, workspace, project), args.json, domain)
     if action == "diff":

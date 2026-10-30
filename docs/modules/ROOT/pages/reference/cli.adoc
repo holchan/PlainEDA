@@ -516,9 +516,10 @@ options:
 ----
 usage: plaineda extract [-h] --output OUTPUT [--replace]
                         [--cadence-root CADENCE_ROOT] [--timeout TIMEOUT]
-                        [--product PRODUCT] [--project TOML]
-                        [--unit {mm,mil,in,um}] [--accuracy {0,1,2,3,4,5,6}]
-                        [--json] [--workspace PATH] [--library NAME=PATH]
+                        [--product PRODUCT] [--mode {normal,debug}]
+                        [--project TOML] [--unit {mm,mil,in,um}]
+                        [--accuracy {0,1,2,3,4,5,6}] [--json]
+                        [--workspace PATH] [--library NAME=PATH]
                         file
 
 positional arguments:
@@ -531,6 +532,8 @@ options:
   --cadence-root CADENCE_ROOT
   --timeout TIMEOUT
   --product PRODUCT     Select the licensed native product where supported
+  --mode {normal,debug}
+                        Select Footprint extraction stages (default: normal)
   --project TOML        Use this Project's unit and accuracy defaults
   --unit {mm,mil,in,um}
                         Convert dimensional Footprint values to this unit

@@ -73,6 +73,7 @@ from plaineda.native.allegro.observation import Foreign, observe
 from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_comparator import verify as verify_sources
+from tests.fixtures.board_component import component_sources
 from tests.fixtures.legacy_footprint import create
 
 
@@ -96,6 +97,46 @@ def bind_sections(root, **locators):
     "Set PLAINEDA_NATIVE_TESTS=1 to launch isolated Allegro sessions.",
 )
 class AllegroPersistenceTests(unittest.TestCase):
+    def test_r0402_extraction_modes_refuse_incomplete_native_property_discovery(self):
+        runtime = Runtime.discover(timeout=120)
+        root = ROOT / ".plaineda/native-tests/extraction-modes" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"R0402 extraction-mode evidence: {root}", flush=True)
+
+        authored = component_sources().write(root / "r0402-source", root / "source-state")
+        built = build(authored, root / "r0402.dra", root / "build-state", runtime)
+        input_digest = content_digest(built.output)
+        reports = []
+        for mode in ("normal", "debug"):
+            destination = root / mode
+            state = root / f"{mode}-state"
+            with self.subTest(mode=mode), self.assertRaises(PlainEDAError) as caught:
+                extract(built.output, destination, state, runtime, mode=mode)
+            self.assertEqual(
+                caught.exception.diagnostic.code,
+                "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED",
+            )
+            self.assertFalse(destination.exists())
+            extraction_run = next((state / "extractions").iterdir())
+            for name in (
+                "factory",
+                "first.dra",
+                "second.dra",
+                "first-source-comparison.toml",
+                "second-source-comparison.toml",
+            ):
+                self.assertFalse((extraction_run / name).exists())
+            status = load(extraction_run / "extraction-status.toml")
+            self.assertEqual(status.require("hidden_string_id_discovery"), "INCOMPLETE")
+            self.assertFalse(status.require("canonical_source_published"))
+            reports.append(status)
+
+        self.assertEqual(content_digest(built.output), input_digest)
+        self.assertEqual(
+            reports[0].require("property_definition_discovery"),
+            reports[1].require("property_definition_discovery"),
+        )
+
     def test_internal_null_pads_preserve_defaults_and_readable_generations(self):
         runtime = Runtime.discover(timeout=90)
         for unit, accuracy in (("mm", 4), ("mil", 2), ("in", 4), ("um", 2)):
@@ -2902,7 +2943,11 @@ class AllegroPersistenceTests(unittest.TestCase):
 
         source_footprint = read(footprint.root)
         extracted_first = extract(
-            result.output, root / "first-extracted", root / "extract-state", runtime
+            result.output,
+            root / "first-extracted",
+            root / "extract-state",
+            runtime,
+            mode="debug",
         )
         public_entities = tuple(
             entity for _, art in extracted_first.artworks for entity in art.entities
@@ -2947,7 +2992,11 @@ class AllegroPersistenceTests(unittest.TestCase):
             2,
         )
         extracted_second = extract(
-            second.output, root / "second-extracted", root / "second-extract-state", runtime
+            second.output,
+            root / "second-extracted",
+            root / "second-extract-state",
+            runtime,
+            mode="debug",
         )
         self.assertEqual(
             verify_sources(Sources.resolved(extracted_first), Sources.resolved(extracted_second)),

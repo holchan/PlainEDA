@@ -297,7 +297,11 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
             ),
         )
         recovered = extract(
-            root / "causal-edit/edited.dra", root / "extracted", root / "state", runtime
+            root / "causal-edit/edited.dra",
+            root / "extracted",
+            root / "state",
+            runtime,
+            mode="debug",
         )
         moved = next(
             entity
@@ -349,7 +353,13 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         # Preserve the canonical footprint name across generations. Allegro derives
         # the extracted display name and footprint identity from the native design name.
         second = build(exported, root / "edited.dra", root / "second-state", runtime)
-        final = extract(second.output, root / "second-extracted", root / "second-state", runtime)
+        final = extract(
+            second.output,
+            root / "second-extracted",
+            root / "second-state",
+            runtime,
+            mode="debug",
+        )
         self.assertEqual(verify(canonical, Sources.resolved(final)), ())
         self.assertEqual(final.semantic_digest, exported.semantic_digest)
         second_independent = observe(second.output, root / "second-independent", runtime)
@@ -455,7 +465,11 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
 
         assert_private_identity_absent(first_observation)
         first_extracted = extract(
-            first.output, root / "first-extracted", root / "extract-state", runtime
+            first.output,
+            root / "first-extracted",
+            root / "extract-state",
+            runtime,
+            mode="debug",
         )
         first_sources = Sources.resolved(first_extracted)
         authored_sources = Sources.resolved(authored)
@@ -523,6 +537,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
             root / "second-extracted",
             root / "second-extract-state",
             runtime,
+            mode="debug",
         )
         second_sources = Sources.resolved(second_extracted)
         self.assertEqual(verify(first_sources, second_sources), ())

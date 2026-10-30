@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from plaineda.core.comparison import Change, compare
 from plaineda.core.composition import Origin
@@ -109,6 +110,15 @@ class ExtractRequest:
     product: str | None = None
     unit: str | None = None
     accuracy: int | None = None
+    mode: Literal["normal", "debug"] = "normal"
+
+    def __post_init__(self) -> None:
+        if self.mode not in {"normal", "debug"}:
+            raise PlainEDAError(
+                "EXTRACTION_MODE_INVALID",
+                "Select the normal or debug extraction mode.",
+                str(self.mode),
+            )
 
 
 @dataclass(frozen=True)
@@ -480,6 +490,12 @@ class Registry:
                 ),
             )
         self._expected(descriptor, domain)
+        if request.mode == "debug" and descriptor.domain != "footprint":
+            raise PlainEDAError(
+                "EXTRACTION_MODE_UNSUPPORTED",
+                "Debug extraction is currently supported only for Footprint DRA files.",
+                descriptor.domain,
+            )
         if (
             request.unit is not None
             or request.accuracy is not None

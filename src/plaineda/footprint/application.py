@@ -293,6 +293,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         project_unit=project_unit,
         project_accuracy=project_accuracy,
         report_output=report_output,
+        mode=request.mode,
     )
     result = summary(value).with_field("verified", True)
     if report_output is not None:
