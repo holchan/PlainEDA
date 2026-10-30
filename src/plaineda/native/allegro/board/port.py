@@ -15,6 +15,7 @@ from plaineda.native.allegro.board import (
     components,
     connections,
     property_dictionary,
+    stackups,
     technology,
 )
 from plaineda.native.allegro.board.audit import differences
@@ -59,9 +60,9 @@ SUPPORTED = {
         "Default TOP/BOTTOM signal layers and live thickness, width, conductivity, etch_factor and "
         "si_ignore overrides, compared by value against an independently observed fresh "
         "bootstrap; conductivity is integral, unit-independent mho/cm on the bounded "
-        "signal layers. "
-        "PRIMARY ordered TOP/BOTTOM plus one named TOP-only secondary stackup. "
-        "Other technology remains gated."
+        "signal layers. PRIMARY ordered TOP/BOTTOM with at most two named internal signal layers; "
+        "internal dielectric entries use the characterized Allegro defaults. A two-layer PRIMARY "
+        "may also have one named TOP-only secondary stackup. Other technology remains gated."
     ),
     Feature.CONSTRAINT_CSETS: (
         "Sparse Physical, Spacing and SameNet CSet definitions through Allegro's direct CSet APIs; "
@@ -191,7 +192,21 @@ class AllegroBoardPort:
         self.profile.require(required_features(plan.board))
         constraint_plan = constraints.plan(plan.board)
         code = bootstrap(
-            plan.board.units, (*constraint_plan, *routing_plan(plan.board))
+            plan.board.units,
+            (
+                *property_dictionary.plan(plan.board.properties.definitions),
+                *technology.plan(
+                    plan.board.technology,
+                    geometry=bool(
+                        plan.board.copper.shapes
+                        or plan.board.routing.routes
+                        or plan.board.routing.vias
+                    ),
+                ),
+                *stackups.plan(plan.board.technology, plan.board.units),
+                *constraint_plan,
+                *routing_plan(plan.board, include_setup=False),
+            ),
         )
         resources = components.resources(plan.board, staging / "footprints", self.runtime)
         self.runtime.run(

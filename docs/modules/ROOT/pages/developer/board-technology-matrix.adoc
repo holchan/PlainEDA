@@ -24,7 +24,7 @@ link:{attachmentsdir}/developer/board-technology-transport.tsv[Download the comp
 The currently supported native technology profile is intentionally bounded:
 
 * TOP/BOTTOM signal-layer `thickness`, `width`, integral `conductivity`, `si_ignore`, and integral-degree `etch_factor` are compared by value with a fresh matching bootstrap; equal defaults canonicalize to absence. Conductivity is a unit-bearing native string in mho/cm; fractional values are rejected because the native setter truncates them. Etch factors accept the native ranges 45–135 or 225–315 degrees.
-* `PRIMARY` and one named TOP-only secondary stackup are supported in the characterized fixture.
+* `PRIMARY` supports TOP/BOTTOM and up to two explicitly named internal signal conductors. Their internal dielectric entries use Allegro's default FR-4 material and remain unmodeled. The TOP/INNER1/BOTTOM primary stackup has one Allegro 25.1 S010 build, independent-reopen, extraction, and canonical-source roundtrip proof; four-conductor generation two is not yet proven. One named TOP-only secondary stackup remains supported only with the two-conductor primary.
 * One explicitly named zone with a simple closed boundary of up to 512 straight edges is supported on either stackup; curved, self-intersecting, degenerate or larger boundaries remain refused.
 * Other layer electrical/manufacturing fields, material table construction, nonrectangular/multiple zones, bend radius, shape policies, dynamic fillet regeneration, and custom smoothing remain unsupported or conditional as marked in the TSV.
 

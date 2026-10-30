@@ -13,6 +13,7 @@ from plaineda.board.comparison import compare
 from plaineda.board.source import blank, from_data, load, write_source
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
+from plaineda.native.allegro.board import stackups as board_stackups
 from plaineda.native.allegro.board.audit import differences
 from plaineda.native.allegro.board.observation import observe
 from plaineda.native.allegro.board.port import AllegroBoardPort, bootstrap
@@ -27,6 +28,43 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardTechnologyTests(unittest.TestCase):
+    def test_primary_three_layer_stackup_build_reopen_and_source_roundtrip(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board primary multilayer evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        base = from_data(blank(unit="mm", accuracy=4))
+        expected = replace(
+            base,
+            technology=m.BoardTechnology(
+                layers=(m.Layer("INNER1"),),
+                stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
+            ),
+        )
+        source_path = write_source(expected, root / "authoring" / "board.toml")
+        native = engine.build(source_path, root / "generation-1.brd", root / "state", port)
+        before_extract = content_digest(native)
+
+        reopened = port.observe_reopened(native, root / "independent-reopen")
+        self.assertEqual(reopened.unknowns, ())
+        self.assertEqual(compare(expected, reopened.board), ())
+        raw = observe(native, root / "raw-stackup-observation", runtime)
+        observed_technology = board_stackups.read(raw, Units("mm", 4))
+        primary = next(
+            stack for stack in observed_technology.effective_stackups if stack.name == "PRIMARY"
+        )
+        self.assertEqual(primary.layers, ("TOP", "INNER1", "BOTTOM"))
+
+        extracted = engine.extract(
+            native, root / "extracted", root / "state", port
+        )
+        self.assertEqual(content_digest(native), before_extract)
+        recovered = load(extracted)
+        self.assertEqual(compare(expected, recovered.value), ())
+        canonical = write_source(recovered.value, root / "canonical" / "board.toml")
+        self.assertEqual(load(canonical).document, recovered.document)
+
     def test_conductivity_mho_per_cm_native_edit_and_two_unit_source_only_generations(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         root.mkdir(parents=True)
