@@ -142,6 +142,7 @@ NATIVE_UNITS = {"mm": "millimeters", "mil": "mils", "in": "inches", "um": "micro
 
 def preflight(board: Board) -> None:
     """Check this exact authored state without opening or mutating Allegro."""
+    constraints.require_supported_relations(board)
     PROFILE.require(required_features(board))
     bootstrap(board.units, (*routing_plan(board), *constraints.plan(board)))
 
@@ -188,6 +189,7 @@ class AllegroBoardPort:
         return PROFILE
 
     def materialize(self, plan: BoardBuildPlan, staging: Path) -> Path:
+        constraints.require_supported_relations(plan.board)
         self.profile.require(plan.required)
         self.profile.require(required_features(plan.board))
         constraint_plan = constraints.plan(plan.board)

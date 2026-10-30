@@ -4541,6 +4541,9 @@ Semantic contract: xref:reference/board-sources.adoc[Source relationships].
 |`class_tables`
 |value / optional
 |deterministic. Decoder default: `[]`.
+|`class_pairs`
+|value / optional
+|deterministic. Decoder default: `[]`.
 |`design_values`
 |value / optional
 |deterministic. Decoder default: `[]`.
@@ -5065,6 +5068,20 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |Required.
 |`radius`
 |Decimal
+|Required.
+|===
+
+[[type-ClassPair]]
+=== `ClassPair`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`classes`
+|(String, String)
+|Required.
+|`cset`
+|String
 |Required.
 |===
 

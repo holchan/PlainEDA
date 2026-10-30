@@ -8,6 +8,7 @@ from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 
+from plaineda.board import engine as board_engine
 from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.board._codec import decode, encode
@@ -28,6 +29,7 @@ from plaineda.core.source_reference import ReferenceRequest
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.contacts import Drill, Pad, Padstack
 from plaineda.footprint.package import read as read_footprint
+from plaineda.native.allegro.board.port import preflight as board_preflight
 from tests.fixtures.board_component import component_board, component_sources
 from tests.support import temporary_directory
 
@@ -514,6 +516,33 @@ class BoardSourceTests(unittest.TestCase):
             self.assertEqual(changed.constraints.net_classes[0].name, "SUPPLY_RAILS")
             self.assertEqual(changed.logical.nets[0].classes.physical, "SUPPLY_RAILS")
 
+    def test_class_pair_renames_update_both_class_and_cset_references(self):
+        authored = board(
+            constraints=m.BoardConstraints(
+                csets=(CSet("HV_CLEARANCE", "spacing"),),
+                net_classes=(
+                    m.NetClass("HIGH_VOLTAGE", m.NetClassDomain.SPACING),
+                    m.NetClass("SIGNALS", m.NetClassDomain.SPACING),
+                ),
+                class_pairs=(m.ClassPair(("HIGH_VOLTAGE", "SIGNALS"), "HV_CLEARANCE"),),
+            )
+        )
+        with temporary_directory() as root:
+            path = source.write_source(authored, root / "board.toml")
+            plan, validate = prepare(
+                path, "board-net-class", "HIGH_VOLTAGE", "HV", EMPTY_RESOLVER
+            )
+            plan.apply(root / "rename-class", validate)
+            changed = source.load(path).value
+            self.assertEqual(changed.constraints.class_pairs[0].classes, ("HV", "SIGNALS"))
+
+            plan, validate = prepare(
+                path, "board-cset-spacing", "HV_CLEARANCE", "CLEARANCE", EMPTY_RESOLVER
+            )
+            plan.apply(root / "rename-cset", validate)
+            changed = source.load(path).value
+            self.assertEqual(changed.constraints.class_pairs[0].cset, "CLEARANCE")
+
     def test_blank_writer_creates_one_file_and_no_empty_bundle(self):
         with temporary_directory() as root:
             path = source.write_source(source.from_data(source.blank()), root / "board.toml")
@@ -790,6 +819,162 @@ class BoardSourceTests(unittest.TestCase):
                     assignments=(m.ConstraintAssignment("MISSING", m.Target(net="GND")),),
                 ),
             )
+
+    def test_class_pair_is_unordered_canonical_and_roundtrips(self):
+        constraints = m.BoardConstraints(
+            csets=(CSet("HV_CLEARANCE", "spacing"),),
+            net_classes=(
+                m.NetClass("HIGH_VOLTAGE", m.NetClassDomain.SPACING),
+                m.NetClass("SIGNALS", m.NetClassDomain.SPACING),
+            ),
+            class_pairs=(m.ClassPair(("SIGNALS", "HIGH_VOLTAGE"), "HV_CLEARANCE"),),
+        )
+        authored = board(constraints=constraints)
+        reversed_authored = board(
+            constraints=replace(
+                constraints,
+                class_pairs=(m.ClassPair(("HIGH_VOLTAGE", "SIGNALS"), "HV_CLEARANCE"),),
+            )
+        )
+        self.assertEqual(authored.constraints.class_pairs[0].classes, ("HIGH_VOLTAGE", "SIGNALS"))
+        self.assertEqual(source.data(authored), source.data(reversed_authored))
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest)
+            self.assertEqual(loaded.value.constraints.class_pairs, authored.constraints.class_pairs)
+            self.assertEqual(loaded.document, source.data(reversed_authored))
+            constraint_source = (manifest.parent / "board.sources" / "constraints.toml").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('classes = ["HIGH_VOLTAGE", "SIGNALS"]', constraint_source)
+            self.assertIn('cset = "HV_CLEARANCE"', constraint_source)
+
+    def test_class_pair_self_pair_is_retained_in_source_without_native_claim(self):
+        authored = board(
+            constraints=m.BoardConstraints(
+                csets=(CSet("CLEARANCE", "spacing"),),
+                net_classes=(m.NetClass("A", m.NetClassDomain.SPACING),),
+                class_pairs=(m.ClassPair(("A", "A"), "CLEARANCE"),),
+            )
+        )
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest)
+            self.assertEqual(loaded.value.constraints.class_pairs, authored.constraints.class_pairs)
+            with self.assertRaises(PlainEDAError) as unsupported:
+                board_preflight(loaded.value)
+        self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
+
+    def test_class_pair_rejects_nonbinary_arity_and_reversed_duplicate(self):
+        with self.assertRaises(PlainEDAError) as arity:
+            m.ClassPair(("A", "B", "C"), "CLEARANCE")
+        self.assertEqual(arity.exception.diagnostic.code, "BOARD_INVALID_CLASS_PAIR")
+
+        constraints = m.BoardConstraints(
+            csets=(CSet("CLEARANCE", "spacing"),),
+            net_classes=(
+                m.NetClass("A", m.NetClassDomain.SPACING),
+                m.NetClass("B", m.NetClassDomain.SPACING),
+            ),
+            class_pairs=(
+                m.ClassPair(("A", "B"), "CLEARANCE"),
+                m.ClassPair(("B", "A"), "CLEARANCE"),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as duplicate:
+            board(constraints=constraints)
+        self.assertEqual(duplicate.exception.diagnostic.code, "BOARD_DUPLICATE_CLASS_PAIR")
+
+    def test_class_pair_requires_resolved_classes_and_domain_compatible_cset(self):
+        base = m.BoardConstraints(
+            csets=(CSet("CLEARANCE", "spacing"),),
+            net_classes=(
+                m.NetClass("A", m.NetClassDomain.SPACING),
+                m.NetClass("B", m.NetClassDomain.SPACING),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as missing_class:
+            board(
+                constraints=replace(
+                    base,
+                    class_pairs=(m.ClassPair(("A", "MISSING"), "CLEARANCE"),),
+                )
+            )
+        self.assertEqual(
+            missing_class.exception.diagnostic.code, "BOARD_DANGLING_CLASS_PAIR_REFERENCE"
+        )
+
+        with self.assertRaises(PlainEDAError) as missing_cset:
+            board(
+                constraints=replace(
+                    base,
+                    class_pairs=(m.ClassPair(("A", "B"), "MISSING"),),
+                )
+            )
+        self.assertEqual(
+            missing_cset.exception.diagnostic.code, "BOARD_DANGLING_CONSTRAINT_REFERENCE"
+        )
+
+        ambiguous = replace(
+            base,
+            csets=(CSet("CLEARANCE", "spacing"), CSet("CLEARANCE", "same_net")),
+            class_pairs=(m.ClassPair(("A", "B"), "CLEARANCE"),),
+        )
+        with self.assertRaises(PlainEDAError) as ambiguous_cset:
+            board(constraints=ambiguous)
+        self.assertEqual(
+            ambiguous_cset.exception.diagnostic.code, "BOARD_AMBIGUOUS_CONSTRAINT_REFERENCE"
+        )
+
+        mixed_domain = replace(
+            base,
+            net_classes=(
+                m.NetClass("A", m.NetClassDomain.SPACING),
+                m.NetClass("B", m.NetClassDomain.PHYSICAL),
+            ),
+            class_pairs=(m.ClassPair(("A", "B"), "CLEARANCE"),),
+        )
+        with self.assertRaises(PlainEDAError) as domain:
+            board(constraints=mixed_domain)
+        self.assertEqual(domain.exception.diagnostic.code, "BOARD_CLASS_PAIR_DOMAIN_MISMATCH")
+
+    def test_class_pair_preflight_fails_before_native_mutation(self):
+        authored = board(
+            constraints=m.BoardConstraints(
+                csets=(CSet("CLEARANCE", "spacing"),),
+                net_classes=(
+                    m.NetClass("A", m.NetClassDomain.SPACING),
+                    m.NetClass("B", m.NetClassDomain.SPACING),
+                ),
+                class_pairs=(m.ClassPair(("A", "B"), "CLEARANCE"),),
+            )
+        )
+        before = source.data(authored)
+        with self.assertRaises(PlainEDAError) as unsupported:
+            board_preflight(authored)
+        self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
+        self.assertEqual(source.data(authored), before)
+
+    def test_class_pair_build_refuses_before_creating_output_or_state(self):
+        authored = board(
+            constraints=m.BoardConstraints(
+                csets=(CSet("CLEARANCE", "spacing"),),
+                net_classes=(
+                    m.NetClass("A", m.NetClassDomain.SPACING),
+                    m.NetClass("B", m.NetClassDomain.SPACING),
+                ),
+                class_pairs=(m.ClassPair(("A", "B"), "CLEARANCE"),),
+            )
+        )
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "source" / "board.toml")
+            destination = root / "result.brd"
+            state = root / ".plaineda"
+            with self.assertRaises(PlainEDAError) as unsupported:
+                board_engine.build(manifest, destination, state, object())
+            self.assertFalse(destination.exists())
+            self.assertFalse(state.exists())
+        self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
 
     def test_same_cset_name_across_families_requires_explicit_assignment_family(self):
         constraints = m.BoardConstraints(

@@ -112,6 +112,29 @@ def collect(index: Index, path: Path) -> None:
         candidates = tuple(family for family in family_options if selected in csets.get(family, {}))
         if len(candidates) == 1:
             index.use(csets[candidates[0]][selected], net_class, "cset")
+    class_domains = {
+        text(net_class.require("name")): text(net_class.require("domain"))
+        for net_class in rows(constraints, "net_classes")
+    }
+    pair_family_options = {
+        "physical": ("physical",),
+        "spacing": ("spacing", "same_net"),
+        "electrical": ("electrical",),
+    }
+    for pair in rows(constraints, "class_pairs"):
+        class_names = sequence(pair.require("classes"))
+        members(pair, "classes", net_classes)
+        domains = {class_domains.get(text(name), "") for name in class_names}
+        if len(domains) != 1:
+            continue
+        (domain,) = domains
+        selected = pair.get("cset")
+        if not isinstance(selected, str) or not selected:
+            continue
+        family_options = pair_family_options.get(domain, ())
+        candidates = tuple(family for family in family_options if selected in csets.get(family, {}))
+        if len(candidates) == 1:
+            index.use(csets[candidates[0]][selected], pair, "cset")
     for pair in rows(logical, "diff_pairs"):
         scalar(pair, "positive", nets)
         scalar(pair, "negative", nets)
