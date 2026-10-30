@@ -478,6 +478,26 @@ class ClassTable:
 
 
 @dataclass(frozen=True)
+class ClassPair:
+    """One source-authored, unordered Board Class-Class CSet relation."""
+
+    classes: tuple[str, str]
+    cset: str
+
+    def __post_init__(self) -> None:
+        if len(self.classes) != 2:
+            raise PlainEDAError(
+                "BOARD_INVALID_CLASS_PAIR",
+                "A Class-Class relation requires exactly two class names.",
+                "constraints.class_pairs.classes",
+            )
+        for name in self.classes:
+            named(name)
+        named(self.cset)
+        object.__setattr__(self, "classes", tuple(sorted(self.classes)))
+
+
+@dataclass(frozen=True)
 class BoardConstraints:
     sets: tuple[ConstraintSet, ...] = ()
     assignments: tuple[ConstraintAssignment, ...] = ()
@@ -486,8 +506,16 @@ class BoardConstraints:
     net_classes: tuple[NetClass, ...] = ()
     regions: tuple[Region, ...] = ()
     class_tables: tuple[ClassTable, ...] = ()
+    class_pairs: tuple[ClassPair, ...] = ()
     design_values: tuple[ConstraintDesignValue, ...] = ()
     csets: tuple[CSet, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "class_pairs",
+            tuple(sorted(self.class_pairs, key=lambda item: (item.classes, item.cset))),
+        )
 
 
 @dataclass(frozen=True)

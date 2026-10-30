@@ -46,7 +46,21 @@ def _state(board: m.Board) -> Constraints:
     return Constraints(csets=board.constraints.csets, source_schema=CONSTRAINTS_SCHEMA)
 
 
+def require_supported_relations(board: m.Board) -> None:
+    """Refuse authored relations without an exact native owner transport."""
+    if board.constraints.class_pairs:
+        raise PlainEDAError(
+            "BOARD_CLASS_PAIR_UNSUPPORTED",
+            "Board Class-Class relations are preserved in source but have no characterized "
+            "native construction route.",
+            "constraints.class_pairs",
+            "No native output is created; keep the source until this profile supports "
+            "the relation.",
+        )
+
+
 def plan(board: m.Board) -> tuple[str, ...]:
+    require_supported_relations(board)
     if not board.constraints.csets:
         return ()
     layers, eligible = topology(board)

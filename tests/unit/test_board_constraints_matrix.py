@@ -35,6 +35,7 @@ STRUCTURES = (
     model.NetCSetAssignments,
     model.Region,
     model.ClassTable,
+    model.ClassPair,
     model.BoardConstraints,
 )
 COLUMNS = (
@@ -93,7 +94,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
         with MATRIX.open(encoding="utf-8", newline="") as stream:
             rows = list(csv.DictReader(stream, delimiter="\t"))
 
-        self.assertEqual(len(rows), 84)
+        self.assertEqual(len(rows), 87)
         promoted = {
             "BoardConstraints.csets",
             "BoardConstraints.net_classes",

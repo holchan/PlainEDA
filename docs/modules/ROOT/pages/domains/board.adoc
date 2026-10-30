@@ -90,6 +90,19 @@ physical = "POWER_DIRECT"
 
 The Allegro profile currently proves single-domain Physical and Spacing classes with direct Net members. It reads both `axlNetClassGet` with hierarchy disabled and the native direct member group, then checks that the inventories agree. Class-owned Physical, Spacing, and SameNet CSet properties persist independently through save/reopen and source-only generation two. Electrical classes, empty classes, classes containing Bus/XNet/DiffPair members, and classes spanning multiple domains remain gated. This evidence does not establish a precedence order between class, direct CSet, and local rules.
 
+=== Class-Class relations
+
+Global Board Class-Class relations are authored in `board.sources/constraints.toml`, alongside the Board's CSet and NetClass declarations:
+
+[source,toml]
+----
+[[class_pairs]]
+classes = ["HIGH_VOLTAGE", "SIGNALS"]
+cset = "HV_CLEARANCE"
+----
+
+The relation has exactly two declared NetClasses in the same domain and one explicitly named, compatible CSet. The pair is unordered, so `A/B` and `B/A` have the same canonical meaning; declaring both is an error. Three-or-more-class relations are rejected. A self-pair can be retained as source data, but its native support is not inferred. The current Allegro Board adapter has no Class-Class reader or writer: source validation and round-trip are implemented, while build preflight returns `BOARD_CLASS_PAIR_UNSUPPORTED` before launching Allegro or publishing output. Regional Class-Class relations and class-table behavior are outside this source feature.
+
 The checked `docs/examples/board/generic-csets/` package keeps definitions in `constraints.toml` and the owner-local association beside the logical Net in `logical.toml`. Its essential source is:
 
 [source,toml]

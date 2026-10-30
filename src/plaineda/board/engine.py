@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
+from plaineda.board import constraints as board_constraints
 from plaineda.board.comparison import compare
 from plaineda.board.model import Board
 from plaineda.board.ports import BoardBuildPlan, BoardObservation, BoardPort
@@ -136,6 +137,9 @@ def build(
     if destination.suffix.lower() != ".brd":
         raise PlainEDAError("BOARD_NATIVE_TYPE", "Board build output must be a .brd file.")
     resolved = load(artifact, graph)
+    # Refuse source relations without native transport before profile checks or
+    # Publication creates any transaction state or output candidate.
+    board_constraints.require_supported_relations(resolved.value)
     features = required_features(resolved.value)
     # Complete capability validation precedes locks, staging, and native mutation.
     port.profile.require(features)

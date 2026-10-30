@@ -319,6 +319,60 @@ def validate(board: m.Board) -> None:
         for family in {cset.family for cset in normalized}
     }
     net_classes = {value.name: value for value in board.constraints.net_classes}
+    pair_family_options = {
+        m.NetClassDomain.PHYSICAL: {"physical"},
+        m.NetClassDomain.SPACING: {"spacing", "same_net"},
+        m.NetClassDomain.ELECTRICAL: {"electrical"},
+    }
+    class_pair_keys: set[tuple[m.NetClassDomain, tuple[str, str]]] = set()
+    for index, pair in enumerate(board.constraints.class_pairs):
+        location = f"constraints.class_pairs[{index}]"
+        pair_classes: list[m.NetClass] = []
+        for name in pair.classes:
+            selected = net_classes.get(name)
+            if selected is None:
+                raise PlainEDAError(
+                    "BOARD_DANGLING_CLASS_PAIR_REFERENCE",
+                    "A Class-Class relation must reference declared NetClasses.",
+                    f"{location}.classes[{name}]",
+                )
+            pair_classes.append(selected)
+        first, second = pair_classes
+        if first.domain != second.domain:
+            raise PlainEDAError(
+                "BOARD_CLASS_PAIR_DOMAIN_MISMATCH",
+                "Both classes in a Class-Class relation must have the same domain.",
+                f"{location}.classes",
+            )
+        compatible_families = pair_family_options[first.domain]
+        matching_csets = tuple(
+            cset
+            for cset in normalized
+            if cset.name == pair.cset and cset.family in compatible_families
+        )
+        if not matching_csets:
+            raise PlainEDAError(
+                "BOARD_DANGLING_CONSTRAINT_REFERENCE",
+                "A Class-Class relation must reference a declared CSet compatible with "
+                "its class domain.",
+                f"{location}.cset={pair.cset}",
+            )
+        if len(matching_csets) != 1:
+            raise PlainEDAError(
+                "BOARD_AMBIGUOUS_CONSTRAINT_REFERENCE",
+                "A Class-Class CSet name must select one compatible family.",
+                f"{location}.cset={pair.cset}",
+            )
+        key = (first.domain, pair.classes)
+        if key in class_pair_keys:
+            raise PlainEDAError(
+                "BOARD_DUPLICATE_CLASS_PAIR",
+                "A Class-Class pair can be declared only once per domain and scope, "
+                "including reversed order.",
+                f"{location}.classes={pair.classes}",
+            )
+        class_pair_keys.add(key)
+
     for net_class in board.constraints.net_classes:
         net_class_cset_family(board, net_class)
     class_fields = {
