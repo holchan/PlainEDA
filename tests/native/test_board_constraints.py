@@ -14,6 +14,8 @@ from plaineda.board.comparison import compare
 from plaineda.board.source import blank, from_data, load, write_source
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.transactions import content_digest
+from plaineda.core.values import Units
+from plaineda.native.allegro import constraints as native_constraints
 from plaineda.native.allegro.board import connections
 from plaineda.native.allegro.board.observation import observe as observe_board
 from plaineda.native.allegro.board.port import AllegroBoardPort
@@ -246,6 +248,121 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         self.assert_no_private_identity_or_state(second, root / "second-independent", runtime)
         repeated = engine.extract(second, root / "repeated", root / "state", port)
         self.assertEqual(compare(expected, load(repeated).value), ())
+
+    def test_heterogeneous_physical_cset_does_not_apply_majority_to_new_layer(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board CSet no-majority generation-two evidence: {root}", flush=True)
+        units = Units("mm", 4)
+        technology = m.BoardTechnology(
+            layers=(m.Layer("INNER1"),),
+            stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
+        )
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            technology=technology,
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "POWER",
+                        "physical",
+                        layers=(
+                            CSetLayerGroup(
+                                ("TOP", "INNER1"),
+                                (ConstraintRule("width_min", D("0.30")),),
+                            ),
+                            CSetLayerGroup(
+                                ("BOTTOM",),
+                                (ConstraintRule("width_min", D("0.25")),),
+                            ),
+                        ),
+                    ),
+                )
+            ),
+        )
+        source = write_source(authored, root / "generation-one/source/board.toml")
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source, root / "generation-one/board.brd", root / "state", port)
+        first_reopened = port.observe_reopened(first, root / "generation-one/independent-reopen")
+        self.assertEqual(first_reopened.unknowns, ())
+        self.assertEqual(compare(authored, first_reopened.board), ())
+
+        extracted_source = engine.extract(
+            first,
+            root / "generation-one/extracted",
+            root / "state",
+            port,
+        )
+        extracted = load(extracted_source).value
+        self.assertEqual(compare(authored, extracted), ())
+        expected_groups = (
+            CSetLayerGroup(("TOP", "INNER1"), (ConstraintRule("width_min", D("0.30")),)),
+            CSetLayerGroup(("BOTTOM",), (ConstraintRule("width_min", D("0.25")),)),
+        )
+        extracted_power = next(
+            cset
+            for cset in extracted.constraints.csets
+            if cset.family == "physical" and cset.name == "POWER"
+        )
+        self.assertNotIn("width_min", {rule.name for rule in extracted_power.rules})
+        self.assertEqual(extracted_power.layers, expected_groups)
+        extracted_source_digest = content_digest(extracted_source.parent)
+
+        extracted_primary = next(
+            stack for stack in extracted.technology.effective_stackups if stack.name == "PRIMARY"
+        )
+        second_stackups = tuple(
+            replace(stack, layers=("TOP", "INNER1", "INNER2", "BOTTOM"))
+            if stack.name == "PRIMARY"
+            else stack
+            for stack in extracted.technology.stackups
+        )
+        self.assertEqual(extracted_primary.layers, ("TOP", "INNER1", "BOTTOM"))
+        second_technology = replace(
+            extracted.technology,
+            layers=(*extracted.technology.layers, m.Layer("INNER2")),
+            stackups=second_stackups,
+        )
+        second_board = replace(extracted, technology=second_technology)
+        self.assertEqual(second_board.constraints.csets, extracted.constraints.csets)
+        second_source = write_source(
+            second_board, root / "generation-two/source/board.toml"
+        )
+        second = engine.build(
+            second_source,
+            root / "generation-two/board.brd",
+            root / "state",
+            port,
+        )
+        self.assertEqual(content_digest(extracted_source.parent), extracted_source_digest)
+
+        second_reopened = port.observe_reopened(
+            second, root / "generation-two/independent-reopen"
+        )
+        self.assertEqual(second_reopened.unknowns, ())
+        self.assertEqual(compare(second_board, second_reopened.board), ())
+        self.assertEqual(second_reopened.board.constraints.csets, extracted.constraints.csets)
+
+        raw = observe_board(second, root / "generation-two/raw-owner-observation", runtime)
+        families = dict(dict(raw.inventory)["generic_constraints"])
+        physical_csets = families["physical"]
+        power = next(cset for cset in physical_csets if cset[0] == "POWER")
+        layer_values = {layer: dict(values) for layer, values in power[2]}
+        self.assertEqual(set(layer_values), {"TOP", "INNER1", "INNER2", "BOTTOM"})
+        expected_existing = {"TOP": D("0.30"), "INNER1": D("0.30"), "BOTTOM": D("0.25")}
+        for layer, expected in expected_existing.items():
+            with self.subTest(layer=layer):
+                self.assertEqual(
+                    native_constraints.numeric(layer_values[layer]["width_min"], units), expected
+                )
+        inner2_width = native_constraints.numeric(layer_values["INNER2"]["width_min"], units)
+        characterized_default = native_constraints.default_values(
+            "Physical", "INNER2", units
+        )["width_min"]
+        self.assertEqual(inner2_width, characterized_default)
+        self.assertNotEqual(inner2_width, D("0.30"))
 
 
 if __name__ == "__main__":
