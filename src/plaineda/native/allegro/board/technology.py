@@ -48,6 +48,10 @@ def _native_value(name: str, value: Decimal | bool) -> str:
 
 def validate(technology: m.BoardTechnology, *, geometry: bool) -> None:
     stackups.validate(technology)
+    primary = next(stack for stack in technology.effective_stackups if stack.name == "PRIMARY")
+    primary_layers = set(primary.layers)
+    if any(layer.function is not m.LayerFunction.SIGNAL for layer in technology.effective_layers):
+        raise invalid("Only signal conductors are characterized in the multilayer primary stackup.")
     if any(
         layer.conductivity is not None
         and layer.conductivity != layer.conductivity.to_integral_value()
@@ -77,25 +81,28 @@ def validate(technology: m.BoardTechnology, *, geometry: bool) -> None:
             "technology.layers.etch_factor",
         )
     if (
-        {layer.name for layer in technology.effective_layers} != {"TOP", "BOTTOM"}
+        {layer.name for layer in technology.effective_layers} != primary_layers
         or replace(technology, layers=(), stackups=(), zones=()) != m.BoardTechnology()
         or any(
-            replace(
-                layer,
-                thickness=None,
-                width=None,
-                conductivity=None,
-                si_ignore=None,
-                etch_factor=None,
+            (
+                layer.name not in {"TOP", "BOTTOM"}
+                and layer != m.Layer(layer.name)
             )
-            != m.Layer(layer.name)
+            or replace(
+                    layer,
+                    thickness=None,
+                    width=None,
+                    conductivity=None,
+                    si_ignore=None,
+                    etch_factor=None,
+                )
+                != m.Layer(layer.name)
             for layer in technology.layers
         )
     ):
         raise invalid(
-            "Only TOP/BOTTOM signal layers with thickness, width, conductivity, si_ignore and "
-            "integer etch_factor overrides are characterized; other technology remains "
-            "unsupported."
+            "Only TOP/BOTTOM and up to two named internal signal layers are characterized; "
+            "layer overrides remain limited to the currently supported native fields."
         )
 
 
@@ -128,7 +135,20 @@ def plan(technology: m.BoardTechnology, *, geometry: bool) -> tuple[str, ...]:
 
 def layers(observed: Observation) -> m.BoardTechnology:
     """Acquire supported live layer values; the residual audit retains all other fields."""
-    actual = physical.read(observed, read_units(observed), EntityId("board-native-technology"))
+    units = read_units(observed)
+    primary = next(
+        stack
+        for stack in stackups.read(observed, units).effective_stackups
+        if stack.name == "PRIMARY"
+    )
+    actual = physical.read(observed, units, EntityId("board-native-technology"))
+    conductor_names = tuple(
+        layer.name
+        for layer in actual.stackup
+        if layer.kind in {"CONDUCTOR", "PLANE"} and layer.name in primary.layers
+    )
+    if conductor_names != primary.layers:
+        raise invalid("The native PRIMARY conductor inventory differs from its ordered stackup.")
     selected = tuple(
         m.Layer(
             layer.name,
@@ -138,11 +158,13 @@ def layers(observed: Observation) -> m.BoardTechnology:
             si_ignore=layer.ignore_in_analysis,
             etch_factor=(Decimal(layer.etch_angle) if layer.etch_angle is not None else None),
         )
-        for layer in actual.stackup
         if layer.name in {"TOP", "BOTTOM"}
+        else m.Layer(layer.name)
+        for layer in actual.stackup
+        if layer.name in primary.layers and layer.kind in {"CONDUCTOR", "PLANE"}
     )
-    if len(selected) != 2 or {layer.name for layer in selected} != {"TOP", "BOTTOM"}:
-        raise invalid("TOP/BOTTOM native conductor acquisition is incomplete.")
+    if tuple(layer.name for layer in selected) != primary.layers:
+        raise invalid("Native conductor acquisition is incomplete or out of stackup order.")
     return m.BoardTechnology(layers=selected)
 
 

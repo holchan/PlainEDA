@@ -4,6 +4,7 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from plaineda.board import constraints as board_constraints
@@ -116,6 +117,111 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn('axlDBCreateOpenShape pedaPath nil "RIGID FLEX/ZONE_OUTLINE"', program)
         self.assertNotIn("PLAINEDA_ZONE_", program)
         self.assertEqual(PROFILE.gate(Feature.RIGID_FLEX).status, Status.SUPPORTED)
+
+    def test_primary_multilayer_stackup_plan_adds_named_conductors_and_dielectric_gaps(self):
+        for names in (
+            ("TOP", "INNER1", "BOTTOM"),
+            ("TOP", "INNER1", "INNER2", "BOTTOM"),
+        ):
+            with self.subTest(names=names):
+                authored = m.BoardTechnology(
+                    layers=tuple(m.Layer(name) for name in names[1:-1]),
+                    stackups=(m.Stackup("PRIMARY", names),),
+                )
+                technology.validate(authored, geometry=False)
+                program = "\n".join(stackups.plan(authored, Units("mm", 4)))
+                self.assertEqual(
+                    program.count("BOARD_INTERNAL_CONDUCTOR_CREATE_FAILED"), len(names) - 2
+                )
+                self.assertEqual(
+                    program.count("BOARD_INTERNAL_DIELECTRIC_CREATE_FAILED"), len(names) - 2
+                )
+                for name in names[1:-1]:
+                    self.assertIn(f'?name "{name}" ?layerType "CONDUCTOR"', program)
+                self.assertIn("?layerType \"DIELECTRIC\" ?material \"FR-4\"", program)
+
+    def test_cset_planning_runs_after_primary_multilayer_creation(self):
+        board = from_data(blank())
+        board = replace(
+            board,
+            technology=m.BoardTechnology(
+                layers=(m.Layer("INNER1"),),
+                stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet("POWER", "physical", (ConstraintRule("width_min", D("0.30")),)),
+                )
+            ),
+        )
+        port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+        captured: list[str] = []
+
+        def run(output: Path, code: str, **kwargs) -> None:
+            captured.append(code)
+            result = output / "result.brd"
+            result.parent.mkdir(parents=True, exist_ok=True)
+            result.write_bytes(b"fixture")
+
+        with temporary_directory() as staging, patch.object(Runtime, "run", side_effect=run):
+            port.materialize(
+                BoardBuildPlan(board, "source-digest", required_features(board)), staging
+            )
+        self.assertEqual(len(captured), 1)
+        code = captured[0]
+        self.assertLess(
+            code.index("BOARD_INTERNAL_CONDUCTOR_CREATE_FAILED"),
+            code.index("axlCNSSetPhysical"),
+        )
+
+    def test_live_board_layer_acquisition_follows_primary_conductor_order(self):
+        primary = m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM"))
+        physical_layers = tuple(
+            SimpleNamespace(
+                name=name,
+                kind=kind,
+                thickness=D("0"),
+                typical_width=None,
+                conductivity=D("0"),
+                ignore_in_analysis=False,
+                etch_angle=None,
+            )
+            for name, kind in (
+                ("TOP", "CONDUCTOR"),
+                ("", "DIELECTRIC"),
+                ("INNER1", "CONDUCTOR"),
+                ("", "DIELECTRIC"),
+                ("BOTTOM", "CONDUCTOR"),
+            )
+        )
+        with (
+            patch(
+                "plaineda.native.allegro.board.technology.stackups.read",
+                return_value=m.BoardTechnology(
+                    layers=(m.Layer("INNER1"),), stackups=(primary,)
+                ),
+            ),
+            patch(
+                "plaineda.native.allegro.board.technology.physical.read",
+                return_value=SimpleNamespace(stackup=physical_layers),
+            ),
+        ):
+            acquired = technology.layers(observation())
+        self.assertEqual(
+            tuple(layer.name for layer in acquired.layers), ("TOP", "INNER1", "BOTTOM")
+        )
+        self.assertEqual(acquired.layers[1], m.Layer("INNER1"))
+
+    def test_internal_signal_layer_overrides_remain_outside_the_profile(self):
+        authored = m.BoardTechnology(
+            layers=(m.Layer("INNER1", width=D("0.2")),),
+            stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            technology.plan(authored, geometry=False)
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED"
+        )
 
     def test_zone_accepts_simple_line_polygons_and_rejects_invalid_boundary_geometry(self):
         a, b, c = (

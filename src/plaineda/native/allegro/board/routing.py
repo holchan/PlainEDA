@@ -200,17 +200,19 @@ def validate(board: m.Board) -> m.Board:
     return board
 
 
-def plan(board: m.Board) -> tuple[str, ...]:
+def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
     """Validate every requested field before returning any executable native code."""
     board = validate(board)
-    lines: list[str] = list(property_dictionary.plan(board.properties.definitions))
-    lines.extend(
-        technology.plan(
-            board.technology,
-            geometry=bool(board.copper.shapes or board.routing.routes or board.routing.vias),
+    lines: list[str] = []
+    if include_setup:
+        lines.extend(property_dictionary.plan(board.properties.definitions))
+        lines.extend(
+            technology.plan(
+                board.technology,
+                geometry=bool(board.copper.shapes or board.routing.routes or board.routing.vias),
+            )
         )
-    )
-    lines.extend(stackups.plan(board.technology, board.units))
+        lines.extend(stackups.plan(board.technology, board.units))
     for net in board.logical.nets:
         lines.append(f'(unless (axlDBCreateNet {string(net.name)}) (error "BOARD_NET_FAILED"))')
     lines.extend(connections.diff_pairs_plan(board))

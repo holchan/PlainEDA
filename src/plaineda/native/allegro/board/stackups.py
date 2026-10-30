@@ -18,7 +18,13 @@ from plaineda.native.allegro.geometry_reader import read as geometry
 from plaineda.native.allegro.observation import Observation
 from plaineda.native.allegro.skill import string
 
-FUNCTIONS = ("axlXSectionCreateStackup", "axlXSectionAssign", "axlZoneCreate", "axlZoneSet")
+FUNCTIONS = (
+    "axlXSectionCreate",
+    "axlXSectionCreateStackup",
+    "axlXSectionAssign",
+    "axlZoneCreate",
+    "axlZoneSet",
+)
 MAX_ZONE_BOUNDARY_SEGMENTS = 512
 
 
@@ -93,10 +99,19 @@ def validate(technology: m.BoardTechnology) -> None:
         (stack for stack in technology.effective_stackups if stack.name == "PRIMARY"), None
     )
     secondary = tuple(stack for stack in technology.effective_stackups if stack.name != "PRIMARY")
-    if primary != m.Stackup("PRIMARY", ("TOP", "BOTTOM")) or len(secondary) > 1:
+    if (
+        primary is None
+        or len(primary.layers) not in {2, 3, 4}
+        or primary.layers[0] != "TOP"
+        or primary.layers[-1] != "BOTTOM"
+        or len(secondary) > 1
+    ):
         raise invalid(
-            "This profile requires PRIMARY ordered TOP/BOTTOM plus one named secondary stackup."
+            "This profile requires PRIMARY ordered TOP/BOTTOM with at most two internal "
+            "signal layers, plus its characterized optional secondary stackup."
         )
+    if len(primary.layers) > 2 and secondary:
+        raise invalid("A multilayer PRIMARY cannot be combined with a secondary stackup yet.")
     if secondary and secondary[0].layers != ("TOP",):
         raise invalid("The characterized secondary stackup contains TOP only.", secondary[0].name)
     if technology.zones and not secondary:
@@ -121,6 +136,20 @@ def validate(technology: m.BoardTechnology) -> None:
 def plan(technology: m.BoardTechnology, units: Units) -> tuple[str, ...]:
     validate(technology)
     lines: list[str] = []
+    primary = next(stack for stack in technology.effective_stackups if stack.name == "PRIMARY")
+    for layer in primary.layers[1:-1]:
+        lines.extend(
+            (
+                "(setq pedaInternalConductor (axlXSectionModify "
+                f"?name {string(layer)} ?layerType \"CONDUCTOR\" ?material \"COPPER\"))",
+                "(unless (axlXSectionCreate nil 'bottom pedaInternalConductor) "
+                '(error "BOARD_INTERNAL_CONDUCTOR_CREATE_FAILED"))',
+                "(setq pedaInternalDielectric (axlXSectionModify "
+                '?layerType "DIELECTRIC" ?material "FR-4"))',
+                "(unless (axlXSectionCreate nil 'bottom pedaInternalDielectric) "
+                '(error "BOARD_INTERNAL_DIELECTRIC_CREATE_FAILED"))',
+            )
+        )
     for stack in technology.stackups:
         if stack.name == "PRIMARY":
             continue
@@ -189,6 +218,14 @@ def read(observed: Observation, units: Units) -> m.BoardTechnology:
     # unconsumed layer fields, generated keepouts and native Zone properties.
     if stacks == [m.Stackup("PRIMARY", ("TOP", "BOTTOM"))] and not zones:
         return m.BoardTechnology()
-    result = m.BoardTechnology(stackups=tuple(stacks), zones=tuple(zones))
+    primary_layers = next(
+        (stack.layers for stack in stacks if stack.name == "PRIMARY"), ()
+    )
+    declared_layers = tuple(
+        m.Layer(name) for name in primary_layers if name not in {"TOP", "BOTTOM"}
+    )
+    result = m.BoardTechnology(
+        layers=declared_layers, stackups=tuple(stacks), zones=tuple(zones)
+    )
     validate(result)
     return result
