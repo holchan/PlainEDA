@@ -13,11 +13,19 @@ class Diagnostic:
     message: str
     location: str = ""
     remedy: str = ""
+    report_path: str = ""
 
 
 class PlainEDAError(ValueError):
     """Carry a structured diagnostic across an operation boundary."""
 
-    def __init__(self, code: str, message: str, location: str = "", remedy: str = ""):
-        self.diagnostic = Diagnostic(code, message, location, remedy)
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        location: str = "",
+        remedy: str = "",
+        report_path: str = "",
+    ):
+        self.diagnostic = Diagnostic(code, message, location, remedy, report_path)
         super().__init__(message)

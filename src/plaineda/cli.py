@@ -425,6 +425,8 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
                 "location": diagnostic.location if diagnostic else "",
                 "remedy": diagnostic.remedy if diagnostic else "",
             }
+            if diagnostic is not None and diagnostic.report_path:
+                fields["report_path"] = diagnostic.report_path
             print(canonical_json(table(freeze(fields))))
         else:
             print(f"PlainEDA: {exc}", file=sys.stderr)
@@ -433,6 +435,8 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
                     print(f"At: {exc.diagnostic.location}", file=sys.stderr)
                 if exc.diagnostic.remedy:
                     print(exc.diagnostic.remedy, file=sys.stderr)
+                if exc.diagnostic.report_path:
+                    print(f"Report: {exc.diagnostic.report_path}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print()
