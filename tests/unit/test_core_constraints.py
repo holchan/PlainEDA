@@ -929,6 +929,72 @@ width_min = 0.25
         encoded = loads(dumps(written))
         self.assertEqual(table(sequence(encoded.require("csets"))[0]), cset.document())
 
+    def test_open_common_scope_survives_canonical_roundtrip_and_stackup_growth(self):
+        authored = source(
+            """
+[[csets]]
+name = "POWER"
+family = "physical"
+[csets.rules]
+width_min = 0.20
+[[csets.layers]]
+names = ["TOP"]
+width_min = 0.25
+"""
+        )
+        three_layers = ("TOP", "INNER1", "BOTTOM")
+        four_layers = ("TOP", "INNER1", "INNER2", "BOTTOM")
+
+        (three_layer_cset,) = csets_from_document(
+            authored,
+            CATALOG,
+            layers=three_layers,
+            eligible_layers=three_layers,
+        )
+        reserialized_three = csets_document((three_layer_cset,))
+        (reparsed_three,) = csets_from_document(
+            reserialized_three,
+            CATALOG,
+            layers=three_layers,
+            eligible_layers=three_layers,
+        )
+        expanded = normalize_cset(
+            reparsed_three,
+            CATALOG,
+            layers=four_layers,
+            eligible_layers=set(four_layers),
+            layer_order={name: index for index, name in enumerate(four_layers)},
+        )
+        common = (ConstraintRule("width_min", D("0.20")),)
+        top_override = (ConstraintRule("width_min", D("0.25")),)
+        self.assertEqual(expanded.values_for("TOP"), top_override)
+        self.assertEqual(expanded.values_for("INNER1"), common)
+        self.assertEqual(expanded.values_for("INNER2"), common)
+        self.assertEqual(expanded.values_for("BOTTOM"), common)
+
+        (four_layer_cset,) = csets_from_document(
+            authored,
+            CATALOG,
+            layers=four_layers,
+            eligible_layers=four_layers,
+        )
+        reserialized_four = csets_document((four_layer_cset,))
+        (reparsed_four,) = csets_from_document(
+            reserialized_four,
+            CATALOG,
+            layers=four_layers,
+            eligible_layers=four_layers,
+        )
+        expanded_four = normalize_cset(
+            reparsed_four,
+            CATALOG,
+            layers=four_layers,
+            eligible_layers=set(four_layers),
+            layer_order={name: index for index, name in enumerate(four_layers)},
+        )
+        self.assertEqual(expanded_four.values_for("TOP"), top_override)
+        self.assertEqual(expanded_four.values_for("INNER2"), common)
+
     def test_canonical_writer_emits_csets_schema_without_legacy_sets(self):
         authored = source(
             """
