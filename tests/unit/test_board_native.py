@@ -743,6 +743,42 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertEqual(first_source, second_source)
         self.assertEqual(reopened.constraints.csets, first_csets)
 
+    def test_heterogeneous_physical_cset_keeps_new_layer_at_native_default(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        cset = CSet(
+            "POWER",
+            "physical",
+            layers=(
+                CSetLayerGroup(
+                    ("TOP", "INNER1"), (ConstraintRule("width_min", D("0.30")),)
+                ),
+                CSetLayerGroup(("BOTTOM",), (ConstraintRule("width_min", D("0.25")),)),
+            ),
+        )
+        second = replace(
+            base,
+            technology=m.BoardTechnology(
+                layers=(m.Layer("INNER1"), m.Layer("INNER2")),
+                stackups=(
+                    m.Stackup("PRIMARY", ("TOP", "INNER1", "INNER2", "BOTTOM")),
+                ),
+            ),
+            constraints=m.BoardConstraints(csets=(cset,)),
+        )
+        preflight(second)
+        plan = "\n".join(board_constraints.plan(second))
+        for layer, value in (("TOP", "0.3"), ("INNER1", "0.3"), ("BOTTOM", "0.25")):
+            self.assertIn(
+                f'(axlCNSSetPhysical "POWER" "{layer}" \'width_min {value})', plan
+            )
+        inner2_default = board_constraints.native.default_values(
+            "Physical", "INNER2", Units("mm", 4)
+        )["width_min"]
+        self.assertNotEqual(inner2_default, D("0.30"))
+        self.assertNotIn(
+            '(axlCNSSetPhysical "POWER" "INNER2" \'width_min', plan
+        )
+
     def test_net_owned_cset_assignments_are_limited_to_supported_families(self):
         base = from_data(blank(unit="mm", accuracy=4))
         cset = CSet("POWER", "physical", (ConstraintRule("width_min", D("0.25")),))
