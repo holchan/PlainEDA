@@ -8,11 +8,13 @@ from unittest.mock import patch
 
 from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
+from plaineda.board import source as board_source
 from plaineda.board.capabilities import Feature, Status
 from plaineda.board.ports import BoardBuildPlan
 from plaineda.board.source import blank, from_data, required_features
-from plaineda.core.constraints import ConstraintRule, CSet
+from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import dumps, loads
 from plaineda.core.geometry import Arc as GeometryArc
 from plaineda.core.geometry import Line as GeometryLine
 from plaineda.core.geometry import Path as GeometryPath
@@ -553,6 +555,87 @@ class BoardNativeAuditTests(unittest.TestCase):
             observed,
             tuple(sorted(expected, key=lambda item: (item.family, item.name))),
         )
+
+    def test_board_cset_reader_and_writer_are_order_independent_fixed_points(self):
+        units = Units("mm", 4)
+        layers = ("TOP", "INNER1", "BOTTOM")
+        stackup = m.Stackup("PRIMARY", layers)
+        base = from_data(blank(unit="mm", accuracy=4))
+        board = replace(
+            base,
+            technology=m.BoardTechnology(
+                layers=tuple(m.Layer(name) for name in layers),
+                stackups=(stackup,),
+            ),
+        )
+        defaults = {
+            layer: board_constraints.native.default_values("Physical", layer, units)
+            for layer in layers
+        }
+        shared_width = max(values["width_min"] for values in defaults.values()) + D("0.1")
+        bottom_width = shared_width + D("0.1")
+
+        def observation_with_order(scope_order, reverse_rule_rows):
+            scopes = []
+            for layer in scope_order:
+                values = dict(defaults[layer])
+                values["width_min"] = bottom_width if layer == "BOTTOM" else shared_width
+                rows = tuple(values.items())
+                scopes.append((layer, tuple(reversed(rows)) if reverse_rule_rows else rows))
+            generic = (
+                ("physical", (("POWER", None, tuple(scopes)),)),
+                ("spacing", ()),
+                ("sameNet", ()),
+            )
+            mode_groups = {}
+            for (family, name), value in board_constraints.native.generic_modes().items():
+                mode_groups.setdefault(family, []).append((name, value))
+            modes = tuple((family, tuple(rows)) for family, rows in mode_groups.items())
+            if reverse_rule_rows:
+                modes = tuple(
+                    (family, tuple(reversed(rows)))
+                    for family, rows in reversed(modes)
+                )
+            base_observation = observation()
+            inventory = dict(base_observation.inventory)
+            inventory["generic_constraints"] = generic
+            inventory["generic_constraint_modes"] = modes
+            return replace(base_observation, inventory=tuple(inventory.items()))
+
+        first = observation_with_order(layers, False)
+        shuffled = observation_with_order(tuple(reversed(layers)), True)
+        first_csets = board_constraints.read(first, units, board)
+        shuffled_csets = board_constraints.read(shuffled, units, board)
+        self.assertEqual(first_csets, shuffled_csets)
+        self.assertEqual(
+            first_csets[0].layers,
+            (
+                CSetLayerGroup(
+                    ("TOP", "INNER1"),
+                    (ConstraintRule("width_min", shared_width),),
+                ),
+                CSetLayerGroup(
+                    ("BOTTOM",),
+                    (ConstraintRule("width_min", bottom_width),),
+                ),
+            ),
+        )
+
+        first_source = dumps(
+            board_source.data(
+                replace(board, constraints=m.BoardConstraints(csets=first_csets))
+            )
+        )
+        shuffled_source = dumps(
+            board_source.data(
+                replace(board, constraints=m.BoardConstraints(csets=shuffled_csets))
+            )
+        )
+        self.assertEqual(first_source, shuffled_source)
+        reopened = board_source.from_data(loads(first_source))
+        second_source = dumps(board_source.data(reopened))
+        self.assertEqual(first_source, second_source)
+        self.assertEqual(reopened.constraints.csets, first_csets)
 
     def test_net_owned_cset_assignments_are_limited_to_supported_families(self):
         base = from_data(blank(unit="mm", accuracy=4))
