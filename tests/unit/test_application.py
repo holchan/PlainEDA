@@ -24,15 +24,18 @@ from plaineda.application import (
     registry,
 )
 from plaineda.board import application as board_application
+from plaineda.board import model as board_model
 from plaineda.board import source as board_source
 from plaineda.board.capabilities import Feature, Gate, Profile, Status
-from plaineda.board.ports import BoardBuildPlan
+from plaineda.board.ports import BoardBuildPlan, BoardObservation
 from plaineda.cli import command_interface, main
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, dumps, freeze, table
+from plaineda.core.document import Table, dumps, freeze, sequence, table
+from plaineda.core.document import load as load_document
 from plaineda.core.project import Project
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.values import Units, resolve_extraction_units
+from plaineda.core.workspace import initialize_workspace
 from plaineda.footprint import application as footprint_application
 from plaineda.footprint.operations import create
 from plaineda.native.allegro.build import BuildResult
@@ -573,6 +576,278 @@ class ApplicationTests(unittest.TestCase):
             self.assertNotIn("verified", result)
             self.assertFalse(output_path.exists())
             self.assertEqual(source.read_bytes(), original)
+
+    def test_board_conversion_timeout_report_is_inconclusive_and_preserves_publication(self):
+        cases = (
+            (1, "materialize", "NATIVE_TIMEOUT", True),
+            (2, "reopen", "NATIVE_TIMEOUT", False),
+            (1, "materialize", "CANCELLED", False),
+        )
+        for failure_generation, failure_stage, failure_code, human_output in cases:
+            with (
+                self.subTest(
+                    generation=failure_generation, stage=failure_stage, code=failure_code
+                ),
+                temporary_directory() as root,
+            ):
+                workspace_root = root / "workspace"
+                initialize_workspace(workspace_root, "Board timeout fixture")
+                output_path = workspace_root / "design" / "board" / "converted"
+                output_path.mkdir(parents=True)
+                previous = output_path / "preserve.txt"
+                previous.write_bytes(b"previous source package")
+                native = root / "large-board.brd"
+                native.write_bytes(b"unchanged Board input")
+                original = native.read_bytes()
+
+                observed = board_source.from_data(
+                    board_source.blank("Observed", "timeout-board", "mil", 3)
+                )
+                observed = replace(
+                    observed,
+                    technology=board_model.BoardTechnology(
+                        layers=(board_model.Layer("TOP", width=Decimal("1.115")),)
+                    ),
+                )
+                converted = replace(
+                    observed,
+                    units=Units("mm", 4),
+                    technology=board_model.BoardTechnology(
+                        layers=(board_model.Layer("TOP", width=Decimal("0.0283")),)
+                    ),
+                )
+                diagnostic_message = (
+                    "Injected Board unit-conversion timeout."
+                    if failure_code == "NATIVE_TIMEOUT"
+                    else "Injected Board unit-conversion cancellation."
+                )
+
+                class TimeoutPort:
+                    def __init__(
+                        self,
+                        failing_generation=failure_generation,
+                        failing_stage=failure_stage,
+                        failure_code=failure_code,
+                        message=diagnostic_message,
+                        observed_board=observed,
+                        converted_board=converted,
+                    ):
+                        self.failing_generation = failing_generation
+                        self.failing_stage = failing_stage
+                        self.failure_code = failure_code
+                        self.message = message
+                        self.observed_board = observed_board
+                        self.converted_board = converted_board
+                        self.profile = Profile(
+                            "timeout-fixture",
+                            tuple(
+                                Gate(feature, Status.SUPPORTED, "Pure timeout fixture")
+                                for feature in Feature
+                            ),
+                        )
+                        self.materialize_calls = 0
+
+                    def inspect_native(self, source: Path, staging: Path) -> BoardObservation:
+                        return BoardObservation(self.observed_board, self.profile.name)
+
+                    def materialize(self, plan, staging: Path) -> Path:
+                        self.materialize_calls += 1
+                        if (
+                            self.materialize_calls == self.failing_generation
+                            and self.failing_stage == "materialize"
+                        ):
+                            raise PlainEDAError(
+                                self.failure_code,
+                                self.message,
+                                "native/timeout-attempt",
+                                "Inspect the retained operation diagnostics.",
+                            )
+                        candidate = staging / "result.brd"
+                        candidate.write_bytes(b"fake verified conversion")
+                        return candidate
+
+                    def observe_reopened(self, candidate: Path, staging: Path):
+                        if (
+                            self.materialize_calls == self.failing_generation
+                            and self.failing_stage == "reopen"
+                        ):
+                            raise PlainEDAError(
+                                self.failure_code,
+                                self.message,
+                                "native/timeout-attempt",
+                                "Inspect the retained operation diagnostics.",
+                            )
+                        return BoardObservation(self.converted_board, self.profile.name)
+
+                command = [
+                    "board",
+                    "extract",
+                    str(native),
+                    "--output",
+                    str(output_path),
+                    "--unit",
+                    "mm",
+                    "--accuracy",
+                    "4",
+                    "--replace",
+                    "--workspace",
+                    str(workspace_root),
+                ]
+                port = TimeoutPort()
+                with patch(
+                    "plaineda.native.allegro.board.port.connect", return_value=port
+                ):
+                    if human_output:
+                        stderr = io.StringIO()
+                        with redirect_stderr(stderr):
+                            status = main(command)
+                        self.assertEqual(status, 1)
+                        self.assertIn(diagnostic_message, stderr.getvalue())
+                        report_line = next(
+                            line
+                            for line in stderr.getvalue().splitlines()
+                            if line.startswith("Report: ")
+                        )
+                        report_path = Path(report_line.removeprefix("Report: "))
+                        result = None
+                    else:
+                        status, result = invoke(command)
+                        self.assertEqual(status, 1)
+                        assert result is not None
+                        self.assertFalse(result["ok"])
+                        self.assertEqual(result["error"], failure_code)
+                        self.assertEqual(result["message"], diagnostic_message)
+                        self.assertEqual(result["location"], "native/timeout-attempt")
+                        self.assertEqual(
+                            result["remedy"], "Inspect the retained operation diagnostics."
+                        )
+                        self.assertNotIn("verified", result)
+                        self.assertNotIn(result.get("status"), {"passed", "refused"})
+                        report_path = Path(result["report_path"])
+
+                report = load_document(report_path)
+                self.assertEqual(report.require("operation_status"), "INCONCLUSIVE")
+                self.assertEqual(report.require("error_code"), failure_code)
+                self.assertEqual(
+                    report.require("failed_stage"),
+                    f"generation_{failure_generation}_{failure_stage}",
+                )
+                self.assertTrue(report.require("input_unchanged"))
+                self.assertEqual(
+                    report.require("input_digest_before"), report.require("input_digest_after")
+                )
+                self.assertFalse(report.require("canonical_source_published"))
+                self.assertEqual(report.require("publication_status"), "NOT_PUBLISHED")
+                conversion = table(sequence(report.require("conversions"))[0])
+                self.assertEqual(conversion.require("observed"), Decimal("1.115"))
+                self.assertEqual(conversion.require("emitted"), Decimal("0.0283"))
+                stage_statuses = {
+                    table(stage).require("name"): table(stage).require("status")
+                    for stage in report.require("stages")
+                }
+                self.assertEqual(
+                    stage_statuses[f"generation_{failure_generation}_{failure_stage}"], "BLOCKED"
+                )
+                self.assertEqual(stage_statuses["source_publication"], "NOT_RUN")
+                self.assertEqual(native.read_bytes(), original)
+                self.assertEqual(previous.read_bytes(), b"previous source package")
+                self.assertFalse((output_path / "board.toml").exists())
+
+    def test_board_conversion_report_path_is_visible_on_success(self):
+        for machine_output in (False, True):
+            with self.subTest(machine_output=machine_output), temporary_directory() as root:
+                workspace_root = root / "workspace"
+                initialize_workspace(workspace_root, "Board conversion success fixture")
+                output_path = workspace_root / "design" / "board" / "converted"
+                native = root / "input.brd"
+                native.write_bytes(b"unchanged Board input")
+                original = native.read_bytes()
+
+                observed = board_source.from_data(
+                    board_source.blank("Observed", "success-board", "mil", 3)
+                )
+                observed = replace(
+                    observed,
+                    technology=board_model.BoardTechnology(
+                        layers=(board_model.Layer("TOP", width=Decimal("1.115")),)
+                    ),
+                )
+                converted = replace(
+                    observed,
+                    units=Units("mm", 4),
+                    technology=board_model.BoardTechnology(
+                        layers=(board_model.Layer("TOP", width=Decimal("0.0283")),)
+                    ),
+                )
+
+                class ConversionPort:
+                    profile = Profile(
+                        "success-fixture",
+                        tuple(
+                            Gate(feature, Status.SUPPORTED, "Pure success fixture")
+                            for feature in Feature
+                        ),
+                    )
+
+                    def __init__(
+                        self, observed_board=observed, converted_board=converted
+                    ) -> None:
+                        self.observed_board = observed_board
+                        self.converted_board = converted_board
+
+                    def inspect_native(self, source: Path, staging: Path) -> BoardObservation:
+                        return BoardObservation(self.observed_board, self.profile.name)
+
+                    def materialize(self, plan, staging: Path) -> Path:
+                        candidate = staging / "converted.brd"
+                        candidate.write_bytes(b"fake converted Board")
+                        return candidate
+
+                    def observe_reopened(self, candidate: Path, staging: Path):
+                        return BoardObservation(self.converted_board, self.profile.name)
+
+                command = [
+                    "board",
+                    "extract",
+                    str(native),
+                    "--output",
+                    str(output_path),
+                    "--unit",
+                    "mm",
+                    "--accuracy",
+                    "4",
+                    "--workspace",
+                    str(workspace_root),
+                ]
+                with patch(
+                    "plaineda.native.allegro.board.port.connect", return_value=ConversionPort()
+                ):
+                    if machine_output:
+                        status, result = invoke(command)
+                        self.assertEqual(status, 0)
+                        self.assertTrue(result["verified"])
+                        report_path = Path(result["unit_conversion_report"])
+                    else:
+                        with redirect_stdout(io.StringIO()) as stdout:
+                            status = main(command)
+                        self.assertEqual(status, 0)
+                        output = stdout.getvalue()
+                        self.assertIn("Unit conversion report:", output)
+                        report_path = Path(
+                            next(
+                                line.removeprefix("Unit conversion report: ")
+                                for line in output.splitlines()
+                                if line.startswith("Unit conversion report: ")
+                            )
+                        )
+
+                self.assertTrue(report_path.is_file())
+                report_conversion = table(
+                    sequence(load_document(report_path).require("conversions"))[0]
+                )
+                self.assertEqual(report_conversion.require("observed"), Decimal("1.115"))
+                self.assertEqual(report_conversion.require("emitted"), Decimal("0.0283"))
+                self.assertEqual(native.read_bytes(), original)
 
     def test_extraction_unit_overrides_still_refuse_unimplemented_domains(self):
         with temporary_directory() as root:

@@ -353,6 +353,9 @@ plaineda extract controller.brd --output recovered-controller
 Build resolves the complete source closure, checks required native capabilities and constructs an isolated BRD.
 It closes and independently reopens that candidate, compares the requested authored semantics and publishes only a verified result.
 A failed operation preserves the previous destination.
+When Board extraction requests a unit conversion, its conversion report keeps measured field changes separate from the canonical source.
+If a native proof generation times out or is cancelled, the report records the interrupted stage as inconclusive, leaves later stages not run, and the CLI keeps the original diagnostic and exposes the report path.
+The extracted source is not published on that interrupted conversion.
 Extraction stages and reloads the complete source package before publishing it.
 The original BRD never becomes a rebuild dependency.
 
