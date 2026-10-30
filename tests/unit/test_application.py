@@ -4,7 +4,7 @@ import ast
 import io
 import json
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -266,6 +266,67 @@ class ApplicationTests(unittest.TestCase):
             self.assertEqual(requests[0], requests[1])
             self.assertIsInstance(requests[0], ExtractRequest)
             self.assertEqual((requests[0].unit, requests[0].accuracy), ("in", 3))
+
+    def test_extraction_mode_is_footprint_only_and_defaults_to_normal(self):
+        with temporary_directory() as root:
+            requests = []
+
+            def extract(request, context):
+                requests.append(request)
+                return Result(request.output, table(freeze({"verified": True})))
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "footprint-test",
+                        "footprint",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".fake",),
+                    ),
+                )
+            )
+            for mode_args, expected in (([], "normal"), (["--mode", "debug"], "debug")):
+                arguments = ["extract", "input.fake", "--output", str(root / "out"), *mode_args]
+                with (
+                    self.subTest(mode=expected),
+                    patch("plaineda.application.registry", return_value=selected),
+                ):
+                    common = invoke(arguments)
+                    compatibility = invoke(["footprint", *arguments])
+                self.assertEqual((common[0], compatibility[0]), (0, 0))
+                self.assertEqual(requests[-2], requests[-1])
+                self.assertEqual(requests[-1].mode, expected)
+
+            with self.assertRaises(PlainEDAError) as invalid:
+                ExtractRequest(Path("input.dra"), Path("out"), mode="other")
+            self.assertEqual(invalid.exception.diagnostic.code, "EXTRACTION_MODE_INVALID")
+
+            parser = command_interface().root
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parser.parse_args(
+                    ["board", "extract", "input.brd", "--output", "out", "--mode", "debug"]
+                )
+
+            board = Registry(
+                (
+                    Descriptor(
+                        "board-test",
+                        "board",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".brd",),
+                    ),
+                )
+            )
+            with self.assertRaises(PlainEDAError) as unsupported:
+                board.extract(
+                    ExtractRequest(Path("input.brd"), Path("out"), mode="debug"),
+                    Context(EMPTY_RESOLVER),
+                )
+            self.assertEqual(unsupported.exception.diagnostic.code, "EXTRACTION_MODE_UNSUPPORTED")
 
     def test_board_extraction_unit_overrides_are_forwarded(self):
         with temporary_directory() as root:

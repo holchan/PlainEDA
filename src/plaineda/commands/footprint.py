@@ -128,6 +128,12 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     )
     extract.add_argument("--unit", choices=("mm", "mil", "in", "um"))
     extract.add_argument("--accuracy", type=int, choices=range(7))
+    extract.add_argument(
+        "--mode",
+        choices=("normal", "debug"),
+        default="normal",
+        help="Select extraction stages (default: normal)",
+    )
     return root, new, validate, inspect, diff, replace, build, extract
 
 
@@ -160,6 +166,7 @@ def run(
                 args.product,
                 args.unit,
                 args.accuracy,
+                args.mode,
             ),
             Context(resolver, workspace, project),
             args.json,
