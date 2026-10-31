@@ -38,7 +38,15 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
             parser.set_defaults(compatibility_alias=action)
             parser.add_argument("file", type=Path)
             if action in {"extract", "build"}:
-                parser.add_argument("--output", required=action == "extract", type=Path)
+                parser.add_argument(
+                    "--output",
+                    type=Path,
+                    help=(
+                        "Destination (default: Workspace storage)"
+                        if action == "extract"
+                        else None
+                    ),
+                )
                 parser.add_argument("--replace", action="store_true")
                 parser.add_argument("--cadence-root", type=Path)
                 parser.add_argument("--timeout", type=int, default=120)

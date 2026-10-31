@@ -514,7 +514,7 @@ options:
 
 [source,text]
 ----
-usage: plaineda extract [-h] --output OUTPUT [--replace]
+usage: plaineda extract [-h] [--output OUTPUT] [--replace]
                         [--cadence-root CADENCE_ROOT] [--timeout TIMEOUT]
                         [--product PRODUCT] [--mode {normal,debug}]
                         [--artifacts {minimal,diagnostics,full}]
@@ -528,7 +528,7 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --output OUTPUT
+  --output OUTPUT       Destination (default: Workspace storage)
   --replace
   --cadence-root CADENCE_ROOT
   --timeout TIMEOUT

@@ -84,8 +84,8 @@ def extract(request: ExtractRequest, context: Context) -> Result:
 
     path = native_extract(
         request.native,
-        request.output,
-        context.state(request.output),
+        request.destination,
+        context.state(request.destination),
         connect(request.cadence_root, request.timeout),
         replace=request.replace,
     )

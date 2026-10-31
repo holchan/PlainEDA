@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -103,7 +103,7 @@ class BuildRequest:
 @dataclass(frozen=True)
 class ExtractRequest:
     native: Path
-    output: Path
+    output: Path | None = None
     replace: bool = False
     cadence_root: Path | None = None
     timeout: int = 120
@@ -126,6 +126,17 @@ class ExtractRequest:
                 "Choose minimal, diagnostics, or full artifact retention.",
                 str(self.artifact_tier),
             )
+
+    @property
+    def destination(self) -> Path:
+        if self.output is None:
+            raise PlainEDAError(
+                "DESTINATION_REQUIRED",
+                "Extraction needs an explicit output or a selected Workspace.",
+                "output",
+                "Pass --output PATH or select a Workspace with --workspace PATH.",
+            )
+        return self.output
 
 
 @dataclass(frozen=True)
@@ -178,6 +189,24 @@ def creation_destination(
         destination = directory if package else directory / (domain + ".toml")
     context.writable(destination)
     return destination
+
+
+def extraction_destination(native: Path, context: Context, domain: str) -> Path:
+    """Use the established package location for a native extraction in a Workspace."""
+    if domain not in {"footprint", "symbol", "schematic", "board"}:
+        raise PlainEDAError(
+            "EXTRACTION_DESTINATION_UNSUPPORTED",
+            "No default Workspace location is defined for this extracted source type.",
+            domain,
+            "Pass --output PATH to select its destination explicitly.",
+        )
+    return creation_destination(
+        CreateRequest(native.stem),
+        context,
+        domain,
+        library=domain in {"footprint", "symbol"},
+        package=True,
+    )
 
 
 @dataclass(frozen=True)
@@ -531,6 +560,10 @@ class Registry:
                 "BUILD_CONTROL_UNSUPPORTED",
                 "This native target does not accept a product selection.",
                 descriptor.id,
+            )
+        if request.output is None:
+            request = replace(
+                request, output=extraction_destination(request.native, context, descriptor.domain)
             )
         return operation(request, context)
 
