@@ -13,7 +13,9 @@ from plaineda.board import engine
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.source import blank, from_data, load, write_source
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
+from plaineda.core.document import dumps
 from plaineda.core.geometry import Line
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
@@ -26,7 +28,7 @@ from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.skill import Symbol, parse
 from tests.fixtures.board_vias import via_board
-from tests.fixtures.csets import shared_cset_transport_fixture
+from tests.fixtures.csets import cset_conversion_loss_fixture, shared_cset_transport_fixture
 from tests.native.test_board import retire
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -253,6 +255,63 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         self.assert_no_private_identity_or_state(second, root / "second-independent", runtime)
         repeated = engine.extract(second, root / "repeated", root / "state", port)
         self.assertEqual(compare(expected, load(repeated).value), ())
+
+    def test_quantized_board_cset_families_reopen_from_converted_board(self):
+        root = ROOT / ".plaineda/native-tests" / f"quantized-board-csets-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Quantized Board CSet conversion evidence: {root}", flush=True)
+
+        authored_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        authored = replace(
+            from_data(blank(unit="mil", accuracy=3)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "CSET_CONVERSION",
+                        csets=m.NetCSetAssignments(
+                            physical="PHYSICAL_UNIT",
+                            spacing="SPACING_UNIT",
+                            same_net="SAMENET_UNIT",
+                        ),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(csets=cset_conversion_loss_fixture()),
+        )
+        authored_source = write_source(authored, root / "authored" / "board.toml")
+        authored_digest = content_digest(authored_source.parent)
+        converted = convert_board_units(authored, target_units)
+        converted_source = write_source(converted.board, root / "converted" / "board.toml")
+        report_path = root / "conversion-report.toml"
+        report_path.write_text(
+            dumps(converted.report_document(authored_units, target_units)),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        built = engine.build(converted_source, root / "converted.brd", root / "state", port)
+        reopened = port.observe_reopened(built, root / "independent-reopen")
+
+        self.assertEqual(reopened.unknowns, ())
+        self.assertEqual(reopened.board.units, target_units)
+        self.assertEqual(compare(converted.board, reopened.board), ())
+        actual = {
+            (cset.family, cset.name): {rule.name: rule.value for rule in cset.rules}
+            for cset in reopened.board.constraints.csets
+        }
+        self.assertEqual(
+            actual,
+            {
+                ("physical", "PHYSICAL_UNIT"): {"width_min": D("0.20")},
+                ("spacing", "SPACING_UNIT"): {"line_line": D("0.20")},
+                ("same_net", "SAMENET_UNIT"): {"shape_shape": D("0.20")},
+            },
+        )
+        self.assertTrue(report_path.is_file())
+        self.assertEqual(content_digest(authored_source.parent), authored_digest)
 
     def test_heterogeneous_physical_cset_does_not_apply_majority_to_new_layer(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
