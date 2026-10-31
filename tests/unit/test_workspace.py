@@ -94,6 +94,35 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(same, workspace)
         self.assertEqual(manifest.read_bytes(), before)
 
+    def test_malformed_legacy_identity_is_rejected_without_rewriting_source(self):
+        self.root.mkdir()
+        manifest = self.root / "plaineda.toml"
+        valid_paths = (
+            '[paths]\nlibrary = "library"\ndesign = "design"\nproject = "project"\n'
+            'analysis = "analysis"\nnative = "native"\nstate = ".plaineda"\n'
+        )
+        malformed_identities = (
+            ("workspace:not-a-uuid", "id must be workspace:<UUID>"),
+            (
+                "workspace:AE5481D7-14F4-47F5-8AB2-EA724D037C50",
+                "canonical workspace:<UUID> spelling",
+            ),
+        )
+        for identifier, diagnostic in malformed_identities:
+            with self.subTest(identifier=identifier):
+                manifest.write_text(
+                    'schema = "plaineda/workspace/1"\n'
+                    f'id = "{identifier}"\n'
+                    'name = "Legacy workspace"\n\n'
+                    f"{valid_paths}",
+                    encoding="utf-8",
+                )
+                before = manifest.read_bytes()
+                with self.assertRaisesRegex(WorkspaceError, diagnostic):
+                    load_workspace(self.root)
+                self.assertEqual(manifest.read_bytes(), before)
+                self.assertEqual(list(self.root.iterdir()), [manifest])
+
     def test_implicit_local_provider_coexists_with_named_mounts(self):
         self.initialize()
         self.add_mount("parts", "library/parts", True)
