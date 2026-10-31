@@ -13,7 +13,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import freeze, load, sequence, table
+from plaineda.core.document import dumps, freeze, load, sequence, table
+from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, QuantizationPolicy, Units
 from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints
@@ -364,6 +365,84 @@ class FootprintUnitConversionTests(unittest.TestCase):
         )
         self.assertEqual(design.require("units"), "mil")
         self.assertEqual(design.require("accuracy"), 2)
+
+    def test_physical_cset_layer_length_quantizes_and_reports_owner_loss(self):
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        cset = CSet(
+            "PHYSICAL_LAYER",
+            "physical",
+            layers=(
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.205")),)),
+            ),
+        )
+        authored = replace(
+            Sources.empty(
+                EntityId("footprint:cset-layer-unit-loss"), "CSet layer unit loss", source_units
+            ),
+            constraints=Constraints(csets=(cset,), source_schema=CONSTRAINTS_SCHEMA),
+        )
+        policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+        owner = "cset[physical:PHYSICAL_LAYER]"
+        field = "layers[0].width_min"
+
+        with temporary_directory() as temporary:
+            authored_package = authored.write(
+                temporary / "authored", temporary / "authored-state"
+            )
+            authored_digest = content_digest(authored_package.root)
+            converted = convert_sources_units(
+                authored,
+                target_units,
+                policies={(owner, field): policy},
+            )
+
+            self.assertEqual(authored.units, source_units)
+            self.assertEqual(authored.constraints.csets[0].layers[0].rules[0].value, D("0.205"))
+            self.assertEqual(converted.sources.units, target_units)
+            self.assertEqual(
+                converted.sources.constraints.csets[0].layers[0].rules[0].value,
+                D("0.20"),
+            )
+            rows = [row for row in converted.report if row.owner == owner]
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row.field, field)
+            self.assertEqual((row.observed, row.observed_units), (D("0.205"), source_units))
+            self.assertEqual((row.emitted, row.emitted_units), (D("0.20"), target_units))
+            self.assertEqual(row.difference_mm, D("0.000127"))
+            self.assertEqual(row.count, 1)
+            self.assertTrue(row.quantized)
+            self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+            self.assertEqual(
+                row.quantization_evidence,
+                "footprint/units.adoc#policy-a-half-even",
+            )
+
+            converted_package = converted.sources.write(
+                temporary / "converted", temporary / "converted-state"
+            )
+            canonical_path = converted_package.root / "footprint.sources" / "constraints.toml"
+            canonical = load(canonical_path)
+            canonical_cset = table(sequence(canonical.require("csets"))[0])
+            canonical_layer = table(sequence(canonical_cset.require("layers"))[0])
+            self.assertEqual(canonical_cset.require("name"), "PHYSICAL_LAYER")
+            self.assertEqual(canonical_cset.require("family"), "physical")
+            self.assertEqual(canonical_layer.require("names"), ("TOP",))
+            self.assertEqual(canonical_layer.require("width_min"), D("0.20"))
+            design = load(converted_package.root / "footprint.sources" / "design.toml")
+            self.assertEqual((design.require("units"), design.require("accuracy")), ("mil", 2))
+            report_path = temporary / "conversion-report.toml"
+            report_path.write_text(
+                dumps(converted.report_document(source_units, target_units)),
+                encoding="utf-8",
+                newline="\n",
+            )
+            self.assertTrue(converted_package.root.is_dir())
+            self.assertTrue(report_path.is_file())
+            self.assertEqual(content_digest(authored_package.root), authored_digest)
 
 
 if __name__ == "__main__":

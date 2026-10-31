@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.document import dumps
+from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, QuantizationPolicy, Units
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints, Definition, Mode, Value
 from plaineda.footprint.unit_conversion import convert_sources_units
@@ -105,6 +106,85 @@ class NativeConstraintsTests(unittest.TestCase):
                     {(item.name, item.layer): item.value for item in native.values},
                     {(rule, "TOP"): value, (rule, "BOTTOM"): value},
                 )
+
+    def test_quantized_physical_cset_layer_reopens_from_converted_footprint(self):
+        root = ROOT / ".plaineda/native-tests" / f"quantized-footprint-cset-layer-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Footprint Physical layer CSet conversion evidence: {root}", flush=True)
+        authored_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        cset = CSet(
+            "PHYSICAL_LAYER",
+            "physical",
+            layers=(
+                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.205")),)),
+            ),
+        )
+        authored = replace(
+            sources(authored_units),
+            padstacks=(),
+            masters=(),
+            constraints=Constraints(csets=(cset,), source_schema=CONSTRAINTS_SCHEMA),
+        )
+        policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+        owner = "cset[physical:PHYSICAL_LAYER]"
+        field = "layers[0].width_min"
+        authored_package = authored.write(root / "authored/sources", root / "authored-state")
+        authored_digest = content_digest(authored_package.root)
+        converted = convert_sources_units(
+            authored,
+            target_units,
+            policies={(owner, field): policy},
+        )
+        package = converted.sources.write(root / "converted/sources", root / "converted-state")
+        report_path = root / "conversion-report.toml"
+        report_path.write_text(
+            dumps(converted.report_document(authored_units, target_units)),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        rows = [row for row in converted.report if row.owner == owner]
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row.field, field)
+        self.assertEqual((row.observed, row.observed_units), (D("0.205"), authored_units))
+        self.assertEqual((row.emitted, row.emitted_units), (D("0.20"), target_units))
+        self.assertEqual(row.difference_mm, D("0.000127"))
+        self.assertEqual(row.count, 1)
+        self.assertTrue(row.quantized)
+        self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+        self.assertEqual(
+            row.quantization_evidence,
+            "footprint/units.adoc#policy-a-half-even",
+        )
+
+        runtime = Runtime.discover(timeout=120)
+        output = root / "converted.dra"
+        self.assertFalse(output.exists())
+        result = build(package, output, root / "native-state", runtime)
+        observed = observe(result.output, root / "independent-observation", runtime)
+        native_constraints.verify(
+            converted.sources.constraints,
+            observed,
+            target_units,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        decoded = native_constraints.read(observed, target_units)
+        physical_layer = next(
+            item
+            for item in decoded.state.definitions
+            if item.family == "Physical" and item.name == "PHYSICAL_LAYER"
+        )
+        self.assertEqual(
+            {(item.name, item.layer): item.value for item in physical_layer.values},
+            {("width_min", "TOP"): D("0.20")},
+        )
+        self.assertTrue(report_path.is_file())
+        self.assertEqual(content_digest(authored_package.root), authored_digest)
 
     def test_cset_v1_generic_families_survive_independent_reopen_and_generation_two(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
