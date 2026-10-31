@@ -639,10 +639,12 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
         ):
             result.add(feature)
     constraint_model = replace(
-        board.constraints, csets=(), net_classes=(), class_pairs=()
+        board.constraints, csets=(), net_classes=(), class_pairs=(), modes=()
     )
     if constraint_model != m.BoardConstraints():
         result.add(Feature.CONSTRAINTS)
+    if board.constraints.modes:
+        result.add(Feature.CONSTRAINT_MODES)
     if board.constraints.csets:
         result.add(Feature.CONSTRAINT_CSETS)
     if board.constraints.net_classes:

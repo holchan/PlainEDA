@@ -511,6 +511,17 @@ class BoardConstraints:
     csets: tuple[CSet, ...] = ()
 
     def __post_init__(self) -> None:
+        modes = tuple(
+            sorted(self.modes, key=lambda item: (item.family.casefold(), item.name.casefold()))
+        )
+        mode_keys = tuple((item.family.casefold(), item.name.casefold()) for item in modes)
+        if len(mode_keys) != len(set(mode_keys)):
+            raise PlainEDAError(
+                "BOARD_DUPLICATE_CONSTRAINT_MODE",
+                "A Board check can have only one authored Analysis Mode.",
+                "constraints.modes",
+            )
+        object.__setattr__(self, "modes", modes)
         object.__setattr__(
             self,
             "class_pairs",

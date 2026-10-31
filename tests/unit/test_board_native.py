@@ -840,6 +840,82 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertEqual(first_source, second_source)
         self.assertEqual(reopened.constraints.csets, first_csets)
 
+    def test_board_mode_reader_preserves_family_and_check_owner(self):
+        from plaineda.native.allegro import constraints as native_constraints
+
+        defaults = native_constraints.generic_modes()
+        selected = {
+            ("Physical", "allow_ts"): "off",
+            ("Spacing", "shape_shape"): "off",
+            ("SameNet", "shape_shape"): "on",
+        }
+        by_family = {}
+        for (family, name), default in defaults.items():
+            by_family.setdefault(family, []).append((name, selected.get((family, name), default)))
+        modes = tuple((family, tuple(rows)) for family, rows in by_family.items())
+        base = observation()
+        inventory = dict(base.inventory)
+        inventory["generic_constraints"] = (
+            ("physical", ()),
+            ("spacing", ()),
+            ("sameNet", ()),
+        )
+        inventory["generic_constraint_modes"] = modes
+        board = from_data(blank(unit="mm", accuracy=4))
+
+        decoded = board_constraints.read_state(
+            replace(base, inventory=tuple(inventory.items())), board.units, board
+        )
+
+        self.assertEqual(
+            decoded.modes,
+            (
+                m.ConstraintMode("Physical", "allow_ts", "off"),
+                m.ConstraintMode("SameNet", "shape_shape", "on"),
+                m.ConstraintMode("Spacing", "shape_shape", "off"),
+            ),
+        )
+        self.assertEqual(decoded.csets, ())
+
+    def test_board_mode_plan_supports_only_profile_enumerated_generic_on_off(self):
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            constraints=m.BoardConstraints(
+                modes=(
+                    m.ConstraintMode("Physical", "allow_ts", "off"),
+                    m.ConstraintMode("Spacing", "shape_shape", "off"),
+                    m.ConstraintMode("SameNet", "shape_shape", "on"),
+                )
+            ),
+        )
+
+        self.assertIn(Feature.CONSTRAINT_MODES, required_features(authored))
+        self.assertNotIn(Feature.CONSTRAINTS, required_features(authored))
+        preflight(authored)
+        program = "\n".join(board_constraints.plan(authored))
+        self.assertIn('(axlCNSPhysicalModeSet "allow_ts" "off")', program)
+        self.assertIn('(axlCNSSpacingModeSet "shape_shape" "off")', program)
+        self.assertIn('(axlCNSSameNetModeSet "shape_shape" "on")', program)
+        self.assertNotIn("axlCNSCreate", program)
+
+    def test_board_mode_plan_rejects_unknown_and_uncharacterized_values(self):
+        for mode in (
+            m.ConstraintMode("Electrical", "Maximum_Via_Count", "off"),
+            m.ConstraintMode("Spacing", "not_a_check", "off"),
+            m.ConstraintMode("Spacing", "shape_shape", "batch"),
+        ):
+            with self.subTest(mode=mode):
+                authored = replace(
+                    from_data(blank(unit="mm", accuracy=4)),
+                    constraints=m.BoardConstraints(modes=(mode,)),
+                )
+                with self.assertRaises(PlainEDAError) as caught:
+                    preflight(authored)
+                self.assertEqual(
+                    caught.exception.diagnostic.code,
+                    "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
+                )
+
     def test_heterogeneous_physical_cset_keeps_new_layer_at_native_default(self):
         base = from_data(blank(unit="mm", accuracy=4))
         cset = CSet(
