@@ -638,13 +638,17 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
             else getattr(board, name) != m.SECTIONS[name]()
         ):
             result.add(feature)
-    constraint_model = replace(board.constraints, csets=(), net_classes=())
+    constraint_model = replace(
+        board.constraints, csets=(), net_classes=(), class_pairs=()
+    )
     if constraint_model != m.BoardConstraints():
         result.add(Feature.CONSTRAINTS)
     if board.constraints.csets:
         result.add(Feature.CONSTRAINT_CSETS)
     if board.constraints.net_classes:
         result.add(Feature.NET_CLASSES)
+    if board.constraints.class_pairs:
+        result.add(Feature.CLASS_CLASS_SPACING)
     if any(
         net.csets.physical or net.csets.spacing or net.csets.same_net
         for net in board.logical.nets

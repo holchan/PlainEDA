@@ -82,6 +82,11 @@ SUPPORTED = {
         "independently reopened and kept distinct from hierarchy-derived membership; Electrical "
         "classes, non-Net members and empty classes remain gated."
     ),
+    Feature.CLASS_CLASS_SPACING: (
+        "Global, non-self Class-Class relations between two directly populated Spacing "
+        "NetClasses, owned by one named Spacing CSet. Physical, SameNet, Electrical, "
+        "regional and self-pair relations remain fail-closed."
+    ),
     Feature.RIGID_FLEX: (
         "One explicitly named Zone with a simple closed straight-edge boundary of at most 512 "
         "segments, associated with PRIMARY or a named TOP-only secondary stackup; curves, "
@@ -252,6 +257,11 @@ class AllegroBoardPort:
                     else ()
                 ),
                 *(
+                    ("axlCnsClassTableCreate", "axlCnsClassTableSeek")
+                    if plan.board.constraints.class_pairs
+                    else ()
+                ),
+                *(
                     (
                         "axlCNSCreate",
                         "axlCNSSetPhysical",
@@ -327,6 +337,11 @@ class AllegroBoardPort:
                 constraints=replace(
                     board.constraints, csets=csets, net_classes=observed_classes
                 ),
+            )
+            class_pairs = connections.read_class_pairs(observed, board)
+            board = replace(
+                board,
+                constraints=replace(board.constraints, class_pairs=class_pairs),
             )
             observed_nets = connections.read(
                 observed, property_definitions, class_memberships

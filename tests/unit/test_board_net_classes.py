@@ -15,8 +15,10 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import sequence, table
 from plaineda.core.transactions import content_digest
 from plaineda.native.allegro.board.connections import (
+    class_pairs_plan,
     net_classes_plan,
     net_csets_plan,
+    read_class_pairs,
     read_net_classes,
 )
 from plaineda.native.allegro.board.port import AllegroBoardPort
@@ -26,6 +28,26 @@ from tests.support import temporary_directory
 
 
 class BoardNetClassTests(unittest.TestCase):
+    def class_pair_board(self) -> m.Board:
+        base = from_data(blank(unit="mm", accuracy=4))
+        return replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(spacing="CLASS_A")),
+                    m.Net("NET_B", classes=m.NetClassMemberships(spacing="CLASS_B")),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(CSet("CLEARANCE", "spacing"),),
+                net_classes=(
+                    m.NetClass("CLASS_A", m.NetClassDomain.SPACING),
+                    m.NetClass("CLASS_B", m.NetClassDomain.SPACING),
+                ),
+                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE"),),
+            ),
+        )
+
     def board(self) -> m.Board:
         base = from_data(blank(unit="mm", accuracy=4))
         return replace(
@@ -363,6 +385,68 @@ class BoardNetClassTests(unittest.TestCase):
         self.assertEqual(
             caught.exception.diagnostic.code, 'BOARD_NATIVE_NET_CLASS_MEMBER_UNSUPPORTED'
         )
+
+    def test_class_pair_plan_creates_only_the_global_spacing_owner(self):
+        planned = class_pairs_plan(self.class_pair_board())
+        self.assertEqual(len(planned), 2)
+        self.assertIn('axlCnsClassTableSeek "CLASS_A" "CLASS_B" nil', planned[0])
+        self.assertIn(
+            'axlCnsClassTableCreate "CLASS_A" "CLASS_B" nil \'spacing "CLEARANCE"',
+            planned[1],
+        )
+
+    def test_class_pair_reader_decodes_unordered_spacing_owner(self):
+        observed = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (NativeObject("root", Fields((("objType", "design"),)), None),),
+            (),
+            (),
+            (
+                (
+                    "board_class_pairs",
+                    (("CLASS_B", "CLASS_A", None, None, "CLEARANCE", None),),
+                ),
+                ("board_other_class_table_scopes", (0, 0)),
+            ),
+        )
+        self.assertEqual(
+            read_class_pairs(observed, self.class_pair_board()),
+            (m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE"),),
+        )
+
+    def test_class_pair_reader_fails_closed_on_unknown_scope_or_owner(self):
+        authored = self.class_pair_board()
+        cases = (
+            (
+                (("CLASS_A", "CLASS_B", None, None, "CLEARANCE", None),),
+                (0, 1),
+                "BOARD_NATIVE_CLASS_PAIR_SCOPE_UNSUPPORTED",
+            ),
+            (
+                (("CLASS_A", "CLASS_B", None, "PHYSICAL", "CLEARANCE", None),),
+                (0, 0),
+                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+            ),
+            (
+                (("CLASS_A", "CLASS_A", None, None, "CLEARANCE", None),),
+                (0, 0),
+                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+            ),
+        )
+        for rows, scopes, diagnostic in cases:
+            with self.subTest(diagnostic=diagnostic, scopes=scopes):
+                observed = Observation(
+                    "root",
+                    ("LAYOUT", "BOARD"),
+                    (NativeObject("root", Fields((("objType", "design"),)), None),),
+                    (),
+                    (),
+                    (("board_class_pairs", rows), ("board_other_class_table_scopes", scopes)),
+                )
+                with self.assertRaises(PlainEDAError) as caught:
+                    read_class_pairs(observed, authored)
+                self.assertEqual(caught.exception.diagnostic.code, diagnostic)
 
 
 if __name__ == "__main__":

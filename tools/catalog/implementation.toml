@@ -79,7 +79,7 @@ path = "docs/modules/ROOT/attachments/developer/board-technology-transport.tsv"
 status = "available"
 
 [[areas]]
-description = "Complete cross-family inventory for Board ConstraintValues, direct CSet associations, Net-owned class membership, ClassPair source fields and every directly declared constraints structure field. BoardConstraints.csets has bounded direct API transport for sparse Physical/Spacing/SameNet definitions. Direct CSet assignments and direct Physical/Spacing NetClass membership belong to logical.nets[*]; Physical/Spacing/SameNet class CSet properties are independently transported on the native class. Global ClassPair relations have a validated unordered source model, but no native reader or writer and explicit pre-CAD build refusal. Generic BoardConstraints.assignments, overrides, design values, checker modes, Electrical classes and CSets, Regions, tables, and typed ConstraintValues remain gated. Matrix completeness and each promoted field are unit-checked."
+description = "Complete cross-family inventory for Board ConstraintValues, direct CSet associations, Net-owned class membership, ClassPair fields and every directly declared constraints structure field. BoardConstraints.csets has bounded direct API transport for sparse Physical/Spacing/SameNet definitions. Direct CSet assignments and direct Physical/Spacing NetClass membership belong to logical.nets[*]; Physical/Spacing/SameNet class CSet properties are independently transported on the native class. Global non-self ClassPair Spacing relations between populated Spacing NetClasses have a native class-table writer, independent reader, fresh reopen and source-only generation-two evidence. Task94 evidence is operational and leaves REL1-006/007/009 unqualified. Physical, SameNet, Electrical, regional and self-pair relations remain gated. Generic BoardConstraints.assignments, overrides, design values, checker modes, Electrical classes and CSets, Regions, other tables, and typed ConstraintValues remain gated. Matrix completeness and each promoted field are unit-checked."
 id = "board-constraints-transport-matrix"
 path = "docs/modules/ROOT/attachments/developer/board-constraints-transport.tsv"
 status = "available"
@@ -581,20 +581,20 @@ source_isolation = "verified"
 corpus = "not-run"
 
 [[verification]]
-id = "board-class-class-source-model"
+id = "board-class-class-spacing-owner"
 area = "board"
-scope = "A global Board ClassPair is represented as one unordered pair of two declared same-domain NetClasses and one uniquely resolved compatible CSet. Source read/write canonicalizes pair direction, validates class and CSet references, and rejects arity other than two and reversed duplicates. Board build preflight explicitly refuses the relation before Allegro or output publication. No native Class-Class reader, writer, save/reopen, or acceptance qualification is claimed."
-tests = ["tests.unit.test_board_source.BoardSourceTests.test_class_pair_is_unordered_canonical_and_roundtrips", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_self_pair_is_retained_in_source_without_native_claim", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_rejects_nonbinary_arity_and_reversed_duplicate", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_requires_resolved_classes_and_domain_compatible_cset", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_preflight_fails_before_native_mutation", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_build_refuses_before_creating_output_or_state", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_renames_update_both_class_and_cset_references"]
+scope = "A global, non-self ClassPair between two directly populated Spacing NetClasses is written to Allegro's global classClass table with one named Spacing CSet. Independent extraction reads the unordered endpoints and CSet; the focused S010 regression checks exact table cardinality, nil region, forward/reverse seek identity, reversed-create idempotence, fresh reopen, public extraction and source-only generation two. Physical, SameNet, Electrical, regional and self-pair forms remain fail-closed. Task94 is operational evidence and does not qualify REL1-006/007/009."
+tests = ["tests.unit.test_board_source.BoardSourceTests.test_class_pair_is_unordered_canonical_and_roundtrips", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_self_pair_is_retained_in_source_without_native_claim", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_rejects_nonbinary_arity_and_reversed_duplicate", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_requires_resolved_classes_and_domain_compatible_cset", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_spacing_preflight_accepts_supported_global_relation", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_build_refuses_before_creating_output_or_state", "tests.unit.test_board_source.BoardSourceTests.test_class_pair_renames_update_both_class_and_cset_references", "tests.unit.test_board_net_classes.BoardNetClassTests.test_class_pair_plan_creates_only_the_global_spacing_owner", "tests.unit.test_board_net_classes.BoardNetClassTests.test_class_pair_reader_decodes_unordered_spacing_owner", "tests.unit.test_board_net_classes.BoardNetClassTests.test_class_pair_reader_fails_closed_on_unknown_scope_or_owner", "tests.native.test_board_classclass.NativeBoardClassClassTests.test_global_spacing_class_pair_survives_reopen_and_source_only_generation_two"]
 model = "verified"
 source_read = "verified"
 source_write = "verified"
 validate = "verified"
-native_read = "absent"
-native_build = "refused"
-fresh_reopen = "not-run"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
 causal_edit = "not-applicable"
-gen2 = "not-run"
-source_isolation = "not-run"
+gen2 = "verified"
+source_isolation = "verified"
 corpus = "not-run"
 
 [[verification]]

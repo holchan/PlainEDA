@@ -170,6 +170,108 @@ def net_classes_plan(board: m.Board) -> tuple[str, ...]:
     return tuple(lines)
 
 
+def class_pairs_plan(board: m.Board) -> tuple[str, ...]:
+    """Create only the characterized global Spacing Class-Class CSet owner."""
+    if not board.constraints.class_pairs:
+        return ()
+    lines: list[str] = []
+    for pair in board.constraints.class_pairs:
+        first, second = pair.classes
+        lines.extend(
+            (
+                f"(when (axlCnsClassTableSeek {string(first)} {string(second)} nil) "
+                '(error "BOARD_CLASS_PAIR_PREEXISTS"))',
+                f"(unless (axlCnsClassTableCreate {string(first)} {string(second)} nil "
+                f"'spacing {string(pair.cset)}) "
+                '(error "BOARD_CLASS_PAIR_CREATE_FAILED"))',
+            )
+        )
+    return tuple(lines)
+
+
+def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair, ...]:
+    """Decode only global Spacing pairs and refuse unmodeled table scopes/domains."""
+    inventories = dict(observed.inventory)
+    for name in ("board_class_pairs", "board_other_class_table_scopes"):
+        if name not in inventories:
+            raise PlainEDAError(
+                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                "Native Class-Class scope inventory is missing.",
+                name,
+            )
+    rows = inventories["board_class_pairs"]
+    scopes = inventories["board_other_class_table_scopes"]
+    if rows is None:
+        rows = ()
+    if not isinstance(rows, tuple) or not isinstance(scopes, tuple) or len(scopes) != 2:
+        raise PlainEDAError(
+            "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED", "Native Class-Class inventory is invalid."
+        )
+    if any(value not in (0, None) for value in scopes):
+        raise PlainEDAError(
+            "BOARD_NATIVE_CLASS_PAIR_SCOPE_UNSUPPORTED",
+            "Native Region-Class or Class-Class-Region table entries remain outside this profile.",
+        )
+
+    net_classes = {value.name: value for value in board.constraints.net_classes}
+    spacing_csets = {
+        value.name for value in board.constraints.csets if value.family == "spacing"
+    }
+    result: list[m.ClassPair] = []
+    seen: set[tuple[str, str]] = set()
+    for row in rows:
+        if not isinstance(row, tuple) or len(row) != 6:
+            raise PlainEDAError(
+                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED", "Invalid native Class-Class row."
+            )
+        first, second, region, physical, spacing, same_net = row
+        if (
+            not isinstance(first, str)
+            or not first
+            or not isinstance(second, str)
+            or not second
+            or first == second
+            or region is not None
+            or physical is not None
+            or same_net is not None
+            or not isinstance(spacing, str)
+            or not spacing
+        ):
+            raise PlainEDAError(
+                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                "Only a global Class-Class table with a named Spacing CSet is supported.",
+                f"{first!r}/{second!r}",
+            )
+        classes = (first, second)
+        sorted_first, sorted_second = sorted(classes)
+        key = (sorted_first, sorted_second)
+        if key in seen:
+            raise PlainEDAError(
+                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                "Native Class-Class inventory contains a duplicate unordered pair.",
+                f"{key[0]}/{key[1]}",
+            )
+        seen.add(key)
+        if any(
+            name not in net_classes
+            or net_classes[name].domain != m.NetClassDomain.SPACING
+            for name in classes
+        ):
+            raise PlainEDAError(
+                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                "Native Class-Class endpoints do not resolve to declared Spacing NetClasses.",
+                f"{key[0]}/{key[1]}",
+            )
+        if spacing not in spacing_csets:
+            raise PlainEDAError(
+                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                "Native Class-Class Spacing CSet does not resolve to one declared source CSet.",
+                f"{key[0]}/{key[1]} -> {spacing}",
+            )
+        result.append(m.ClassPair(classes, spacing))
+    return tuple(sorted(result, key=lambda item: (item.classes, item.cset)))
+
+
 def _net_csets(properties: NativeValue, name: str) -> m.NetCSetAssignments:
     if properties is None:
         return m.NetCSetAssignments()

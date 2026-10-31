@@ -70,6 +70,7 @@ INVENTORY_MEMBERSHIPS = frozenset(
         "board_stackups",
         "board_zone_index",
         "board_schedules",
+        "board_class_pairs",
         "attachments",
         "property_user",
     }
@@ -308,7 +309,12 @@ def records(observation: Observation) -> dict[str, Token]:
             "inventory/" + inventory_key(name, locators),
             property_definitions(value)
             if name == "property_definitions"
-            else collection(value, name in INVENTORY_MEMBERSHIPS),
+            else collection(
+                normalize_class_pair_inventory(value)
+                if name == "board_class_pairs"
+                else value,
+                name in INVENTORY_MEMBERSHIPS,
+            ),
         )
         for name, value in observation.inventory
     )
@@ -327,6 +333,24 @@ def inventory_key(name: str, locators: dict[str, int]) -> str:
                 )
             return prefix + str(locators[owner])
     return name
+
+
+def normalize_class_pair_inventory(value: NativeValue) -> NativeValue:
+    """Class-Class endpoint order has no native semantics; retain row multiplicity."""
+    if not isinstance(value, tuple):
+        return value
+    result: list[NativeValue] = []
+    for row in value:
+        if (
+            not isinstance(row, tuple)
+            or len(row) != 6
+            or not isinstance(row[0], str)
+            or not isinstance(row[1], str)
+        ):
+            return value
+        first, second = sorted((row[0], row[1]))
+        result.append((first, second, *row[2:]))
+    return tuple(result)
 
 
 def pad_paths(observed: Observation) -> dict[str, NativeValue]:

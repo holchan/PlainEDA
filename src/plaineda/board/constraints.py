@@ -47,16 +47,41 @@ def _state(board: m.Board) -> Constraints:
 
 
 def require_supported_relations(board: m.Board) -> None:
-    """Refuse authored relations without an exact native owner transport."""
-    if board.constraints.class_pairs:
-        raise PlainEDAError(
-            "BOARD_CLASS_PAIR_UNSUPPORTED",
-            "Board Class-Class relations are preserved in source but have no characterized "
-            "native construction route.",
-            "constraints.class_pairs",
-            "No native output is created; keep the source until this profile supports "
-            "the relation.",
+    """Permit only global Spacing Class-Class relations with an exact native owner."""
+    if not board.constraints.class_pairs:
+        return
+    from plaineda.board.validation import normalized_csets
+
+    classes = {value.name: value for value in board.constraints.net_classes}
+    csets = normalized_csets(board)
+    for index, pair in enumerate(board.constraints.class_pairs):
+        location = f"constraints.class_pairs[{index}]"
+        first, second = (classes.get(name) for name in pair.classes)
+        if (
+            first is None
+            or second is None
+            or first.domain != m.NetClassDomain.SPACING
+            or second.domain != m.NetClassDomain.SPACING
+            or pair.classes[0] == pair.classes[1]
+        ):
+            raise PlainEDAError(
+                "BOARD_CLASS_PAIR_UNSUPPORTED",
+                "This Board profile supports only non-self global Class-Class relations "
+                "between two Spacing NetClasses.",
+                location,
+                "Physical, SameNet, Electrical, mixed-domain, and self-pair relations "
+                "remain fail-closed.",
+            )
+        matching = tuple(
+            value for value in csets if value.name == pair.cset and value.family == "spacing"
         )
+        if len(matching) != 1:
+            raise PlainEDAError(
+                "BOARD_CLASS_PAIR_UNSUPPORTED",
+                "A global Class-Class relation must reference exactly one Spacing CSet.",
+                f"{location}.cset={pair.cset}",
+                "Physical, SameNet, or ambiguous CSet owners remain fail-closed.",
+            )
 
 
 def plan(board: m.Board) -> tuple[str, ...]:

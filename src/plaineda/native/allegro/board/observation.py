@@ -70,10 +70,45 @@ def program() -> tuple[str, tuple[str, ...]]:
         "      (setq rows (cons (list netClass->name (reverse domainMembers)) rows)))\n"
         "    (reverse rows))))"
     )
-    return code.replace(marker, extra + "\n" + schedules + "\n" + net_classes + "\n" + marker), (
+    class_pairs = (
+        '(pedaRecord "inventory" (list "board_class_pairs"\n'
+        "  (let ((rows nil) (table nil) (first nil) (second nil) (region nil) "
+        "(physical nil) (spacing nil) (sameNet nil))\n"
+        "    (foreach table (axlCnsClassTableFind 'classClass)\n"
+        "      (setq first (if table->netclass1 table->netclass1->name nil))\n"
+        "      (setq second (if table->netclass2 table->netclass2->name nil))\n"
+        "      (setq region (if table->region table->region->name nil))\n"
+        "      (setq physical (if table->physical table->physical->name nil))\n"
+        "      (setq spacing table->spacing)\n"
+        "      (setq sameNet table->sameNet)\n"
+        "      (setq rows (cons (list first second region physical spacing sameNet) rows)))\n"
+        "    (reverse rows))))"
+    )
+    other_class_table_scopes = (
+        '(pedaRecord "inventory" (list "board_other_class_table_scopes"\n'
+        "  (let ((classRegions (axlCnsClassTableFind 'classRegion))\n"
+        "        (classClassRegions (axlCnsClassTableFind 'classClassRegion)))\n"
+        "    (list (if classRegions (length classRegions) 0)\n"
+        "          (if classClassRegions (length classClassRegions) 0)))))"
+    )
+    return code.replace(
+        marker,
+        extra
+        + "\n"
+        + schedules
+        + "\n"
+        + net_classes
+        + "\n"
+        + class_pairs
+        + "\n"
+        + other_class_table_scopes
+        + "\n"
+        + marker,
+    ), (
         *required,
         "axlSchedule",
         "axlNetClassGet",
+        "axlCnsClassTableFind",
     )
 
 
