@@ -251,6 +251,54 @@ class ApplicationTests(unittest.TestCase):
             self.assertTrue((checkout / "workspace" / "plaineda.toml").is_file())
             self.assertFalse((working / "plaineda.toml").exists())
 
+    def test_read_commands_do_not_initialize_a_portable_workspace(self):
+        with temporary_directory() as root:
+            checkout = root / "checkout"
+            working = root / "working"
+            checkout.mkdir()
+            working.mkdir()
+            footprint = ROOT / "docs/examples/footprint/contacts-basics"
+            cases = (
+                ("status", ["status", "--json"], 1, "No workspace found"),
+                ("doctor", ["doctor", "--json"], 0, None),
+                ("help", ["--help"], 0, "usage: plaineda"),
+                ("validate", ["validate", str(footprint), "--json"], 0, None),
+                ("inspect", ["inspect", str(footprint), "--json"], 0, None),
+            )
+
+            with patch("plaineda.cli.Path.cwd", return_value=working):
+                for name, arguments, expected_status, expected_text in cases:
+                    with self.subTest(command=name):
+                        with (
+                            redirect_stdout(io.StringIO()) as output,
+                            redirect_stderr(io.StringIO()) as error,
+                        ):
+                            try:
+                                status = main(arguments, checkout=checkout)
+                            except SystemExit as exc:
+                                status = exc.code
+                        self.assertEqual(status, expected_status)
+                        rendered = output.getvalue() + error.getvalue()
+                        if expected_text is not None:
+                            self.assertIn(expected_text, rendered)
+                        self.assertNotIn("Traceback", rendered)
+                        self.assertEqual(list(working.iterdir()), [])
+                        self.assertEqual(list(checkout.iterdir()), [])
+
+                with (
+                    patch("plaineda.cli.manual_path", return_value=root / "manual") as manual_path,
+                    patch("plaineda.cli.serve_manual") as serve_manual,
+                    redirect_stdout(io.StringIO()) as output,
+                    redirect_stderr(io.StringIO()) as error,
+                ):
+                    self.assertEqual(main(["docs", "--no-open"], checkout=checkout), 0)
+
+            manual_path.assert_called_once_with(checkout, None)
+            serve_manual.assert_called_once()
+            self.assertNotIn("Traceback", output.getvalue() + error.getvalue())
+            self.assertEqual(list(working.iterdir()), [])
+            self.assertEqual(list(checkout.iterdir()), [])
+
     def test_extract_uses_current_and_explicit_workspace_precedence(self):
         with temporary_directory() as root:
             checkout = root / "checkout"
