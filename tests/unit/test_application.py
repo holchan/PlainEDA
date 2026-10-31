@@ -251,6 +251,72 @@ class ApplicationTests(unittest.TestCase):
             self.assertTrue((checkout / "workspace" / "plaineda.toml").is_file())
             self.assertFalse((working / "plaineda.toml").exists())
 
+    def test_extract_refuses_nonempty_portable_workspace_without_manifest(self):
+        with temporary_directory() as root:
+            checkout = root / "checkout"
+            workspace = checkout / "workspace"
+            working = root / "working"
+            native = root / "r0402.dra"
+            checkout.mkdir()
+            workspace.mkdir(parents=True)
+            working.mkdir()
+            native.write_bytes(b"isolated native input")
+            marker = workspace / "keep.txt"
+            marker.write_bytes(b"preserve workspace content")
+            nested = workspace / "existing"
+            nested.mkdir()
+            nested_file = nested / "user-data.bin"
+            nested_file.write_bytes(b"do not overwrite or remove")
+            before = {
+                path.relative_to(workspace): (
+                    "directory" if path.is_dir() else "file",
+                    path.read_bytes() if path.is_file() else None,
+                )
+                for path in workspace.rglob("*")
+            }
+            extract_calls = []
+
+            def extract(request, context):
+                extract_calls.append((request, context))
+                return Result(request.destination, table(freeze({"ok": True})))
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "footprint-test",
+                        "footprint",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".dra",),
+                    ),
+                )
+            )
+            with (
+                patch("plaineda.cli.Path.cwd", return_value=working),
+                patch("plaineda.application.registry", return_value=selected),
+            ):
+                status, result = invoke(["extract", str(native)], checkout=checkout)
+
+            self.assertEqual(status, 1)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["error"], "OPERATION_FAILED")
+            self.assertIn("Initialization requires an empty directory", result["message"])
+            self.assertEqual(extract_calls, [])
+            self.assertEqual(native.read_bytes(), b"isolated native input")
+            after = {
+                path.relative_to(workspace): (
+                    "directory" if path.is_dir() else "file",
+                    path.read_bytes() if path.is_file() else None,
+                )
+                for path in workspace.rglob("*")
+            }
+            self.assertEqual(after, before)
+            self.assertFalse((workspace / "plaineda.toml").exists())
+            self.assertFalse((workspace / ".gitignore").exists())
+            self.assertFalse((workspace / "library").exists())
+            self.assertEqual([path.name for path in working.iterdir()], [])
+
     def test_read_commands_do_not_initialize_a_portable_workspace(self):
         with temporary_directory() as root:
             checkout = root / "checkout"
