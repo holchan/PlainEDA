@@ -7,9 +7,12 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from plaineda.cli import main
 from plaineda.commands.refactor import prepare
+from plaineda.commands.refactor import run as run_refactor
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, load, table
 from plaineda.core.geometry import Circle, Point
@@ -17,6 +20,7 @@ from plaineda.core.library import Entry
 from plaineda.core.library import Index as LibraryIndex
 from plaineda.core.resolution import EMPTY_RESOLVER, Provider, Resolver
 from plaineda.core.values import EntityId, Units
+from plaineda.core.workspace import Mount, initialize_workspace
 from plaineda.footprint.artwork import Artwork, Entity, Kind
 from plaineda.footprint.constraints import (
     Assignment as ConstraintAssignment,
@@ -92,6 +96,47 @@ class RefactorTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(["--json"]), 0)
         self.assertIn("refactor", json.loads(output.getvalue())["commands"])
+
+    def test_multi_file_apply_checks_all_mounts_before_starting_the_group(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            readonly = workspace.root / "library/vendor"
+            readonly.mkdir()
+            workspace = replace(
+                workspace,
+                mounts=(*workspace.mounts, Mount("vendor", "library/vendor", True)),
+            )
+            writable = root / "writable.toml"
+            readonly_source = readonly / "source.toml"
+            writable.write_text("writable-before", encoding="utf-8")
+            readonly_source.write_text("readonly-before", encoding="utf-8")
+            before = (writable.read_bytes(), readonly_source.read_bytes())
+            apply_calls = []
+            plan = SimpleNamespace(
+                documents=((writable, object()), (readonly_source, object())),
+                apply=lambda *args: apply_calls.append(args),
+            )
+            args = SimpleNamespace(
+                refactor_command="rename",
+                file=writable,
+                kind="unit",
+                old="A",
+                new="B",
+                within=[],
+                scope="",
+                apply=True,
+                json=False,
+            )
+
+            with (
+                patch("plaineda.commands.refactor.prepare", return_value=(plan, lambda _: None)),
+                self.assertRaises(PlainEDAError) as failure,
+            ):
+                run_refactor(args, workspace, EMPTY_RESOLVER)
+
+            self.assertEqual(failure.exception.diagnostic.code, "READ_ONLY_LIBRARY")
+            self.assertEqual((writable.read_bytes(), readonly_source.read_bytes()), before)
+            self.assertEqual(apply_calls, [])
 
     def test_inline_unit_updates_mapping_but_preserves_native_numbers_and_properties(self):
         with temporary_directory() as root:

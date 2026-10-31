@@ -43,7 +43,7 @@ Footprint and Symbol creation publish the new source and its local library membe
 Schematic creation writes an independent design.
 Configured workspace paths apply equally to all four design domains.
 Use `--output PATH` to choose a different destination explicitly; that choice does not register library membership automatically.
-A read-only library mount refuses creation into its storage.
+A read-only library mount can still supply sources, but PlainEDA refuses operations that would create or change library files there. This includes explicit build or extraction destinations and edits to existing library sources. A default Workspace keeps its `local` provider implicit and usable for references such as `footprint@local:r0402`.
 Outside a workspace, supply `--output`.
 
 Native extraction follows the same storage roles when `--output` is omitted. Footprints and Symbols use `library/<domain>/<native filename>`; Boards and Schematics use `design/<domain>/<native filename>`. In a portable checkout, extraction may create the default `workspace/` when no Workspace was found. If you run an installed command without a Workspace, pass `--output`; PlainEDA does not save an implicit extraction into the current directory. An explicit `--output` works without initializing a Workspace.

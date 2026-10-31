@@ -502,6 +502,8 @@ class Registry:
                 "Select a supported native output type.",
                 str(request.output),
             )
+        if request.output is not None:
+            context.writable(request.output)
         return operation(request, context, value)
 
     def extract(
@@ -561,14 +563,17 @@ class Registry:
                 "This native target does not accept a product selection.",
                 descriptor.id,
             )
-        if request.output is None:
-            request = replace(
-                request, output=extraction_destination(request.native, context, descriptor.domain)
-            )
+        destination = request.output
+        if destination is None:
+            destination = extraction_destination(request.native, context, descriptor.domain)
+        context.writable(destination)
+        request = replace(request, output=destination)
         return operation(request, context)
 
     def edit(self, request: EditRequest, context: Context) -> Result:
         value = self.load(request.source, context)
+        if request.transport is not None:
+            context.writable(request.transport)
         descriptor = self.descriptor(value.source_type)
         operation = descriptor.edit
         descriptor.require("edit")

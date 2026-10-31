@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 from uuid import uuid4
 
+from plaineda.application import Context
 from plaineda.commands.footprint import CommandGroup, state_directory
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import (
@@ -119,6 +120,7 @@ def run(
 ) -> int:
     action: str = args.artwork_command
     resolver = resolver if resolver is not None else Resolver.workspace(workspace)
+    context = Context(resolver, workspace)
     if action == "scopes":
         graph = resolver.source_graph()
         selected = resolver.select(args.file, graph)
@@ -158,13 +160,14 @@ def run(
         return 0
     if action == "open" or (action == "decode" and args.max_projection):
         selected, owner, graph = _selection(args, resolver)
-        session = open_session(selected, owner=owner, resolver=resolver, graph=graph)
         transport = getattr(args, "session", None) or (
             state_directory(workspace, selected) / "max/sessions" / str(uuid4()) / "session.json"
         )
         transport = transport.resolve()
         if transport.exists():
             raise PlainEDAError("DESTINATION_EXISTS", "Choose a fresh editing session path.")
+        context.writable(transport)
+        session = open_session(selected, owner=owner, resolver=resolver, graph=graph)
         write_session(transport, session)
         print(
             canonical_json(session.envelope(transport))
@@ -184,6 +187,7 @@ def run(
         if not getattr(args, "library", ()) and session.resolver.providers:
             resolver = session.resolver
         if action == "reload":
+            context.writable(args.file)
             refreshed = open_session(session.source, owner=session.owner, resolver=resolver)
             write_session(args.file, refreshed)
             print(canonical_json(refreshed.envelope(args.file)))
@@ -194,6 +198,7 @@ def run(
             if args.baseline and args.baseline != digest(artwork_data(session.baseline)):
                 raise PlainEDAError("SOURCE_CHANGED_DURING_EDIT", "Reload this older projection.")
             if action == "save":
+                context.writable(session.source)
                 refreshed = save(
                     args.file,
                     candidate,
@@ -230,6 +235,7 @@ def run(
             print(canonical_json(artwork_data(artwork)))
             return 0
     destination: Path = args.output
+    context.writable(destination)
     with Publication(
         destination, state_directory(workspace, destination), replace=args.replace, inputs=inputs
     ) as publication:

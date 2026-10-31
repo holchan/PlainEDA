@@ -34,9 +34,9 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, sequence, table
 from plaineda.core.document import load as load_document
 from plaineda.core.project import Project
-from plaineda.core.resolution import EMPTY_RESOLVER
+from plaineda.core.resolution import EMPTY_RESOLVER, Resolver
 from plaineda.core.values import Units, resolve_extraction_units
-from plaineda.core.workspace import initialize_workspace
+from plaineda.core.workspace import Mount, initialize_workspace
 from plaineda.footprint import application as footprint_application
 from plaineda.footprint.operations import create
 from plaineda.native.allegro.build import BuildResult
@@ -487,6 +487,60 @@ class ApplicationTests(unittest.TestCase):
                 caught.exception.diagnostic.code, "EXTRACTION_REPLACE_UNSUPPORTED"
             )
             discover.assert_not_called()
+
+    def test_read_only_library_mount_guards_build_and_extract_destinations_before_dispatch(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            readonly = workspace.root / "library/vendor"
+            readonly.mkdir()
+            workspace = replace(
+                workspace,
+                mounts=(*workspace.mounts, Mount("vendor", "library/vendor", True)),
+            )
+            source = readonly / "source.toml"
+            source.write_text('schema = "test/1"\nid = "source"\n', encoding="utf-8")
+            writes = []
+
+            def build(request, context, loaded):
+                writes.append(("build", request.output))
+                return Result(request.output, table(freeze({"written": True})))
+
+            def extract(request, context):
+                writes.append(("extract", request.output))
+                return Result(request.output, table(freeze({"written": True})))
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "test", "test", (SourceType("test/1"),), fake_load,
+                        build=build, extract=extract, native_inputs=(".dra",),
+                        native_outputs=(".dra",),
+                    ),
+                )
+            )
+            context = Context(Resolver.workspace(workspace), workspace)
+
+            for operation, run in (
+                (
+                    "build",
+                    lambda: selected.build(BuildRequest(source, readonly / "output.dra"), context),
+                ),
+                (
+                    "extract",
+                    lambda: selected.extract(
+                        ExtractRequest(root / "input.dra", readonly / "extracted"), context
+                    ),
+                ),
+            ):
+                with self.subTest(operation=operation), self.assertRaises(PlainEDAError) as failure:
+                    run()
+                self.assertEqual(failure.exception.diagnostic.code, "READ_ONLY_LIBRARY")
+            self.assertEqual(writes, [])
+            self.assertFalse((readonly / "output.dra").exists())
+            self.assertFalse((readonly / "extracted").exists())
+
+            selected.build(BuildRequest(source, root / "writable-output.dra"), context)
+            self.assertEqual(writes, [("build", root / "writable-output.dra")])
 
     def test_domain_validation_aliases_produce_the_same_machine_result(self):
         for domain, relative in (

@@ -31,6 +31,17 @@ def invoke(arguments):
 
 
 class CreationWorkspaceTests(unittest.TestCase):
+    def test_implicit_local_provider_resolves_footprint_identity_without_manifest_mount(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            context = Context(Resolver.workspace(workspace), workspace)
+            created = registry().create("footprint", CreateRequest("r0402"), context)
+
+            self.assertNotIn("[[mounts]]", (workspace.root / "plaineda.toml").read_text())
+            selected = context.resolver.select("footprint@local:r0402", SourceGraph())
+            self.assertEqual(selected, created.path / "footprint.toml")
+            self.assertEqual(load(selected).require("id"), "footprint:r0402")
+
     def test_workspace_defaults_and_explicit_membership_match_the_three_domain_roles(self):
         with temporary_directory() as root:
             workspace, _ = initialize_workspace(root / "workspace")

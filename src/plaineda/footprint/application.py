@@ -391,6 +391,7 @@ def edit(request: EditRequest, context: Context, loaded: Loaded) -> Result:
         or context.state(selected) / "max/sessions" / str(uuid4()) / "session.json"
     )
     transport = transport.resolve()
+    context.writable(transport)
     if transport.exists():
         raise PlainEDAError(
             "DESTINATION_EXISTS", "Choose a fresh editing session path.", str(transport)
