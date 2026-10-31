@@ -67,15 +67,22 @@ def require_supported_relations(board: m.Board) -> None:
             or second is None
             or first.domain != m.NetClassDomain.SPACING
             or second.domain != m.NetClassDomain.SPACING
-            or pair.classes[0] == pair.classes[1]
         ):
             raise PlainEDAError(
                 "BOARD_CLASS_PAIR_UNSUPPORTED",
-                "This Board profile supports only non-self global Class-Class relations "
-                "between two Spacing NetClasses.",
+                "This Board profile supports only global Class-Class relations between "
+                "two Spacing NetClasses.",
                 location,
-                "Physical, SameNet, Electrical, mixed-domain, and self-pair relations "
+                "Physical, SameNet, Electrical, mixed-domain, and regional relations "
                 "remain fail-closed.",
+            )
+        if pair.classes[0] == pair.classes[1] and not any(
+            net.classes.spacing == pair.classes[0] for net in board.logical.nets
+        ):
+            raise PlainEDAError(
+                "BOARD_CLASS_PAIR_UNSUPPORTED",
+                "A global Spacing self-pair requires a directly populated Spacing NetClass.",
+                f"{location}.classes={pair.classes[0]}",
             )
         matching = tuple(
             value for value in csets if value.name == pair.cset and value.family == "spacing"

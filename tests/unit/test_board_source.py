@@ -903,8 +903,11 @@ class BoardSourceTests(unittest.TestCase):
             self.assertIn('classes = ["HIGH_VOLTAGE", "SIGNALS"]', constraint_source)
             self.assertIn('cset = "HV_CLEARANCE"', constraint_source)
 
-    def test_class_pair_self_pair_is_retained_in_source_without_native_claim(self):
+    def test_class_pair_spacing_self_pair_is_retained_and_passes_preflight(self):
         authored = board(
+            logical=m.BoardLogical(
+                nets=(m.Net("NET_A", classes=m.NetClassMemberships(spacing="A")),)
+            ),
             constraints=m.BoardConstraints(
                 csets=(CSet("CLEARANCE", "spacing"),),
                 net_classes=(m.NetClass("A", m.NetClassDomain.SPACING),),
@@ -915,9 +918,21 @@ class BoardSourceTests(unittest.TestCase):
             manifest = source.write_source(authored, root / "board" / "board.toml")
             loaded = source.load(manifest)
             self.assertEqual(loaded.value.constraints.class_pairs, authored.constraints.class_pairs)
-            with self.assertRaises(PlainEDAError) as unsupported:
-                board_preflight(loaded.value)
+            self.assertIn(Feature.CLASS_CLASS_SPACING, source.required_features(loaded.value))
+            board_preflight(loaded.value)
+
+    def test_class_pair_spacing_self_pair_requires_direct_class_membership(self):
+        authored = board(
+            constraints=m.BoardConstraints(
+                csets=(CSet("CLEARANCE", "spacing"),),
+                net_classes=(m.NetClass("A", m.NetClassDomain.SPACING),),
+                class_pairs=(m.ClassPair(("A", "A"), "CLEARANCE"),),
+            )
+        )
+        with self.assertRaises(PlainEDAError) as unsupported:
+            board_preflight(authored)
         self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
+        self.assertIn("directly populated", unsupported.exception.diagnostic.message)
 
     def test_class_pair_rejects_nonbinary_arity_and_reversed_duplicate(self):
         with self.assertRaises(PlainEDAError) as arity:
@@ -1030,6 +1045,27 @@ class BoardSourceTests(unittest.TestCase):
                 ),
                 class_pairs=(m.ClassPair(("A", "B"), "CLEARANCE"),),
             )
+        )
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "source" / "board.toml")
+            destination = root / "result.brd"
+            state = root / ".plaineda"
+            with self.assertRaises(PlainEDAError) as unsupported:
+                board_engine.build(manifest, destination, state, object())
+            self.assertFalse(destination.exists())
+            self.assertFalse(state.exists())
+        self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
+
+    def test_class_pair_physical_self_pair_refuses_before_creating_output_or_state(self):
+        authored = board(
+            logical=m.BoardLogical(
+                nets=(m.Net("NET_A", classes=m.NetClassMemberships(physical="A")),)
+            ),
+            constraints=m.BoardConstraints(
+                csets=(CSet("CLEARANCE", "physical"),),
+                net_classes=(m.NetClass("A", m.NetClassDomain.PHYSICAL),),
+                class_pairs=(m.ClassPair(("A", "A"), "CLEARANCE"),),
+            ),
         )
         with temporary_directory() as root:
             manifest = source.write_source(authored, root / "source" / "board.toml")

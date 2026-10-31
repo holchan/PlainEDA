@@ -230,7 +230,6 @@ def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair
             or not first
             or not isinstance(second, str)
             or not second
-            or first == second
             or region is not None
             or physical is not None
             or same_net is not None
