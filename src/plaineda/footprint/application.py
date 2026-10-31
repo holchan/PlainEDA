@@ -270,23 +270,53 @@ def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
 
 def extract(request: ExtractRequest, context: Context) -> Result:
     from plaineda.native.allegro.extraction import extract as native_extract
+    from plaineda.native.allegro.extraction import record_runtime_failure, reported
     from plaineda.native.allegro.runtime import Runtime
 
     project_unit = context.project.units if context.project is not None else None
     project_accuracy = context.project.accuracy if context.project is not None else None
-    report_output = (
-        context.state(request.output) / "extraction-reports" / f"{uuid4()}.toml"
-        if request.unit is not None
+    conversion_requested = (
+        request.unit is not None
         or request.accuracy is not None
         or project_unit is not None
         or project_accuracy is not None
-        else None
     )
+    state = context.state(request.output)
+    report_output = state / "extraction-reports" / f"{uuid4()}.toml"
+    try:
+        runtime = Runtime.discover(request.cadence_root, request.product, request.timeout)
+    except KeyboardInterrupt as error:
+        record_runtime_failure(
+            report_output,
+            request.native,
+            request.output,
+            request.mode,
+            error,
+            interrupted=True,
+        )
+        error.__dict__["report_path"] = str(report_output)
+        raise
+    except PlainEDAError as error:
+        record_runtime_failure(
+            report_output, request.native, request.output, request.mode, error
+        )
+        raise reported(error, report_output) from error
+    except Exception as error:
+        record_runtime_failure(
+            report_output, request.native, request.output, request.mode, error
+        )
+        raise PlainEDAError(
+            "NATIVE_RUNTIME_UNAVAILABLE",
+            "The Allegro runtime could not be initialized; see the operation report.",
+            str(request.native),
+            str(error),
+            str(report_output),
+        ) from error
     value = native_extract(
         request.native,
         request.output,
-        context.state(request.output),
-        Runtime.discover(request.cadence_root, request.product, request.timeout),
+        state,
+        runtime,
         replace=request.replace,
         unit=request.unit,
         accuracy=request.accuracy,
@@ -295,8 +325,12 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         report_output=report_output,
         mode=request.mode,
     )
-    result = summary(value).with_field("verified", True)
-    if report_output is not None:
+    result = (
+        summary(value)
+        .with_field("verified", True)
+        .with_field("report_path", str(report_output))
+    )
+    if conversion_requested:
         result = result.with_field("unit_conversion_report", str(report_output))
     return Result(value.root, result)
 

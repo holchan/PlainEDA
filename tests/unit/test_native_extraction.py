@@ -67,6 +67,18 @@ class NativeExtractionTests(unittest.TestCase):
             self.assertFalse((run / "second.dra").exists())
             self.assertFalse((run / "first-source-comparison.toml").exists())
             self.assertFalse((run / "second-source-comparison.toml").exists())
+            report_path = next((state / "extraction-reports").glob("*.toml"))
+            report = load(report_path)
+            self.assertEqual(report.require("operation_status"), "SUCCEEDED")
+            self.assertEqual(report.require("report_path"), str(report_path))
+            self.assertTrue(report.require("canonical_source_published"))
+            self.assertTrue(
+                all(
+                    row.require("status") == "NOT_RUN"
+                    for row in report.require("stages")
+                    if row.require("name") in {"generation_1_comparison", "generation_2_comparison"}
+                )
+            )
 
     def test_debug_mode_runs_both_isolated_source_generations(self):
         with temporary_directory() as root:
@@ -116,6 +128,180 @@ class NativeExtractionTests(unittest.TestCase):
             first_output, second_output = (call.args[1] for call in build.call_args_list)
             self.assertEqual((first_output.name, second_output.name), ("first.dra", "second.dra"))
             self.assertNotEqual(first_output, second_output)
+            report_path = next((state / "extraction-reports").glob("*.toml"))
+            report = load(report_path)
+            self.assertEqual(report.require("operation_status"), "SUCCEEDED")
+            stages = {
+                row.require("name"): row.require("status")
+                for row in report.require("stages")
+            }
+            self.assertEqual(stages["generation_1_comparison"], "COMPLETED")
+            self.assertEqual(stages["generation_2_comparison"], "COMPLETED")
+            self.assertTrue(report.require("canonical_source_published"))
+
+    def test_report_lifecycle_fault_matrix_preserves_stage_truth_and_known_digests(self):
+        cases = (
+            ("initial_observation", "REFUSED", "native_observation", False),
+            ("factory_baseline", "REFUSED", "factory_baseline", False),
+            ("first_comparison", "REFUSED", "generation_1_comparison", False),
+            ("source_relocation", "REFUSED", "source_relocation", False),
+            ("second_comparison", "REFUSED", "generation_2_comparison", False),
+            ("publication", "REFUSED", "canonical_source_publication", False),
+            ("timeout", "INCONCLUSIVE", "generation_1_build", False),
+            ("interruption", "INTERRUPTED", "generation_1_comparison", True),
+            ("stage_exception", "FAILED", "native_observation", False),
+        )
+        for failure_point, expected_status, expected_stage, interrupted in cases:
+            with self.subTest(failure_point=failure_point), temporary_directory() as root:
+                original = root / "input.dra"
+                original.write_bytes(b"unchanged extraction input")
+                state = root / "state"
+                published = root / "published"
+                authored = sources()
+                decoded = Decoded(authored, (), ())
+                observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+                runtime = Mock()
+                observe_count = 0
+                verify_count = 0
+
+                class Audit:
+                    def document(self):
+                        return Table()
+
+                    def require(self, diagnostics=""):
+                        return None
+
+                def fake_observe(
+                    *args,
+                    selected_failure=failure_point,
+                    selected_observed=observed,
+                ):
+                    nonlocal observe_count
+                    observe_count += 1
+                    if selected_failure == "initial_observation" and observe_count == 1:
+                        raise PlainEDAError("OBSERVE_FAILED", "Initial observation failed.")
+                    if selected_failure == "stage_exception" and observe_count == 1:
+                        raise RuntimeError("Injected native observation exception.")
+                    if selected_failure == "factory_baseline" and observe_count == 2:
+                        raise AssertionError("factory baseline observation should not be reached")
+                    return selected_observed
+
+                def fake_build(
+                    package,
+                    destination,
+                    proof_state,
+                    selected_runtime,
+                    *,
+                    selected_failure=failure_point,
+                    **kwargs,
+                ):
+                    if selected_failure == "timeout":
+                        raise PlainEDAError("NATIVE_TIMEOUT", "Injected build timeout.")
+                    return SimpleNamespace(output=destination)
+
+                def fake_verify(*args, selected_failure=failure_point, **kwargs):
+                    nonlocal verify_count
+                    verify_count += 1
+                    if selected_failure == "first_comparison" and verify_count == 1:
+                        raise PlainEDAError("FIRST_COMPARE_FAILED", "First comparison failed.")
+                    if selected_failure == "second_comparison" and verify_count == 2:
+                        raise PlainEDAError("SECOND_COMPARE_FAILED", "Second comparison failed.")
+                    if selected_failure == "interruption" and verify_count == 1:
+                        raise KeyboardInterrupt()
+                    return ()
+
+                original_write = Sources.write
+
+                def fake_write(
+                    self,
+                    destination,
+                    selected_state,
+                    *,
+                    selected_failure=failure_point,
+                    selected_published=published,
+                    selected_original_write=original_write,
+                    **kwargs,
+                ):
+                    selected = Path(destination)
+                    if (
+                        selected_failure == "source_relocation"
+                        and "relocated" in selected.parts
+                    ):
+                        raise PlainEDAError("RELOCATION_FAILED", "Relocation failed.")
+                    if selected_failure == "publication" and selected == selected_published:
+                        raise PlainEDAError("PUBLICATION_FAILED", "Publication failed.")
+                    return selected_original_write(self, selected, selected_state, **kwargs)
+
+                if failure_point == "factory_baseline":
+                    runtime.run.side_effect = PlainEDAError(
+                        "FACTORY_FAILED", "Factory baseline failed."
+                    )
+
+                with (
+                    patch("plaineda.native.allegro.extraction.observe", side_effect=fake_observe),
+                    patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
+                    patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                    patch("plaineda.native.allegro.extraction.capture", return_value=()),
+                    patch(
+                        "plaineda.native.allegro.extraction.preservation.audit",
+                        return_value=Audit(),
+                    ),
+                    patch("plaineda.native.allegro.extraction._require_certified_target"),
+                    patch(
+                        "plaineda.native.allegro.extraction._require_complete_property_dictionary_discovery"
+                    ),
+                    patch("plaineda.native.allegro.extraction.build", side_effect=fake_build),
+                    patch("plaineda.native.allegro.extraction.verify", side_effect=fake_verify),
+                    patch(
+                        "plaineda.native.allegro.extraction.verification_report",
+                        side_effect=lambda path, *_: Path(path).write_text("complete = true\n"),
+                    ),
+                    patch.object(Sources, "write", autospec=True, side_effect=fake_write),
+                ):
+                    expected_error = KeyboardInterrupt if interrupted else PlainEDAError
+                    with self.assertRaises(expected_error) as caught:
+                        extract(original, published, state, runtime, mode="debug")
+
+                if interrupted:
+                    report_path = Path(caught.exception.report_path)
+                else:
+                    report_path = Path(caught.exception.diagnostic.report_path)
+                    self.assertTrue(caught.exception.diagnostic.code)
+                report = load(report_path)
+                self.assertEqual(report.require("operation_status"), expected_status)
+                self.assertEqual(report.require("failed_stage"), expected_stage)
+                if failure_point == "stage_exception":
+                    self.assertEqual(report.require("error_code"), "RuntimeError")
+                    self.assertEqual(report.require("error_type"), "RuntimeError")
+                    self.assertEqual(
+                        report.require("error_message"),
+                        "Injected native observation exception.",
+                    )
+                self.assertEqual(report.require("input_unchanged"), True)
+                self.assertEqual(
+                    report.require("input_digest_before"), report.require("input_digest_after")
+                )
+                self.assertFalse(published.exists())
+                self.assertFalse(report.require("canonical_source_published"))
+                stages = {
+                    row.require("name"): row.require("status")
+                    for row in report.require("stages")
+                }
+                expected_stage_status = (
+                    "BLOCKED"
+                    if expected_status in {"INCONCLUSIVE", "INTERRUPTED"}
+                    else "FAILED"
+                )
+                self.assertEqual(
+                    stages[expected_stage], expected_stage_status
+                )
+                if failure_point == "first_comparison":
+                    run = next((state / "extractions").iterdir())
+                    self.assertFalse((run / "first-source-comparison.toml").exists())
+                if failure_point == "second_comparison":
+                    run = next((state / "extractions").iterdir())
+                    self.assertTrue((run / "first-source-comparison.toml").is_file())
+                    self.assertFalse((run / "second-source-comparison.toml").exists())
 
     def test_normal_refuses_when_step_or_via_audit_requires_missing_proof(self):
         for required_proof in ("step", "via"):
@@ -163,7 +349,11 @@ class NativeExtractionTests(unittest.TestCase):
                     ),
                     patch(
                         "plaineda.native.allegro.extraction.convert_sources_units",
-                        return_value=SimpleNamespace(sources=authored, report_document=Mock()),
+                        return_value=SimpleNamespace(
+                            sources=authored,
+                            report=(),
+                            report_document=lambda *_: Table(),
+                        ),
                     ),
                     patch("plaineda.native.allegro.extraction._require_certified_target"),
                     patch(
@@ -174,10 +364,13 @@ class NativeExtractionTests(unittest.TestCase):
                 ):
                     extract(original, published, state, runtime, mode="normal")
 
-                self.assertIs(caught.exception, failure)
                 self.assertEqual(
                     caught.exception.diagnostic.code, "NATIVE_PRESERVATION_UNAVAILABLE"
                 )
+                report_path = Path(caught.exception.diagnostic.report_path)
+                report = load(report_path)
+                self.assertEqual(report.require("operation_status"), "REFUSED")
+                self.assertEqual(report.require("failed_stage"), "preservation_requirement")
                 self.assertFalse(published.exists())
                 self.assertEqual(original.read_bytes(), b"unchanged")
                 build.assert_not_called()
@@ -205,6 +398,9 @@ class NativeExtractionTests(unittest.TestCase):
             self.assertEqual(
                 caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED"
             )
+            report = load(Path(caught.exception.diagnostic.report_path))
+            self.assertEqual(report.require("operation_status"), "REFUSED")
+            self.assertEqual(report.require("failed_stage"), "unit_resolution_and_preflight")
             self.assertFalse(published.exists())
             self.assertEqual(original.read_bytes(), b"unchanged native input")
             runtime.run.assert_not_called()
@@ -250,6 +446,7 @@ class NativeExtractionTests(unittest.TestCase):
             self.assertEqual(original.read_bytes(), b"unchanged native input")
             build.assert_not_called()
             status = load(report)
+            self.assertEqual(status.require("operation_status"), "REFUSED")
             self.assertEqual(status.require("requested_target_units"), "in")
             self.assertEqual(status.require("requested_target_accuracy"), 2)
             self.assertTrue(status.require("source_accuracy_preserved"))
