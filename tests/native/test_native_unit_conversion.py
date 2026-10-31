@@ -33,10 +33,14 @@ from plaineda.footprint.artwork import (
     Kind,
     Point,
 )
+from plaineda.footprint.parameters import Settings, TextBlock
+from plaineda.footprint.shape_parameters import DynamicShapes, Hatch, Shapes
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.build import build as build_footprint
+from plaineda.native.allegro.observation import observe
 from plaineda.native.allegro.runtime import Runtime
+from plaineda.native.allegro.source_reader import read as read_native
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -56,7 +60,14 @@ class NativeUnitConversionTests(unittest.TestCase):
         )
         return workspace
 
-    def footprint_native(self, root: Path, *, circle_x: str) -> Path:
+    def footprint_native(
+        self,
+        root: Path,
+        *,
+        circle_x: str,
+        settings: Settings | None = None,
+        text_blocks: tuple[TextBlock, ...] = (),
+    ) -> Path:
         source_units = Units("mm", 4)
         circle_layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
         shape_layer = "ETCH/TOP"
@@ -103,6 +114,8 @@ class NativeUnitConversionTests(unittest.TestCase):
                 Artwork(circle_layer, source_units, (circle,), circle_layer),
                 Artwork(shape_layer, source_units, (body, hole), shape_layer),
             ),
+            settings=settings if settings is not None else base.settings,
+            text_blocks=text_blocks,
         )
         footprint = authored.write(root / "authored", root / "build-state")
         runtime = Runtime.discover(timeout=240)
@@ -238,6 +251,155 @@ class NativeUnitConversionTests(unittest.TestCase):
             self.assertIn("observed", dict(row.entries))
             self.assertIn("emitted", dict(row.entries))
             self.assertIn("difference_mm", dict(row.entries))
+
+    def test_footprint_public_conversion_preserves_hatch_angle_and_text_block_indices(self):
+        root = ROOT / ".plaineda/native-tests" / f"unit-conversion-dimensionless-{uuid4()}"
+        root.mkdir(parents=True)
+        print(
+            f"Native Footprint dimensionless unit-conversion characterization: {root}",
+            flush=True,
+        )
+
+        source_units, target_units = Units("mm", 4), Units("in", 4)
+        workspace = self.workspace(root, units=target_units.name, accuracy=target_units.accuracy)
+        hatch = Hatch(
+            line_width_1=D("0.254"),
+            line_spacing_1=D("0.508"),
+            line_angle_1=D("45"),
+        )
+        settings = Settings(shapes=Shapes(dynamic=DynamicShapes(hatch=hatch)))
+        dimensions = (
+            ("0.254", "0.508", "0.0254", "0.127", "0.254"),
+            ("0.508", "0.762", "0.0508", "0.254", "0.508"),
+            ("0.762", "1.016", "0.0762", "0.381", "0.762"),
+        )
+        blocks = tuple(
+            TextBlock(
+                EntityId(f"text-block:{number}"),
+                number - 1,
+                D(values[0]),
+                D(values[1]),
+                D(values[2]),
+                D(values[3]),
+                D(values[4]),
+                f"UNIT_CONVERSION_{number}",
+            )
+            for number, values in enumerate(dimensions, start=1)
+        )
+        original = self.footprint_native(
+            root, circle_x="25.4", settings=settings, text_blocks=blocks
+        )
+        original_digest = content_digest(original)
+
+        converted = root / "converted.dra"
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            code = main(
+                [
+                    "convert",
+                    str(original),
+                    "--unit",
+                    target_units.name,
+                    "--accuracy",
+                    str(target_units.accuracy),
+                    "--output",
+                    str(converted),
+                    "--workspace",
+                    str(workspace.root),
+                    "--json",
+                ],
+                checkout=ROOT,
+            )
+        self.assertEqual(code, 0, stdout.getvalue())
+        result = json.loads(stdout.getvalue())
+        self.assertEqual(result["target_units"], target_units.name)
+        self.assertEqual(result["target_accuracy"], target_units.accuracy)
+        self.assertEqual(
+            result["method"], "native-allegro-unit-change-independent-reopen"
+        )
+        self.assertTrue(converted.is_file())
+        self.assertNotEqual(converted.resolve(), original.resolve())
+        self.assertEqual(content_digest(original), original_digest)
+
+        report = load(Path(result["report"]))
+        conversion = table(report.require("conversion"))
+        self.assertEqual(conversion.require("source_units"), source_units.name)
+        self.assertEqual(conversion.require("source_accuracy"), source_units.accuracy)
+        self.assertEqual(conversion.require("target_units"), target_units.name)
+        self.assertEqual(conversion.require("target_accuracy"), target_units.accuracy)
+        self.assertEqual(conversion.require("quantized_fields"), 0)
+        rows = tuple(table(row) for row in sequence(conversion.require("conversions")))
+        by_location = {
+            (str(row.require("owner")), str(row.require("field"))): row for row in rows
+        }
+        expected_dimensions = {
+            ("parameters", "shapes.dynamic.hatch.line_width_1"): D("0.0100"),
+            ("parameters", "shapes.dynamic.hatch.line_spacing_1"): D("0.0200"),
+        }
+        for index, expected in enumerate(
+            (
+                ("0.0100", "0.0200", "0.0010", "0.0050", "0.0100"),
+                ("0.0200", "0.0300", "0.0020", "0.0100", "0.0200"),
+                ("0.0300", "0.0400", "0.0030", "0.0150", "0.0300"),
+            )
+        ):
+            for field, emitted in zip(
+                ("width", "height", "line_width", "character_spacing", "line_spacing"),
+                expected,
+                strict=True,
+            ):
+                expected_dimensions[(
+                    "parameters",
+                    f"text_blocks[index={index}].{field}",
+                )] = D(emitted)
+        for location, emitted in expected_dimensions.items():
+            row = by_location[location]
+            self.assertEqual(row.require("emitted"), emitted)
+            self.assertEqual(row.require("observed_unit"), source_units.name)
+            self.assertEqual(row.require("emitted_unit"), target_units.name)
+            self.assertFalse(row.require("quantized"))
+        self.assertFalse(any(field.endswith(".line_angle_1") for _, field in by_location))
+        self.assertFalse(any(field.endswith(".index") for _, field in by_location))
+
+        runtime = Runtime.discover(timeout=240)
+        observation = observe(converted, root / "independent-reopen", runtime)
+        reopened = read_native(
+            observation, EntityId("footprint:unit-conversion"), "Unit conversion"
+        ).sources
+        self.assertEqual(reopened.units, target_units)
+        self.assertEqual(tuple(block.index for block in reopened.text_blocks), (0, 1, 2))
+        self.assertEqual(
+            tuple(block.name for block in reopened.text_blocks),
+            tuple(f"UNIT_CONVERSION_{number}" for number in (1, 2, 3)),
+        )
+        for block, expected in zip(
+            reopened.text_blocks,
+            (
+                ("0.0100", "0.0200", "0.0010", "0.0050", "0.0100"),
+                ("0.0200", "0.0300", "0.0020", "0.0100", "0.0200"),
+                ("0.0300", "0.0400", "0.0030", "0.0150", "0.0300"),
+            ),
+            strict=True,
+        ):
+            self.assertEqual(
+                (
+                    block.width,
+                    block.height,
+                    block.line_width,
+                    block.character_spacing,
+                    block.line_spacing,
+                ),
+                tuple(D(value) for value in expected),
+            )
+        self.assertIsNotNone(reopened.settings.shapes)
+        assert reopened.settings.shapes is not None
+        self.assertIsNotNone(reopened.settings.shapes.dynamic)
+        assert reopened.settings.shapes.dynamic is not None
+        self.assertIsNotNone(reopened.settings.shapes.dynamic.hatch)
+        assert reopened.settings.shapes.dynamic.hatch is not None
+        self.assertEqual(reopened.settings.shapes.dynamic.hatch.line_angle_1, D("45"))
+        self.assertEqual(reopened.settings.shapes.dynamic.hatch.line_width_1, D("0.0100"))
+        self.assertEqual(reopened.settings.shapes.dynamic.hatch.line_spacing_1, D("0.0200"))
 
     def test_native_dra_quantization_mismatch_fails_closed(self):
         root = ROOT / ".plaineda/native-tests" / f"unit-conversion-footprint-quantization-{uuid4()}"
