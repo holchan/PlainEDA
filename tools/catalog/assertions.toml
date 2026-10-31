@@ -156,9 +156,17 @@ reason = "Each cset/layer/key/mode tuple has explicit arity/type/membership chec
 file = "src/plaineda/native/allegro/constraints.py"
 scope = "read"
 kind = "A"
-sha256 = "134917854b08b4f355b6168f3ce040136dc50e27737fabb71eecf12451b3c165"
-expressions = ["isinstance(locator, Foreign)", "isinstance(name, str)"]
-reason = "Each electrical record validates its Foreign locator and each mode validates its string name explicitly before unpacking."
+sha256 = "a6a26ad1dd4dd434fb724c2d64cff3bb9e8758311389853f876f3c3fbcef2082"
+expressions = ["isinstance(locator, Foreign)"]
+reason = "Each electrical record validates its Foreign locator explicitly before narrowing; Electrical mode validation was isolated in read_electrical_modes."
+
+[[scopes]]
+file = "src/plaineda/native/allegro/constraints.py"
+scope = "read_electrical_modes"
+kind = "A"
+sha256 = "2268e38ae42e6ba58f683a432d8a53c5d00164f7b3ed40e226c83560afcd0868"
+expressions = ["isinstance(name, str)"]
+reason = "Each native mode row validates tuple arity, check-name type and profile membership before unpacking; the assertion only narrows a name already proven to be text."
 
 [[scopes]]
 file = "src/plaineda/native/allegro/curves.py"

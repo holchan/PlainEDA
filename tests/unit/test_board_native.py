@@ -877,6 +877,48 @@ class BoardNativeAuditTests(unittest.TestCase):
         )
         self.assertEqual(decoded.csets, ())
 
+    def test_board_mode_reader_preserves_documented_electrical_owner(self):
+        defaults = board_constraints.native.DEFAULT_MODES
+        electrical_modes = tuple(
+            (name, "batch" if name == "Impedance" else value)
+            for name, value in defaults.items()
+        )
+        base = observation()
+        inventory = dict(base.inventory)
+        inventory["generic_constraints"] = (
+            ("physical", ()),
+            ("spacing", ()),
+            ("sameNet", ()),
+        )
+        generic_modes = board_constraints.native.generic_modes()
+        by_family = {}
+        for (family, name), value in generic_modes.items():
+            by_family.setdefault(family, []).append((name, value))
+        inventory["generic_constraint_modes"] = tuple(
+            (family, tuple(rows)) for family, rows in by_family.items()
+        )
+        inventory["electrical_constraint_modes"] = electrical_modes
+        board = from_data(blank(unit="mm", accuracy=4))
+
+        decoded = board_constraints.read_state(
+            replace(base, inventory=tuple(inventory.items())), board.units, board
+        )
+
+        self.assertEqual(
+            decoded.modes,
+            (m.ConstraintMode("Electrical", "Impedance", "batch"),),
+        )
+
+    def test_board_mode_reader_rejects_unprofiled_electrical_check(self):
+        base = observation()
+        inventory = dict(base.inventory)
+        inventory["electrical_constraint_modes"] = (("Not_A_Check", "batch"),)
+        with self.assertRaises(PlainEDAError) as caught:
+            board_constraints.native.read_electrical_modes(
+                replace(base, inventory=tuple(inventory.items()))
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED")
+
     def test_board_mode_plan_supports_only_profile_enumerated_generic_on_off(self):
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
@@ -897,6 +939,39 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn('(axlCNSSpacingModeSet "shape_shape" "off")', program)
         self.assertIn('(axlCNSSameNetModeSet "shape_shape" "on")', program)
         self.assertNotIn("axlCNSCreate", program)
+
+    def test_board_mode_plan_supports_only_documented_electrical_impedance(self):
+        for value in ("on", "off", "batch"):
+            with self.subTest(value=value):
+                authored = replace(
+                    from_data(blank(unit="mm", accuracy=4)),
+                    constraints=m.BoardConstraints(
+                        modes=(m.ConstraintMode("Electrical", "Impedance", value),)
+                    ),
+                )
+                preflight(authored)
+                program = "\n".join(board_constraints.plan(authored))
+                self.assertIn(
+                    f'(axlCNSEcsetModeSet "Impedance" "{value}")',
+                    program,
+                )
+
+        for mode in (
+            m.ConstraintMode("Electrical", "Maximum_Via_Count", "batch"),
+            m.ConstraintMode("Electrical", "Impedance", "invalid"),
+            m.ConstraintMode("SameNet", "shape_shape", "batch"),
+        ):
+            with self.subTest(mode=mode):
+                rejected = replace(
+                    from_data(blank(unit="mm", accuracy=4)),
+                    constraints=m.BoardConstraints(modes=(mode,)),
+                )
+                with self.assertRaises(PlainEDAError) as caught:
+                    preflight(rejected)
+                self.assertEqual(
+                    caught.exception.diagnostic.code,
+                    "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
+                )
 
     def test_board_mode_plan_rejects_unknown_and_uncharacterized_values(self):
         for mode in (
