@@ -11,7 +11,16 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.composition import Composition, Edit, EditKind, Source, instructions, resolve
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import canonical_json, dumps, equal, freeze, read_json, table
+from plaineda.core.document import (
+    canonical_json,
+    digest,
+    dumps,
+    equal,
+    freeze,
+    loads,
+    read_json,
+    table,
+)
 from plaineda.core.values import Units, decimal_text, number
 from plaineda.native.allegro.skill import NativeHandle, Symbol, literal, one_handle, parse, string
 
@@ -28,6 +37,44 @@ class ExactDataTests(unittest.TestCase):
         source = dumps(authored)
         self.assertTrue(source.startswith('schema = "plaineda/example/1"\n\n'))
         self.assertEqual(freeze(tomllib.loads(source)), authored)
+
+    def test_legacy_nonfirst_schema_normalizes_without_changing_semantic_digest(self):
+        legacy_source = (
+            'name = "Legacy example"\n'
+            'schema = "plaineda/example/1"\n'
+            "revision = 4\n\n"
+            "[settings]\naccuracy = 3\n"
+        )
+        self.assertLess(legacy_source.index("name ="), legacy_source.index("schema ="))
+        legacy = loads(legacy_source)
+        before_digest = digest(legacy)
+
+        canonical_source = dumps(legacy)
+        self.assertTrue(canonical_source.startswith('schema = "plaineda/example/1"\n\n'))
+        reopened = loads(canonical_source)
+
+        self.assertEqual(reopened, legacy)
+        self.assertEqual(digest(reopened), before_digest)
+
+    def test_schema_first_root_preserves_nested_arrays_of_tables(self):
+        source = (
+            'schema = "plaineda/example/1"\n\n'
+            'name = "Nested example"\n\n'
+            "[[items]]\nname = \"parent\"\n\n"
+            "[[items.children]]\nname = \"first child\"\n\n"
+            "[[items.children]]\nname = \"second child\"\n"
+        )
+        authored = loads(source)
+        canonical_source = dumps(authored)
+        reopened = loads(canonical_source)
+
+        self.assertTrue(canonical_source.startswith('schema = "plaineda/example/1"\n\n'))
+        self.assertEqual(reopened, authored)
+        parsed = tomllib.loads(canonical_source)
+        self.assertEqual(
+            [child["name"] for child in parsed["items"][0]["children"]],
+            ["first child", "second child"],
+        )
 
     def test_numbers_do_not_depend_on_ambient_precision(self):
         with localcontext() as context:
