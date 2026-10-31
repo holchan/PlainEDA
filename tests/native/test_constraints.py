@@ -186,6 +186,136 @@ class NativeConstraintsTests(unittest.TestCase):
         self.assertTrue(report_path.is_file())
         self.assertEqual(content_digest(authored_package.root), authored_digest)
 
+    def test_quantized_spacing_and_samenet_layer_csets_reopen_from_converted_footprint(
+        self,
+    ):
+        run_name = f"quantized-footprint-spacing-samenet-layer-{uuid4()}"
+        root = ROOT / ".plaineda/native-tests" / run_name
+        root.mkdir(parents=True)
+        print(f"Footprint Spacing/SameNet layer CSet conversion evidence: {root}", flush=True)
+        authored_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        csets = (
+            CSet(
+                "SPACING_LAYER",
+                "spacing",
+                layers=(
+                    CSetLayerGroup(("TOP",), (ConstraintRule("line_line", D("0.205")),)),
+                ),
+            ),
+            CSet(
+                "SAMENET_LAYER",
+                "same_net",
+                layers=(
+                    CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
+                ),
+            ),
+        )
+        authored = replace(
+            sources(authored_units),
+            padstacks=(),
+            masters=(),
+            constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
+        )
+        policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+        expected = {
+            ("spacing", "SPACING_LAYER"): (
+                "cset[spacing:SPACING_LAYER]",
+                "layers[0].line_line",
+                "line_line",
+            ),
+            ("same_net", "SAMENET_LAYER"): (
+                "cset[same_net:SAMENET_LAYER]",
+                "layers[0].shape_shape",
+                "shape_shape",
+            ),
+        }
+        authored_package = authored.write(root / "authored/sources", root / "authored-state")
+        authored_digest = content_digest(authored_package.root)
+        converted = convert_sources_units(
+            authored,
+            target_units,
+            policies={
+                (owner, field): policy
+                for owner, field, _ in expected.values()
+            },
+        )
+        cset_rows = [row for row in converted.report if row.owner.startswith("cset[")]
+        self.assertEqual(len(cset_rows), 2)
+        self.assertEqual(
+            {row.owner for row in cset_rows},
+            {owner for owner, _, _ in expected.values()},
+        )
+        package = converted.sources.write(root / "converted/sources", root / "converted-state")
+        report_path = root / "conversion-report.toml"
+        report_path.write_text(
+            dumps(converted.report_document(authored_units, target_units)),
+            encoding="utf-8",
+            newline="\n",
+        )
+        self.assertEqual(content_digest(authored_package.root), authored_digest)
+
+        for family_name, (owner, field, _) in expected.items():
+            with self.subTest(owner=owner):
+                rows = [row for row in converted.report if row.owner == owner]
+                self.assertEqual(len(rows), 1)
+                row = rows[0]
+                self.assertEqual(row.field, field)
+                self.assertEqual((row.observed, row.observed_units), (D("0.205"), authored_units))
+                self.assertEqual((row.emitted, row.emitted_units), (D("0.20"), target_units))
+                self.assertEqual(row.difference_mm, D("0.000127"))
+                self.assertEqual(row.count, 1)
+                self.assertTrue(row.quantized)
+                self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                self.assertEqual(
+                    row.quantization_evidence,
+                    "footprint/units.adoc#policy-a-half-even",
+                )
+                cset = next(
+                    item
+                    for item in converted.sources.constraints.csets
+                    if (item.family, item.name) == family_name
+                )
+                self.assertEqual(
+                    {
+                        (rule.name, layer): rule.value
+                        for group in cset.layers
+                        for layer in group.names
+                        for rule in group.rules
+                    },
+                    {(expected[family_name][2], "TOP"): D("0.20")},
+                )
+
+        runtime = Runtime.discover(timeout=120)
+        output = root / "converted.dra"
+        self.assertFalse(output.exists())
+        result = build(package, output, root / "native-state", runtime)
+        observed = observe(result.output, root / "independent-observation", runtime)
+        native_constraints.verify(
+            converted.sources.constraints,
+            observed,
+            target_units,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        decoded = native_constraints.read(observed, target_units)
+        native_csets = {
+            (item.family.casefold(), item.name): item
+            for item in decoded.state.definitions
+        }
+        for family_name, (_, _, rule_name) in expected.items():
+            with self.subTest(native_owner=family_name):
+                native_family = "samenet" if family_name[0] == "same_net" else family_name[0]
+                native = native_csets[(native_family, family_name[1])]
+                self.assertEqual(
+                    {(item.name, item.layer): item.value for item in native.values},
+                    {(rule_name, "TOP"): D("0.20")},
+                )
+        self.assertTrue(report_path.is_file())
+        self.assertEqual(content_digest(authored_package.root), authored_digest)
+
     def test_cset_v1_generic_families_survive_independent_reopen_and_generation_two(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"CSet v1 evidence: {root}", flush=True)
