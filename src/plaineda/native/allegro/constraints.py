@@ -620,6 +620,42 @@ def read_generic(
     return tuple(definitions), tuple(modes)
 
 
+def read_electrical_modes(observed: Observation) -> tuple[Mode, ...]:
+    """Decode the design-wide Electrical check modes from their native owner."""
+    inventory = dict(observed.inventory)
+    raw_modes = inventory.get("electrical_constraint_modes")
+    if raw_modes is None:
+        return ()
+    modes: list[Mode] = []
+    frame = metadata.read(observed)
+    explicit: set[tuple[str, str]] = set(frame.catalog.constraint_modes) if frame else set()
+    seen: set[str] = set()
+    for row in raw_modes if isinstance(raw_modes, tuple) else ():
+        if (
+            not isinstance(row, tuple)
+            or len(row) != 2
+            or not isinstance(row[0], str)
+            or row[0] in seen
+        ):
+            raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid mode record.")
+        name, value = row
+        assert isinstance(name, str)
+        if (
+            name not in DEFAULT_MODES
+            or not isinstance(value, str)
+            or value not in {"on", "off", "batch"}
+        ):
+            raise PlainEDAError("NATIVE_CONSTRAINT_UNCLASSIFIED", "Unknown Electrical mode.", name)
+        seen.add(name)
+        if value != DEFAULT_MODES[name] or ("Electrical", name) in explicit:
+            modes.append(Mode("Electrical", name, value))
+    if seen != set(DEFAULT_MODES):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_UNCLASSIFIED", "Electrical mode set differs from the profile."
+        )
+    return tuple(sorted(modes, key=lambda item: item.name))
+
+
 def read(
     observed: Observation, units: Units, owner_locators: tuple[tuple[EntityId, str], ...] = ()
 ) -> Decoded:
@@ -675,36 +711,8 @@ def read(
         )
         locators.append((identity, locator.representation))
         names.add(name.casefold())
-    raw_modes = inventory.get("electrical_constraint_modes")
-    modes: list[Mode] = []
-    frame = metadata.read(observed)
-    explicit: set[tuple[str, str]] = set(frame.catalog.constraint_modes) if frame else set()
-    seen: set[str] = set()
-    for row in raw_modes if isinstance(raw_modes, tuple) else ():
-        if (
-            not isinstance(row, tuple)
-            or len(row) != 2
-            or not isinstance(row[0], str)
-            or row[0] in seen
-        ):
-            raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid mode record.")
-        name, value = row
-        assert isinstance(name, str)
-        if (
-            name not in DEFAULT_MODES
-            or not isinstance(value, str)
-            or value not in {"on", "off", "batch"}
-        ):
-            raise PlainEDAError("NATIVE_CONSTRAINT_UNCLASSIFIED", "Unknown Electrical mode.", name)
-        seen.add(name)
-        if value != DEFAULT_MODES[name] or ("Electrical", name) in explicit:
-            modes.append(Mode("Electrical", name, value))
-    if raw_modes is not None and seen != set(DEFAULT_MODES):
-        raise PlainEDAError(
-            "NATIVE_CONSTRAINT_UNCLASSIFIED", "Electrical mode set differs from the profile."
-        )
+    modes = list(read_electrical_modes(observed))
     definitions.sort(key=lambda item: item.name)
-    modes.sort(key=lambda item: item.name)
     generic_definitions, generic_mode_values = read_generic(observed, units)
     all_definitions = [*definitions, *generic_definitions]
     owners = {locator: identity for identity, locator in owner_locators}

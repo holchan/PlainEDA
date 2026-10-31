@@ -422,6 +422,62 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         self.assertEqual(compare(authored, load(repeated).value), ())
         self.assertEqual(load(repeated).value.constraints.csets, csets)
 
+    def test_documented_electrical_impedance_batch_mode_survives_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board Electrical Impedance mode evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        modes = (
+            m.ConstraintMode("Physical", "allow_ts", "off"),
+            m.ConstraintMode("Spacing", "shape_shape", "off"),
+            m.ConstraintMode("SameNet", "shape_shape", "on"),
+            m.ConstraintMode("Electrical", "Impedance", "batch"),
+        )
+        csets = tuple(
+            sorted(
+                (
+                    CSet("POWER", "physical", (ConstraintRule("width_min", D("0.25")),)),
+                    CSet("CLEARANCE", "spacing", (ConstraintRule("shape_shape", D("0.25")),)),
+                    CSet("LOCAL", "same_net", (ConstraintRule("shape_shape", D("0.25")),)),
+                ),
+                key=lambda item: (item.family, item.name),
+            )
+        )
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            constraints=m.BoardConstraints(csets=csets, modes=modes),
+        )
+        source = write_source(authored, root / "authored/board.toml")
+        source_guard = content_digest(source.parent)
+
+        def assert_native_state(board_path: Path, label: str) -> None:
+            observed = self.assert_no_private_identity_or_state(
+                board_path, root / label, runtime
+            )
+            inventory = dict(observed.inventory)
+            electrical_modes = dict(inventory["electrical_constraint_modes"])
+            self.assertEqual(electrical_modes["Impedance"], "batch")
+            decoded = board_constraints.read_state(observed, authored.units, authored)
+            self.assertEqual(decoded.modes, authored.constraints.modes)
+            self.assertEqual(decoded.csets, authored.constraints.csets)
+
+        first = engine.build(source, root / "generation-one/board.brd", root / "state", port)
+        assert_native_state(first, "generation-one/independent-reopen")
+        extracted = engine.extract(first, root / "generation-one/extracted", root / "state", port)
+        extracted_board = load(extracted).value
+        self.assertEqual(compare(authored, extracted_board), ())
+        self.assertEqual(extracted_board.constraints.csets, csets)
+        self.assertEqual(content_digest(source.parent), source_guard)
+
+        retire(root, first, "retired-generation-one.brd")
+        retire(root, source.parent, "retired-authored-source")
+        second = engine.build(extracted, root / "generation-two/board.brd", root / "state", port)
+        assert_native_state(second, "generation-two/independent-reopen")
+        repeated = engine.extract(second, root / "generation-two/extracted", root / "state", port)
+        self.assertEqual(compare(authored, load(repeated).value), ())
+        self.assertEqual(load(repeated).value.constraints.csets, csets)
+
 
 if __name__ == "__main__":
     unittest.main()

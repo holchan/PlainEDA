@@ -108,10 +108,28 @@ def plan(board: m.Board) -> tuple[str, ...]:
 def _profiled_modes(modes: tuple[m.ConstraintMode, ...]) -> tuple[m.ConstraintMode, ...]:
     known = native.generic_modes()
     for mode in modes:
+        if mode.family == "Electrical":
+            # The Cadence 25.1 SKILL reference demonstrates the individual
+            # Impedance check with `batch`. Keep this Board slice to that exact
+            # documented check until other Electrical owners are characterized.
+            if mode.name != "Impedance" or mode.name not in native.DEFAULT_MODES:
+                raise PlainEDAError(
+                    "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
+                    "Only the documented Electrical Impedance check is supported here.",
+                    mode.name,
+                )
+            if mode.value not in {"on", "off", "batch"}:
+                raise PlainEDAError(
+                    "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
+                    "Electrical Impedance accepts only on, off or batch.",
+                    f"{mode.name}={mode.value}",
+                )
+            continue
         if mode.family not in native.GENERIC_FAMILIES:
             raise PlainEDAError(
                 "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
-                "Only Physical, Spacing and SameNet check modes are supported.",
+                "Only Physical, Spacing, SameNet and documented Electrical Impedance modes "
+                "are supported.",
                 mode.family,
             )
         if (mode.family, mode.name) not in known:
@@ -151,6 +169,7 @@ def read_state(
 ) -> m.BoardConstraints:
     """Decode Board CSet values and per-check modes as separate native owners."""
     definitions, modes = native.read_generic(observed, units)
+    modes = (*modes, *native.read_electrical_modes(observed))
     layers, eligible = topology(board)
     allowed_layers = set(layers)
     catalog = cset_catalog()
