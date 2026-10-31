@@ -8,9 +8,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from plaineda.board import engine
+from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.source import load, write_source
-from plaineda.core.geometry import Circle, Point
+from plaineda.core.geometry import Arc, Circle, Line, Point
+from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.transactions import content_digest
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
@@ -19,6 +21,55 @@ from tests.fixtures.board_copper import copper_board
 from tests.native.test_board import retire
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def multilayer_arc_copper_board():
+    def point(x, y):
+        return Point(D(x), D(y))
+
+    outer = GeometryPath(
+        (
+            Line(point(4, 18), point(16, 18)),
+            Arc(point(16, 18), point(18, 16), point(16, 16), clockwise=True),
+            Line(point(18, 16), point(18, 4)),
+            Arc(point(18, 4), point(16, 2), point(16, 4), clockwise=True),
+            Line(point(16, 2), point(4, 2)),
+            Arc(point(4, 2), point(2, 4), point(4, 4), clockwise=True),
+            Line(point(2, 4), point(2, 16)),
+            Arc(point(2, 16), point(4, 18), point(4, 16), clockwise=True),
+        ),
+        closed=True,
+    )
+    left, right = point(8, 10), point(12, 10)
+    void = GeometryPath(
+        (
+            Arc(left, right, point(10, 10), clockwise=True),
+            Line(right, left),
+        ),
+        closed=True,
+    )
+    base = copper_board()
+    return replace(
+        base,
+        technology=m.BoardTechnology(
+            layers=(m.Layer("INNER1"),),
+            stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
+        ),
+        logical=m.BoardLogical((m.Net("INNER_NET"),)),
+        copper=m.BoardCopper(
+            (m.CopperShape("INNER_NET", "INNER1", outer, voids=(void,)),)
+        ),
+        routing=m.BoardRouting(
+            (
+                m.Route(
+                    "INNER_NET",
+                    "INNER1",
+                    D(".2"),
+                    (m.RouteSegment(Line(point(10, 9), point(30, 9))),),
+                ),
+            )
+        ),
+    )
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
@@ -89,3 +140,25 @@ class NativeBoardCopperTests(unittest.TestCase):
         second = engine.build(extracted, root / "second.brd", root / "state", port)
         repeated = engine.extract(second, root / "repeated", root / "state", port)
         self.assertEqual(compare(expected, load(repeated).value), ())
+
+    def test_multilayer_static_arc_boundary_and_void_two_generations(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Board multilayer arc copper evidence: {root}", flush=True)
+        authored = multilayer_arc_copper_board()
+        source = write_source(authored, root / "authored/board.toml")
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        first_digest, source_digest = content_digest(first), content_digest(source.parent)
+        initial = engine.extract(first, root / "initial", root / "state", port)
+        self.assertEqual(compare(authored, load(initial).value), ())
+        self.assertEqual(content_digest(first), first_digest)
+        self.assertEqual(content_digest(source.parent), source_digest)
+        retire(root, first, "retired-first.brd")
+        retire(root, source.parent, "retired-authored")
+        second = engine.build(initial, root / "second.brd", root / "state", port)
+        second_digest = content_digest(second)
+        repeated = engine.extract(second, root / "repeated", root / "state", port)
+        self.assertEqual(compare(authored, load(repeated).value), ())
+        self.assertEqual(content_digest(second), second_digest)
+        retire(root, second, "retired-second.brd")

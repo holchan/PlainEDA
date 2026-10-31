@@ -4,14 +4,111 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 
+from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Point
+from plaineda.core.geometry import Arc, Line, Path, Point
 from plaineda.native.allegro.board import copper
 from plaineda.native.allegro.board.routing import plan
 from tests.fixtures.board_copper import copper_board, polygon
 
 
 class BoardCopperTests(unittest.TestCase):
+    @staticmethod
+    def rounded_boundary():
+        def p(x, y):
+            return Point(D(x), D(y))
+
+        return Path(
+            (
+                Line(p(-6, 8), p(6, 8)),
+                Arc(p(6, 8), p(8, 6), p(6, 6), clockwise=True),
+                Line(p(8, 6), p(8, -6)),
+                Arc(p(8, -6), p(6, -8), p(6, -6), clockwise=True),
+                Line(p(6, -8), p(-6, -8)),
+                Arc(p(-6, -8), p(-8, -6), p(-6, -6), clockwise=True),
+                Line(p(-8, -6), p(-8, 6)),
+                Arc(p(-8, 6), p(-6, 8), p(-6, 6), clockwise=True),
+            ),
+            True,
+        )
+
+    @staticmethod
+    def arced_void():
+        left, right = Point(D(-2), D(0)), Point(D(2), D(0))
+        return Path(
+            (
+                Arc(left, right, Point(D(0), D(0)), clockwise=True),
+                Line(right, left),
+            ),
+            True,
+        )
+
+    def test_exact_arc_winding_and_curved_void_membership(self):
+        outer, void = self.rounded_boundary(), self.arced_void()
+        self.assertTrue(copper.supported(outer))
+        self.assertTrue(copper.supported(void))
+        for x, y, expected in (
+            (0, 0, True),
+            (8, 7, False),
+            (8, 0, True),
+            (9, 0, False),
+        ):
+            with self.subTest(point=(x, y)):
+                self.assertEqual(copper.contains(Point(D(x), D(y)), outer), expected)
+        self.assertTrue(copper.contains(Point(D(0), D(".5")), void))
+        self.assertTrue(copper.contains(Point(D(0), D(1)), void))
+        self.assertFalse(copper.contains(Point(D(0), D(-1)), void))
+        shape = m.CopperShape("INNER_NET", "INNER1", outer, voids=(void,))
+        self.assertFalse(copper.connects(Point(D(0), D(".5")), shape))
+        self.assertTrue(copper.connects(Point(D(0), D(-1)), shape))
+
+    def test_multilayer_static_copper_and_route_require_a_declared_conductor(self):
+        boundary, void = self.rounded_boundary(), self.arced_void()
+        technology = m.BoardTechnology(
+            layers=(m.Layer("INNER1"),),
+            stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
+        )
+        shape = m.CopperShape("INNER_NET", "INNER1", boundary, voids=(void,))
+        board = copper_board()
+        board = replace(
+            board,
+            technology=technology,
+            logical=m.BoardLogical((m.Net("INNER_NET"),)),
+            copper=m.BoardCopper((shape,)),
+            routing=m.BoardRouting(
+                (
+                    m.Route(
+                        "INNER_NET",
+                        "INNER1",
+                        D(".2"),
+                        (m.RouteSegment(Line(Point(D(0), D(-1)), Point(D(20), D(-1)))),),
+                    ),
+                )
+            ),
+        )
+        program = "\n".join(plan(board))
+        self.assertIn('"ETCH/INNER1"', program)
+        self.assertIn("axlPathArcCenter", program)
+
+        with self.assertRaises(PlainEDAError) as caught:
+            copper.validate(replace(shape, layer="OUTER3"), copper.conductor_layers(technology))
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_SLICE")
+
+    def test_arc_with_nonmatching_endpoint_radius_remains_fail_closed(self):
+        def p(x, y):
+            return Point(D(x), D(y))
+
+        malformed = Path(
+            (
+                Arc(p(2, 0), p(0, 3), p(0, 0)),
+                Line(p(0, 3), p(2, 0)),
+            ),
+            True,
+        )
+        self.assertFalse(copper.supported(malformed))
+        with self.assertRaises(PlainEDAError):
+            copper.validate(m.CopperShape("N", "TOP", malformed))
+
     def test_exact_polygon_and_hole_membership_does_not_create_hidden_route_anchors(self):
         board = copper_board()
         shape = board.copper.shapes[0]
@@ -26,6 +123,8 @@ class BoardCopperTests(unittest.TestCase):
                 self.assertEqual(copper.connects(Point(D(x), D(y)), shape), expected)
         notch = polygon(((0, 0), (4, 0), (4, 4), (3, 4), (3, 1), (1, 1), (1, 4), (0, 4)))
         self.assertFalse(copper.contains(Point(D(2), D(2)), notch))
+        self.assertFalse(copper.contains(Point(D(2), D(4)), notch))
+        self.assertFalse(copper.contains(Point(D(-1), D(4)), notch))
         self.assertTrue(copper.contains(Point(D(".5"), D(2)), notch))
         route = replace(
             board.routing.routes[0],

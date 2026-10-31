@@ -1,10 +1,11 @@
-"""Static authored circles/polygons and explicit holes, without generated fill state."""
+"""Static authored circles/line-and-arc polygons and explicit holes."""
 
 from decimal import Decimal
+from fractions import Fraction
 
 from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Circle, Line, Path, Point
+from plaineda.core.geometry import Arc, Circle, Line, Path, Point
 from plaineda.core.values import Units
 from plaineda.native.allegro.artwork_plan import path_program
 from plaineda.native.allegro.contacts import related
@@ -18,11 +19,29 @@ def supported(boundary: object) -> bool:
     return isinstance(boundary, Circle) or (
         isinstance(boundary, Path)
         and boundary.closed
-        and all(isinstance(segment, Line) for segment in boundary.segments)
+        and all(
+            isinstance(segment, Line)
+            or isinstance(segment, Arc) and _arc_radius_squared(segment) is not None
+            for segment in boundary.segments
+        )
     )
 
 
-def validate(shape: m.CopperShape) -> None:
+def conductor_layers(technology: m.BoardTechnology) -> frozenset[str]:
+    """Return only explicitly stacked layers whose model owner calls them conductors."""
+    layers = {layer.name: layer for layer in technology.effective_layers}
+    return frozenset(
+        name
+        for stackup in technology.effective_stackups
+        for name in stackup.layers
+        if name in layers
+        and layers[name].function in {m.LayerFunction.SIGNAL, m.LayerFunction.PLANE}
+    )
+
+
+def validate(
+    shape: m.CopperShape, allowed_layers: frozenset[str] = frozenset({"TOP", "BOTTOM"})
+) -> None:
     if (
         shape.kind != m.ShapeKind.STATIC
         or not supported(shape.boundary)
@@ -30,12 +49,12 @@ def validate(shape: m.CopperShape) -> None:
         or shape.priority is not None
         or shape.parameters is not None
         or shape.properties
-        or shape.layer not in {"TOP", "BOTTOM"}
+        or shape.layer not in allowed_layers
     ):
         raise PlainEDAError(
             "BOARD_UNSUPPORTED_NATIVE_SLICE",
-            "Static copper requires circles or closed line polygons on TOP/BOTTOM, "
-            "without policy or property overrides.",
+            "Static copper requires circles or closed line/arc boundaries on a declared "
+            "conductor, without policy or property overrides.",
             "copper.shapes",
         )
 
@@ -48,8 +67,12 @@ def boundary_program(boundary: Circle | Path, units: Units) -> list[str]:
     )
 
 
-def plan(shape: m.CopperShape, units: Units) -> tuple[str, ...]:
-    validate(shape)
+def plan(
+    shape: m.CopperShape,
+    units: Units,
+    allowed_layers: frozenset[str] = frozenset({"TOP", "BOTTOM"}),
+) -> tuple[str, ...]:
+    validate(shape, allowed_layers)
     lines = boundary_program(shape.boundary, units)
     lines.extend(
         (
@@ -69,27 +92,239 @@ def plan(shape: m.CopperShape, units: Units) -> tuple[str, ...]:
     return tuple(lines)
 
 
+_Rational = Fraction
+_Radical = tuple[_Rational, _Rational, _Rational]
+_Vector = tuple[_Radical, _Rational]
+
+
+def _fraction(value: Decimal) -> Fraction:
+    return Fraction(value)
+
+
+def _radical_sign(value: _Radical) -> int:
+    """Sign of a + b*sqrt(radicand), using only exact rational comparisons."""
+    a, b, radicand = value
+    if b == 0 or radicand == 0:
+        return (a > 0) - (a < 0)
+    if a == 0:
+        return (b > 0) - (b < 0)
+    if (a > 0) == (b > 0):
+        return 1 if a > 0 else -1
+    comparison = a * a - b * b * radicand
+    if comparison == 0:
+        return 0
+    if a > 0:
+        return 1 if comparison > 0 else -1
+    return -1 if comparison > 0 else 1
+
+
+def _radical_equal(value: _Radical, rational: Fraction) -> bool:
+    return _radical_sign((value[0] - rational, value[1], value[2])) == 0
+
+
+def _cross_sign(first: _Vector, second: _Vector) -> int:
+    first_x, first_y = first
+    second_x, second_y = second
+    if first_x[1] and second_x[1]:
+        raise AssertionError("Arc ordering compares one observed point with a rational endpoint.")
+    return _radical_sign(
+        (
+            first_x[0] * second_y - second_x[0] * first_y,
+            first_x[1] * second_y - second_x[1] * first_y,
+            first_x[2] if first_x[1] else second_x[2],
+        )
+    )
+
+
+def _angle_half(vector: _Vector) -> int:
+    x, y = vector
+    x_sign = _radical_sign(x)
+    return 0 if y > 0 or (y == 0 and x_sign >= 0) else 1
+
+
+def _angle_less(first: _Vector, second: _Vector) -> bool:
+    first_half, second_half = _angle_half(first), _angle_half(second)
+    return first_half < second_half or (
+        first_half == second_half and _cross_sign(first, second) > 0
+    )
+
+
+def _angle_contains(start: _Vector, end: _Vector, candidate: _Vector) -> bool:
+    if _angle_less(start, end):
+        return not _angle_less(candidate, start) and not _angle_less(end, candidate)
+    return not _angle_less(candidate, start) or not _angle_less(end, candidate)
+
+
+def _arc_radius_squared(arc: Arc) -> Fraction | None:
+    start_x, start_y = (
+        _fraction(arc.start.x) - _fraction(arc.center.x),
+        _fraction(arc.start.y) - _fraction(arc.center.y),
+    )
+    end_x, end_y = (
+        _fraction(arc.end.x) - _fraction(arc.center.x),
+        _fraction(arc.end.y) - _fraction(arc.center.y),
+    )
+    start_radius = start_x * start_x + start_y * start_y
+    end_radius = end_x * end_x + end_y * end_y
+    return start_radius if start_radius == end_radius else None
+
+
+def _arc_vectors(arc: Arc) -> tuple[_Vector, _Vector]:
+    return (
+        (
+            (
+                _fraction(arc.start.x) - _fraction(arc.center.x),
+                Fraction(0),
+                Fraction(0),
+            ),
+            _fraction(arc.start.y) - _fraction(arc.center.y),
+        ),
+        (
+            (
+                _fraction(arc.end.x) - _fraction(arc.center.x),
+                Fraction(0),
+                Fraction(0),
+            ),
+            _fraction(arc.end.y) - _fraction(arc.center.y),
+        ),
+    )
+
+
+def _arc_contains_vector(arc: Arc, candidate: _Vector) -> bool:
+    start, end = _arc_vectors(arc)
+    if arc.clockwise:
+        start, end = end, start
+    return _angle_contains(start, end, candidate)
+
+
+def _point_on_line(point: Point, line: Line) -> bool:
+    ax, ay = _fraction(line.start.x), _fraction(line.start.y)
+    bx, by = _fraction(line.end.x), _fraction(line.end.y)
+    px, py = _fraction(point.x), _fraction(point.y)
+    cross = (bx - ax) * (py - ay) - (px - ax) * (by - ay)
+    return (
+        cross == 0
+        and min(ax, bx) <= px <= max(ax, bx)
+        and min(ay, by) <= py <= max(ay, by)
+    )
+
+
+def _point_on_arc(point: Point, arc: Arc) -> bool:
+    radius_squared = _arc_radius_squared(arc)
+    x = _fraction(point.x) - _fraction(arc.center.x)
+    y = _fraction(point.y) - _fraction(arc.center.y)
+    return (
+        radius_squared is not None
+        and x * x + y * y == radius_squared
+        and _arc_contains_vector(arc, ((x, Fraction(0), Fraction(0)), y))
+    )
+
+
+def _same_arc_point(arc: Arc, x: _Radical, y: Fraction, endpoint: Point) -> bool:
+    return y == _fraction(endpoint.y) - _fraction(arc.center.y) and _radical_equal(
+        x, _fraction(endpoint.x) - _fraction(arc.center.x)
+    )
+
+
+def _arc_side_at_endpoint(arc: Arc, *, at_start: bool) -> int:
+    """Side of the endpoint's y-coordinate immediately inside this arc."""
+    endpoint = arc.start if at_start else arc.end
+    dx = _fraction(endpoint.x) - _fraction(arc.center.x)
+    dy = _fraction(endpoint.y) - _fraction(arc.center.y)
+    direction = -1 if arc.clockwise else 1
+    tangent = direction * dx
+    if tangent == 0:
+        return (-dy > 0) - (-dy < 0)
+    if not at_start:
+        tangent = -tangent
+    return (tangent > 0) - (tangent < 0)
+
+
 def contains(point: Point, boundary: Circle | Path) -> bool:
-    """Exact winding for line polygons; boundary points count as copper."""
+    """Exact curved winding; boundary points count as copper."""
     if isinstance(boundary, Circle):
-        return (point.x - boundary.center.x) ** 2 + (
-            point.y - boundary.center.y
-        ) ** 2 <= boundary.radius**2
-    winding = 0
+        x = _fraction(point.x) - _fraction(boundary.center.x)
+        y = _fraction(point.y) - _fraction(boundary.center.y)
+        radius = _fraction(boundary.radius)
+        return x * x + y * y <= radius * radius
+    if not boundary.closed or not supported(boundary):
+        return False
+
     for segment in boundary.segments:
-        if not isinstance(segment, Line):
-            return False
-        a, b = segment.start, segment.end
-        cross = (b.x - a.x) * (point.y - a.y) - (point.x - a.x) * (b.y - a.y)
-        if (
-            cross == 0
-            and min(a.x, b.x) <= point.x <= max(a.x, b.x)
-            and min(a.y, b.y) <= point.y <= max(a.y, b.y)
-        ):
+        if isinstance(segment, Line) and _point_on_line(point, segment):
             return True
-        if a.y <= point.y < b.y and cross > 0:
+        if isinstance(segment, Arc) and _point_on_arc(point, segment):
+            return True
+
+    winding = 0
+    px, py = _fraction(point.x), _fraction(point.y)
+    for segment in boundary.segments:
+        if isinstance(segment, Line):
+            ax, ay = _fraction(segment.start.x), _fraction(segment.start.y)
+            bx, by = _fraction(segment.end.x), _fraction(segment.end.y)
+            if min(ay, by) < py < max(ay, by):
+                cross = (bx - ax) * (py - ay) - (px - ax) * (by - ay)
+                if by > ay and cross > 0:
+                    winding += 1
+                elif by < ay and cross < 0:
+                    winding -= 1
+            continue
+
+        if not isinstance(segment, Arc):
+            return False
+        radius_squared = _arc_radius_squared(segment)
+        assert radius_squared is not None
+        dy = py - _fraction(segment.center.y)
+        discriminant = radius_squared - dy * dy
+        if discriminant <= 0:
+            continue
+        for root_sign in (-1, 1):
+            radial_x: _Radical = (
+                _fraction(segment.center.x),
+                Fraction(root_sign),
+                discriminant,
+            )
+            candidate: _Vector = ((Fraction(0), radial_x[1], radial_x[2]), dy)
+            if (
+                _radical_sign(
+                    (_fraction(segment.center.x) - px, radial_x[1], discriminant)
+                )
+                <= 0
+                or not _arc_contains_vector(segment, candidate)
+                or _same_arc_point(segment, radial_x, dy, segment.start)
+                or _same_arc_point(segment, radial_x, dy, segment.end)
+            ):
+                continue
+            horizontal_direction = root_sign
+            if segment.clockwise:
+                horizontal_direction = -horizontal_direction
+            winding += horizontal_direction
+
+    # Strict interior intersections omit segment endpoints. Resolve each shared
+    # vertex once from the local sides of its incoming and outgoing geometry.
+    segments = boundary.segments
+    for index, outgoing in enumerate(segments):
+        vertex = outgoing.start
+        if _fraction(vertex.y) != py or _fraction(vertex.x) <= px:
+            continue
+        incoming = segments[index - 1]
+        if isinstance(incoming, Line):
+            incoming_y = _fraction(incoming.start.y) - py
+            before = (incoming_y > 0) - (incoming_y < 0)
+        elif isinstance(incoming, Arc):
+            before = _arc_side_at_endpoint(incoming, at_start=False)
+        else:
+            return False
+        if isinstance(outgoing, Line):
+            outgoing_y = _fraction(outgoing.end.y) - py
+            after = (outgoing_y > 0) - (outgoing_y < 0)
+        elif isinstance(outgoing, Arc):
+            after = _arc_side_at_endpoint(outgoing, at_start=True)
+        else:
+            return False
+        if before <= 0 < after:
             winding += 1
-        elif b.y <= point.y < a.y and cross < 0:
+        elif after <= 0 < before:
             winding -= 1
     return winding != 0
 
@@ -100,7 +335,13 @@ def connects(point: Point, shape: m.CopperShape) -> bool:
     )
 
 
-def read(item: NativeObject, observed: Observation, units: Units, net: str) -> m.CopperShape:
+def read(
+    item: NativeObject,
+    observed: Observation,
+    units: Units,
+    net: str,
+    allowed_layers: frozenset[str] = frozenset({"TOP", "BOTTOM"}),
+) -> m.CopperShape:
     boundary = geometry(item, observed, units)
     holes = tuple(
         geometry(hole, observed, units) for hole in related(item.attributes.get("voids"), observed)
@@ -109,5 +350,5 @@ def read(item: NativeObject, observed: Observation, units: Units, net: str) -> m
     if not isinstance(layer, str) or not layer.startswith("ETCH/"):
         raise PlainEDAError("BOARD_UNSUPPORTED_NATIVE_SLICE", "Copper layer is unclassified.")
     shape = m.CopperShape(net, layer.removeprefix("ETCH/"), boundary, voids=holes)
-    validate(shape)
+    validate(shape, allowed_layers)
     return shape
