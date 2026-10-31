@@ -316,6 +316,121 @@ class NativeConstraintsTests(unittest.TestCase):
         self.assertTrue(report_path.is_file())
         self.assertEqual(content_digest(authored_package.root), authored_digest)
 
+    def test_remaining_physical_and_spacing_layer_lengths_reopen_from_footprint(self):
+        run_name = f"quantized-footprint-remaining-layer-csets-{uuid4()}"
+        root = ROOT / ".plaineda/native-tests" / run_name
+        root.mkdir(parents=True)
+        print(f"Footprint remaining per-layer CSet conversion evidence: {root}", flush=True)
+        authored_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        physical_rules = (
+            "width_max",
+            "dp_neck_gap",
+            "dp_primary_gap",
+            "neckwidth_min",
+            "necklength_max",
+        )
+        physical_owner = "cset[physical:PHYSICAL_LAYER_REMAINING]"
+        spacing_owner = "cset[spacing:SPACING_LAYER_REMAINING]"
+        expected_fields = {
+            (physical_owner, f"layers[0].{name}"): name for name in physical_rules
+        }
+        expected_fields[(spacing_owner, "layers[0].shape_shape")] = "shape_shape"
+        csets = (
+            CSet(
+                "PHYSICAL_LAYER_REMAINING",
+                "physical",
+                layers=(
+                    CSetLayerGroup(
+                        ("TOP",),
+                        tuple(ConstraintRule(name, D("0.205")) for name in physical_rules),
+                    ),
+                ),
+            ),
+            CSet(
+                "SPACING_LAYER_REMAINING",
+                "spacing",
+                layers=(
+                    CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
+                ),
+            ),
+        )
+        authored = replace(
+            sources(authored_units),
+            padstacks=(),
+            masters=(),
+            constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
+        )
+        policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+        authored_package = authored.write(root / "authored/sources", root / "authored-state")
+        authored_digest = content_digest(authored_package.root)
+        converted = convert_sources_units(
+            authored,
+            target_units,
+            policies={key: policy for key in expected_fields},
+        )
+        package = converted.sources.write(root / "converted/sources", root / "converted-state")
+        report_path = root / "conversion-report.toml"
+        report_path.write_text(
+            dumps(converted.report_document(authored_units, target_units)),
+            encoding="utf-8",
+            newline="\n",
+        )
+        cset_rows = [row for row in converted.report if row.owner.startswith("cset[")]
+        self.assertEqual(len(cset_rows), 6)
+        self.assertEqual(
+            {(row.owner, row.field) for row in cset_rows}, set(expected_fields)
+        )
+        for row in cset_rows:
+            with self.subTest(owner=row.owner, field=row.field):
+                self.assertEqual((row.observed, row.observed_units), (D("0.205"), authored_units))
+                self.assertEqual((row.emitted, row.emitted_units), (D("0.20"), target_units))
+                self.assertEqual(row.difference_mm, D("0.000127"))
+                self.assertEqual(row.count, 1)
+                self.assertTrue(row.quantized)
+                self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                self.assertEqual(
+                    row.quantization_evidence,
+                    "footprint/units.adoc#policy-a-half-even",
+                )
+
+        runtime = Runtime.discover(timeout=120)
+        output = root / "converted.dra"
+        self.assertFalse(output.exists())
+        result = build(package, output, root / "native-state", runtime)
+        observed = observe(result.output, root / "independent-observation", runtime)
+        native_constraints.verify(
+            converted.sources.constraints,
+            observed,
+            target_units,
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        decoded = native_constraints.read(observed, target_units)
+        native_csets = {
+            (item.family.casefold(), item.name): item
+            for item in decoded.state.definitions
+        }
+        expected_native = {
+            ("physical", "PHYSICAL_LAYER_REMAINING"): {
+                (rule, "TOP"): D("0.20") for rule in physical_rules
+            },
+            ("spacing", "SPACING_LAYER_REMAINING"): {
+                ("shape_shape", "TOP"): D("0.20")
+            },
+        }
+        for key, expected_values in expected_native.items():
+            with self.subTest(native_owner=key):
+                native = native_csets[key]
+                self.assertEqual(
+                    {(item.name, item.layer): item.value for item in native.values},
+                    expected_values,
+                )
+        self.assertTrue(report_path.is_file())
+        self.assertEqual(content_digest(authored_package.root), authored_digest)
+
     def test_cset_v1_generic_families_survive_independent_reopen_and_generation_two(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"CSet v1 evidence: {root}", flush=True)

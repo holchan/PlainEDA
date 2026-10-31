@@ -564,6 +564,120 @@ class FootprintUnitConversionTests(unittest.TestCase):
             self.assertEqual((design.require("units"), design.require("accuracy")), ("mil", 2))
             self.assertEqual(content_digest(authored_package.root), authored_digest)
 
+    def test_remaining_physical_and_spacing_layer_lengths_report_each_field(self):
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        physical_rules = (
+            "width_max",
+            "dp_neck_gap",
+            "dp_primary_gap",
+            "neckwidth_min",
+            "necklength_max",
+        )
+        physical_owner = "cset[physical:PHYSICAL_LAYER_REMAINING]"
+        spacing_owner = "cset[spacing:SPACING_LAYER_REMAINING]"
+        expected_fields = {
+            (physical_owner, f"layers[0].{name}"): name for name in physical_rules
+        }
+        expected_fields[(spacing_owner, "layers[0].shape_shape")] = "shape_shape"
+        csets = (
+            CSet(
+                "PHYSICAL_LAYER_REMAINING",
+                "physical",
+                layers=(
+                    CSetLayerGroup(
+                        ("TOP",),
+                        tuple(ConstraintRule(name, D("0.205")) for name in physical_rules),
+                    ),
+                ),
+            ),
+            CSet(
+                "SPACING_LAYER_REMAINING",
+                "spacing",
+                layers=(
+                    CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
+                ),
+            ),
+        )
+        authored = replace(
+            Sources.empty(
+                EntityId("footprint:remaining-layer-cset-unit-loss"),
+                "Remaining layer CSet unit loss",
+                source_units,
+            ),
+            constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
+        )
+        policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+
+        with temporary_directory() as temporary:
+            authored_package = authored.write(
+                temporary / "authored", temporary / "authored-state"
+            )
+            authored_digest = content_digest(authored_package.root)
+            converted = convert_sources_units(
+                authored,
+                target_units,
+                policies={
+                    key: policy for key in expected_fields
+                },
+            )
+            cset_rows = [row for row in converted.report if row.owner.startswith("cset[")]
+            self.assertEqual(len(cset_rows), 6)
+            self.assertEqual(
+                {(row.owner, row.field) for row in cset_rows}, set(expected_fields)
+            )
+            self.assertEqual(content_digest(authored_package.root), authored_digest)
+
+            for row in cset_rows:
+                with self.subTest(owner=row.owner, field=row.field):
+                    self.assertEqual((row.observed, row.observed_units), (D("0.205"), source_units))
+                    self.assertEqual((row.emitted, row.emitted_units), (D("0.20"), target_units))
+                    self.assertEqual(row.difference_mm, D("0.000127"))
+                    self.assertEqual(row.count, 1)
+                    self.assertTrue(row.quantized)
+                    self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                    self.assertEqual(
+                        row.quantization_evidence,
+                        "footprint/units.adoc#policy-a-half-even",
+                    )
+
+            converted_package = converted.sources.write(
+                temporary / "converted", temporary / "converted-state"
+            )
+            canonical = load(
+                converted_package.root / "footprint.sources" / "constraints.toml"
+            )
+            canonical_csets = {
+                (table(item).require("family"), table(item).require("name")): table(item)
+                for item in sequence(canonical.require("csets"))
+            }
+            self.assertEqual(
+                set(canonical_csets),
+                {
+                    ("physical", "PHYSICAL_LAYER_REMAINING"),
+                    ("spacing", "SPACING_LAYER_REMAINING"),
+                },
+            )
+            canonical_rules = {
+                ("physical", "PHYSICAL_LAYER_REMAINING"): physical_rules,
+                ("spacing", "SPACING_LAYER_REMAINING"): ("shape_shape",),
+            }
+            for key, cset in canonical_csets.items():
+                with self.subTest(cset=cset.require("name")):
+                    layer = table(sequence(cset.require("layers"))[0])
+                    self.assertEqual(layer.require("names"), ("TOP",))
+                    self.assertEqual(
+                        {name for name, _ in layer.entries} - {"names"},
+                        set(canonical_rules[key]),
+                    )
+                    for rule in canonical_rules[key]:
+                        self.assertEqual(layer.require(rule), D("0.20"))
+            design = load(converted_package.root / "footprint.sources" / "design.toml")
+            self.assertEqual((design.require("units"), design.require("accuracy")), ("mil", 2))
+            self.assertEqual(content_digest(authored_package.root), authored_digest)
+
 
 if __name__ == "__main__":
     unittest.main()
