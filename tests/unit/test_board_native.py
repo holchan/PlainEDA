@@ -880,7 +880,7 @@ class BoardNativeAuditTests(unittest.TestCase):
     def test_board_mode_reader_preserves_documented_electrical_owner(self):
         defaults = board_constraints.native.DEFAULT_MODES
         electrical_modes = tuple(
-            (name, "batch" if name == "Impedance" else value)
+            (name, "batch" if name in {"Impedance", "Maximum_Via_Count"} else value)
             for name, value in defaults.items()
         )
         base = observation()
@@ -906,7 +906,10 @@ class BoardNativeAuditTests(unittest.TestCase):
 
         self.assertEqual(
             decoded.modes,
-            (m.ConstraintMode("Electrical", "Impedance", "batch"),),
+            (
+                m.ConstraintMode("Electrical", "Impedance", "batch"),
+                m.ConstraintMode("Electrical", "Maximum_Via_Count", "batch"),
+            ),
         )
 
     def test_board_mode_reader_rejects_unprofiled_electrical_check(self):
@@ -940,25 +943,27 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn('(axlCNSSameNetModeSet "shape_shape" "on")', program)
         self.assertNotIn("axlCNSCreate", program)
 
-    def test_board_mode_plan_supports_only_documented_electrical_impedance(self):
-        for value in ("on", "off", "batch"):
-            with self.subTest(value=value):
-                authored = replace(
-                    from_data(blank(unit="mm", accuracy=4)),
-                    constraints=m.BoardConstraints(
-                        modes=(m.ConstraintMode("Electrical", "Impedance", value),)
-                    ),
-                )
-                preflight(authored)
-                program = "\n".join(board_constraints.plan(authored))
-                self.assertIn(
-                    f'(axlCNSEcsetModeSet "Impedance" "{value}")',
-                    program,
-                )
+    def test_board_mode_plan_supports_only_documented_electrical_checks(self):
+        for name in ("Impedance", "Maximum_Via_Count"):
+            for value in ("on", "off", "batch"):
+                with self.subTest(name=name, value=value):
+                    authored = replace(
+                        from_data(blank(unit="mm", accuracy=4)),
+                        constraints=m.BoardConstraints(
+                            modes=(m.ConstraintMode("Electrical", name, value),)
+                        ),
+                    )
+                    preflight(authored)
+                    program = "\n".join(board_constraints.plan(authored))
+                    self.assertIn(
+                        f'(axlCNSEcsetModeSet "{name}" "{value}")',
+                        program,
+                    )
 
         for mode in (
-            m.ConstraintMode("Electrical", "Maximum_Via_Count", "batch"),
+            m.ConstraintMode("Electrical", "Not_A_Documented_Check", "batch"),
             m.ConstraintMode("Electrical", "Impedance", "invalid"),
+            m.ConstraintMode("Electrical", "Maximum_Via_Count", "invalid"),
             m.ConstraintMode("SameNet", "shape_shape", "batch"),
         ):
             with self.subTest(mode=mode):
@@ -975,7 +980,7 @@ class BoardNativeAuditTests(unittest.TestCase):
 
     def test_board_mode_plan_rejects_unknown_and_uncharacterized_values(self):
         for mode in (
-            m.ConstraintMode("Electrical", "Maximum_Via_Count", "off"),
+            m.ConstraintMode("Electrical", "Not_A_Documented_Check", "off"),
             m.ConstraintMode("Spacing", "not_a_check", "off"),
             m.ConstraintMode("Spacing", "shape_shape", "batch"),
         ):

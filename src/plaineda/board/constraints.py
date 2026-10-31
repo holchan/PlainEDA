@@ -109,27 +109,30 @@ def _profiled_modes(modes: tuple[m.ConstraintMode, ...]) -> tuple[m.ConstraintMo
     known = native.generic_modes()
     for mode in modes:
         if mode.family == "Electrical":
-            # The Cadence 25.1 SKILL reference demonstrates the individual
-            # Impedance check with `batch`. Keep this Board slice to that exact
-            # documented check until other Electrical owners are characterized.
-            if mode.name != "Impedance" or mode.name not in native.DEFAULT_MODES:
+            # Keep Board Electrical modes restricted to the two named checks
+            # characterized by the SPEC/API references and native profile.
+            if (
+                mode.name not in {"Impedance", "Maximum_Via_Count"}
+                or mode.name not in native.DEFAULT_MODES
+            ):
                 raise PlainEDAError(
                     "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
-                    "Only the documented Electrical Impedance check is supported here.",
+                    "Only documented Electrical Impedance and Maximum_Via_Count checks "
+                    "are supported.",
                     mode.name,
                 )
             if mode.value not in {"on", "off", "batch"}:
                 raise PlainEDAError(
                     "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
-                    "Electrical Impedance accepts only on, off or batch.",
+                    "Electrical Impedance and Maximum_Via_Count accept only on, off or batch.",
                     f"{mode.name}={mode.value}",
                 )
             continue
         if mode.family not in native.GENERIC_FAMILIES:
             raise PlainEDAError(
                 "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
-                "Only Physical, Spacing, SameNet and documented Electrical Impedance modes "
-                "are supported.",
+                "Only Physical, Spacing, SameNet, and documented Electrical Impedance and "
+                "Maximum_Via_Count modes are supported.",
                 mode.family,
             )
         if (mode.family, mode.name) not in known:
