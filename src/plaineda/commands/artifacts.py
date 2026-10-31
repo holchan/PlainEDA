@@ -65,7 +65,8 @@ def parsers(
                     else None
                 ),
             )
-            parser.add_argument("--replace", action="store_true")
+            if action == "build":
+                parser.add_argument("--replace", action="store_true")
             parser.add_argument("--cadence-root", type=Path)
             parser.add_argument("--timeout", type=int, default=120)
             parser.add_argument(
@@ -174,16 +175,15 @@ def run(
         return build(request, Context(resolver, workspace), args.json, domain)
     if action == "extract":
         request = ExtractRequest(
-            args.file,
-            args.output,
-            args.replace,
-            args.cadence_root,
-            args.timeout,
-            args.product,
-            args.unit,
-            args.accuracy,
-            getattr(args, "mode", "normal"),
-            getattr(args, "artifacts", None),
+            native=args.file,
+            output=args.output,
+            cadence_root=args.cadence_root,
+            timeout=args.timeout,
+            product=args.product,
+            unit=args.unit,
+            accuracy=args.accuracy,
+            mode=getattr(args, "mode", "normal"),
+            artifact_tier=getattr(args, "artifacts", None),
         )
         return extract(request, Context(resolver, workspace, project), args.json, domain)
     if action == "diff":

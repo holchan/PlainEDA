@@ -1,7 +1,10 @@
 """Public extraction keeps diagnostic publications and transaction journals disjoint."""
 
+import json
+import os
 import sys
 import unittest
+from dataclasses import replace as dataclass_replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -11,7 +14,10 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, load
+from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
+from plaineda.footprint.package import Footprint
+from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.extraction import extract
 from plaineda.native.allegro.observation import Observation
@@ -21,6 +27,143 @@ from tests.support import temporary_directory
 
 
 class NativeExtractionTests(unittest.TestCase):
+    def _run_fake_normal_extraction(
+        self, original: Path, published: Path, state: Path, authored: Sources
+    ) -> Footprint:
+        decoded = Decoded(authored, (), ())
+        observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+        runtime = Mock()
+
+        class Audit:
+            def document(self):
+                return Table()
+
+            def require(self, diagnostics=""):
+                return None
+
+        with (
+            patch("plaineda.native.allegro.extraction.observe", return_value=observed),
+            patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
+            patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+            patch("plaineda.native.allegro.extraction.capture", return_value=()),
+            patch(
+                "plaineda.native.allegro.extraction.preservation.audit", return_value=Audit()
+            ),
+            patch("plaineda.native.allegro.extraction._require_certified_target"),
+            patch(
+                "plaineda.native.allegro.extraction._require_complete_property_dictionary_discovery"
+            ),
+        ):
+            return extract(original, published, state, runtime, mode="normal")
+
+    def test_same_identity_extraction_atomically_replaces_canonical_package(self):
+        with temporary_directory() as root:
+            original = root / "input.dra"
+            original.write_bytes(b"unchanged fake native input")
+            state = root / "state"
+            published = root / "published"
+            previous = dataclass_replace(sources(), name="Previous generation")
+            previous.write(published, state)
+            previous_digest = content_digest(published)
+
+            result = self._run_fake_normal_extraction(
+                original, published, state, sources()
+            )
+
+            self.assertEqual(result.id, previous.id)
+            self.assertEqual(read_footprint(published).name, sources().name)
+            self.assertNotEqual(content_digest(published), previous_digest)
+            committed = [
+                transaction
+                for transaction in (state / "transactions").iterdir()
+                if json.loads((transaction / "journal.json").read_text(encoding="utf-8"))[
+                    "phase"
+                ]
+                == "committed"
+            ]
+            self.assertTrue(committed)
+            self.assertTrue(
+                any(
+                    content_digest(transaction / "previous") == previous_digest
+                    for transaction in committed
+                )
+            )
+            self.assertEqual(original.read_bytes(), b"unchanged fake native input")
+
+    def test_different_and_case_fold_only_identity_refusals_preserve_both_inputs(self):
+        cases = (
+            ("different", EntityId("footprint:other"), "EXTRACTION_IDENTITY_MISMATCH"),
+            (
+                "case-fold-only",
+                EntityId("footprint:PAD-MASTERS"),
+                "EXTRACTION_IDENTITY_CASE_COLLISION",
+            ),
+        )
+        for label, identity, expected_code in cases:
+            with self.subTest(identity=label), temporary_directory() as root:
+                original = root / "input.dra"
+                original.write_bytes(b"unchanged fake native input")
+                state = root / "state"
+                published = root / "published"
+                previous = dataclass_replace(sources(), id=identity, name="Previous generation")
+                previous.write(published, state)
+                previous_digest = content_digest(published)
+                original_digest = content_digest(original)
+
+                with self.assertRaises(PlainEDAError) as caught:
+                    self._run_fake_normal_extraction(original, published, state, sources())
+
+                self.assertEqual(caught.exception.diagnostic.code, expected_code)
+                self.assertEqual(content_digest(published), previous_digest)
+                self.assertEqual(content_digest(original), original_digest)
+
+    def test_unparseable_occupied_extraction_destination_is_preserved(self):
+        with temporary_directory() as root:
+            original = root / "input.dra"
+            original.write_bytes(b"unchanged fake native input")
+            state = root / "state"
+            published = root / "published"
+            published.mkdir()
+            (published / "footprint.toml").write_text(
+                'schema = "plaineda/footprint/1"\nthis is not valid TOML\n', encoding="utf-8"
+            )
+            previous_digest = content_digest(published)
+            original_digest = content_digest(original)
+
+            with self.assertRaises(PlainEDAError) as caught:
+                self._run_fake_normal_extraction(original, published, state, sources())
+
+            self.assertEqual(caught.exception.diagnostic.code, "EXTRACTION_DESTINATION_INVALID")
+            self.assertEqual(content_digest(published), previous_digest)
+            self.assertEqual(content_digest(original), original_digest)
+
+    def test_failed_same_identity_publication_restores_previous_generation(self):
+        with temporary_directory() as root:
+            original = root / "input.dra"
+            original.write_bytes(b"unchanged fake native input")
+            state = root / "state"
+            published = root / "published"
+            dataclass_replace(sources(), name="Previous generation").write(published, state)
+            previous_digest = content_digest(published)
+            original_digest = content_digest(original)
+            real_replace = os.replace
+
+            def fail_candidate_rename(source, destination):
+                if Path(source).name == "candidate" and Path(destination) == published:
+                    raise OSError("injected candidate rename failure")
+                return real_replace(source, destination)
+
+            with (
+                patch("plaineda.core.transactions.os.replace", side_effect=fail_candidate_rename),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                self._run_fake_normal_extraction(original, published, state, sources())
+
+            self.assertEqual(caught.exception.diagnostic.code, "EXTRACTION_FAILED")
+            self.assertIsInstance(caught.exception.__cause__, OSError)
+            self.assertEqual(content_digest(published), previous_digest)
+            self.assertEqual(content_digest(original), original_digest)
+
     def test_normal_mode_keeps_observation_and_audit_but_skips_debug_generations(self):
         with temporary_directory() as root:
             original = root / "r0402.dra"
@@ -211,6 +354,7 @@ class NativeExtractionTests(unittest.TestCase):
                     return ()
 
                 original_write = Sources.write
+                original_extracted_write = Sources.write_extracted
 
                 def fake_write(
                     self,
@@ -228,6 +372,21 @@ class NativeExtractionTests(unittest.TestCase):
                         and "relocated" in selected.parts
                     ):
                         raise PlainEDAError("RELOCATION_FAILED", "Relocation failed.")
+                    if selected_failure == "publication" and selected == selected_published:
+                        raise PlainEDAError("PUBLICATION_FAILED", "Publication failed.")
+                    return selected_original_write(self, selected, selected_state, **kwargs)
+
+                def fake_extracted_write(
+                    self,
+                    destination,
+                    selected_state,
+                    *,
+                    selected_failure=failure_point,
+                    selected_published=published,
+                    selected_original_write=original_extracted_write,
+                    **kwargs,
+                ):
+                    selected = Path(destination)
                     if selected_failure == "publication" and selected == selected_published:
                         raise PlainEDAError("PUBLICATION_FAILED", "Publication failed.")
                     return selected_original_write(self, selected, selected_state, **kwargs)
@@ -257,6 +416,12 @@ class NativeExtractionTests(unittest.TestCase):
                         side_effect=lambda path, *_: Path(path).write_text("complete = true\n"),
                     ),
                     patch.object(Sources, "write", autospec=True, side_effect=fake_write),
+                    patch.object(
+                        Sources,
+                        "write_extracted",
+                        autospec=True,
+                        side_effect=fake_extracted_write,
+                    ),
                 ):
                     expected_error = KeyboardInterrupt if interrupted else PlainEDAError
                     with self.assertRaises(expected_error) as caught:

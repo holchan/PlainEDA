@@ -297,6 +297,33 @@ class Sources:
         inputs: tuple[tuple[Path, str], ...] = (),
     ) -> Footprint:
         """Validate the whole package before publishing; retain previous generations."""
+        return self._write(destination, state, replace=replace, inputs=inputs)
+
+    def write_extracted(
+        self,
+        destination: Path,
+        state: Path,
+        *,
+        inputs: tuple[tuple[Path, str], ...] = (),
+    ) -> Footprint:
+        """Publish extracted Footprint sources with canonical-identity protection."""
+        return self._write(
+            destination,
+            state,
+            replace=True,
+            inputs=inputs,
+            extraction_identity=True,
+        )
+
+    def _write(
+        self,
+        destination: Path,
+        state: Path,
+        *,
+        replace: bool,
+        inputs: tuple[tuple[Path, str], ...],
+        extraction_identity: bool = False,
+    ) -> Footprint:
         if not self.name.strip() or any(ord(character) < 32 for character in self.name):
             raise PlainEDAError("INVALID_NAME", "A Footprint requires a display name.")
         if any(artwork.units != self.units for artwork in self.artworks):
@@ -321,9 +348,46 @@ class Sources:
         with Publication(
             destination, state, replace=replace, inputs=tuple(guarded.items())
         ) as publication:
+            if extraction_identity and publication.initial != "absent":
+                self._require_same_extraction_identity(destination)
             self.stage(publication.staged)
             publication.commit(read)
         return read(destination)
+
+    def _require_same_extraction_identity(self, destination: Path) -> None:
+        if not destination.is_dir():
+            raise PlainEDAError(
+                "EXTRACTION_DESTINATION_INVALID",
+                "The occupied destination is not a canonical Footprint package directory.",
+                str(destination),
+                "Choose another destination or move a complete Footprint package into place.",
+            )
+        try:
+            existing = read(destination)
+        except (OSError, PlainEDAError) as error:
+            raise PlainEDAError(
+                "EXTRACTION_DESTINATION_INVALID",
+                "The occupied destination is not a valid canonical Footprint package.",
+                str(destination),
+                "Choose another destination or repair the existing Footprint package first.",
+            ) from error
+
+        previous_id = existing.id.value
+        selected_id = self.id.value
+        if previous_id == selected_id:
+            return
+        if previous_id.casefold() == selected_id.casefold():
+            code = "EXTRACTION_IDENTITY_CASE_COLLISION"
+            message = "The existing Footprint identity differs only by letter case."
+        else:
+            code = "EXTRACTION_IDENTITY_MISMATCH"
+            message = "The destination belongs to a different Footprint identity."
+        raise PlainEDAError(
+            code,
+            message,
+            str(destination),
+            "Extract to another destination; only an exact canonical identity can be replaced.",
+        )
 
     def stage(self, target: Path) -> None:
         """Write the canonical package inside caller-owned transaction staging."""

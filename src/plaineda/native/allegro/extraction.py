@@ -529,7 +529,6 @@ def _extract(
     state: Path,
     runtime: Runtime,
     *,
-    replace: bool = False,
     unit: str | None = None,
     accuracy: int | None = None,
     project_unit: str | None = None,
@@ -682,8 +681,8 @@ def _extract(
             raise PlainEDAError("INPUT_CHANGED", "Native source changed during extraction.")
         reporter.complete("input_integrity")
         reporter.begin("canonical_source_publication")
-        published = authored.write(
-            destination, state, replace=replace, inputs=((source, fingerprint),)
+        published = authored.write_extracted(
+            destination, state, inputs=((source, fingerprint),)
         )
         reporter.complete("canonical_source_publication")
         return published
@@ -784,8 +783,8 @@ def _extract(
         raise PlainEDAError("INPUT_CHANGED", "Native source changed during closed extraction.")
     reporter.complete("input_integrity")
     reporter.begin("canonical_source_publication")
-    published = authored.write(
-        destination, state, replace=replace, inputs=((source, fingerprint),)
+    published = authored.write_extracted(
+        destination, state, inputs=((source, fingerprint),)
     )
     reporter.complete("canonical_source_publication")
     return published
@@ -826,7 +825,6 @@ def extract(
     state: Path,
     runtime: Runtime,
     *,
-    replace: bool = False,
     unit: str | None = None,
     accuracy: int | None = None,
     project_unit: str | None = None,
@@ -855,7 +853,6 @@ def extract(
             destination,
             state,
             selected_runtime,
-            replace=replace,
             unit=unit,
             accuracy=accuracy,
             project_unit=project_unit,

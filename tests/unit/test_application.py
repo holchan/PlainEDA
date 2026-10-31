@@ -444,6 +444,50 @@ class ApplicationTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 self.assertIsNone(parser.parse_args(arguments).output)
 
+    def test_replace_is_build_only_across_public_extraction_parsers(self):
+        parser = command_interface().root
+        for arguments in (
+            ["extract", "input.dra", "--replace"],
+            ["footprint", "extract", "input.dra", "--replace"],
+            ["board", "extract", "input.brd", "--replace"],
+            ["symbol", "extract", "input.olb", "--replace"],
+            ["schematic", "extract", "input.dsn", "--replace"],
+        ):
+            with (
+                self.subTest(arguments=arguments),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                parser.parse_args(arguments)
+
+        for arguments in (
+            ["build", "footprint.toml", "--replace"],
+            ["footprint", "build", "footprint.toml", "--replace"],
+            ["board", "build", "board.toml", "--replace"],
+            ["symbol", "build", "symbol.toml", "--replace"],
+            ["schematic", "build", "schematic.toml", "--replace"],
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertTrue(parser.parse_args(arguments).replace)
+
+    def test_footprint_extraction_request_cannot_bypass_identity_replacement(self):
+        with temporary_directory() as root:
+            request = ExtractRequest(
+                native=root / "input.dra",
+                output=root / "destination",
+                replace=True,
+            )
+            with (
+                patch("plaineda.native.allegro.runtime.Runtime.discover") as discover,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                footprint_application.extract(request, Context(EMPTY_RESOLVER))
+
+            self.assertEqual(
+                caught.exception.diagnostic.code, "EXTRACTION_REPLACE_UNSUPPORTED"
+            )
+            discover.assert_not_called()
+
     def test_domain_validation_aliases_produce_the_same_machine_result(self):
         for domain, relative in (
             ("footprint", "footprint/blank/footprint.toml"),
@@ -878,9 +922,6 @@ class ApplicationTests(unittest.TestCase):
                 workspace_root = root / "workspace"
                 initialize_workspace(workspace_root, "Board timeout fixture")
                 output_path = workspace_root / "design" / "board" / "converted"
-                output_path.mkdir(parents=True)
-                previous = output_path / "preserve.txt"
-                previous.write_bytes(b"previous source package")
                 native = root / "large-board.brd"
                 native.write_bytes(b"unchanged Board input")
                 original = native.read_bytes()
@@ -974,7 +1015,6 @@ class ApplicationTests(unittest.TestCase):
                     "mm",
                     "--accuracy",
                     "4",
-                    "--replace",
                     "--workspace",
                     str(workspace_root),
                 ]
@@ -1035,8 +1075,7 @@ class ApplicationTests(unittest.TestCase):
                 )
                 self.assertEqual(stage_statuses["source_publication"], "NOT_RUN")
                 self.assertEqual(native.read_bytes(), original)
-                self.assertEqual(previous.read_bytes(), b"previous source package")
-                self.assertFalse((output_path / "board.toml").exists())
+                self.assertFalse(output_path.exists())
 
     def test_board_conversion_report_path_is_visible_on_success(self):
         for machine_output in (False, True):
