@@ -64,12 +64,16 @@ def bytes_digest(content: bytes) -> str:
 
 
 def atomic_json(path: Path, value: object) -> None:
-    temporary = path.with_name(path.name + ".new")
-    with temporary.open("w", encoding="utf-8", newline="\n") as stream:
-        stream.write(json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    temporary = path.with_name(f"{path.name}.{uuid4().hex}.new")
+    stream = temporary.open("x", encoding="utf-8", newline="\n")
+    try:
+        with stream:
+            stream.write(json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class Publication(AbstractContextManager["Publication"]):

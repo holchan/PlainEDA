@@ -1,9 +1,11 @@
 """Exercise failures and concurrent changes around publication, not just the happy path."""
 
+import os
 import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -30,6 +32,53 @@ class PublicationTests(unittest.TestCase):
     def candidate(self, transaction):
         transaction.staged.mkdir()
         (transaction.staged / "new.toml").write_text('name = "new"\n', encoding="utf-8")
+
+    def test_atomic_json_does_not_write_through_legacy_fixed_temporary_hardlink(self):
+        sentinel = self.root / "sentinel.bin"
+        sentinel.write_bytes(b"preserve this unrelated file")
+        original = sentinel.read_bytes()
+        journal = self.root / "journal.json"
+        legacy_temporary = journal.with_name(journal.name + ".new")
+        os.link(sentinel, legacy_temporary)
+
+        atomic_json(journal, {"phase": "prepared"})
+
+        self.assertEqual(sentinel.read_bytes(), original)
+        self.assertTrue(os.path.samefile(legacy_temporary, sentinel))
+        self.assertEqual(
+            journal.read_text(encoding="utf-8"),
+            '{\n  "phase": "prepared"\n}\n',
+        )
+        self.assertEqual(list(self.root.glob("journal.json.*.new")), [])
+
+    def test_atomic_json_exclusive_temporary_collision_preserves_existing_hardlink(self):
+        sentinel = self.root / "sentinel.bin"
+        sentinel.write_bytes(b"preserve this unrelated file")
+        original = sentinel.read_bytes()
+        journal = self.root / "journal.json"
+        temporary_identity = UUID(int=1234)
+        candidate = journal.with_name(f"{journal.name}.{temporary_identity.hex}.new")
+        os.link(sentinel, candidate)
+
+        with (
+            patch("plaineda.core.transactions.uuid4", return_value=temporary_identity),
+            self.assertRaises(FileExistsError),
+        ):
+            atomic_json(journal, {"phase": "prepared"})
+
+        self.assertEqual(sentinel.read_bytes(), original)
+        self.assertTrue(os.path.samefile(candidate, sentinel))
+        self.assertFalse(journal.exists())
+
+    def test_atomic_json_cleans_its_private_temporary_when_serialization_fails(self):
+        journal = self.root / "journal.json"
+        journal.write_bytes(b"previous journal")
+
+        with self.assertRaises(TypeError):
+            atomic_json(journal, {"invalid": object()})
+
+        self.assertEqual(journal.read_bytes(), b"previous journal")
+        self.assertEqual(list(self.root.glob("journal.json.*.new")), [])
 
     def test_existing_destination_requires_explicit_update(self):
         before = self.original()
