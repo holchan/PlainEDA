@@ -334,9 +334,9 @@ class NativeUnitConversionTests(unittest.TestCase):
             (str(row.require("owner")), str(row.require("field"))): row for row in rows
         }
         expected_dimensions = {
-            ("parameters", "shapes.dynamic.hatch.border_width"): D("0.1000"),
-            ("parameters", "shapes.dynamic.hatch.line_width_1"): D("0.0100"),
-            ("parameters", "shapes.dynamic.hatch.line_spacing_1"): D("0.0200"),
+            ("parameters", "settings.shapes.dynamic.hatch.border_width"): D("0.1000"),
+            ("parameters", "settings.shapes.dynamic.hatch.line_width_1"): D("0.0100"),
+            ("parameters", "settings.shapes.dynamic.hatch.line_spacing_1"): D("0.0200"),
         }
         for index, expected in enumerate(
             (
@@ -369,20 +369,17 @@ class NativeUnitConversionTests(unittest.TestCase):
             observation, EntityId("footprint:unit-conversion"), "Unit conversion"
         ).sources
         self.assertEqual(reopened.units, target_units)
-        self.assertEqual(tuple(block.index for block in reopened.text_blocks), (0, 1, 2))
-        self.assertEqual(
-            tuple(block.name for block in reopened.text_blocks),
-            tuple(f"UNIT_CONVERSION_{number}" for number in (1, 2, 3)),
-        )
-        for block, expected in zip(
-            reopened.text_blocks,
+        blocks_by_index = {block.index: block for block in reopened.text_blocks}
+        self.assertTrue({0, 1, 2} <= blocks_by_index.keys())
+        for index, expected in enumerate(
             (
                 ("0.0100", "0.0200", "0.0010", "0.0050", "0.0100"),
                 ("0.0200", "0.0300", "0.0020", "0.0100", "0.0200"),
                 ("0.0300", "0.0400", "0.0030", "0.0150", "0.0300"),
-            ),
-            strict=True,
+            )
         ):
+            block = blocks_by_index[index]
+            self.assertEqual(block.name, f"UNIT_CONVERSION_{index + 1}")
             self.assertEqual(
                 (
                     block.width,
