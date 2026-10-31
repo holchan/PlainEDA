@@ -17,6 +17,7 @@ from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.values import EntityId, Units
 from tests.fixtures.board_component import component_board
 from tests.fixtures.board_vias import unit_conversion_via_board, via_board
+from tests.fixtures.csets import cset_conversion_loss_fixture
 from tests.support import temporary_directory
 
 
@@ -536,6 +537,61 @@ class BoardUnitConversionTests(unittest.TestCase):
             Decimal("0.02832"),
         )
         self.assertEqual(converted.routing.vias[0].properties[0].value, Decimal("0.02832"))
+
+    def test_board_cset_family_lengths_quantize_and_report_owner_losses(self) -> None:
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        authored = replace(
+            self.board(),
+            technology=BoardTechnology(layers=(Layer("TOP"),)),
+            constraints=m.BoardConstraints(csets=cset_conversion_loss_fixture()),
+        )
+
+        converted = convert_board_units(authored, target_units)
+
+        self.assertEqual(authored.units, source_units)
+        self.assertEqual(converted.board.units, target_units)
+        expected_values = {
+            ("physical", "PHYSICAL_UNIT"): ("width_min", Decimal("0.20")),
+            ("spacing", "SPACING_UNIT"): ("line_line", Decimal("0.20")),
+            ("same_net", "SAMENET_UNIT"): ("shape_shape", Decimal("0.20")),
+        }
+        for cset in authored.constraints.csets:
+            self.assertEqual(cset.rules[0].value, Decimal("0.205"))
+        actual_values = {
+            (cset.family, cset.name): (cset.rules[0].name, cset.rules[0].value)
+            for cset in converted.board.constraints.csets
+        }
+        self.assertEqual(actual_values, expected_values)
+
+        expected_rows = {
+            ("constraints.cset[physical:PHYSICAL_UNIT]", "rules.width_min"),
+            ("constraints.cset[spacing:SPACING_UNIT]", "rules.line_line"),
+            ("constraints.cset[same_net:SAMENET_UNIT]", "rules.shape_shape"),
+        }
+        rows = {(row.owner, row.field): row for row in converted.report}
+        self.assertEqual(set(rows), expected_rows)
+        for key, row in rows.items():
+            with self.subTest(owner=key[0], field=key[1]):
+                self.assertEqual(
+                    (row.observed, row.observed_units), (Decimal("0.205"), source_units)
+                )
+                self.assertEqual((row.emitted, row.emitted_units), (Decimal("0.20"), target_units))
+                self.assertEqual(row.difference_mm, Decimal("0.000127"))
+                self.assertEqual(row.count, 1)
+                self.assertTrue(row.quantized)
+                self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                self.assertEqual(
+                    row.quantization_evidence,
+                    "footprint/units.adoc#policy-a-half-even",
+                )
+
+        report = converted.report_document(source_units, target_units)
+        serialized_rows = tuple(
+            table(item) for item in sequence(report.require("conversions"))
+        )
+        self.assertEqual(len(serialized_rows), 3)
+        self.assertTrue(all(item.require("count") == 1 for item in serialized_rows))
 
     def test_routes_vias_and_board_padstack_dimensions_convert_as_lengths(self) -> None:
         source = via_board()
