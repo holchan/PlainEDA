@@ -784,6 +784,133 @@ class BoardUnitConversionTests(unittest.TestCase):
             )
             self.assertEqual(content_digest(authored_path.parent), authored_digest)
 
+    def test_board_remaining_physical_and_spacing_layer_lengths_report_individually(self) -> None:
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        physical_name = "PHYSICAL_LAYER_REMAINING"
+        spacing_name = "SPACING_LAYER_REMAINING"
+        physical_fields = (
+            "width_max",
+            "dp_neck_gap",
+            "dp_primary_gap",
+            "neckwidth_min",
+            "necklength_max",
+        )
+        authored = replace(
+            self.board(accuracy=3),
+            technology=BoardTechnology(layers=(Layer("TOP"),)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "CSET_LAYER_CONVERSION",
+                        csets=m.NetCSetAssignments(
+                            physical=physical_name,
+                            spacing=spacing_name,
+                        ),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        physical_name,
+                        "physical",
+                        layers=(
+                            CSetLayerGroup(
+                                ("TOP",),
+                                tuple(
+                                    ConstraintRule(field, Decimal("0.205"))
+                                    for field in physical_fields
+                                ),
+                            ),
+                        ),
+                    ),
+                    CSet(
+                        spacing_name,
+                        "spacing",
+                        layers=(
+                            CSetLayerGroup(
+                                ("TOP",),
+                                (ConstraintRule("shape_shape", Decimal("0.205")),),
+                            ),
+                        ),
+                    ),
+                )
+            ),
+        )
+        expected = {
+            (
+                f"constraints.cset[physical:{physical_name}]",
+                f"layers[0].{field}",
+            )
+            for field in physical_fields
+        } | {
+            (
+                f"constraints.cset[spacing:{spacing_name}]",
+                "layers[0].shape_shape",
+            )
+        }
+
+        with temporary_directory() as temporary:
+            authored_path = source.write_source(authored, temporary / "authored/board.toml")
+            authored_digest = content_digest(authored_path.parent)
+            authored_read = source.load(authored_path).value
+            converted = convert_board_units(authored_read, target_units)
+
+            self.assertEqual(content_digest(authored_path.parent), authored_digest)
+            self.assertEqual(converted.board.units, target_units)
+            rows = [row for row in converted.report if row.owner.startswith("constraints.cset[")]
+            self.assertEqual(len(rows), 6)
+            self.assertEqual({(row.owner, row.field) for row in rows}, expected)
+            for row in rows:
+                with self.subTest(owner=row.owner, field=row.field):
+                    self.assertEqual(
+                        (row.observed, row.observed_units),
+                        (Decimal("0.205"), source_units),
+                    )
+                    self.assertEqual(
+                        (row.emitted, row.emitted_units),
+                        (Decimal("0.20"), target_units),
+                    )
+                    self.assertEqual(row.difference_mm, Decimal("0.000127"))
+                    self.assertEqual(row.count, 1)
+                    self.assertTrue(row.quantized)
+                    self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                    self.assertEqual(
+                        row.quantization_evidence,
+                        "footprint/units.adoc#policy-a-half-even",
+                    )
+
+            converted_path = source.write_source(
+                converted.board, temporary / "converted/board.toml"
+            )
+            converted_read = source.load(converted_path).value
+            actual = {
+                (cset.family, cset.name): {
+                    (rule.name, layer): rule.value
+                    for group in cset.layers
+                    for layer in group.names
+                    for rule in group.rules
+                }
+                for cset in converted_read.constraints.csets
+            }
+            self.assertEqual(
+                actual,
+                {
+                    ("physical", physical_name): {
+                        (field, "TOP"): Decimal("0.20") for field in physical_fields
+                    },
+                    ("spacing", spacing_name): {
+                        ("shape_shape", "TOP"): Decimal("0.20")
+                    },
+                },
+            )
+            self.assertEqual(
+                converted_read.logical.nets[0].csets,
+                m.NetCSetAssignments(physical=physical_name, spacing=spacing_name),
+            )
+            self.assertEqual(content_digest(authored_path.parent), authored_digest)
+
     def test_routes_vias_and_board_padstack_dimensions_convert_as_lengths(self) -> None:
         source = via_board()
 
