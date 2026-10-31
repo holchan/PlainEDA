@@ -670,6 +670,120 @@ class BoardUnitConversionTests(unittest.TestCase):
             self.assertTrue(report_path.is_file())
             self.assertEqual(content_digest(authored_path.parent), authored_digest)
 
+    def test_board_spacing_and_samenet_layer_lengths_report_separately(self) -> None:
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        authored = replace(
+            self.board(accuracy=3),
+            technology=BoardTechnology(layers=(Layer("TOP"),)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "CSET_LAYER_CONVERSION",
+                        csets=m.NetCSetAssignments(
+                            spacing="SPACING_LAYER",
+                            same_net="SAMENET_LAYER",
+                        ),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "SPACING_LAYER",
+                        "spacing",
+                        layers=(
+                            CSetLayerGroup(
+                                ("TOP",), (ConstraintRule("line_line", Decimal("0.205")),)
+                            ),
+                        ),
+                    ),
+                    CSet(
+                        "SAMENET_LAYER",
+                        "same_net",
+                        layers=(
+                            CSetLayerGroup(
+                                ("TOP",), (ConstraintRule("shape_shape", Decimal("0.205")),)
+                            ),
+                        ),
+                    ),
+                )
+            ),
+        )
+        expected = {
+            "constraints.cset[spacing:SPACING_LAYER]": (
+                "layers[0].line_line",
+                "line_line",
+            ),
+            "constraints.cset[same_net:SAMENET_LAYER]": (
+                "layers[0].shape_shape",
+                "shape_shape",
+            ),
+        }
+
+        with temporary_directory() as temporary:
+            authored_path = source.write_source(authored, temporary / "authored/board.toml")
+            authored_digest = content_digest(authored_path.parent)
+            authored_read = source.load(authored_path).value
+            converted = convert_board_units(authored_read, target_units)
+            self.assertEqual(content_digest(authored_path.parent), authored_digest)
+            self.assertEqual(converted.board.units, target_units)
+
+            rows = [row for row in converted.report if row.owner.startswith("constraints.cset[")]
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(
+                {(row.owner, row.field) for row in rows},
+                {(owner, field) for owner, (field, _) in expected.items()},
+            )
+            for row in rows:
+                with self.subTest(owner=row.owner, field=row.field):
+                    self.assertEqual(
+                        (row.observed, row.observed_units),
+                        (Decimal("0.205"), source_units),
+                    )
+                    self.assertEqual(
+                        (row.emitted, row.emitted_units),
+                        (Decimal("0.20"), target_units),
+                    )
+                    self.assertEqual(row.difference_mm, Decimal("0.000127"))
+                    self.assertEqual(row.count, 1)
+                    self.assertTrue(row.quantized)
+                    self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                    self.assertEqual(
+                        row.quantization_evidence,
+                        "footprint/units.adoc#policy-a-half-even",
+                    )
+
+            converted_path = source.write_source(
+                converted.board, temporary / "converted/board.toml"
+            )
+            converted_read = source.load(converted_path).value
+            actual_csets = {
+                (cset.family, cset.name): {
+                    (rule.name, layer): rule.value
+                    for group in cset.layers
+                    for layer in group.names
+                    for rule in group.rules
+                }
+                for cset in converted_read.constraints.csets
+            }
+            self.assertEqual(
+                actual_csets,
+                {
+                    ("spacing", "SPACING_LAYER"): {
+                        ("line_line", "TOP"): Decimal("0.20")
+                    },
+                    ("same_net", "SAMENET_LAYER"): {
+                        ("shape_shape", "TOP"): Decimal("0.20")
+                    },
+                },
+            )
+            self.assertEqual(
+                converted_read.logical.nets[0].csets,
+                m.NetCSetAssignments(spacing="SPACING_LAYER", same_net="SAMENET_LAYER"),
+            )
+            self.assertEqual(content_digest(authored_path.parent), authored_digest)
+
     def test_routes_vias_and_board_padstack_dimensions_convert_as_lengths(self) -> None:
         source = via_board()
 
