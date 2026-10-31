@@ -5,6 +5,7 @@ import io
 import json
 import shutil
 import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -282,6 +283,74 @@ class WorkspaceTests(unittest.TestCase):
         site.mkdir(parents=True)
         (site / "index.html").write_text("<h1>PlainEDA</h1>", encoding="utf-8")
         self.assertEqual(manual_path(checkout), site)
+
+
+    def test_concurrent_cli_initialization_creates_one_valid_workspace(self):
+        barrier = threading.Barrier(2)
+        local = threading.local()
+        target = self.root.resolve()
+        original_exists = Path.exists
+        results = []
+        failures = []
+        result_lock = threading.Lock()
+
+        def synchronized_exists(path, *args, **kwargs):
+            result = original_exists(path, *args, **kwargs)
+            if path == target and not getattr(local, "checked_target", False):
+                local.checked_target = True
+                barrier.wait(timeout=5)
+            return result
+
+        def initialize():
+            try:
+                result = main(["--workspace", str(target), "init"])
+            except BaseException as exc:
+                with result_lock:
+                    failures.append(exc)
+            else:
+                with result_lock:
+                    results.append(result)
+
+        workers = [threading.Thread(target=initialize) for _ in range(2)]
+        output = io.StringIO()
+        error = io.StringIO()
+        with (
+            patch.object(Path, "exists", synchronized_exists),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(error),
+        ):
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(timeout=10)
+
+        self.assertFalse(any(worker.is_alive() for worker in workers))
+        self.assertEqual(failures, [])
+        self.assertEqual(len(results), 2)
+        self.assertIn(sorted(results), ([0, 0], [0, 1]))
+        if 1 in results:
+            self.assertRegex(error.getvalue(), r"(?i)(file exists|already exists)")
+        self.assertNotIn("Traceback", output.getvalue() + error.getvalue())
+
+        workspace = load_workspace(target)
+        self.assertEqual(workspace.root, target)
+        self.assertEqual(
+            {path.name for path in target.iterdir()},
+            {".gitignore", "plaineda.toml", "library", "design", "project", "analysis"},
+        )
+        self.assertEqual(
+            (target / ".gitignore").read_text(encoding="utf-8"),
+            "/native/\n/.plaineda/\n",
+        )
+        for relative in (
+            "library/symbol",
+            "library/footprint",
+            "design/schematic",
+            "design/board",
+            "project",
+            "analysis",
+        ):
+            self.assertTrue((target / relative).is_dir(), relative)
 
 
 if __name__ == "__main__":
