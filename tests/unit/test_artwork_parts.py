@@ -4,10 +4,16 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from plaineda.commands.artwork import run as run_artwork
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import canonical_json
+from plaineda.core.resolution import Resolver
 from plaineda.core.source_graph import SourceGraph
-from plaineda.footprint.artwork import artwork_from_data
+from plaineda.core.workspace import Mount, initialize_workspace
+from plaineda.footprint.artwork import artwork_data, artwork_from_data
 from plaineda.footprint.artwork_io import read, source_data, write_sources
 from plaineda.native.max.edit_session import open_session, save, write_session
 from tests.support import temporary_directory
@@ -16,6 +22,129 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ArtworkPartsTests(unittest.TestCase):
+    def test_explicit_editor_session_outputs_respect_read_only_mounts(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            readonly = workspace.root / "library/vendor"
+            readonly.mkdir()
+            workspace = replace(
+                workspace,
+                mounts=(*workspace.mounts, Mount("vendor", "library/vendor", True)),
+            )
+            source = ROOT / "tests/fixtures/max/artwork.toml"
+            session_path = readonly / "session.json"
+            resolver = Resolver.workspace(workspace)
+
+            open_args = SimpleNamespace(
+                artwork_command="open",
+                file=source,
+                owner=None,
+                artwork=None,
+                session=session_path,
+                json=True,
+            )
+            with (
+                patch("plaineda.commands.artwork.open_session") as open_session,
+                patch("plaineda.commands.artwork.write_session") as write_session,
+                self.assertRaises(PlainEDAError) as failure,
+            ):
+                run_artwork(open_args, workspace, resolver)
+            self.assertEqual(failure.exception.diagnostic.code, "READ_ONLY_LIBRARY")
+            open_session.assert_not_called()
+            write_session.assert_not_called()
+            self.assertFalse(session_path.exists())
+
+            existing_session = SimpleNamespace(
+                source=source,
+                owner=None,
+                resolver=SimpleNamespace(providers=()),
+            )
+            reload_args = SimpleNamespace(
+                artwork_command="reload",
+                file=session_path,
+                library=(),
+                json=True,
+            )
+            with (
+                patch("plaineda.commands.artwork.read_session", return_value=existing_session),
+                patch("plaineda.commands.artwork.open_session") as open_session,
+                patch("plaineda.commands.artwork.write_session") as write_session,
+                self.assertRaises(PlainEDAError) as failure,
+            ):
+                run_artwork(reload_args, workspace, resolver)
+            self.assertEqual(failure.exception.diagnostic.code, "READ_ONLY_LIBRARY")
+            open_session.assert_not_called()
+            write_session.assert_not_called()
+            self.assertFalse(session_path.exists())
+
+    def test_editor_save_refuses_a_read_only_source_before_saving(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            readonly = workspace.root / "library/vendor"
+            readonly.mkdir()
+            workspace = replace(
+                workspace,
+                mounts=(*workspace.mounts, Mount("vendor", "library/vendor", True)),
+            )
+            source = readonly / "artwork.toml"
+            source.write_bytes(b"canonical source before editor save")
+            session_file = root / "editor/session.json"
+            witness = root / "witness.json"
+            witness.write_text("{}", encoding="utf-8")
+            before = source.read_bytes()
+            session = SimpleNamespace(
+                source=source,
+                resolver=SimpleNamespace(providers=()),
+                validate=lambda candidate: None,
+            )
+            args = SimpleNamespace(
+                artwork_command="save",
+                file=session_file,
+                library=(),
+                witness=witness,
+                baseline="",
+                json=True,
+            )
+
+            with (
+                patch("plaineda.commands.artwork.read_session", return_value=session),
+                patch("plaineda.commands.artwork.reconcile", return_value=object()),
+                patch("plaineda.commands.artwork.save") as save,
+                self.assertRaises(PlainEDAError) as failure,
+            ):
+                run_artwork(args, workspace, Resolver.workspace(workspace))
+
+            self.assertEqual(failure.exception.diagnostic.code, "READ_ONLY_LIBRARY")
+            save.assert_not_called()
+            self.assertEqual(source.read_bytes(), before)
+
+    def test_artwork_encode_refuses_read_only_destination_before_publication(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            readonly = workspace.root / "library/vendor"
+            readonly.mkdir()
+            workspace = replace(
+                workspace,
+                mounts=(*workspace.mounts, Mount("vendor", "library/vendor", True)),
+            )
+            source = read(ROOT / "tests/fixtures/max/artwork.toml")
+            geometry = root / "geometry.json"
+            geometry.write_text(canonical_json(artwork_data(source)), encoding="utf-8")
+            destination = readonly / "encoded.toml"
+            args = SimpleNamespace(
+                artwork_command="encode",
+                file=geometry,
+                output=destination,
+                replace=False,
+                json=True,
+            )
+
+            with self.assertRaises(PlainEDAError) as failure:
+                run_artwork(args, workspace, Resolver.workspace(workspace))
+
+            self.assertEqual(failure.exception.diagnostic.code, "READ_ONLY_LIBRARY")
+            self.assertFalse(destination.exists())
+
     def test_editor_session_guards_the_complete_unpartitioned_source(self):
         value = read(ROOT / "tests/fixtures/max/artwork.toml")
         with temporary_directory() as root:

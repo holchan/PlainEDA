@@ -306,6 +306,7 @@ def run(
             imported=args.padstack_path,
         )
         if args.apply:
+            Context(resolver, workspace).writable(footprint.root)
             apply_replacement(plan, state_directory(workspace, footprint.root), resolver)
         value = Table(
             (

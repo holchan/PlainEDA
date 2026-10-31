@@ -17,6 +17,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, freeze, load, sequence, table
 from plaineda.core.resolution import Provider, Reference, Resolver
 from plaineda.core.transactions import content_digest
+from plaineda.core.workspace import initialize_workspace, load_workspace
 from plaineda.footprint.operations import apply_replacement, compare, create, replace_padstack
 from plaineda.footprint.package import read
 from tests.support import temporary_directory
@@ -267,6 +268,51 @@ class FootprintTests(unittest.TestCase):
         )
         self.assertEqual(load(self.section_path("pins")).get("schema"), "plaineda/composition/1")
         self.assertEqual(original.section("design"), updated.section("design"))
+
+    def test_padstack_apply_refuses_a_read_only_workspace_mount_without_publication(self):
+        with temporary_directory() as root:
+            workspace_root = root / "workspace"
+            initialize_workspace(workspace_root)
+            readonly = workspace_root / "library/vendor"
+            readonly.mkdir()
+            with (workspace_root / "plaineda.toml").open("a", encoding="utf-8") as stream:
+                stream.write(
+                    '\n[[mounts]]\nname = "vendor"\npath = "library/vendor"\nread_only = true\n'
+                )
+            workspace = load_workspace(workspace_root)
+            package_path = readonly / "smd-pair"
+            shutil.copytree(ROOT / "docs/examples/footprint/smd-pair", package_path)
+            package = read(package_path)
+            plan = self.replacement(package)
+            imported = self.root / "new-pad.toml"
+            before = content_digest(package_path)
+
+            with (
+                contextlib.redirect_stdout(io.StringIO()) as output,
+                contextlib.redirect_stderr(io.StringIO()) as error,
+            ):
+                status = main(
+                    [
+                        "footprint",
+                        "replace-padstack",
+                        str(package_path),
+                        "--to",
+                        "NEW_PAD",
+                        "--pins",
+                        "1",
+                        "--padstack-path",
+                        str(imported),
+                        "--apply",
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                )
+
+            self.assertEqual(status, 1)
+            self.assertIn("READ_ONLY_LIBRARY", output.getvalue() + error.getvalue())
+            self.assertEqual(content_digest(package_path), before)
+            self.assertEqual(plan.footprint.root, package_path.resolve())
 
     def test_padstack_replacement_preserves_future_inherited_pin_coordinates(self):
         self.example()

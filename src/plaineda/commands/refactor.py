@@ -6,6 +6,7 @@ import argparse
 from collections.abc import Callable
 from pathlib import Path
 
+from plaineda.application import Context
 from plaineda.commands.footprint import CommandGroup, state_directory
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json, freeze, table
@@ -202,6 +203,9 @@ def run(args: argparse.Namespace, workspace: Workspace | None, resolver: Resolve
         scope=args.scope,
     )
     if args.apply:
+        context = Context(resolver, workspace)
+        for path, _ in plan.documents:
+            context.writable(path)
         plan.apply(state_directory(workspace, args.file.resolve()), validate)
     if args.json:
         print(
