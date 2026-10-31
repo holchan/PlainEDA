@@ -127,6 +127,18 @@ class FootprintTests(unittest.TestCase):
         canonical = load(self.root / "canonical/footprint.toml")
         self.assertIsNone(canonical.get("kind"))
 
+    def test_legacy_root_kind_rejects_other_values_without_mutating_manifest(self):
+        self.example()
+        manifest_path = self.package / "footprint.toml"
+        contradictory = load(manifest_path).with_field("kind", "board")
+        manifest_path.write_text(dumps(contradictory), encoding="utf-8")
+        original = manifest_path.read_bytes()
+
+        with self.assertRaises(PlainEDAError):
+            read(self.package)
+
+        self.assertEqual(manifest_path.read_bytes(), original)
+
     def test_legacy_design_unit_is_normalized_and_duplicate_spellings_are_refused(self):
         self.example()
         path = self.section_path("design")
