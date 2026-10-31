@@ -126,6 +126,95 @@ class RuntimeIsolationTests(unittest.TestCase):
         self.assertEqual((destination / "result.log").read_text(encoding="utf-8"), "complete")
         self.assertFalse(observed["scratch"].exists())
 
+    def test_lean_runtime_copy_omits_native_inputs_but_hands_off_only_the_build_output(self):
+        source = self.root / "input.dra"
+        source.write_bytes(b"native input")
+
+        def run_once(_native, directory, *_args, **_kwargs):
+            directory.mkdir()
+            for name in (
+                "input.dra",
+                "result.dra",
+                "other.brd",
+                "other.mcm",
+                "other.sip",
+                "compiled.psm",
+                "compiled.pad",
+                "compiled.ssm",
+                "compiled.fsm",
+                "observation.sexp",
+                "payload.il",
+                "stdout.log",
+            ):
+                (directory / name).write_bytes(name.encode("ascii"))
+            return runtime.RunResult(0, 0.0, (), directory)
+
+        for tier in ("minimal", "diagnostics"):
+            with self.subTest(tier=tier):
+                native = runtime.Runtime(
+                    self.root / "cadence", "Allegro_Test", artifact_tier=tier
+                )
+                destination = self.root / f"{tier}-run"
+                with (
+                    patch.object(runtime.tempfile, "gettempdir", return_value=str(self.root)),
+                    patch.object(runtime.Runtime, "_run", autospec=True, side_effect=run_once),
+                ):
+                    native.run(destination, "program", source=source, new_name="fixture")
+                self.assertEqual(
+                    {path.name for path in destination.iterdir()},
+                    {"result.dra", "observation.sexp", "payload.il", "stdout.log"},
+                )
+
+    def test_full_runtime_copy_keeps_every_generated_and_input_artifact(self):
+        source = self.root / "input.brd"
+        source.write_bytes(b"native input")
+
+        def run_once(_native, directory, *_args, **_kwargs):
+            directory.mkdir()
+            for name in ("input.brd", "result.dra", "compiled.psm", "observation.sexp"):
+                (directory / name).write_bytes(name.encode("ascii"))
+            return runtime.RunResult(0, 0.0, (), directory)
+
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test", artifact_tier="full")
+        destination = self.root / "full-run"
+        with (
+            patch.object(runtime.tempfile, "gettempdir", return_value=str(self.root)),
+            patch.object(runtime.Runtime, "_run", autospec=True, side_effect=run_once),
+        ):
+            native.run(destination, "program", source=source, new_name="fixture")
+        self.assertEqual(
+            {path.name for path in destination.iterdir()},
+            {"input.brd", "result.dra", "compiled.psm", "observation.sexp"},
+        )
+
+    def test_lean_runtime_observation_does_not_retain_native_databases(self):
+        def run_once(_native, directory, *_args, **_kwargs):
+            directory.mkdir()
+            for name in (
+                "input.dra",
+                "result.dra",
+                "result.psm",
+                "result.pad",
+                "result.ssm",
+                "result.fsm",
+                "observation.sexp",
+                "stdout.log",
+            ):
+                (directory / name).write_bytes(name.encode("ascii"))
+            return runtime.RunResult(0, 0.0, (), directory)
+
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test", artifact_tier="minimal")
+        destination = self.root / "observation-run"
+        with (
+            patch.object(runtime.tempfile, "gettempdir", return_value=str(self.root)),
+            patch.object(runtime.Runtime, "_run", autospec=True, side_effect=run_once),
+        ):
+            native.run(destination, "program")
+        self.assertEqual(
+            {path.name for path in destination.iterdir()},
+            {"observation.sexp", "stdout.log"},
+        )
+
     def test_mps_error_fails_even_with_zero_exit_attestation_and_completion(self):
         native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
         message = "MPS ERROR: MPSC mpsCall: failed to initiate remote function call (psGetProducts)"

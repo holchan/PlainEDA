@@ -72,6 +72,14 @@ def parsers(
                         help="Select Footprint extraction stages (default: normal)",
                     )
                 parser.add_argument(
+                    "--artifacts",
+                    choices=("minimal", "diagnostics", "full"),
+                    help=(
+                        "Select retained extraction evidence (default: minimal for normal, "
+                        "diagnostics for debug)"
+                    ),
+                )
+                parser.add_argument(
                     "--project",
                     type=Path,
                     metavar="TOML",
@@ -167,6 +175,7 @@ def run(
             args.unit,
             args.accuracy,
             getattr(args, "mode", "normal"),
+            getattr(args, "artifacts", None),
         )
         return extract(request, Context(resolver, workspace, project), args.json, domain)
     if action == "diff":

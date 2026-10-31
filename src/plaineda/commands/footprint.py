@@ -134,6 +134,13 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
         default="normal",
         help="Select extraction stages (default: normal)",
     )
+    extract.add_argument(
+        "--artifacts",
+        choices=("minimal", "diagnostics", "full"),
+        help=(
+            "Select retained evidence (default: minimal for normal, diagnostics for debug)"
+        ),
+    )
     return root, new, validate, inspect, diff, replace, build, extract
 
 
@@ -167,6 +174,7 @@ def run(
                 args.unit,
                 args.accuracy,
                 args.mode,
+                args.artifacts,
             ),
             Context(resolver, workspace, project),
             args.json,

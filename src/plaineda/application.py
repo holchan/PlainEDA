@@ -111,6 +111,7 @@ class ExtractRequest:
     unit: str | None = None
     accuracy: int | None = None
     mode: Literal["normal", "debug"] = "normal"
+    artifact_tier: Literal["minimal", "diagnostics", "full"] | None = None
 
     def __post_init__(self) -> None:
         if self.mode not in {"normal", "debug"}:
@@ -118,6 +119,12 @@ class ExtractRequest:
                 "EXTRACTION_MODE_INVALID",
                 "Select the normal or debug extraction mode.",
                 str(self.mode),
+            )
+        if self.artifact_tier not in {None, "minimal", "diagnostics", "full"}:
+            raise PlainEDAError(
+                "EXTRACTION_ARTIFACT_TIER_INVALID",
+                "Choose minimal, diagnostics, or full artifact retention.",
+                str(self.artifact_tier),
             )
 
 
@@ -490,6 +497,12 @@ class Registry:
                 ),
             )
         self._expected(descriptor, domain)
+        if request.artifact_tier is not None and descriptor.domain != "footprint":
+            raise PlainEDAError(
+                "EXTRACTION_ARTIFACT_TIER_UNSUPPORTED",
+                "Artifact retention tiers are currently supported only for Footprint extraction.",
+                descriptor.domain,
+            )
         if request.mode == "debug" and descriptor.domain != "footprint":
             raise PlainEDAError(
                 "EXTRACTION_MODE_UNSUPPORTED",
