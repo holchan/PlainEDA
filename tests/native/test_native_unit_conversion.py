@@ -263,6 +263,7 @@ class NativeUnitConversionTests(unittest.TestCase):
         source_units, target_units = Units("mm", 4), Units("in", 4)
         workspace = self.workspace(root, units=target_units.name, accuracy=target_units.accuracy)
         hatch = Hatch(
+            border_width=D("2.54"),
             line_width_1=D("0.254"),
             line_spacing_1=D("0.508"),
             line_angle_1=D("45"),
@@ -333,6 +334,7 @@ class NativeUnitConversionTests(unittest.TestCase):
             (str(row.require("owner")), str(row.require("field"))): row for row in rows
         }
         expected_dimensions = {
+            ("parameters", "shapes.dynamic.hatch.border_width"): D("0.1000"),
             ("parameters", "shapes.dynamic.hatch.line_width_1"): D("0.0100"),
             ("parameters", "shapes.dynamic.hatch.line_spacing_1"): D("0.0200"),
         }
@@ -398,6 +400,7 @@ class NativeUnitConversionTests(unittest.TestCase):
         self.assertIsNotNone(reopened.settings.shapes.dynamic.hatch)
         assert reopened.settings.shapes.dynamic.hatch is not None
         self.assertEqual(reopened.settings.shapes.dynamic.hatch.line_angle_1, D("45"))
+        self.assertEqual(reopened.settings.shapes.dynamic.hatch.border_width, D("0.1000"))
         self.assertEqual(reopened.settings.shapes.dynamic.hatch.line_width_1, D("0.0100"))
         self.assertEqual(reopened.settings.shapes.dynamic.hatch.line_spacing_1, D("0.0200"))
 
