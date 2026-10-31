@@ -115,10 +115,32 @@ def validate(board: m.Board) -> m.Board:
             "logical",
         )
     definitions = {item.name.casefold(): item for item in board.properties.definitions}
+    for definition in board.properties.definitions:
+        if definition.name.casefold() in property_dictionary.BUILTIN_NET_PROPERTY_TYPES:
+            raise unsupported(
+                "MAX_VIA_COUNT is an Allegro built-in Net property and cannot be redeclared "
+                "as a user dictionary.",
+                f"properties.definitions[{definition.name}]",
+            )
     for net in board.logical.nets:
         for prop in net.properties:
             location = f"logical.nets[{net.name}].properties[{prop.name}]"
             definition = definitions.get(prop.name.casefold())
+            built_in_type = property_dictionary.BUILTIN_NET_PROPERTY_TYPES.get(
+                prop.name.casefold()
+            )
+            if built_in_type is not None:
+                if definition is not None:
+                    raise unsupported(
+                        "MAX_VIA_COUNT is an Allegro built-in Net property and cannot be "
+                        "redeclared as a user dictionary.",
+                        location,
+                    )
+                if not isinstance(prop.value, int) or isinstance(prop.value, bool):
+                    raise unsupported(
+                        "MAX_VIA_COUNT requires its native INTEGER value on a Net.", location
+                    )
+                continue
             if (
                 definition is None
                 or definition.objects != ("nets",)

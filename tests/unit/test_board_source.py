@@ -256,6 +256,28 @@ class BoardSourceTests(unittest.TestCase):
             )
             self.assertEqual(restored.logical.nets[1].pins, ())
 
+    def test_builtin_maximum_via_count_source_roundtrip_needs_no_custom_dictionary(self):
+        authored = board(
+            logical=m.BoardLogical(
+                nets=(m.Net("SIG_A", properties=(m.Property("MAX_VIA_COUNT", 1),)),)
+            )
+        )
+
+        with temporary_directory() as directory:
+            manifest = source.write_source(authored, Path(directory) / "board.toml")
+            restored = source.load(manifest).value
+            self.assertEqual(compare(authored, restored), ())
+            self.assertEqual(restored.properties.definitions, ())
+            self.assertEqual(
+                restored.logical.nets[0].properties,
+                (m.Property("MAX_VIA_COUNT", 1),),
+            )
+            logical = (Path(directory) / "board.sources" / "logical.toml").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('name = "MAX_VIA_COUNT"', logical)
+            self.assertFalse((Path(directory) / "board.sources" / "properties.toml").exists())
+
     def test_legacy_singular_unit_is_read_and_rewritten_canonically(self):
         legacy = source.blank().without("units").with_field("unit", "mil")
         migrated = source.data(source.from_data(legacy))

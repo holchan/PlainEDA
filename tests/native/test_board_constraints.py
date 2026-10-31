@@ -1,5 +1,6 @@
 """Board-owned generic CSet APIs persist through independent reopening."""
 
+import json
 import os
 import unittest
 from dataclasses import replace
@@ -13,14 +14,18 @@ from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.source import blank, from_data, load, write_source
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
+from plaineda.core.geometry import Line
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
 from plaineda.native.allegro import constraints as native_constraints
 from plaineda.native.allegro.board import connections
 from plaineda.native.allegro.board.observation import observe as observe_board
 from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.observation import Foreign
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
+from plaineda.native.allegro.skill import Symbol, parse
+from tests.fixtures.board_vias import via_board
 from tests.fixtures.csets import shared_cset_transport_fixture
 from tests.native.test_board import retire
 
@@ -535,6 +540,193 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         repeated = engine.extract(second, root / "generation-two/extracted", root / "state", port)
         self.assertEqual(compare(authored, load(repeated).value), ())
         self.assertEqual(load(repeated).value.constraints.csets, csets)
+
+    def test_electrical_maximum_via_count_batch_runs_the_native_net_check(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board Electrical Maximum_Via_Count DRC evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        base = via_board()
+        first, second = base.routing.vias[:2]
+        route = m.Route(
+            "SIG_A",
+            "TOP",
+            D("0.2"),
+            (m.RouteSegment(Line(first.at, second.at)),),
+        )
+        net = m.Net("SIG_A", properties=(m.Property("MAX_VIA_COUNT", 1),))
+        required = (
+            *BASE_FUNCTIONS,
+            "axlDBFindByName",
+            "axlCNSEcsetModeGet",
+            "axlNetEcsetValueGet",
+            "axlDRCUpdate",
+            "axlDRCItem",
+        )
+
+        def build_and_probe(mode: str):
+            authored = replace(
+                base,
+                logical=m.BoardLogical(nets=(net,)),
+                routing=m.BoardRouting(
+                    routes=(route,),
+                    vias=(
+                        replace(first, net="SIG_A"),
+                        replace(second, net="SIG_A"),
+                    ),
+                ),
+                padstacks=(base.padstacks[0],),
+                constraints=m.BoardConstraints(
+                    modes=(
+                        m.ConstraintMode("Physical", "allow_ts", "off"),
+                        m.ConstraintMode("Spacing", "shape_shape", "off"),
+                        *(
+                            (m.ConstraintMode("Electrical", "Maximum_Via_Count", "batch"),)
+                            if mode == "batch"
+                            else ()
+                        ),
+                    )
+                ),
+            )
+            source = write_source(authored, root / mode / "authored/board.toml")
+            native = engine.build(
+                source, root / mode / "board.brd", root / mode / "state", port
+            )
+
+            observed = self.assert_no_private_identity_or_state(
+                native, root / mode / "independent-reopen", runtime
+            )
+            inventory = dict(observed.inventory)
+            electrical_modes = dict(inventory["electrical_constraint_modes"])
+            generic_modes = dict(inventory["generic_constraint_modes"])
+            self.assertEqual(electrical_modes["Maximum_Via_Count"], mode)
+            target = next(
+                item
+                for item in observed.objects
+                if item.attributes.get("objType") == "net"
+                and item.attributes.get("name") == "SIG_A"
+            )
+
+            def belongs_to_target(item) -> bool:
+                relation = item.attributes.get("net")
+                return isinstance(relation, Foreign) and relation.representation == target.locator
+
+            self.assertTrue(
+                any(
+                    item.attributes.get("objType") == "path"
+                    and belongs_to_target(item)
+                    for item in observed.objects
+                ),
+                "The native route must remain on the constrained Net.",
+            )
+            self.assertEqual(
+                sum(
+                    item.attributes.get("objType") == "via"
+                    and belongs_to_target(item)
+                    for item in observed.objects
+                ),
+                2,
+                "Both native vias must remain on the constrained Net.",
+            )
+
+            probe = root / mode / "native-drc"
+            runtime.run(
+                probe,
+                """
+(setq pedaNet (axlDBFindByName 'net "SIG_A"))
+(unless pedaNet (error "MAX_VIA_COUNT_NET_MISSING"))
+(setq pedaMode (axlCNSEcsetModeGet 'Maximum_Via_Count))
+(setq pedaLimit (axlNetEcsetValueGet pedaNet 'Maximum_Via_Count))
+(unless pedaLimit (error "MAX_VIA_COUNT_NET_OVERRIDE_MISSING"))
+(setq pedaFullDrcCount (axlDRCUpdate t))
+(unless (numberp pedaFullDrcCount) (error "FULL_BATCH_DRC_RETURNED_NONCOUNT"))
+(setq pedaNetDrcCount (axlDRCItem nil pedaNet))
+(unless (numberp pedaNetDrcCount) (error "NET_DRC_RETURNED_NONCOUNT"))
+(setq pedaNetDrcItems (axlDRCItem t pedaNet))
+(setq pedaNetDrcItemCount (if pedaNetDrcItems (length pedaNetDrcItems) 0))
+(setq pedaResultPort (outfile "drc-result.sexp"))
+(unless pedaResultPort (error "DRC_RESULT_UNAVAILABLE"))
+(fprintf pedaResultPort "(%L %L %L %L %L)\\n"
+         pedaMode pedaLimit pedaFullDrcCount pedaNetDrcCount pedaNetDrcItemCount)
+(close pedaResultPort)
+(setq pedaItemsPort (outfile "net-drc-items.sexp"))
+(unless pedaItemsPort (error "DRC_ITEMS_UNAVAILABLE"))
+(fprintf pedaItemsPort "%L\\n" pedaNetDrcItems)
+(close pedaItemsPort)
+""",
+                source=native,
+                new_kind="BOARD",
+                required=required,
+            )
+            raw_result = (probe / "drc-result.sexp").read_text(encoding="utf-8")
+            result = parse(raw_result)
+            self.assertIsInstance(result, tuple)
+            self.assertEqual(len(result), 5)
+            observed_mode, observed_limit, full_count, net_count, marker_count = result
+            self.assertIn(observed_mode, (mode, Symbol(mode)))
+            self.assertIn(observed_limit, ("1", 1))
+            self.assertIsInstance(full_count, int)
+            self.assertIsInstance(net_count, int)
+            self.assertIsInstance(marker_count, int)
+            (root / mode / "native-readback.json").write_text(
+                json.dumps(
+                    {
+                        "mode": mode,
+                        "native_mode": repr(observed_mode),
+                        "native_net_limit": repr(observed_limit),
+                        "full_batch_drc_count": full_count,
+                        "net_drc_count": net_count,
+                        "net_drc_marker_count": marker_count,
+                        "electrical_modes": electrical_modes,
+                        "generic_modes": {
+                            family: dict(rows) for family, rows in generic_modes.items()
+                        },
+                        "net_drc_markers": (probe / "net-drc-items.sexp")
+                        .read_text(encoding="utf-8")
+                        .strip(),
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            return full_count, net_count, marker_count, electrical_modes, generic_modes
+
+        off_full, off_net, off_markers, off_electrical, off_generic = build_and_probe("off")
+        batch_full, batch_net, batch_markers, batch_electrical, batch_generic = build_and_probe(
+            "batch"
+        )
+        # In this 25.1 S010 profile, the batch-only result appears in the full-design
+        # axlDRCUpdate(t) count but not in axlDRCItem for the Net. The paired control is
+        # therefore the oracle: the native owner/value and every unrelated mode match,
+        # the off design has no DRCs, and enabling this one named check adds exactly one.
+        self.assertEqual(off_full, 0, "The off control must have no baseline DRC errors.")
+        self.assertEqual(off_net, 0, "The off control must suppress this Net's check.")
+        self.assertEqual(off_markers, 0, "The off control must return no Net DRC markers.")
+        self.assertEqual(batch_net, 0)
+        self.assertEqual(batch_markers, 0)
+        self.assertEqual(
+            {name: value for name, value in off_electrical.items() if name != "Maximum_Via_Count"},
+            {
+                name: value
+                for name, value in batch_electrical.items()
+                if name != "Maximum_Via_Count"
+            },
+        )
+        self.assertEqual(off_generic, batch_generic)
+        self.assertEqual(off_electrical["Maximum_Via_Count"], "off")
+        self.assertEqual(batch_electrical["Maximum_Via_Count"], "batch")
+        self.assertEqual(
+            batch_full,
+            1,
+            "Only the batch control may add the one full-design DRC result for this check.",
+        )
+        self.assertEqual(
+            batch_full - off_full,
+            1,
+            "The full batch DRC delta must be exactly one with every other native mode equal.",
+        )
 
 
 if __name__ == "__main__":

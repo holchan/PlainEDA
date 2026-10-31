@@ -72,6 +72,62 @@ def observation(locator="dbid:first", **changes):
 
 
 class BoardNativeAuditTests(unittest.TestCase):
+    def test_builtin_maximum_via_count_is_a_typed_net_owner_not_a_user_dictionary(self):
+        authored = replace(
+            connected_board(),
+            logical=m.BoardLogical(
+                nets=(m.Net("SIG_A", properties=(m.Property("MAX_VIA_COUNT", 1),)),)
+            ),
+        )
+
+        preflight(authored)
+        self.assertEqual(authored.properties.definitions, ())
+        self.assertEqual(property_dictionary.plan(authored.properties.definitions), ())
+
+        for value in (True, "1", D("1")):
+            invalid = replace(
+                authored,
+                logical=m.BoardLogical(
+                    nets=(m.Net("SIG_A", properties=(m.Property("MAX_VIA_COUNT", value),)),)
+                ),
+            )
+            with self.subTest(value=value), self.assertRaises(PlainEDAError):
+                preflight(invalid)
+
+        redeclared = replace(
+            authored,
+            properties=m.BoardProperties(
+                definitions=(m.PropertyDefinition("MAX_VIA_COUNT", "INTEGER", ("nets",)),)
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            preflight(redeclared)
+        self.assertIn("built-in Net property", caught.exception.diagnostic.message)
+        with self.assertRaises(PlainEDAError) as caught:
+            property_dictionary.plan(redeclared.properties.definitions)
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_PROPERTY_DEFINITION_UNSUPPORTED"
+        )
+
+    def test_builtin_maximum_via_count_native_assignment_reads_only_on_nets(self):
+        decoded = property_dictionary.read_assignments(
+            (("MAX_VIA_COUNT", "1"),), (), Units("mm", 4), "nets", "logical.nets[SIG_A]"
+        )
+        self.assertEqual(decoded, (m.Property("MAX_VIA_COUNT", 1),))
+
+        with self.assertRaises(PlainEDAError) as caught:
+            property_dictionary.read_assignments(
+                (("MAX_VIA_COUNT", "1"),), (), Units("mm", 4), "pins", "pins[R1.1]"
+            )
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED"
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            property_dictionary.read_assignments(
+                (("MAX_VIA_COUNT", "1.5"),), (), Units("mm", 4), "nets", "logical.nets[SIG_A]"
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_NATIVE_PROPERTY")
+
     def test_native_nil_property_lists_are_empty_but_missing_inventory_stays_unclassified(self):
         empty_fields = {"property_user", "property_visibility", "property_definitions"}
         value = observation(

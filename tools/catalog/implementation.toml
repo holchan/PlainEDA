@@ -656,6 +656,23 @@ source_isolation = "verified"
 corpus = "not-run"
 
 [[verification]]
+id = "board-electrical-maximum-via-count-net-check"
+area = "board"
+scope = "The fixed Allegro built-in INTEGER MAX_VIA_COUNT belongs to a named Net and is authored directly in that Net's properties without a custom PropertyDefinition. The 25.1 S010 paired fixture has two vias on the constrained Net, reads the exact native Net value and Maximum_Via_Count mode after independent reopen, and isolates one full-design batch DRC result against an otherwise-identical off control with every other Electrical and generic mode equal. axlDRCItem returns no per-Net marker for this batch-only result in this profile; the qualified oracle is the paired axlDRCUpdate(t) count delta, not a per-Net marker claim. This Task101 implementation evidence does not qualify REL1-025; RELEASE_HOLD remains active."
+tests = ["tests.unit.test_board_native.BoardNativeAuditTests.test_builtin_maximum_via_count_is_a_typed_net_owner_not_a_user_dictionary", "tests.unit.test_board_native.BoardNativeAuditTests.test_builtin_maximum_via_count_native_assignment_reads_only_on_nets", "tests.unit.test_board_source.BoardSourceTests.test_builtin_maximum_via_count_source_roundtrip_needs_no_custom_dictionary", "tests.native.test_board_constraints.NativeBoardConstraintsTests.test_electrical_maximum_via_count_batch_runs_the_native_net_check"]
+model = "verified"
+source_read = "verified"
+source_write = "verified"
+validate = "verified"
+native_read = "verified"
+native_build = "verified"
+fresh_reopen = "verified"
+causal_edit = "not-applicable"
+gen2 = "not-applicable"
+source_isolation = "not-applicable"
+corpus = "not-run"
+
+[[verification]]
 id = "board-class-class-spacing-owner"
 area = "board"
 scope = "A global, non-self ClassPair between two directly populated Spacing NetClasses is written to Allegro's global classClass table with one named Spacing CSet. Independent extraction reads the unordered endpoints and CSet; the focused S010 regression checks exact table cardinality, nil region, forward/reverse seek identity, reversed-create idempotence, fresh reopen, public extraction and source-only generation two. Physical, SameNet, Electrical, regional and self-pair forms remain fail-closed. Task94 is operational evidence and does not qualify REL1-006/007/009."
