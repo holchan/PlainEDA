@@ -117,14 +117,21 @@ class FootprintTests(unittest.TestCase):
     def test_legacy_root_kind_is_read_and_next_writer_omits_it(self):
         self.example()
         manifest_path = self.package / "footprint.toml"
-        legacy = load(manifest_path).with_field("kind", "footprint")
+        legacy_name = "MiXeD Legacy Footprint"
+        legacy = load(manifest_path).with_field("name", legacy_name).with_field(
+            "kind", "footprint"
+        )
         manifest_path.write_text(dumps(legacy), encoding="utf-8")
         loaded = read(self.package)
 
         from plaineda.footprint.sources import Sources
 
         Sources.resolved(loaded).write(self.root / "canonical", self.state)
-        canonical = load(self.root / "canonical/footprint.toml")
+        canonical_path = self.root / "canonical/footprint.toml"
+        serialized = canonical_path.read_text(encoding="utf-8")
+        canonical = load(canonical_path)
+        self.assertTrue(serialized.startswith('schema = "plaineda/footprint/1"\n\n'))
+        self.assertEqual(canonical.get("name"), legacy_name)
         self.assertIsNone(canonical.get("kind"))
 
     def test_legacy_root_kind_rejects_other_values_without_mutating_manifest(self):
