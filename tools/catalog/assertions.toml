@@ -9,6 +9,14 @@ expressions = ["isinstance(x, int | Decimal) and isinstance(y, int | Decimal)"]
 reason = "The preceding length/type branch explicitly raises INVALID_POINT for anything other than two non-boolean exact numbers."
 
 [[scopes]]
+file = "src/plaineda/native/allegro/board/copper.py"
+scope = "contains"
+kind = "A"
+sha256 = "b1bf0349dc4c81840d3b53339d1117017b06f74a9886754879a8182bf8339e2d"
+expressions = ["radius_squared is not None"]
+reason = "The function first requires supported(boundary), which proves every arc endpoint is equidistant from its center; unsupported or mismatched arcs return false before winding."
+
+[[scopes]]
 file = "src/plaineda/footprint/constraints.py"
 scope = "Constraints.read"
 kind = "A"

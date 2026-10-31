@@ -148,8 +148,9 @@ def validate(board: m.Board) -> m.Board:
     components.validate(board)
     copper_or_routes = bool(board.copper.shapes or board.routing.routes or board.routing.vias)
     technology.validate(board.technology, geometry=copper_or_routes)
+    conductor_layers = copper.conductor_layers(board.technology)
     for shape in board.copper.shapes:
-        copper.validate(shape)
+        copper.validate(shape, conductor_layers)
     for route in board.routing.routes:
         if any(
             (
@@ -165,9 +166,9 @@ def validate(board: m.Board) -> m.Board:
                 "Pin/via endpoint assertions and routing controls need their native routes.",
                 "routing.routes",
             )
-        if route.layer not in {"TOP", "BOTTOM"}:
+        if route.layer not in conductor_layers:
             raise unsupported(
-                "Only the default TOP/BOTTOM signal layers are characterized.", route.layer
+                "Routes may use only explicitly stacked signal conductor layers.", route.layer
             )
         if route.segments[0].width not in {None, route.width}:
             raise unsupported(
@@ -235,7 +236,7 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
     lines.extend(connections.schedules_plan(board))
     lines.extend(components.pin_assignments_plan(board))
     for shape in board.copper.shapes:
-        lines.extend(copper.plan(shape, board.units))
+        lines.extend(copper.plan(shape, board.units, copper.conductor_layers(board.technology)))
     for route in board.routing.routes:
         lines.extend(
             path_program(
@@ -258,6 +259,8 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
 def read(observed: Observation) -> m.Board:
     """Read live names, geometry and per-segment widths, never a builder plan/cache."""
     units = read_units(observed)
+    observed_technology = stackups.read(observed, units)
+    conductor_layers = copper.conductor_layers(observed_technology)
     nets = tuple(
         m.Net(str(item.attributes.get("name")))
         for item in net_inventory(observed)
@@ -290,7 +293,9 @@ def read(observed: Observation) -> m.Board:
         if not isinstance(layer, str) or not layer.startswith("ETCH/"):
             continue
         if kind == "shape" and item.locator not in holes:
-            shapes.append(copper.read(item, observed, units, net_name(item)))
+            shapes.append(
+                copper.read(item, observed, units, net_name(item), conductor_layers)
+            )
         elif kind == "path" and fields.get("isEtch") is True:
             path = geometry(item, observed, units)
             if not isinstance(path, Path):
@@ -313,7 +318,6 @@ def read(observed: Observation) -> m.Board:
             )
     base = from_data(blank(unit=units.name, accuracy=units.accuracy))
     recipes, placed_vias = vias.read(observed)
-    observed_technology = stackups.read(observed, units)
     return canonical(
         replace(
             base,
