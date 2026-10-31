@@ -28,6 +28,65 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardTechnologyTests(unittest.TestCase):
+    def test_primary_six_layer_mixed_signal_plane_stackup_source_only_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board mixed signal/plane stackup evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        base = from_data(blank(unit="mm", accuracy=4))
+        expected = replace(
+            base,
+            technology=m.BoardTechnology(
+                layers=(
+                    m.Layer("GND", function=m.LayerFunction.PLANE),
+                    m.Layer("INNER1"),
+                    m.Layer("INNER2"),
+                    m.Layer("POWER", function=m.LayerFunction.PLANE),
+                ),
+                stackups=(
+                    m.Stackup(
+                        "PRIMARY", ("TOP", "GND", "INNER1", "INNER2", "POWER", "BOTTOM")
+                    ),
+                ),
+            ),
+        )
+        source = write_source(expected, root / "authoring" / "board.toml")
+        source_digest = content_digest(source)
+        first = engine.build(source, root / "generation-1.brd", root / "state", port)
+
+        reopened = port.observe_reopened(first, root / "generation-1-reopen")
+        self.assertEqual(reopened.unknowns, ())
+        self.assertEqual(compare(expected, reopened.board), ())
+        raw = observe(first, root / "generation-1-raw", runtime)
+        stackup = board_stackups.read(raw, Units("mm", 4))
+        primary = next(item for item in stackup.effective_stackups if item.name == "PRIMARY")
+        self.assertEqual(primary.layers, ("TOP", "GND", "INNER1", "INNER2", "POWER", "BOTTOM"))
+        self.assertEqual(
+            tuple((layer.name, layer.function) for layer in stackup.layers),
+            (
+                ("GND", m.LayerFunction.PLANE),
+                ("INNER1", m.LayerFunction.SIGNAL),
+                ("INNER2", m.LayerFunction.SIGNAL),
+                ("POWER", m.LayerFunction.PLANE),
+            ),
+        )
+
+        extracted = engine.extract(first, root / "generation-1-extracted", root / "state", port)
+        self.assertEqual(content_digest(source), source_digest)
+        self.assertEqual(compare(expected, load(extracted).value), ())
+        retire(root, source.parent, "retired-generation-1-authoring")
+        retire(root, first, "retired-generation-1.brd")
+
+        second = engine.build(extracted, root / "generation-2.brd", root / "state", port)
+        second_reopened = port.observe_reopened(second, root / "generation-2-reopen")
+        self.assertEqual(second_reopened.unknowns, ())
+        self.assertEqual(compare(expected, second_reopened.board), ())
+        second_extracted = engine.extract(
+            second, root / "generation-2-extracted", root / "state", port
+        )
+        self.assertEqual(compare(expected, load(second_extracted).value), ())
+
     def test_primary_three_layer_stackup_build_reopen_and_source_roundtrip(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         root.mkdir(parents=True)

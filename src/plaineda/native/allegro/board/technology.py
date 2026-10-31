@@ -50,8 +50,16 @@ def validate(technology: m.BoardTechnology, *, geometry: bool) -> None:
     stackups.validate(technology)
     primary = next(stack for stack in technology.effective_stackups if stack.name == "PRIMARY")
     primary_layers = set(primary.layers)
-    if any(layer.function is not m.LayerFunction.SIGNAL for layer in technology.effective_layers):
-        raise invalid("Only signal conductors are characterized in the multilayer primary stackup.")
+    if any(
+        layer.function not in {m.LayerFunction.SIGNAL, m.LayerFunction.PLANE}
+        for layer in technology.effective_layers
+    ):
+        raise invalid("Only signal and plane conductors are characterized in the primary stackup.")
+    outer_functions = {layer.name: layer.function for layer in technology.effective_layers}
+    if any(
+        outer_functions.get(name) is not m.LayerFunction.SIGNAL for name in ("TOP", "BOTTOM")
+    ):
+        raise invalid("TOP and BOTTOM must remain signal conductors in this profile.")
     if any(
         layer.conductivity is not None
         and layer.conductivity != layer.conductivity.to_integral_value()
@@ -86,10 +94,11 @@ def validate(technology: m.BoardTechnology, *, geometry: bool) -> None:
         or any(
             (
                 layer.name not in {"TOP", "BOTTOM"}
-                and layer != m.Layer(layer.name)
+                and replace(layer, function=m.LayerFunction.SIGNAL) != m.Layer(layer.name)
             )
             or replace(
                     layer,
+                    function=m.LayerFunction.SIGNAL,
                     thickness=None,
                     width=None,
                     conductivity=None,
@@ -101,7 +110,8 @@ def validate(technology: m.BoardTechnology, *, geometry: bool) -> None:
         )
     ):
         raise invalid(
-            "Only TOP/BOTTOM and up to two named internal signal layers are characterized; "
+            "Only TOP/BOTTOM and up to four named internal signal/plane conductors are "
+            "characterized; "
             "layer overrides remain limited to the currently supported native fields."
         )
 
@@ -149,20 +159,30 @@ def layers(observed: Observation) -> m.BoardTechnology:
     )
     if conductor_names != primary.layers:
         raise invalid("The native PRIMARY conductor inventory differs from its ordered stackup.")
-    selected = tuple(
-        m.Layer(
-            layer.name,
-            thickness=layer.thickness,
-            width=layer.typical_width,
-            conductivity=layer.conductivity,
-            si_ignore=layer.ignore_in_analysis,
-            etch_factor=(Decimal(layer.etch_angle) if layer.etch_angle is not None else None),
+    selected_layers: list[m.Layer] = []
+    for layer in actual.stackup:
+        if layer.name not in primary.layers or layer.kind not in {"CONDUCTOR", "PLANE"}:
+            continue
+        function = (
+            m.LayerFunction.PLANE if layer.kind == "PLANE" else m.LayerFunction.SIGNAL
         )
-        if layer.name in {"TOP", "BOTTOM"}
-        else m.Layer(layer.name)
-        for layer in actual.stackup
-        if layer.name in primary.layers and layer.kind in {"CONDUCTOR", "PLANE"}
-    )
+        if layer.name in {"TOP", "BOTTOM"}:
+            selected_layers.append(
+                m.Layer(
+                    layer.name,
+                    function=function,
+                    thickness=layer.thickness,
+                    width=layer.typical_width,
+                    conductivity=layer.conductivity,
+                    si_ignore=layer.ignore_in_analysis,
+                    etch_factor=(
+                        Decimal(layer.etch_angle) if layer.etch_angle is not None else None
+                    ),
+                )
+            )
+        else:
+            selected_layers.append(m.Layer(layer.name, function=function))
+    selected = tuple(selected_layers)
     if tuple(layer.name for layer in selected) != primary.layers:
         raise invalid("Native conductor acquisition is incomplete or out of stackup order.")
     return m.BoardTechnology(layers=selected)

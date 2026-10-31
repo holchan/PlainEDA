@@ -140,6 +140,88 @@ class BoardNativeAuditTests(unittest.TestCase):
                     self.assertIn(f'?name "{name}" ?layerType "CONDUCTOR"', program)
                 self.assertIn("?layerType \"DIELECTRIC\" ?material \"FR-4\"", program)
 
+    def test_primary_six_conductor_stackup_preserves_signal_and_plane_kinds(self):
+        names = ("TOP", "GND", "INNER1", "INNER2", "POWER", "BOTTOM")
+        authored = m.BoardTechnology(
+            layers=(
+                m.Layer("GND", function=m.LayerFunction.PLANE),
+                m.Layer("INNER1"),
+                m.Layer("INNER2"),
+                m.Layer("POWER", function=m.LayerFunction.PLANE),
+            ),
+            stackups=(m.Stackup("PRIMARY", names),),
+        )
+        technology.validate(authored, geometry=False)
+        program = "\n".join(stackups.plan(authored, Units("mm", 4)))
+        for name, layer_type in (
+            ("GND", "PLANE"),
+            ("INNER1", "CONDUCTOR"),
+            ("INNER2", "CONDUCTOR"),
+            ("POWER", "PLANE"),
+        ):
+            with self.subTest(name=name):
+                self.assertIn(f'?name "{name}" ?layerType "{layer_type}"', program)
+        self.assertEqual(program.count("BOARD_INTERNAL_CONDUCTOR_CREATE_FAILED"), 4)
+        self.assertEqual(program.count("BOARD_INTERNAL_DIELECTRIC_CREATE_FAILED"), 4)
+
+    def test_primary_stackup_reader_preserves_named_plane_owners(self):
+        names_and_types = (
+            ("TOP", "CONDUCTOR"),
+            ("GND", "PLANE"),
+            ("INNER1", "CONDUCTOR"),
+            ("INNER2", "CONDUCTOR"),
+            ("POWER", "PLANE"),
+            ("BOTTOM", "CONDUCTOR"),
+        )
+        objects = tuple(
+            NativeObject(
+                f"xsection:{name}",
+                Fields((("layerType", layer_type), ("name", name), ("objType", "xsection"))),
+                None,
+            )
+            for name, layer_type in names_and_types
+        )
+        source = replace(
+            observation(),
+            objects=objects,
+            inventory=(
+                (
+                    "board_stackups",
+                    (("PRIMARY", tuple(Foreign(item.locator) for item in objects)),),
+                ),
+                ("board_zone_index", None),
+            ),
+        )
+        acquired = stackups.read(source, Units("mm", 4))
+        self.assertEqual(
+            acquired.effective_stackups[0].layers,
+            tuple(name for name, _ in names_and_types),
+        )
+        self.assertEqual(
+            tuple((layer.name, layer.function) for layer in acquired.layers),
+            (
+                ("GND", m.LayerFunction.PLANE),
+                ("INNER1", m.LayerFunction.SIGNAL),
+                ("INNER2", m.LayerFunction.SIGNAL),
+                ("POWER", m.LayerFunction.PLANE),
+            ),
+        )
+
+    def test_primary_stackup_rejects_plane_outer_layers_and_more_than_four_internal(self):
+        plane_top = m.BoardTechnology(
+            layers=(m.Layer("TOP", function=m.LayerFunction.PLANE),),
+        )
+        with self.assertRaises(PlainEDAError):
+            technology.validate(plane_top, geometry=False)
+
+        names = ("TOP", "I1", "I2", "I3", "I4", "I5", "BOTTOM")
+        too_many = m.BoardTechnology(
+            layers=tuple(m.Layer(name) for name in names[1:-1]),
+            stackups=(m.Stackup("PRIMARY", names),),
+        )
+        with self.assertRaises(PlainEDAError):
+            technology.validate(too_many, geometry=False)
+
     def test_cset_planning_runs_after_primary_multilayer_creation(self):
         board = from_data(blank())
         board = replace(
@@ -175,7 +257,8 @@ class BoardNativeAuditTests(unittest.TestCase):
         )
 
     def test_live_board_layer_acquisition_follows_primary_conductor_order(self):
-        primary = m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM"))
+        names = ("TOP", "GND", "INNER1", "INNER2", "POWER", "BOTTOM")
+        primary = m.Stackup("PRIMARY", names)
         physical_layers = tuple(
             SimpleNamespace(
                 name=name,
@@ -189,7 +272,13 @@ class BoardNativeAuditTests(unittest.TestCase):
             for name, kind in (
                 ("TOP", "CONDUCTOR"),
                 ("", "DIELECTRIC"),
+                ("GND", "PLANE"),
+                ("", "DIELECTRIC"),
                 ("INNER1", "CONDUCTOR"),
+                ("", "DIELECTRIC"),
+                ("INNER2", "CONDUCTOR"),
+                ("", "DIELECTRIC"),
+                ("POWER", "PLANE"),
                 ("", "DIELECTRIC"),
                 ("BOTTOM", "CONDUCTOR"),
             )
@@ -198,7 +287,13 @@ class BoardNativeAuditTests(unittest.TestCase):
             patch(
                 "plaineda.native.allegro.board.technology.stackups.read",
                 return_value=m.BoardTechnology(
-                    layers=(m.Layer("INNER1"),), stackups=(primary,)
+                    layers=(
+                        m.Layer("GND", function=m.LayerFunction.PLANE),
+                        m.Layer("INNER1"),
+                        m.Layer("INNER2"),
+                        m.Layer("POWER", function=m.LayerFunction.PLANE),
+                    ),
+                    stackups=(primary,),
                 ),
             ),
             patch(
@@ -208,9 +303,11 @@ class BoardNativeAuditTests(unittest.TestCase):
         ):
             acquired = technology.layers(observation())
         self.assertEqual(
-            tuple(layer.name for layer in acquired.layers), ("TOP", "INNER1", "BOTTOM")
+            tuple(layer.name for layer in acquired.layers), names
         )
-        self.assertEqual(acquired.layers[1], m.Layer("INNER1"))
+        self.assertEqual(acquired.layers[1], m.Layer("GND", function=m.LayerFunction.PLANE))
+        self.assertEqual(acquired.layers[2], m.Layer("INNER1"))
+        self.assertEqual(acquired.layers[4], m.Layer("POWER", function=m.LayerFunction.PLANE))
 
     def test_internal_signal_layer_overrides_remain_outside_the_profile(self):
         authored = m.BoardTechnology(

@@ -101,14 +101,14 @@ def validate(technology: m.BoardTechnology) -> None:
     secondary = tuple(stack for stack in technology.effective_stackups if stack.name != "PRIMARY")
     if (
         primary is None
-        or len(primary.layers) not in {2, 3, 4}
+        or not 2 <= len(primary.layers) <= 6
         or primary.layers[0] != "TOP"
         or primary.layers[-1] != "BOTTOM"
         or len(secondary) > 1
     ):
         raise invalid(
-            "This profile requires PRIMARY ordered TOP/BOTTOM with at most two internal "
-            "signal layers, plus its characterized optional secondary stackup."
+            "This profile requires PRIMARY ordered TOP/BOTTOM with up to four internal "
+            "signal or plane conductors, plus its characterized optional secondary stackup."
         )
     if len(primary.layers) > 2 and secondary:
         raise invalid("A multilayer PRIMARY cannot be combined with a secondary stackup yet.")
@@ -137,11 +137,21 @@ def plan(technology: m.BoardTechnology, units: Units) -> tuple[str, ...]:
     validate(technology)
     lines: list[str] = []
     primary = next(stack for stack in technology.effective_stackups if stack.name == "PRIMARY")
+    layers = {layer.name: layer for layer in technology.effective_layers}
     for layer in primary.layers[1:-1]:
+        definition = layers.get(layer)
+        if definition is None or definition.function not in {
+            m.LayerFunction.SIGNAL,
+            m.LayerFunction.PLANE,
+        }:
+            raise invalid("An internal stackup layer has no supported signal/plane owner.", layer)
+        layer_type = (
+            "PLANE" if definition.function is m.LayerFunction.PLANE else "CONDUCTOR"
+        )
         lines.extend(
             (
                 "(setq pedaInternalConductor (axlXSectionModify "
-                f"?name {string(layer)} ?layerType \"CONDUCTOR\" ?material \"COPPER\"))",
+                f"?name {string(layer)} ?layerType {string(layer_type)} ?material \"COPPER\"))",
                 "(unless (axlXSectionCreate nil 'bottom pedaInternalConductor) "
                 '(error "BOARD_INTERNAL_CONDUCTOR_CREATE_FAILED"))',
                 "(setq pedaInternalDielectric (axlXSectionModify "
@@ -186,6 +196,7 @@ def read(observed: Observation, units: Units) -> m.BoardTechnology:
     if not isinstance(raw, tuple) or not raw:
         raise invalid("The native named-stackup inventory is incomplete.")
     stacks: list[m.Stackup] = []
+    layer_functions: dict[str, m.LayerFunction] = {}
     for row in raw:
         if not isinstance(row, tuple) or len(row) != 2 or not isinstance(row[0], str):
             raise invalid("An observed stackup record is unclassified.")
@@ -197,6 +208,21 @@ def read(observed: Observation, units: Units) -> m.BoardTechnology:
             if name is not None:
                 if not isinstance(name, str) or not name:
                     raise invalid("An observed layer name is unclassified.")
+                layer_type = layer.attributes.get("layerType")
+                if layer_type not in {"CONDUCTOR", "PLANE"}:
+                    raise invalid(
+                        "A named stackup member is not a classified signal or plane "
+                        "conductor.",
+                        name,
+                    )
+                function = (
+                    m.LayerFunction.PLANE
+                    if layer_type == "PLANE"
+                    else m.LayerFunction.SIGNAL
+                )
+                previous = layer_functions.setdefault(name, function)
+                if previous is not function:
+                    raise invalid("A named conductor has conflicting signal/plane ownership.", name)
                 names.append(name)
         stacks.append(m.Stackup(row[0], tuple(names)))
     zones: list[m.Zone] = []
@@ -222,7 +248,9 @@ def read(observed: Observation, units: Units) -> m.BoardTechnology:
         (stack.layers for stack in stacks if stack.name == "PRIMARY"), ()
     )
     declared_layers = tuple(
-        m.Layer(name) for name in primary_layers if name not in {"TOP", "BOTTOM"}
+        m.Layer(name, function=layer_functions[name])
+        for name in primary_layers
+        if name not in {"TOP", "BOTTOM"}
     )
     result = m.BoardTechnology(
         layers=declared_layers, stackups=tuple(stacks), zones=tuple(zones)
