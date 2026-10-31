@@ -101,7 +101,7 @@ classes = ["HIGH_VOLTAGE", "SIGNALS"]
 cset = "HV_CLEARANCE"
 ----
 
-The relation has exactly two declared NetClasses in the same domain and one explicitly named, compatible CSet. The pair is unordered, so `A/B` and `B/A` have the same canonical meaning; declaring both is an error. Three-or-more-class relations are rejected. A self-pair can be retained as source data, but its native support is not inferred. The current Allegro Board adapter has no Class-Class reader or writer: source validation and round-trip are implemented, while build preflight returns `BOARD_CLASS_PAIR_UNSUPPORTED` before launching Allegro or publishing output. Regional Class-Class relations and class-table behavior are outside this source feature.
+The Allegro 25.1 Board profile supports one bounded case: a global, non-self pair between two directly populated Spacing NetClasses, with one explicitly named Spacing CSet. The pair is unordered, so `A/B` and `B/A` have the same canonical meaning; declaring both is an error. The writer creates the native Class-Class table entry after the NetClasses and CSet exist. Independent observation reads the native endpoint names, scope, and CSet; the native route has a focused save/reopen and source-only generation-two regression. Physical, SameNet, Electrical, mixed-domain, self-pair, Region-Class, and Class-Class-Region behavior remain fail-closed. This bounded implementation evidence does not qualify REL1-006, REL1-007, or REL1-009.
 
 The checked `docs/examples/board/generic-csets/` package keeps definitions in `constraints.toml` and the owner-local association beside the logical Net in `logical.toml`. Its essential source is:
 

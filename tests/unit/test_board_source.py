@@ -938,8 +938,14 @@ class BoardSourceTests(unittest.TestCase):
             board(constraints=mixed_domain)
         self.assertEqual(domain.exception.diagnostic.code, "BOARD_CLASS_PAIR_DOMAIN_MISMATCH")
 
-    def test_class_pair_preflight_fails_before_native_mutation(self):
+    def test_class_pair_spacing_preflight_accepts_supported_global_relation(self):
         authored = board(
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(spacing="A")),
+                    m.Net("NET_B", classes=m.NetClassMemberships(spacing="B")),
+                )
+            ),
             constraints=m.BoardConstraints(
                 csets=(CSet("CLEARANCE", "spacing"),),
                 net_classes=(
@@ -950,18 +956,23 @@ class BoardSourceTests(unittest.TestCase):
             )
         )
         before = source.data(authored)
-        with self.assertRaises(PlainEDAError) as unsupported:
-            board_preflight(authored)
-        self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
+        self.assertIn(Feature.CLASS_CLASS_SPACING, source.required_features(authored))
+        board_preflight(authored)
         self.assertEqual(source.data(authored), before)
 
     def test_class_pair_build_refuses_before_creating_output_or_state(self):
         authored = board(
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(physical="A")),
+                    m.Net("NET_B", classes=m.NetClassMemberships(physical="B")),
+                )
+            ),
             constraints=m.BoardConstraints(
-                csets=(CSet("CLEARANCE", "spacing"),),
+                csets=(CSet("CLEARANCE", "physical"),),
                 net_classes=(
-                    m.NetClass("A", m.NetClassDomain.SPACING),
-                    m.NetClass("B", m.NetClassDomain.SPACING),
+                    m.NetClass("A", m.NetClassDomain.PHYSICAL),
+                    m.NetClass("B", m.NetClassDomain.PHYSICAL),
                 ),
                 class_pairs=(m.ClassPair(("A", "B"), "CLEARANCE"),),
             )

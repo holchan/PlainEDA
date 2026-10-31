@@ -106,6 +106,9 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             "NetCSetAssignments.physical",
             "NetCSetAssignments.spacing",
             "NetCSetAssignments.same_net",
+            "ClassPair.classes",
+            "ClassPair.cset",
+            "BoardConstraints.class_pairs",
         }
         for row in rows:
             with self.subTest(source_field=row["source field"], family=row["ConstraintFamily"]):
@@ -114,7 +117,16 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
                     self.assertEqual(
                         row["transport TCFX|DCFX|PRM|direct API|unsupported"], "direct API"
                     )
-                    self.assertIn("tests/native/test_board_constraints.py", row["evidence"])
+                    native_test = (
+                        "tests/native/test_board_classclass.py"
+                        if row["source field"] in {
+                            "ClassPair.classes",
+                            "ClassPair.cset",
+                            "BoardConstraints.class_pairs",
+                        }
+                        else "tests/native/test_board_constraints.py"
+                    )
+                    self.assertIn(native_test, row["evidence"])
                 else:
                     self.assertEqual(
                         row["transport TCFX|DCFX|PRM|direct API|unsupported"], "unsupported"

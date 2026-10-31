@@ -7,6 +7,7 @@ The independent observer is followed by the full residual-state audit.
 
 from dataclasses import replace
 
+from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
 from plaineda.board.source import blank, data, from_data
 from plaineda.core.diagnostics import PlainEDAError
@@ -63,6 +64,7 @@ def canonical(board: m.Board) -> m.Board:
 
 def validate(board: m.Board) -> m.Board:
     board = canonical(board)
+    board_constraints.require_supported_relations(board)
     allowed = {
         "schema",
         "id",
@@ -84,7 +86,9 @@ def validate(board: m.Board) -> m.Board:
         raise unsupported(
             "This native slice cannot materialize the authored sections.", ", ".join(sorted(extra))
         )
-    if replace(board.constraints, csets=(), net_classes=()) != m.BoardConstraints():
+    if replace(
+        board.constraints, csets=(), net_classes=(), class_pairs=()
+    ) != m.BoardConstraints():
         raise unsupported(
             "Typed Board constraint values, assignments and overrides remain gated.",
             "constraints",
@@ -221,6 +225,7 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
     lines.extend(connections.net_properties_plan(board))
     lines.extend(connections.net_csets_plan(board))
     lines.extend(connections.net_classes_plan(board))
+    lines.extend(connections.class_pairs_plan(board))
     lines.extend(vias.plan(board))
     lines.extend(components.plan(board))
     lines.extend(components.pin_padstack_plan(board))
