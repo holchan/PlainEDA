@@ -80,6 +80,53 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(journal.read_bytes(), b"previous journal")
         self.assertEqual(list(self.root.glob("journal.json.*.new")), [])
 
+    def test_ancestor_publication_refuses_nested_live_writer_before_creating_state(self):
+        parent = self.root / "output"
+        child = parent / "child"
+        child.mkdir(parents=True)
+        authored = child / "old.bin"
+        authored.write_bytes(b"child-generation-one")
+        original = authored.read_bytes()
+        parent_transaction = Publication(parent, self.state, replace=True)
+
+        with Publication(child, self.state, replace=True) as child_transaction:
+            with self.assertRaises(PlainEDAError) as caught:
+                parent_transaction.__enter__()
+
+            self.assertEqual(caught.exception.diagnostic.code, "DESTINATION_LOCKED")
+            self.assertTrue(child_transaction.writer.owns())
+            self.assertEqual(authored.read_bytes(), original)
+            self.assertFalse(parent_transaction.directory.exists())
+            self.assertFalse(parent_transaction.lock.exists())
+
+        self.assertFalse(child_transaction.lock.exists())
+        self.assertEqual(authored.read_bytes(), original)
+
+    def test_failed_prepared_journal_write_removes_only_empty_transaction_directory(self):
+        destination = self.root / "new-output"
+        transaction = Publication(destination, self.state)
+
+        with (
+            patch("plaineda.core.transactions.atomic_json", side_effect=OSError("injected")),
+            self.assertRaises(OSError),
+        ):
+            transaction.__enter__()
+
+        self.assertFalse(transaction.directory.exists())
+        self.assertFalse(transaction.lock.exists())
+
+    def test_transaction_directory_collision_preserves_preexisting_contents(self):
+        transaction = Publication(self.root / "new-output", self.state)
+        transaction.directory.mkdir(parents=True)
+        marker = transaction.directory / "authored.marker"
+        marker.write_bytes(b"preserve pre-existing state")
+
+        with self.assertRaises(FileExistsError):
+            transaction.__enter__()
+
+        self.assertEqual(marker.read_bytes(), b"preserve pre-existing state")
+        self.assertFalse(transaction.lock.exists())
+
     def test_existing_destination_requires_explicit_update(self):
         before = self.original()
         with self.assertRaises(PlainEDAError), Publication(self.target, self.state):

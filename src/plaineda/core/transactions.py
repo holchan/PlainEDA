@@ -7,7 +7,7 @@ import json
 import os
 import shutil
 from collections.abc import Callable
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from pathlib import Path
 from types import TracebackType
 from uuid import UUID, uuid4
@@ -61,6 +61,33 @@ def bytes_digest(content: bytes) -> str:
     digest.update(len(content).to_bytes(8, "big"))
     digest.update(content)
     return digest.hexdigest()
+
+
+def _nested_writer_lock(destination: Path) -> Path | None:
+    """Find an owned-looking descendant lock without opening or following links."""
+    if not destination.is_dir():
+        return None
+
+    def raise_walk_error(error: OSError) -> None:
+        raise error
+
+    for directory, names, files in os.walk(
+        destination, onerror=raise_walk_error, followlinks=False
+    ):
+        root = Path(directory)
+        names[:] = [
+            name
+            for name in names
+            if not (root / name).is_symlink() and not (root / name).is_junction()
+        ]
+        for name in files:
+            prefix, suffix = ".plaineda-", ".lock"
+            if not name.startswith(prefix) or not name.endswith(suffix):
+                continue
+            key = name[len(prefix) : -len(suffix)]
+            if len(key) == 64 and all(character in "0123456789abcdef" for character in key):
+                return root / name
+    return None
 
 
 def atomic_json(path: Path, value: object) -> None:
@@ -136,6 +163,7 @@ class Publication(AbstractContextManager["Publication"]):
                 if item.is_symlink() or item.is_junction():
                     raise PlainEDAError("SYMLINK_NOT_ALLOWED", "Cannot publish through a link.")
         lease = DestinationLease.acquire(self.destination)
+        transaction_directory_created = False
         try:
             if self.lock.exists():
                 raise PlainEDAError(
@@ -144,7 +172,15 @@ class Publication(AbstractContextManager["Publication"]):
                     str(self.lock),
                     "Review its operation with recover before retrying.",
                 )
-            self.directory.mkdir(parents=True)
+            nested_lock = _nested_writer_lock(self.destination)
+            if nested_lock is not None:
+                raise PlainEDAError(
+                    "DESTINATION_LOCKED",
+                    "A nested operation owns a destination inside this directory.",
+                    str(nested_lock),
+                    "Wait for the nested operation to finish or recover it before "
+                    "replacing this ancestor.",
+                )
             self.initial = content_digest(self.destination)
             if self.initial != "absent" and not self.replace:
                 raise PlainEDAError(
@@ -153,6 +189,8 @@ class Publication(AbstractContextManager["Publication"]):
                     str(self.destination),
                     "Select another destination or an explicit update operation.",
                 )
+            self.directory.mkdir(parents=True)
+            transaction_directory_created = True
             # Journal ownership before writing the persistent lock. A crash after
             # this point is visible even if lock creation has not started.
             self._journal("prepared")
@@ -166,6 +204,9 @@ class Publication(AbstractContextManager["Publication"]):
                 self.writer.release()
             else:
                 lease.release()
+            if transaction_directory_created and self.phase == "created":
+                with suppress(OSError):
+                    self.directory.rmdir()
             raise
 
     def verify_inputs(self, relocations: tuple[tuple[Path, Path], ...] = ()) -> None:
