@@ -270,9 +270,14 @@ def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
 
 def extract(request: ExtractRequest, context: Context) -> Result:
     from plaineda.native.allegro.extraction import extract as native_extract
-    from plaineda.native.allegro.extraction import record_runtime_failure, reported
+    from plaineda.native.allegro.extraction import (
+        record_runtime_failure,
+        reported,
+        resolve_artifact_tier,
+    )
     from plaineda.native.allegro.runtime import Runtime
 
+    artifact_tier = resolve_artifact_tier(request.mode, request.artifact_tier)
     project_unit = context.project.units if context.project is not None else None
     project_accuracy = context.project.accuracy if context.project is not None else None
     conversion_requested = (
@@ -292,18 +297,29 @@ def extract(request: ExtractRequest, context: Context) -> Result:
             request.output,
             request.mode,
             error,
+            artifact_tier=artifact_tier,
             interrupted=True,
         )
         error.__dict__["report_path"] = str(report_output)
         raise
     except PlainEDAError as error:
         record_runtime_failure(
-            report_output, request.native, request.output, request.mode, error
+            report_output,
+            request.native,
+            request.output,
+            request.mode,
+            error,
+            artifact_tier=artifact_tier,
         )
         raise reported(error, report_output) from error
     except Exception as error:
         record_runtime_failure(
-            report_output, request.native, request.output, request.mode, error
+            report_output,
+            request.native,
+            request.output,
+            request.mode,
+            error,
+            artifact_tier=artifact_tier,
         )
         raise PlainEDAError(
             "NATIVE_RUNTIME_UNAVAILABLE",
@@ -324,11 +340,13 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         project_accuracy=project_accuracy,
         report_output=report_output,
         mode=request.mode,
+        artifact_tier=artifact_tier,
     )
     result = (
         summary(value)
         .with_field("verified", True)
         .with_field("report_path", str(report_output))
+        .with_field("artifact_tier", artifact_tier)
     )
     if conversion_requested:
         result = result.with_field("unit_conversion_report", str(report_output))

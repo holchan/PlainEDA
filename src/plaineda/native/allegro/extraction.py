@@ -2,10 +2,12 @@
 
 import os
 import re
+from contextlib import suppress
+from dataclasses import replace as dataclass_replace
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, freeze, table
@@ -30,7 +32,11 @@ from plaineda.native.allegro.build import (
     verification_report,
 )
 from plaineda.native.allegro.observation import Observation, observe
-from plaineda.native.allegro.runtime import Runtime
+from plaineda.native.allegro.runtime import (
+    NATIVE_MATERIALIZATION_SUFFIXES,
+    ArtifactTier,
+    Runtime,
+)
 from plaineda.native.allegro.skill import string
 from plaineda.native.allegro.source_comparator import verify
 from plaineda.native.allegro.source_reader import Decoded, read, read_units
@@ -57,6 +63,7 @@ _EXTRACTION_STAGES = (
     "generation_2_comparison",
     "input_integrity",
     "canonical_source_publication",
+    "artifact_retention",
 )
 
 _DEBUG_STAGES = frozenset(
@@ -77,7 +84,14 @@ _DEBUG_STAGES = frozenset(
 class _ExtractionReport:
     """Durably record one extraction run without claiming work that did not run."""
 
-    def __init__(self, path: Path, source: Path, destination: Path, mode: str) -> None:
+    def __init__(
+        self,
+        path: Path,
+        source: Path,
+        destination: Path,
+        mode: str,
+        artifact_tier: ArtifactTier,
+    ) -> None:
         self.path = path
         self.source = source
         self.destination = destination.absolute()
@@ -101,6 +115,8 @@ class _ExtractionReport:
             "source": str(source.absolute()),
             "destination": str(self.destination),
             "mode": mode,
+            "artifact_tier": artifact_tier,
+            "artifact_retention_status": "NOT_STARTED",
             "operation_status": "IN_PROGRESS",
             "publication_status": "NOT_ATTEMPTED",
             "canonical_source_published": False,
@@ -359,6 +375,154 @@ def _require_complete_property_dictionary_discovery(
     )
 
 
+def resolve_artifact_tier(mode: str, requested: str | None) -> ArtifactTier:
+    """Choose retention independently from extraction passes, with documented defaults."""
+    if mode not in {"normal", "debug"}:
+        raise PlainEDAError(
+            "EXTRACTION_MODE_INVALID",
+            "Select the normal or debug extraction mode.",
+            str(mode),
+        )
+    if requested is None:
+        return "minimal" if mode == "normal" else "diagnostics"
+    if requested not in {"minimal", "diagnostics", "full"}:
+        raise PlainEDAError(
+            "EXTRACTION_ARTIFACT_TIER_INVALID",
+            "Choose minimal, diagnostics, or full artifact retention.",
+            str(requested),
+        )
+    return requested  # type: ignore[return-value]
+
+
+_MINIMAL_REPORTS = frozenset(
+    {
+        "extraction-status.toml",
+        "preservation.toml",
+        "first-source-comparison.toml",
+        "second-source-comparison.toml",
+    }
+)
+
+
+def _initial_canonical_source_path(relative: Path) -> bool:
+    parts = tuple(part.casefold() for part in relative.parts)
+    return bool(parts) and parts[0] == "canonical"
+
+
+def _canonical_proof_path(relative: Path) -> bool:
+    parts = tuple(part.casefold() for part in relative.parts)
+    return _initial_canonical_source_path(relative) or parts[:2] == ("relocated", "canonical")
+
+
+def _active_recovery_path(relative: Path) -> bool:
+    return any(part.casefold() in {"proof-state", ".plaineda"} for part in relative.parts)
+
+
+def _retained_in_tier(relative: Path, artifact_tier: ArtifactTier) -> bool:
+    suffix = relative.suffix.casefold()
+    if artifact_tier == "full":
+        return True
+    if _active_recovery_path(relative):
+        return True
+    if artifact_tier == "minimal":
+        return _initial_canonical_source_path(relative) or relative.as_posix().casefold() in (
+            _MINIMAL_REPORTS
+        )
+    if _canonical_proof_path(relative):
+        return True
+    return suffix not in NATIVE_MATERIALIZATION_SUFFIXES
+
+
+def retain_extraction_artifacts(diagnostics: Path, artifact_tier: ArtifactTier) -> None:
+    """Prune only generated files under this operation's unique extraction tree."""
+    if artifact_tier == "full" or not diagnostics.exists():
+        return
+    if diagnostics.is_symlink() or diagnostics.is_junction():
+        raise PlainEDAError(
+            "EXTRACTION_RETENTION_UNSAFE",
+            "Refusing to prune a linked extraction diagnostics directory.",
+            str(diagnostics),
+        )
+    parent = diagnostics.parent
+    if parent.is_symlink() or parent.is_junction() or parent.name.casefold() != "extractions":
+        raise PlainEDAError(
+            "EXTRACTION_RETENTION_UNSAFE",
+            "Refusing to prune outside a direct operation-owned extraction tree.",
+            str(diagnostics),
+        )
+    if parent.resolve(strict=True) != parent.absolute():
+        raise PlainEDAError(
+            "EXTRACTION_RETENTION_UNSAFE",
+            "Refusing to prune through a redirected extraction root.",
+            str(parent),
+        )
+    try:
+        UUID(diagnostics.name)
+    except ValueError as error:
+        raise PlainEDAError(
+            "EXTRACTION_RETENTION_UNSAFE",
+            "Refusing to prune a tree without an operation-generated identifier.",
+            str(diagnostics),
+        ) from error
+    root = diagnostics.resolve(strict=True)
+    if root.parent != parent.resolve(strict=True):
+        raise PlainEDAError(
+            "EXTRACTION_RETENTION_UNSAFE",
+            "Refusing to prune a redirected operation tree.",
+            str(diagnostics),
+        )
+    files: list[Path] = []
+    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False):
+        directory = Path(current)
+        for name in directories:
+            linked = directory / name
+            if linked.is_symlink() or linked.is_junction():
+                raise PlainEDAError(
+                    "EXTRACTION_RETENTION_UNSAFE",
+                    "Refusing to prune through a linked path in extraction diagnostics.",
+                    str(linked),
+                )
+        for name in filenames:
+            item = directory / name
+            if item.is_symlink() or item.is_junction():
+                raise PlainEDAError(
+                    "EXTRACTION_RETENTION_UNSAFE",
+                    "Refusing to prune a linked file in extraction diagnostics.",
+                    str(item),
+                )
+            if not item.resolve(strict=True).is_relative_to(root):
+                raise PlainEDAError(
+                    "EXTRACTION_RETENTION_UNSAFE",
+                    "Refusing to remove a path outside extraction diagnostics.",
+                    str(item),
+                )
+            files.append(item)
+    for item in files:
+        relative = item.relative_to(root)
+        if _retained_in_tier(relative, artifact_tier):
+            continue
+        if not item.resolve(strict=True).is_relative_to(root):
+            raise PlainEDAError(
+                "EXTRACTION_RETENTION_UNSAFE",
+                "Refusing to remove a path outside extraction diagnostics.",
+                str(item),
+            )
+        try:
+            item.unlink()
+        except OSError as error:
+            raise PlainEDAError(
+                "EXTRACTION_RETENTION_FAILED",
+                "Could not apply the requested extraction artifact tier.",
+                str(item),
+                str(error),
+            ) from error
+    for current, _directories, _ in os.walk(root, topdown=False, followlinks=False):
+        directory = Path(current)
+        if directory != root and not _active_recovery_path(directory.relative_to(root)):
+            with suppress(OSError):
+                directory.rmdir()
+
+
 def _extract(
     source: Path,
     destination: Path,
@@ -386,8 +550,23 @@ def _extract(
     reporter.fields["input_digest_before"] = fingerprint
     reporter.complete("input_fingerprint")
     reporter.begin("prepare_diagnostics")
-    diagnostics = state.resolve() / "extractions" / str(uuid4())
-    diagnostics.mkdir(parents=True)
+    extraction_root = state.resolve() / "extractions"
+    extraction_root.mkdir(parents=True, exist_ok=True)
+    if extraction_root.is_symlink() or extraction_root.is_junction():
+        raise PlainEDAError(
+            "EXTRACTION_RETENTION_UNSAFE",
+            "Refusing to create operation evidence under a linked extraction root.",
+            str(extraction_root),
+        )
+    diagnostics = extraction_root / str(uuid4())
+    diagnostics.mkdir()
+    if diagnostics.resolve(strict=True).parent != extraction_root.resolve(strict=True):
+        raise PlainEDAError(
+            "EXTRACTION_RETENTION_UNSAFE",
+            "Operation evidence escaped its owned extraction root.",
+            str(diagnostics),
+        )
+    reporter.value("diagnostics_path", str(diagnostics))
     reporter.complete("prepare_diagnostics")
     # Diagnostic artifacts and their transaction journals must be disjoint.
     # The outer user state contains this run, so it cannot be the Publication
@@ -630,13 +809,15 @@ def record_runtime_failure(
     mode: str,
     error: BaseException,
     *,
+    artifact_tier: ArtifactTier,
     interrupted: bool = False,
 ) -> None:
     """Write the same durable report if CLI runtime discovery fails before extraction."""
-    reporter = _ExtractionReport(report_path, source, destination, mode)
+    reporter = _ExtractionReport(report_path, source, destination, mode, artifact_tier)
     reporter.write()
     reporter.begin("runtime_discovery")
     reporter.fail(error, interrupted=interrupted)
+    reporter.value("artifact_retention_status", "NOT_REQUIRED")
 
 
 def extract(
@@ -652,21 +833,28 @@ def extract(
     project_accuracy: int | None = None,
     report_output: Path | None = None,
     mode: Literal["normal", "debug"] = "normal",
+    artifact_tier: str | None = None,
 ) -> Footprint:
+    selected_tier = resolve_artifact_tier(mode, artifact_tier)
     selected_report = report_output or (
         state.resolve() / "extraction-reports" / f"{uuid4()}.toml"
     )
     selected_report = selected_report.absolute()
-    reporter = _ExtractionReport(selected_report, source, destination, mode)
+    reporter = _ExtractionReport(selected_report, source, destination, mode, selected_tier)
     reporter.write()
     reporter.begin("runtime_discovery")
     reporter.complete("runtime_discovery")
+    selected_runtime = (
+        dataclass_replace(runtime, artifact_tier=selected_tier)
+        if type(runtime) is Runtime
+        else runtime
+    )
     try:
         result = _extract(
             source,
             destination,
             state,
-            runtime,
+            selected_runtime,
             replace=replace,
             unit=unit,
             accuracy=accuracy,
@@ -676,17 +864,28 @@ def extract(
             mode=mode,
             reporter=reporter,
         )
+        diagnostics_value = reporter.fields.get("diagnostics_path")
+        if isinstance(diagnostics_value, str):
+            reporter.begin("artifact_retention")
+            retain_extraction_artifacts(Path(diagnostics_value), selected_tier)
+            reporter.fields["artifact_retention_status"] = "COMPLETED"
+            reporter.complete("artifact_retention")
+        else:
+            reporter.fields["artifact_retention_status"] = "NOT_REQUIRED"
         reporter.finish()
         return result
     except KeyboardInterrupt as error:
         reporter.fail(error, interrupted=True)
+        _retain_after_failure(reporter, selected_tier)
         error.__dict__["report_path"] = str(selected_report)
         raise
     except PlainEDAError as error:
         reporter.fail(error)
+        _retain_after_failure(reporter, selected_tier)
         raise reported(error, selected_report) from error
     except Exception as error:
         reporter.fail(error)
+        _retain_after_failure(reporter, selected_tier)
         raise PlainEDAError(
             "EXTRACTION_FAILED",
             "Footprint extraction failed; see the operation report for the original error.",
@@ -694,3 +893,27 @@ def extract(
             "Read the error type, stage, and diagnostic in the report before retrying.",
             str(selected_report),
         ) from error
+
+
+def _retain_after_failure(reporter: _ExtractionReport, artifact_tier: ArtifactTier) -> None:
+    diagnostics = reporter.fields.get("diagnostics_path")
+    if not isinstance(diagnostics, str):
+        reporter.fields["artifact_retention_status"] = "NOT_REQUIRED"
+        reporter.write()
+        return
+    if reporter.fields.get("failed_stage") == "artifact_retention":
+        reporter.fields["artifact_retention_status"] = "FAILED"
+        reporter.write()
+        return
+    try:
+        reporter.begin("artifact_retention")
+        retain_extraction_artifacts(Path(diagnostics), artifact_tier)
+    except Exception as error:
+        reporter.fields["artifact_retention_status"] = "FAILED"
+        reporter.fields["artifact_retention_error"] = str(error)
+        reporter.stage("artifact_retention", "FAILED", error_code=type(error).__name__)
+        reporter.active_stage = ""
+        reporter.write()
+    else:
+        reporter.fields["artifact_retention_status"] = "COMPLETED"
+        reporter.complete("artifact_retention")

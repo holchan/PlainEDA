@@ -306,7 +306,13 @@ class ApplicationTests(unittest.TestCase):
                     ),
                 )
             )
-            for mode_args, expected in (([], "normal"), (["--mode", "debug"], "debug")):
+            cases = (
+                ([], "normal", None),
+                (["--mode", "debug"], "debug", None),
+                (["--artifacts", "full"], "normal", "full"),
+                (["--mode", "debug", "--artifacts", "minimal"], "debug", "minimal"),
+            )
+            for mode_args, expected, expected_tier in cases:
                 arguments = ["extract", "input.fake", "--output", str(root / "out"), *mode_args]
                 with (
                     self.subTest(mode=expected),
@@ -317,10 +323,16 @@ class ApplicationTests(unittest.TestCase):
                 self.assertEqual((common[0], compatibility[0]), (0, 0))
                 self.assertEqual(requests[-2], requests[-1])
                 self.assertEqual(requests[-1].mode, expected)
+                self.assertEqual(requests[-1].artifact_tier, expected_tier)
 
             with self.assertRaises(PlainEDAError) as invalid:
                 ExtractRequest(Path("input.dra"), Path("out"), mode="other")
             self.assertEqual(invalid.exception.diagnostic.code, "EXTRACTION_MODE_INVALID")
+            with self.assertRaises(PlainEDAError) as invalid_tier:
+                ExtractRequest(Path("input.dra"), Path("out"), artifact_tier="unknown")
+            self.assertEqual(
+                invalid_tier.exception.diagnostic.code, "EXTRACTION_ARTIFACT_TIER_INVALID"
+            )
 
             parser = command_interface().root
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -346,6 +358,15 @@ class ApplicationTests(unittest.TestCase):
                     Context(EMPTY_RESOLVER),
                 )
             self.assertEqual(unsupported.exception.diagnostic.code, "EXTRACTION_MODE_UNSUPPORTED")
+            with self.assertRaises(PlainEDAError) as unsupported_tier:
+                board.extract(
+                    ExtractRequest(Path("input.brd"), Path("out"), artifact_tier="full"),
+                    Context(EMPTY_RESOLVER),
+                )
+            self.assertEqual(
+                unsupported_tier.exception.diagnostic.code,
+                "EXTRACTION_ARTIFACT_TIER_UNSUPPORTED",
+            )
 
     def test_board_extraction_unit_overrides_are_forwarded(self):
         with temporary_directory() as root:

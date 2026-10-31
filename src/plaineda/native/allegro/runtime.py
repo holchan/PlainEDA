@@ -27,6 +27,54 @@ from plaineda.native.allegro.skill import string
 if TYPE_CHECKING:
     from plaineda.native.allegro.workers import Workers
 
+ArtifactTier = Literal["minimal", "diagnostics", "full"]
+NATIVE_MATERIALIZATION_SUFFIXES = frozenset(
+    {
+        ".dra",
+        ".brd",
+        ".olb",
+        ".dsn",
+        ".mcm",
+        ".sip",
+        ".psm",
+        ".pad",
+        ".ssm",
+        ".fsm",
+    }
+)
+
+
+def _copy_run_artifacts(
+    source: Path,
+    destination: Path,
+    *,
+    artifact_tier: ArtifactTier,
+    keep_output_design: bool,
+) -> None:
+    """Copy a completed runtime tree without retaining bulky inputs in lean tiers."""
+    if artifact_tier == "full":
+        shutil.copytree(source, destination, dirs_exist_ok=True)
+        return
+    for current, directories, filenames in os.walk(source, followlinks=False):
+        directory = Path(current)
+        directories[:] = [
+            name
+            for name in directories
+            if not (directory / name).is_symlink() and not (directory / name).is_junction()
+        ]
+        for filename in filenames:
+            item = directory / filename
+            if item.is_symlink() or item.is_junction():
+                continue
+            if item.suffix.casefold() in NATIVE_MATERIALIZATION_SUFFIXES and not (
+                keep_output_design and item.name.casefold() == "result.dra"
+            ):
+                continue
+            relative = item.relative_to(source)
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, target)
+
 
 @dataclass(frozen=True)
 class Runtime:
@@ -35,6 +83,15 @@ class Runtime:
     release: str = "25.1"
     timeout: int = 120
     lease: Lease | None = field(default=None, repr=False, compare=False)
+    artifact_tier: ArtifactTier = "full"
+
+    def __post_init__(self) -> None:
+        if self.artifact_tier not in {"minimal", "diagnostics", "full"}:
+            raise PlainEDAError(
+                "EXTRACTION_ARTIFACT_TIER_INVALID",
+                "Choose minimal, diagnostics, or full artifact retention.",
+                str(self.artifact_tier),
+            )
 
     def check_active(self) -> None:
         if self.lease is not None and self.lease.cancelled.is_set():
@@ -180,7 +237,12 @@ class Runtime:
                     ) from exc
                 finally:
                     if native.is_dir():
-                        shutil.copytree(native, directory, dirs_exist_ok=True)
+                        _copy_run_artifacts(
+                            native,
+                            directory,
+                            artifact_tier=self.artifact_tier,
+                            keep_output_design=new_name is not None,
+                        )
                 return RunResult(result.returncode, result.seconds, result.errors, directory)
             finally:
                 # A Cadence helper can retain the working directory after the

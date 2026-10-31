@@ -51,7 +51,11 @@ Planned:: The listed audit or feature is not implemented.
 |`footprint`
 |partial
 |`src/plaineda/footprint/`
-|Supports Footprint source authoring, templates, scoped geometry, pad recipes, validation, inspection, edits, profile-gated Allegro extraction and build, plus explicit normal/debug extraction stage selection. Current Allegro 25.1 S010 R0402 extraction remains fail-closed before publication because exhaustive unused hidden STRING_ID discovery is unavailable; mode routing has no positive native extraction proof yet. Native coverage remains bounded by the documented profile and corpus gates.
+|Supports Footprint source authoring, templates, scoped geometry, pad recipes, validation, inspection, edits, profile-gated Allegro extraction and build, plus independent normal/debug stage and minimal/diagnostics/full artifact-retention selection. Synthetic lifecycle tests cover the request cross-product, exact retained inventories, STEP assets, first-generation DRA lifetime, and failure cleanup. Native extraction coverage remains bounded by the documented profile and corpus gates.
+|`footprint-artifact-retention`
+|available
+|`src/plaineda/native/allegro/extraction.py`
+|Footprint extraction artifact retention defaults to minimal for normal mode and diagnostics for debug mode. Explicit tiers are independent of proof stages; pruning is confined to an operation-owned evidence tree, preserves authored canonical sources and active recovery state, and drops generated native databases only after their consumers finish.
 |`symbol`
 |partial
 |`src/plaineda/symbol/`
@@ -135,7 +139,7 @@ Planned:: The listed audit or feature is not implemented.
 |`workspace-cli`
 |available
 |`src/plaineda/cli.py`
-|The common CLI supports source workflows, automatically discovered or explicitly selected workspaces, explicitly selected Project unit preferences for Footprint and Board extraction, providers, domain-aware commands, references, JSON output, and native build and extraction routes. Workspace and Project contexts can be combined; Project preferences do not configure output paths. New workspace manifests omit UUID identity and the redundant local mount; readers preserve compatibility with legacy manifests.
+|The common CLI supports source workflows, automatically discovered or explicitly selected workspaces, explicitly selected Project unit preferences for Footprint and Board extraction, Footprint normal/debug stages and independent artifact-retention tiers, providers, domain-aware commands, references, JSON output, and native build and extraction routes. Workspace and Project contexts can be combined; Project preferences do not configure output paths. New workspace manifests omit UUID identity and the redundant local mount; readers preserve compatibility with legacy manifests.
 |`portable-launcher`
 |available
 |`tools/launch.py`
