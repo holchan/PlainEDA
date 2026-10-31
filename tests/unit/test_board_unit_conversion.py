@@ -10,10 +10,12 @@ from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.board.model import Board, BoardDesign, BoardTechnology, Layer, ShapePolicy
 from plaineda.board.unit_conversion import convert_board_units
+from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import sequence, table
+from plaineda.core.document import dumps, sequence, table
 from plaineda.core.geometry import Line, Point
 from plaineda.core.geometry import Path as GeometryPath
+from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
 from tests.fixtures.board_component import component_board
 from tests.fixtures.board_vias import unit_conversion_via_board, via_board
@@ -592,6 +594,81 @@ class BoardUnitConversionTests(unittest.TestCase):
         )
         self.assertEqual(len(serialized_rows), 3)
         self.assertTrue(all(item.require("count") == 1 for item in serialized_rows))
+
+    def test_board_physical_cset_layer_length_quantizes_and_reports_owner_loss(self) -> None:
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        authored = replace(
+            self.board(),
+            technology=BoardTechnology(layers=(Layer("TOP"),)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "CSET_LAYER_CONVERSION",
+                        csets=m.NetCSetAssignments(physical="PHYSICAL_LAYER"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "PHYSICAL_LAYER",
+                        "physical",
+                        layers=(
+                            CSetLayerGroup(
+                                ("TOP",),
+                                (ConstraintRule("width_min", Decimal("0.205")),),
+                            ),
+                        ),
+                    ),
+                )
+            ),
+        )
+
+        with temporary_directory() as temporary:
+            authored_path = source.write_source(authored, temporary / "authored/board.toml")
+            authored_digest = content_digest(authored_path.parent)
+            converted = convert_board_units(source.load(authored_path).value, target_units)
+
+            self.assertEqual(authored.units, source_units)
+            self.assertEqual(
+                authored.constraints.csets[0].layers[0].rules[0].value,
+                Decimal("0.205"),
+            )
+            self.assertEqual(converted.board.units, target_units)
+            self.assertEqual(
+                converted.board.constraints.csets[0].layers[0].rules[0].value,
+                Decimal("0.20"),
+            )
+            self.assertEqual(len(converted.report), 1)
+            row = converted.report[0]
+            self.assertEqual(row.owner, "constraints.cset[physical:PHYSICAL_LAYER]")
+            self.assertEqual(row.field, "layers[0].width_min")
+            self.assertEqual(
+                (row.observed, row.observed_units), (Decimal("0.205"), source_units)
+            )
+            self.assertEqual((row.emitted, row.emitted_units), (Decimal("0.20"), target_units))
+            self.assertEqual(row.difference_mm, Decimal("0.000127"))
+            self.assertEqual(row.count, 1)
+            self.assertTrue(row.quantized)
+            self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+            self.assertEqual(
+                row.quantization_evidence,
+                "footprint/units.adoc#policy-a-half-even",
+            )
+
+            converted_path = source.write_source(
+                converted.board, temporary / "converted/board.toml"
+            )
+            report_path = temporary / "conversion-report.toml"
+            report_path.write_text(
+                dumps(converted.report_document(source_units, target_units)),
+                encoding="utf-8",
+                newline="\n",
+            )
+            self.assertTrue(converted_path.is_file())
+            self.assertTrue(report_path.is_file())
+            self.assertEqual(content_digest(authored_path.parent), authored_digest)
 
     def test_routes_vias_and_board_padstack_dimensions_convert_as_lengths(self) -> None:
         source = via_board()
