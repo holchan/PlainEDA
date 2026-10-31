@@ -29,6 +29,7 @@ from plaineda.board import source as board_source
 from plaineda.board.capabilities import Feature, Gate, Profile, Status
 from plaineda.board.ports import BoardBuildPlan, BoardObservation
 from plaineda.cli import command_interface, main
+from plaineda.commands.artifacts import result_output
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, sequence, table
 from plaineda.core.document import load as load_document
@@ -58,6 +59,21 @@ def invoke(arguments):
 
 
 class ApplicationTests(unittest.TestCase):
+    def test_successful_footprint_extract_displays_its_report_path(self):
+        report_path = "C:/workspace/.plaineda/extraction-reports/run.toml"
+        result = Result(
+            Path("C:/workspace/design/footprint"),
+            table(freeze({"report_path": report_path})),
+        )
+
+        with redirect_stdout(io.StringIO()) as human_output:
+            self.assertEqual(result_output(result, "extract", False), 0)
+        self.assertIn(f"Operation report: {report_path}", human_output.getvalue())
+
+        with redirect_stdout(io.StringIO()) as machine_output:
+            self.assertEqual(result_output(result, "extract", True), 0)
+        self.assertEqual(json.loads(machine_output.getvalue())["report_path"], report_path)
+
     def test_inspect_reports_meaningful_domain_counts_and_ownership(self):
         for relative, labels in (
             (
@@ -518,9 +534,13 @@ class ApplicationTests(unittest.TestCase):
                 patch("plaineda.native.allegro.runtime.Runtime.discover"),
                 patch("plaineda.footprint.application.summary", return_value=Table()),
             ):
-                footprint_application.extract(request, context)
+                result = footprint_application.extract(request, context)
             self.assertEqual(footprint_extract.call_args.kwargs["project_unit"], "mm")
             self.assertEqual(footprint_extract.call_args.kwargs["project_accuracy"], 3)
+            self.assertEqual(
+                result.document.get("report_path"),
+                result.document.get("unit_conversion_report"),
+            )
 
             board_output = root / "board-output" / "board.toml"
             with (
@@ -848,6 +868,85 @@ class ApplicationTests(unittest.TestCase):
                 self.assertEqual(report_conversion.require("observed"), Decimal("1.115"))
                 self.assertEqual(report_conversion.require("emitted"), Decimal("0.0283"))
                 self.assertEqual(native.read_bytes(), original)
+
+    def test_footprint_extraction_report_path_is_visible_on_refusal(self):
+        for failure_stage, error_code, failed_stage in (
+            ("runtime_discovery", "ALLEGRO_NOT_FOUND", "runtime_discovery"),
+            ("native_observation", "OBSERVATION_FAILED", "native_observation"),
+        ):
+            for machine_output in (False, True):
+                with (
+                    self.subTest(failure_stage=failure_stage, machine_output=machine_output),
+                    temporary_directory() as root,
+                ):
+                    workspace_root = root / "workspace"
+                    initialize_workspace(workspace_root, "Footprint extraction report fixture")
+                    native = root / "input.dra"
+                    native.write_bytes(b"unchanged native input")
+                    original = native.read_bytes()
+                    output_path = workspace_root / "design" / "footprint" / "package"
+                    failure = PlainEDAError(
+                        error_code,
+                        f"Injected {failure_stage} refusal.",
+                    )
+                    command = [
+                        "extract",
+                        str(native),
+                        "--output",
+                        str(output_path),
+                        "--workspace",
+                        str(workspace_root),
+                    ]
+                    discover = (
+                        patch(
+                            "plaineda.native.allegro.runtime.Runtime.discover",
+                            side_effect=failure,
+                        )
+                        if failure_stage == "runtime_discovery"
+                        else patch(
+                            "plaineda.native.allegro.runtime.Runtime.discover",
+                            return_value=SimpleNamespace(),
+                        )
+                    )
+
+                    with (
+                        discover,
+                        patch(
+                            "plaineda.native.allegro.extraction.observe", side_effect=failure
+                        ),
+                    ):
+                        if machine_output:
+                            status, result = invoke(command)
+                            self.assertEqual(status, 1)
+                            self.assertEqual(result["error"], error_code)
+                            report_path = Path(result["report_path"])
+                        else:
+                            stderr = io.StringIO()
+                            with redirect_stderr(stderr):
+                                status = main(command)
+                            self.assertEqual(status, 1)
+                            self.assertIn(f"Injected {failure_stage} refusal.", stderr.getvalue())
+                            report_line = next(
+                                line
+                                for line in stderr.getvalue().splitlines()
+                                if line.startswith("Report: ")
+                            )
+                            report_path = Path(report_line.removeprefix("Report: "))
+
+                    report = load_document(report_path)
+                    self.assertEqual(report.require("operation_status"), "REFUSED")
+                    self.assertEqual(report.require("failed_stage"), failed_stage)
+                    self.assertFalse(report.require("canonical_source_published"))
+                    if failure_stage == "native_observation":
+                        self.assertTrue(report.require("input_unchanged"))
+                        self.assertEqual(
+                            report.require("input_digest_before"),
+                            report.require("input_digest_after"),
+                        )
+                    else:
+                        self.assertIsNone(report.get("input_digest_before"))
+                    self.assertFalse(output_path.exists())
+                    self.assertEqual(native.read_bytes(), original)
 
     def test_extraction_unit_overrides_still_refuse_unimplemented_domains(self):
         with temporary_directory() as root:

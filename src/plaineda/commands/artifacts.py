@@ -210,8 +210,11 @@ def result_output(result: Result, action: str, machine: bool) -> int:
                 "Native representation adjustments recorded in "
                 f"{result.document.get('diagnostics')}"
             )
+        operation_report = result.document.get("report_path")
+        if action == "extract" and isinstance(operation_report, str):
+            print(f"Operation report: {operation_report}")
         report = result.document.get("unit_conversion_report")
-        if action == "extract" and isinstance(report, str):
+        if action == "extract" and isinstance(report, str) and report != operation_report:
             print(f"Unit conversion report: {report}")
     return 0
 

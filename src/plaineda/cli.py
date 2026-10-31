@@ -438,7 +438,22 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
                 if exc.diagnostic.report_path:
                     print(f"Report: {exc.diagnostic.report_path}", file=sys.stderr)
         return 1
-    except KeyboardInterrupt:
-        print()
+    except KeyboardInterrupt as exc:
+        report_path = getattr(exc, "report_path", "")
+        if args.json:
+            fields = {
+                "ok": False,
+                "error": "CANCELLED",
+                "message": "Operation interrupted.",
+                "location": "",
+                "remedy": "",
+            }
+            if report_path:
+                fields["report_path"] = str(report_path)
+            print(canonical_json(table(freeze(fields))))
+        else:
+            print("\nPlainEDA: Operation interrupted.", file=sys.stderr)
+            if report_path:
+                print(f"Report: {report_path}", file=sys.stderr)
         return 130
     return 0
