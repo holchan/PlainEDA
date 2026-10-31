@@ -48,6 +48,20 @@ class BoardNetClassTests(unittest.TestCase):
             ),
         )
 
+    def class_pair_self_board(self) -> m.Board:
+        base = from_data(blank(unit="mm", accuracy=4))
+        return replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(m.Net("NET_A", classes=m.NetClassMemberships(spacing="CLASS_A")),)
+            ),
+            constraints=m.BoardConstraints(
+                csets=(CSet("CLEARANCE", "spacing"),),
+                net_classes=(m.NetClass("CLASS_A", m.NetClassDomain.SPACING),),
+                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE"),),
+            ),
+        )
+
     def board(self) -> m.Board:
         base = from_data(blank(unit="mm", accuracy=4))
         return replace(
@@ -395,6 +409,15 @@ class BoardNetClassTests(unittest.TestCase):
             planned[1],
         )
 
+    def test_class_pair_plan_creates_the_global_spacing_self_owner(self):
+        planned = class_pairs_plan(self.class_pair_self_board())
+        self.assertEqual(len(planned), 2)
+        self.assertIn('axlCnsClassTableSeek "CLASS_A" "CLASS_A" nil', planned[0])
+        self.assertIn(
+            'axlCnsClassTableCreate "CLASS_A" "CLASS_A" nil \'spacing "CLEARANCE"',
+            planned[1],
+        )
+
     def test_class_pair_reader_decodes_unordered_spacing_owner(self):
         observed = Observation(
             "root",
@@ -415,6 +438,36 @@ class BoardNetClassTests(unittest.TestCase):
             (m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE"),),
         )
 
+    def test_class_pair_reader_decodes_spacing_self_owner_and_rejects_duplicates(self):
+        row = ("CLASS_A", "CLASS_A", None, None, "CLEARANCE", None)
+        observed = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (NativeObject("root", Fields((("objType", "design"),)), None),),
+            (),
+            (),
+            (("board_class_pairs", (row,)), ("board_other_class_table_scopes", (0, 0))),
+        )
+        self.assertEqual(
+            read_class_pairs(observed, self.class_pair_self_board()),
+            (m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE"),),
+        )
+
+        duplicate = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (NativeObject("root", Fields((("objType", "design"),)), None),),
+            (),
+            (),
+            (
+                ("board_class_pairs", (row, row)),
+                ("board_other_class_table_scopes", (0, 0)),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            read_class_pairs(duplicate, self.class_pair_self_board())
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED")
+
     def test_class_pair_reader_fails_closed_on_unknown_scope_or_owner(self):
         authored = self.class_pair_board()
         cases = (
@@ -429,7 +482,7 @@ class BoardNetClassTests(unittest.TestCase):
                 "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
             ),
             (
-                (("CLASS_A", "CLASS_A", None, None, "CLEARANCE", None),),
+                (("CLASS_MISSING", "CLASS_MISSING", None, None, "CLEARANCE", None),),
                 (0, 0),
                 "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
             ),
