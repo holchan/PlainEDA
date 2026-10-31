@@ -65,6 +65,20 @@ Each Net owns at most one CSet name per generic family in `logical.nets[*].csets
 Common rules apply to eligible layers in the resolved stackup; explicit layer groups stay closed and are ordered by stackup position when written.
 Allegro supports Physical, Spacing and SameNet CSet definitions and Net-owned assignments, plus profile-enumerated per-check Analysis Modes for those three families with on/off values. The documented Board-wide Electrical `Impedance` and `Maximum_Via_Count` modes accept `on`, `off` and `batch`; Allegro 25.1 S010 native two-generation fixtures specifically prove `batch` for each and preserve both together. These modes use their exact named-check owners and do not change CSet values. Other Electrical checks, Electrical CSet values, and other target owners remain gated; REL1-025 remains unqualified.
 
+`MAX_VIA_COUNT` is a fixed Allegro INTEGER property owned by a Net. Write it directly on that Net; do not declare it as a user property dictionary:
+
+[source,toml]
+----
+[[nets]]
+name = "SIG_A"
+
+[[nets.properties]]
+name = "MAX_VIA_COUNT"
+value = 1
+----
+
+This value is independent of the Electrical `Maximum_Via_Count` mode. The mode selects when Allegro runs the check; the Net property supplies its limit. PlainEDA accepts this fixed property only as an integer on a Net and refuses a custom dictionary redeclaration.
+
 === Net classes
 
 NetClass declarations own a native domain and may select a compatible generic CSet. A Net owns its direct class membership by domain; do not repeat member names on the class declaration:

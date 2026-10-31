@@ -12,6 +12,7 @@ from plaineda.native.allegro.property_values import decode
 
 SUPPORTED_TYPES = frozenset({"INTEGER", "STRING"})
 SUPPORTED_OBJECT_SCOPES = frozenset({("symbols",), ("pins",), ("nets",)})
+BUILTIN_NET_PROPERTY_TYPES = {"max_via_count": "INTEGER"}
 
 
 def _names(value: object, location: str) -> tuple[str, ...]:
@@ -37,6 +38,13 @@ def plan(definitions: tuple[m.PropertyDefinition, ...]) -> tuple[str, ...]:
     """Create only typed visible dictionaries for characterized Board owner scopes."""
     converted: list[FootprintDefinition] = []
     for definition in definitions:
+        if definition.name.casefold() in BUILTIN_NET_PROPERTY_TYPES:
+            raise PlainEDAError(
+                "BOARD_PROPERTY_DEFINITION_UNSUPPORTED",
+                "MAX_VIA_COUNT is an Allegro built-in Net property, not a user dictionary; "
+                "author the value on the Net without redeclaring its native owner.",
+                definition.name,
+            )
         if (
             definition.data_type not in SUPPORTED_TYPES
             or definition.objects not in SUPPORTED_OBJECT_SCOPES
@@ -205,6 +213,23 @@ def read_assignments(
         seen.add(key)
         definition = indexed.get(key)
         if definition is None:
+            data_type = BUILTIN_NET_PROPERTY_TYPES.get(key)
+            if data_type is None:
+                continue
+            if target_scope != "nets":
+                raise PlainEDAError(
+                    "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED",
+                    "MAX_VIA_COUNT is characterized only on its native Net owner.",
+                    f"{location}.{name}",
+                )
+            decoded_value = decode(value, data_type, units)
+            if not isinstance(decoded_value, int) or isinstance(decoded_value, bool):
+                raise PlainEDAError(
+                    "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED",
+                    "MAX_VIA_COUNT must be an integer on its native Net owner.",
+                    f"{location}.{name}",
+                )
+            result.append(m.Property(name, decoded_value))
             continue
         if definition.objects != (target_scope,):
             raise PlainEDAError(
