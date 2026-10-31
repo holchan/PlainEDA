@@ -444,6 +444,126 @@ class FootprintUnitConversionTests(unittest.TestCase):
             self.assertTrue(report_path.is_file())
             self.assertEqual(content_digest(authored_package.root), authored_digest)
 
+    def test_spacing_and_samenet_layer_lengths_quantize_and_report_separately(self):
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        csets = (
+            CSet(
+                "SPACING_LAYER",
+                "spacing",
+                layers=(
+                    CSetLayerGroup(("TOP",), (ConstraintRule("line_line", D("0.205")),)),
+                ),
+            ),
+            CSet(
+                "SAMENET_LAYER",
+                "same_net",
+                layers=(
+                    CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
+                ),
+            ),
+        )
+        authored = replace(
+            Sources.empty(
+                EntityId("footprint:spacing-samenet-cset-layer-unit-loss"),
+                "Spacing and SameNet layer CSet unit loss",
+                source_units,
+            ),
+            constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
+        )
+        policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+        expected = {
+            "cset[spacing:SPACING_LAYER]": ("layers[0].line_line", "line_line"),
+            "cset[same_net:SAMENET_LAYER]": (
+                "layers[0].shape_shape",
+                "shape_shape",
+            ),
+        }
+
+        with temporary_directory() as temporary:
+            authored_package = authored.write(
+                temporary / "authored", temporary / "authored-state"
+            )
+            authored_digest = content_digest(authored_package.root)
+            converted = convert_sources_units(
+                authored,
+                target_units,
+                policies={
+                    (owner, field): policy
+                    for owner, (field, _) in expected.items()
+                },
+            )
+            cset_rows = [row for row in converted.report if row.owner.startswith("cset[")]
+            self.assertEqual(len(cset_rows), 2)
+            self.assertEqual({row.owner for row in cset_rows}, set(expected))
+
+            self.assertEqual(content_digest(authored_package.root), authored_digest)
+            self.assertEqual(converted.sources.units, target_units)
+            converted_values = {
+                (cset.family, cset.name): {
+                    (rule.name, layer): rule.value
+                    for group in cset.layers
+                    for layer in group.names
+                    for rule in group.rules
+                }
+                for cset in converted.sources.constraints.csets
+            }
+            self.assertEqual(
+                converted_values,
+                {
+                    ("spacing", "SPACING_LAYER"): {("line_line", "TOP"): D("0.20")},
+                    ("same_net", "SAMENET_LAYER"): {("shape_shape", "TOP"): D("0.20")},
+                },
+            )
+
+            for owner, (field, rule_name) in expected.items():
+                with self.subTest(owner=owner):
+                    rows = [row for row in converted.report if row.owner == owner]
+                    self.assertEqual(len(rows), 1)
+                    row = rows[0]
+                    self.assertEqual(row.field, field)
+                    self.assertEqual((row.observed, row.observed_units), (D("0.205"), source_units))
+                    self.assertEqual((row.emitted, row.emitted_units), (D("0.20"), target_units))
+                    self.assertEqual(row.difference_mm, D("0.000127"))
+                    self.assertEqual(row.count, 1)
+                    self.assertTrue(row.quantized)
+                    self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                    self.assertEqual(
+                        row.quantization_evidence,
+                        "footprint/units.adoc#policy-a-half-even",
+                    )
+                    self.assertIn(rule_name, field)
+
+            converted_package = converted.sources.write(
+                temporary / "converted", temporary / "converted-state"
+            )
+            canonical = load(
+                converted_package.root / "footprint.sources" / "constraints.toml"
+            )
+            canonical_values = {}
+            for source_cset in sequence(canonical.require("csets")):
+                cset = table(source_cset)
+                layer = table(sequence(cset.require("layers"))[0])
+                rule_name = expected[
+                    f"cset[{cset.require('family')}:{cset.require('name')}]"
+                ][1]
+                self.assertEqual(layer.require("names"), ("TOP",))
+                canonical_values[(cset.require("family"), cset.require("name"), rule_name)] = (
+                    layer.require(rule_name)
+                )
+            self.assertEqual(
+                canonical_values,
+                {
+                    ("spacing", "SPACING_LAYER", "line_line"): D("0.20"),
+                    ("same_net", "SAMENET_LAYER", "shape_shape"): D("0.20"),
+                },
+            )
+            design = load(converted_package.root / "footprint.sources" / "design.toml")
+            self.assertEqual((design.require("units"), design.require("accuracy")), ("mil", 2))
+            self.assertEqual(content_digest(authored_package.root), authored_digest)
+
 
 if __name__ == "__main__":
     unittest.main()
