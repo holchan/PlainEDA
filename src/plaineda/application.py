@@ -38,15 +38,20 @@ class Context:
     def writable(self, destination: Path) -> None:
         if self.workspace is None:
             return
+        resolved_destination = destination.resolve()
         for mount in self.workspace.mounts:
-            if mount.read_only and destination.resolve().is_relative_to(
-                (self.workspace.root / mount.path).resolve()
+            if not mount.read_only:
+                continue
+            mount_root = (self.workspace.root / mount.path).resolve()
+            if resolved_destination.is_relative_to(mount_root) or mount_root.is_relative_to(
+                resolved_destination
             ):
                 raise PlainEDAError(
                     "READ_ONLY_LIBRARY",
-                    "The destination belongs to a read-only library mount.",
+                    "The destination overlaps a read-only library mount.",
                     str(destination),
-                    "Select writable --output storage or change the explicit mount configuration.",
+                    "Select an output outside read-only mounts or change the explicit mount "
+                    "configuration.",
                 )
 
 
