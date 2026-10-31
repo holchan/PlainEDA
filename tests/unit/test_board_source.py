@@ -287,6 +287,38 @@ class BoardSourceTests(unittest.TestCase):
         self.assertIn(Feature.CONSTRAINT_CSETS, source.required_features(value))
         self.assertNotIn(Feature.CONSTRAINTS, source.required_features(value))
 
+    def test_board_analysis_modes_roundtrip_as_distinct_per_check_state(self):
+        modes = (
+            m.ConstraintMode("Physical", "allow_ts", "off"),
+            m.ConstraintMode("Spacing", "shape_shape", "off"),
+            m.ConstraintMode("SameNet", "shape_shape", "on"),
+        )
+        authored = board(
+            technology=technology(),
+            constraints=m.BoardConstraints(modes=modes),
+        )
+
+        document = source.data(authored)
+        restored = source.from_data(document)
+
+        self.assertEqual(restored.constraints.modes, authored.constraints.modes)
+        self.assertEqual(source.data(restored), document)
+        self.assertIn(Feature.CONSTRAINT_MODES, source.required_features(authored))
+        self.assertNotIn(Feature.CONSTRAINTS, source.required_features(authored))
+
+    def test_board_analysis_modes_reject_a_duplicate_family_and_check(self):
+        with self.assertRaises(PlainEDAError) as caught:
+            m.BoardConstraints(
+                modes=(
+                    m.ConstraintMode("Spacing", "shape_shape", "off"),
+                    m.ConstraintMode("spacing", "SHAPE_SHAPE", "on"),
+                )
+            )
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_DUPLICATE_CONSTRAINT_MODE"
+        )
+
     def test_board_cset_comparison_expands_layer_groups_and_drops_native_default(self):
         base = board(technology=technology())
         grouped = replace(

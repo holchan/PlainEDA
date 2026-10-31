@@ -68,8 +68,12 @@ SUPPORTED = {
         "Sparse Physical, Spacing and SameNet CSet definitions through Allegro's direct CSet APIs; "
         "native-profile defaults are canonicalized to absence. Net-owned CSet assignment remains "
         "separately feature-gated; optional CSet/1 locks are supported for Physical, Spacing and "
-        "SameNet definitions. Electrical locks, checker modes and typed Board target overrides "
-        "remain gated."
+        "SameNet definitions. Electrical locks and typed Board target overrides remain gated."
+    ),
+    Feature.CONSTRAINT_MODES: (
+        "Global per-check on/off Analysis Modes for profile-enumerated Physical, Spacing and "
+        "SameNet checks, read and written through their native mode owners. Electrical modes, "
+        "batch values and unrelated Board constraint owners remain gated."
     ),
     Feature.CONSTRAINT_ASSIGNMENTS: (
         "A Net owns at most one direct Physical, Spacing and SameNet CSet association per family, "
@@ -277,6 +281,15 @@ class AllegroBoardPort:
                     if plan.board.constraints.csets
                     else ()
                 ),
+                *(
+                    (
+                        "axlCNSPhysicalModeSet",
+                        "axlCNSSpacingModeSet",
+                        "axlCNSSameNetModeSet",
+                    )
+                    if plan.board.constraints.modes
+                    else ()
+                ),
             ),
             resources=resources,
         )
@@ -330,12 +343,15 @@ class AllegroBoardPort:
             defaults = technology.layers(baseline)
             overrides = technology.read(observed, baseline)
             board = replace(board, technology=replace(board.technology, layers=overrides.layers))
-            csets = constraints.read(observed, units, board)
+            decoded_constraints = constraints.read_state(observed, units, board)
             observed_classes, class_memberships = connections.read_net_classes(observed)
             board = replace(
                 board,
                 constraints=replace(
-                    board.constraints, csets=csets, net_classes=observed_classes
+                    board.constraints,
+                    csets=decoded_constraints.csets,
+                    modes=decoded_constraints.modes,
+                    net_classes=observed_classes,
                 ),
             )
             class_pairs = connections.read_class_pairs(observed, board)

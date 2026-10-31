@@ -12,6 +12,7 @@ class Feature(StrEnum):
     DEFINITIONS = "board.definitions"
     TECHNOLOGY = "board.technology"
     CONSTRAINT_CSETS = "board.constraint-csets"
+    CONSTRAINT_MODES = "board.constraint-check-modes"
     CONSTRAINT_ASSIGNMENTS = "board.constraint-assignments"
     NET_CLASSES = "board.net-classes"
     CLASS_CLASS_SPACING = "board.class-class-spacing"

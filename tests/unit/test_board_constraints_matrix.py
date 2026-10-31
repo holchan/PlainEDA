@@ -97,6 +97,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
         self.assertEqual(len(rows), 87)
         promoted = {
             "BoardConstraints.csets",
+            "BoardConstraints.modes",
             "BoardConstraints.net_classes",
             "NetClass.name",
             "NetClass.domain",

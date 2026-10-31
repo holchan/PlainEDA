@@ -9,7 +9,12 @@ from plaineda.core.constraints import ConstraintRuleValue, CSet, CSetLayerGroup,
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Scalar
 from plaineda.core.values import Units
-from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints, cset_catalog
+from plaineda.footprint.constraints import (
+    CONSTRAINTS_SCHEMA,
+    LEGACY_SCHEMA,
+    Constraints,
+    cset_catalog,
+)
 from plaineda.native.allegro import constraints as native
 from plaineda.native.allegro.observation import Observation
 
@@ -86,12 +91,42 @@ def require_supported_relations(board: m.Board) -> None:
 
 def plan(board: m.Board) -> tuple[str, ...]:
     require_supported_relations(board)
-    if not board.constraints.csets:
-        return ()
-    layers, eligible = topology(board)
-    return native.plan(
-        _state(board), units=board.units, layers=layers, eligible_layers=eligible
-    )
+    result: list[str] = []
+    if board.constraints.csets:
+        layers, eligible = topology(board)
+        result.extend(
+            native.plan(
+                _state(board), units=board.units, layers=layers, eligible_layers=eligible
+            )
+        )
+    if board.constraints.modes:
+        modes = _profiled_modes(board.constraints.modes)
+        result.extend(native.plan(Constraints(modes=modes, source_schema=LEGACY_SCHEMA)))
+    return tuple(result)
+
+
+def _profiled_modes(modes: tuple[m.ConstraintMode, ...]) -> tuple[m.ConstraintMode, ...]:
+    known = native.generic_modes()
+    for mode in modes:
+        if mode.family not in native.GENERIC_FAMILIES:
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
+                "Only Physical, Spacing and SameNet check modes are supported.",
+                mode.family,
+            )
+        if (mode.family, mode.name) not in known:
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
+                "The check name is not in the characterized Allegro mode profile.",
+                f"{mode.family}.{mode.name}",
+            )
+        if mode.value not in {"on", "off"}:
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
+                "Physical, Spacing and SameNet check modes accept only on or off here.",
+                f"{mode.family}.{mode.name}={mode.value}",
+            )
+    return modes
 
 
 def _vias(value: Scalar, name: str) -> Scalar | tuple[str, ...]:
@@ -111,17 +146,11 @@ def _vias(value: Scalar, name: str) -> Scalar | tuple[str, ...]:
     return names
 
 
-def read(
+def read_state(
     observed: Observation, units: Units, board: m.Board
-) -> tuple[CSet, ...]:
-    """Decode persistent Board CSet values; checker modes and locks stay fail-closed."""
+) -> m.BoardConstraints:
+    """Decode Board CSet values and per-check modes as separate native owners."""
     definitions, modes = native.read_generic(observed, units)
-    if modes:
-        raise PlainEDAError(
-            "BOARD_NATIVE_CONSTRAINT_MODE_UNSUPPORTED",
-            "Board CSet definitions do not include global checker modes.",
-            modes[0].name,
-        )
     layers, eligible = topology(board)
     allowed_layers = set(layers)
     catalog = cset_catalog()
@@ -204,7 +233,15 @@ def read(
                 definition.locked,
             )
         )
-    return tuple(sorted(result, key=lambda value: (value.family, value.name)))
+    return m.BoardConstraints(
+        csets=tuple(sorted(result, key=lambda value: (value.family, value.name))),
+        modes=modes,
+    )
+
+
+def read(observed: Observation, units: Units, board: m.Board) -> tuple[CSet, ...]:
+    """Read the existing CSet-only view for callers that do not need mode state."""
+    return read_state(observed, units, board).csets
 
 
 def signature(

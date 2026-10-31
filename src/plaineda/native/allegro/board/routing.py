@@ -87,7 +87,7 @@ def validate(board: m.Board) -> m.Board:
             "This native slice cannot materialize the authored sections.", ", ".join(sorted(extra))
         )
     if replace(
-        board.constraints, csets=(), net_classes=(), class_pairs=()
+        board.constraints, csets=(), net_classes=(), class_pairs=(), modes=()
     ) != m.BoardConstraints():
         raise unsupported(
             "Typed Board constraint values, assignments and overrides remain gated.",
