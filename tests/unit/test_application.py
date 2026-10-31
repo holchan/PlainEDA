@@ -588,6 +588,10 @@ class ApplicationTests(unittest.TestCase):
 
             for operation, run in (
                 (
+                    "build mount root",
+                    lambda: selected.build(BuildRequest(source, readonly), context),
+                ),
+                (
                     "build",
                     lambda: selected.build(BuildRequest(source, readonly / "output.dra"), context),
                 ),
@@ -607,6 +611,59 @@ class ApplicationTests(unittest.TestCase):
 
             selected.build(BuildRequest(source, root / "writable-output.dra"), context)
             self.assertEqual(writes, [("build", root / "writable-output.dra")])
+
+    def test_read_only_mount_ancestor_blocks_replacing_directory_build_before_dispatch(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            readonly = workspace.root / "library/vendor"
+            readonly.mkdir()
+            workspace = replace(
+                workspace,
+                mounts=(*workspace.mounts, Mount("vendor", "library/vendor", True)),
+            )
+            source = readonly / "source.toml"
+            original = b'schema = "test/1"\nid = "source"\n'
+            source.write_bytes(original)
+            writes = []
+
+            def build(request, context, loaded):
+                writes.append(("build", request.output))
+                return Result(request.output, table(freeze({"written": True})))
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "test",
+                        "test",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        build=build,
+                        native_outputs=(".dra",),
+                        directory_output=True,
+                    ),
+                )
+            )
+            context = Context(Resolver.workspace(workspace), workspace)
+            destination = workspace.root / "library"
+            before_members = tuple(
+                sorted(path.relative_to(destination).as_posix() for path in destination.rglob("*"))
+            )
+
+            with self.assertRaises(PlainEDAError) as failure:
+                selected.build(BuildRequest(source, destination, replace=True), context)
+
+            self.assertEqual(failure.exception.diagnostic.code, "READ_ONLY_LIBRARY")
+            self.assertEqual(writes, [])
+            self.assertEqual(source.read_bytes(), original)
+            self.assertEqual(
+                tuple(
+                    sorted(
+                        path.relative_to(destination).as_posix()
+                        for path in destination.rglob("*")
+                    )
+                ),
+                before_members,
+            )
 
     def test_domain_validation_aliases_produce_the_same_machine_result(self):
         for domain, relative in (
