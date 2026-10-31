@@ -13,6 +13,10 @@ An invalid explicit selection fails without falling back to a different workspac
 Discovery uses the nearest manifest in the working directory ancestry, then an available checkout default.
 Discovery does not mutate the selected workspace.
 
+Native extraction can omit `--output`. It writes a package under the selected Workspace: Footprints and Symbols use `paths.library/<domain>/<native-name>`; Boards and Schematics use `paths.design/<domain>/<native-name>`. The native filename supplies the readable slug used by Workspace source creation. An explicit `--output` selects the destination for that operation and does not initialize a Workspace.
+
+When extraction omits `--output` and discovery finds no Workspace, a portable checkout may initialize its default `workspace/` through the normal safe initializer. An existing nonempty directory without a manifest is preserved and rejected. An explicit invalid `--workspace` fails without fallback. An installed command without a selected Workspace must receive `--output`; it never chooses the current directory as an implicit destination.
+
 For Footprint and Board extraction and source-unit conversion, an explicit `--project PATH` selects that Project. Otherwise the resolved Workspace's `paths.project` directory is checked for one top-level TOML file. Exactly one file is selected automatically; no file means no Project preferences; multiple files fail with an ambiguity diagnostic. The lookup does not search a design's parent folders or register the design in the Project.
 
 A configured workspace has a manifest with portable storage paths and optional named library mounts; workspace UUIDs are not persisted.

@@ -286,7 +286,8 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         or project_unit is not None
         or project_accuracy is not None
     )
-    state = context.state(request.output)
+    destination = request.destination
+    state = context.state(destination)
     report_output = state / "extraction-reports" / f"{uuid4()}.toml"
     try:
         runtime = Runtime.discover(request.cadence_root, request.product, request.timeout)
@@ -294,7 +295,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         record_runtime_failure(
             report_output,
             request.native,
-            request.output,
+            destination,
             request.mode,
             error,
             artifact_tier=artifact_tier,
@@ -306,7 +307,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         record_runtime_failure(
             report_output,
             request.native,
-            request.output,
+            destination,
             request.mode,
             error,
             artifact_tier=artifact_tier,
@@ -316,7 +317,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         record_runtime_failure(
             report_output,
             request.native,
-            request.output,
+            destination,
             request.mode,
             error,
             artifact_tier=artifact_tier,
@@ -330,7 +331,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         ) from error
     value = native_extract(
         request.native,
-        request.output,
+        destination,
         state,
         runtime,
         replace=request.replace,

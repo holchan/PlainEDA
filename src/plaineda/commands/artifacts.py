@@ -56,7 +56,15 @@ def parsers(
         if action == "why":
             parser.add_argument("field", help="Dotted field path or semantic key selector")
         if action in {"build", "extract"}:
-            parser.add_argument("--output", required=action == "extract", type=Path)
+            parser.add_argument(
+                "--output",
+                type=Path,
+                help=(
+                    "Destination (default: Workspace storage)"
+                    if action == "extract"
+                    else None
+                ),
+            )
             parser.add_argument("--replace", action="store_true")
             parser.add_argument("--cadence-root", type=Path)
             parser.add_argument("--timeout", type=int, default=120)

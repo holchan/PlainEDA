@@ -17,7 +17,7 @@ plaineda inspect amplifier.toml
 ----
 
 These commands work without a workspace or project.
-Inside a workspace, omit `--output` to create a registered Symbol under the local library or a Schematic under the design directory.
+Inside a workspace, omit `--output` to create a registered Symbol under the local library or a Schematic under the design directory. Native extraction also defaults to the matching Workspace location: Symbols go under `library/symbol/`, and Schematics under `design/schematic/`.
 In a checkout, use `python plaineda.py` in place of `plaineda`.
 Creation writes a minimal typed source, including an empty logical Unit or Page.
 Choose a simple name; source keys are stable semantic names.
@@ -83,8 +83,8 @@ See xref:reference/capture-sources.adoc[source relationships].
 
 [source,shell]
 ----
-plaineda extract parts.olb --output extracted-parts
-plaineda extract amplifier.dsn --output extracted-amplifier
+plaineda extract parts.olb
+plaineda extract amplifier.dsn
 ----
 
 Symbol extraction returns `extracted-parts/collection.toml`, with its declared Symbol files.

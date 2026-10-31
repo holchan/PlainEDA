@@ -52,9 +52,9 @@ def fake_load(path, context, graph):
     return Loaded("test", document, document, graph.snapshot())
 
 
-def invoke(arguments):
+def invoke(arguments, *, checkout=None):
     with redirect_stdout(io.StringIO()) as output:
-        status = main([*arguments, "--json"])
+        status = main([*arguments, "--json"], checkout=checkout)
     return status, json.loads(output.getvalue())
 
 
@@ -199,6 +199,202 @@ class ApplicationTests(unittest.TestCase):
                         self.assertIsInstance(
                             requests[-1], BuildRequest if action == "build" else ExtractRequest
                         )
+
+    def test_extract_without_output_routes_each_domain_to_workspace_storage(self):
+        with temporary_directory() as root:
+            checkout = root / "checkout"
+            checkout.mkdir()
+            working = root / "working"
+            working.mkdir()
+            expected = (
+                ("footprint", ".dra", "footprint", "library", ["footprint", "extract"]),
+                ("board", ".brd", "board", "design", ["board", "extract"]),
+                ("symbol", ".olb", "symbol", "library", ["symbol", "extract"]),
+                ("schematic", ".dsn", "schematic", "design", ["schematic", "extract"]),
+            )
+            with patch("plaineda.cli.Path.cwd", return_value=working):
+                for domain, suffix, package, storage, command in expected:
+                    with self.subTest(domain=domain):
+                        native = root / f"{domain} input{suffix}"
+                        native.write_bytes(b"isolated native input")
+                        requests = []
+
+                        def extract(request, context, calls=requests):
+                            calls.append((request, context))
+                            return Result(
+                                request.destination,
+                                table(freeze({"path": str(request.destination), "verified": True})),
+                            )
+
+                        selected = Registry(
+                            (
+                                Descriptor(
+                                    f"{domain}-test",
+                                    domain,
+                                    (SourceType("test/1"),),
+                                    fake_load,
+                                    extract=extract,
+                                    native_inputs=(suffix,),
+                                ),
+                            )
+                        )
+                        with patch("plaineda.application.registry", return_value=selected):
+                            status, result = invoke([*command, str(native)], checkout=checkout)
+
+                        destination = (
+                            checkout / "workspace" / storage / package / f"{domain}-input"
+                        ).resolve()
+                        self.assertEqual(status, 0)
+                        self.assertEqual(Path(result["path"]), destination)
+                        self.assertEqual(requests[0][0].destination, destination)
+                        self.assertEqual(requests[0][1].workspace.root, checkout / "workspace")
+            self.assertTrue((checkout / "workspace" / "plaineda.toml").is_file())
+            self.assertFalse((working / "plaineda.toml").exists())
+
+    def test_extract_uses_current_and_explicit_workspace_precedence(self):
+        with temporary_directory() as root:
+            checkout = root / "checkout"
+            current_workspace = root / "current-workspace"
+            explicit_workspace = root / "explicit-workspace"
+            working = root / "working"
+            native = root / "r0402.dra"
+            native.write_bytes(b"isolated native input")
+            checkout.mkdir()
+            working.mkdir()
+            for selected in (checkout / "workspace", current_workspace, explicit_workspace):
+                initialize_workspace(selected)
+            current = current_workspace / "plaineda.toml"
+            # Run from a child of the manifest to exercise nearest-workspace discovery.
+            cwd = current_workspace / "nested"
+            cwd.mkdir()
+            requests = []
+
+            def extract(request, context):
+                requests.append((request, context))
+                return Result(
+                    request.destination,
+                    table(freeze({"path": str(request.destination)})),
+                )
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "footprint-test",
+                        "footprint",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".dra",),
+                    ),
+                )
+            )
+            with (
+                patch("plaineda.cli.Path.cwd", return_value=cwd),
+                patch("plaineda.application.registry", return_value=selected),
+            ):
+                current_result = invoke(["extract", str(native)], checkout=checkout)
+                explicit_result = invoke(
+                    ["extract", str(native), "--workspace", str(explicit_workspace)],
+                    checkout=checkout,
+                )
+
+            self.assertEqual(current_result[0], 0)
+            self.assertEqual(explicit_result[0], 0)
+            self.assertEqual(
+                Path(current_result[1]["path"]),
+                current_workspace / "library" / "footprint" / "r0402",
+            )
+            self.assertEqual(
+                Path(explicit_result[1]["path"]),
+                explicit_workspace / "library" / "footprint" / "r0402",
+            )
+            self.assertEqual(requests[0][1].workspace.root, current_workspace)
+            self.assertEqual(requests[1][1].workspace.root, explicit_workspace)
+            self.assertNotEqual(current, checkout / "workspace" / "plaineda.toml")
+
+    def test_invalid_explicit_workspace_does_not_fall_back_or_change_existing_files(self):
+        with temporary_directory() as root:
+            checkout = root / "checkout"
+            checkout.mkdir()
+            working = root / "working"
+            working.mkdir()
+            invalid = root / "explicit-workspace"
+            invalid.mkdir()
+            marker = invalid / "keep.txt"
+            marker.write_text("preserve this file", encoding="utf-8")
+            native = root / "r0402.dra"
+            native.write_bytes(b"isolated native input")
+
+            with patch("plaineda.cli.Path.cwd", return_value=working):
+                status, result = invoke(
+                    ["extract", str(native), "--workspace", str(invalid)], checkout=checkout
+                )
+
+            self.assertEqual(status, 1)
+            self.assertFalse(result["ok"])
+            self.assertEqual(marker.read_text(encoding="utf-8"), "preserve this file")
+            self.assertFalse((checkout / "workspace").exists())
+            self.assertFalse((working / "plaineda.toml").exists())
+
+    def test_explicit_extract_output_stays_standalone_and_implicit_needs_a_workspace(self):
+        with temporary_directory() as root:
+            checkout = root / "checkout"
+            checkout.mkdir()
+            working = root / "working"
+            working.mkdir()
+            native = root / "r0402.dra"
+            native.write_bytes(b"isolated native input")
+            output = root / "explicit-output"
+            requests = []
+
+            def extract(request, context):
+                requests.append((request, context))
+                return Result(
+                    request.destination,
+                    table(freeze({"path": str(request.destination)})),
+                )
+
+            selected = Registry(
+                (
+                    Descriptor(
+                        "footprint-test",
+                        "footprint",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        extract=extract,
+                        native_inputs=(".dra",),
+                    ),
+                )
+            )
+            with (
+                patch("plaineda.cli.Path.cwd", return_value=working),
+                patch("plaineda.application.registry", return_value=selected),
+            ):
+                explicit = invoke(
+                    ["extract", str(native), "--output", str(output)], checkout=checkout
+                )
+                implicit = invoke(["extract", str(native)])
+
+            self.assertEqual(explicit[0], 0)
+            self.assertEqual(Path(explicit[1]["path"]), output)
+            self.assertIsNone(requests[0][1].workspace)
+            self.assertFalse((checkout / "workspace").exists())
+            self.assertEqual(implicit[0], 1)
+            self.assertEqual(implicit[1]["error"], "WORKSPACE_REQUIRED")
+            self.assertFalse((working / "plaineda.toml").exists())
+            self.assertFalse((working / ".plaineda").exists())
+
+    def test_extract_parser_forms_accept_an_omitted_output(self):
+        parser = command_interface().root
+        for arguments in (
+            ["extract", "input.dra"],
+            ["footprint", "extract", "input.dra"],
+            ["board", "extract", "input.brd"],
+            ["symbol", "extract", "input.olb"],
+            ["schematic", "extract", "input.dsn"],
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertIsNone(parser.parse_args(arguments).output)
 
     def test_domain_validation_aliases_produce_the_same_machine_result(self):
         for domain, relative in (

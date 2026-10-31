@@ -114,7 +114,7 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     )
     extract.set_defaults(compatibility_alias="extract")
     extract.add_argument("artifact", type=Path, help="Native Allegro symbol drawing")
-    extract.add_argument("--output", required=True, type=Path)
+    extract.add_argument("--output", type=Path, help="Destination (default: Workspace library)")
     extract.add_argument("--replace", action="store_true")
     extract.add_argument("--cadence-root", type=Path)
     extract.add_argument("--product")

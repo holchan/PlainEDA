@@ -8,13 +8,15 @@ Start from a blank, a template or an existing native drawing. Edit names, pins, 
 ----
 plaineda footprint new Connector --output library/connector
 plaineda footprint new ConnectorCopy --template library/connector --output library/connector-copy
+plaineda extract input.dra
 plaineda extract input.dra --output library/imported
 plaineda validate library/connector/footprint.toml
 plaineda edit library/connector/footprint.toml --max
 plaineda build library/connector/footprint.toml --output native/connector.dra
 ----
 
-A workspace supplies convenient default locations. Explicit paths work independently of a workspace.
+A workspace supplies convenient default locations. With no `--output`, extraction places the package under `library/footprint/<native-name>`; the input filename supplies the readable folder name. A portable checkout initializes its default Workspace when needed. An installed command without a Workspace requires `--output`.
+Explicit paths work independently of a workspace.
 Use the installed `plaineda` command or `python plaineda.py` from a portable clone.
 Creation in the workspace library publishes the source and its explicit library entry together.
 A conflicting name or failed publication preserves the previous library and leaves no partially created Footprint.

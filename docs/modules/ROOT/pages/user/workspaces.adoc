@@ -46,6 +46,8 @@ Use `--output PATH` to choose a different destination explicitly; that choice do
 A read-only library mount refuses creation into its storage.
 Outside a workspace, supply `--output`.
 
+Native extraction follows the same storage roles when `--output` is omitted. Footprints and Symbols use `library/<domain>/<native filename>`; Boards and Schematics use `design/<domain>/<native filename>`. In a portable checkout, extraction may create the default `workspace/` when no Workspace was found. If you run an installed command without a Workspace, pass `--output`; PlainEDA does not save an implicit extraction into the current directory. An explicit `--output` works without initializing a Workspace.
+
 == Projects and libraries
 
 A Workspace can hold several Project TOML files, or you can keep one Workspace and one Project for a single Board or other design effort.

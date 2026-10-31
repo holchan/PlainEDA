@@ -332,6 +332,10 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
             args.command == "extract"
             or (args.command == "footprint" and args.footprint_command == "extract")
             or (args.command == "board" and args.board_command == "extract")
+            or (
+                args.command in {"symbol", "schematic"}
+                and args.capture_command == "extract"
+            )
         )
         supports_project = is_extract or args.command == "convert"
         workspace_context: Workspace | None = None
@@ -344,6 +348,17 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
         if supports_project:
             workspace_context = discover_workspace(Path.cwd(), args.workspace, checkout)
             project = resolve_project(args.project, workspace_context)
+            if is_extract and getattr(args, "output", None) is None and workspace_context is None:
+                if checkout is None:
+                    raise PlainEDAError(
+                        "WORKSPACE_REQUIRED",
+                        "Extraction without --output requires a selected Workspace.",
+                        remedy=(
+                            "Pass --output PATH, select an initialized workspace with "
+                            "--workspace PATH, or run from a portable checkout."
+                        ),
+                    )
+                workspace_context, _ = initialize_workspace(checkout / "workspace")
         if args.command == "convert":
             return convert_command.run(
                 args,

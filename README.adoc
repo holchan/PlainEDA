@@ -26,7 +26,7 @@ python plaineda.py inspect docs/examples/footprint/blank/footprint.toml
 python plaineda.py graph docs/examples/footprint/blank/footprint.toml
 ----
 
-No workspace or project is required for a source-file operation.
+Source validation, inspection and editing work without a workspace or project. Native extraction can also run without a workspace when you pass `--output`; if you omit it, PlainEDA uses the selected Workspace or initializes the portable checkout default.
 The included `workspace/` offers convenient local library storage.
 Create another with `python plaineda.py init my-workspace`; select it with `--workspace PATH`.
 
