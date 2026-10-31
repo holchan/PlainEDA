@@ -313,6 +313,84 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         self.assertTrue(report_path.is_file())
         self.assertEqual(content_digest(authored_source.parent), authored_digest)
 
+    def test_quantized_board_physical_cset_layer_reopens_from_converted_board(self):
+        root = ROOT / ".plaineda/native-tests" / f"quantized-board-cset-layer-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Board Physical layer CSet conversion evidence: {root}", flush=True)
+
+        authored_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        authored = replace(
+            from_data(blank(unit="mil", accuracy=3)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "CSET_LAYER_CONVERSION",
+                        csets=m.NetCSetAssignments(physical="PHYSICAL_LAYER"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "PHYSICAL_LAYER",
+                        "physical",
+                        layers=(
+                            CSetLayerGroup(
+                                ("TOP",),
+                                (ConstraintRule("width_min", D("0.205")),),
+                            ),
+                        ),
+                    ),
+                )
+            ),
+        )
+        authored_source = write_source(authored, root / "authored" / "board.toml")
+        authored_digest = content_digest(authored_source.parent)
+        converted = convert_board_units(authored, target_units)
+        converted_source = write_source(converted.board, root / "converted" / "board.toml")
+        report_path = root / "conversion-report.toml"
+        report_path.write_text(
+            dumps(converted.report_document(authored_units, target_units)),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        self.assertEqual(len(converted.report), 1)
+        row = converted.report[0]
+        self.assertEqual(row.owner, "constraints.cset[physical:PHYSICAL_LAYER]")
+        self.assertEqual(row.field, "layers[0].width_min")
+        self.assertEqual((row.observed, row.observed_units), (D("0.205"), authored_units))
+        self.assertEqual((row.emitted, row.emitted_units), (D("0.20"), target_units))
+        self.assertEqual(row.difference_mm, D("0.000127"))
+        self.assertEqual(row.count, 1)
+        self.assertTrue(row.quantized)
+        self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+        self.assertEqual(
+            row.quantization_evidence,
+            "footprint/units.adoc#policy-a-half-even",
+        )
+
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        built = engine.build(converted_source, root / "converted.brd", root / "state", port)
+        reopened = port.observe_reopened(built, root / "independent-reopen")
+
+        self.assertEqual(reopened.unknowns, ())
+        self.assertEqual(reopened.board.units, target_units)
+        self.assertEqual(compare(converted.board, reopened.board), ())
+        physical_layer = next(
+            item
+            for item in reopened.board.constraints.csets
+            if item.family == "physical" and item.name == "PHYSICAL_LAYER"
+        )
+        self.assertEqual(
+            physical_layer.layers,
+            (CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.20")),)),),
+        )
+        self.assertTrue(report_path.is_file())
+        self.assertEqual(content_digest(authored_source.parent), authored_digest)
+
     def test_heterogeneous_physical_cset_does_not_apply_majority_to_new_layer(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         root.mkdir(parents=True)
