@@ -47,7 +47,8 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
                         else None
                     ),
                 )
-                parser.add_argument("--replace", action="store_true")
+                if action == "build":
+                    parser.add_argument("--replace", action="store_true")
                 parser.add_argument("--cadence-root", type=Path)
                 parser.add_argument("--timeout", type=int, default=120)
             parsers.append(parser)
@@ -87,7 +88,12 @@ def run(
                 args.capture_domain,
             )
         return extract(
-            ExtractRequest(args.file, args.output, args.replace, args.cadence_root, args.timeout),
+            ExtractRequest(
+                native=args.file,
+                output=args.output,
+                cadence_root=args.cadence_root,
+                timeout=args.timeout,
+            ),
             context,
             args.json,
             args.capture_domain,

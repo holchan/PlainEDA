@@ -115,7 +115,6 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     extract.set_defaults(compatibility_alias="extract")
     extract.add_argument("artifact", type=Path, help="Native Allegro symbol drawing")
     extract.add_argument("--output", type=Path, help="Destination (default: Workspace library)")
-    extract.add_argument("--replace", action="store_true")
     extract.add_argument("--cadence-root", type=Path)
     extract.add_argument("--product")
     extract.add_argument("--timeout", type=int, default=120)
@@ -165,16 +164,15 @@ def run(
 
         return extract(
             ExtractRequest(
-                args.artifact,
-                args.output,
-                args.replace,
-                args.cadence_root,
-                args.timeout,
-                args.product,
-                args.unit,
-                args.accuracy,
-                args.mode,
-                args.artifacts,
+                native=args.artifact,
+                output=args.output,
+                cadence_root=args.cadence_root,
+                timeout=args.timeout,
+                product=args.product,
+                unit=args.unit,
+                accuracy=args.accuracy,
+                mode=args.mode,
+                artifact_tier=args.artifacts,
             ),
             Context(resolver, workspace, project),
             args.json,

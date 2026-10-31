@@ -277,6 +277,13 @@ def extract(request: ExtractRequest, context: Context) -> Result:
     )
     from plaineda.native.allegro.runtime import Runtime
 
+    if request.replace:
+        raise PlainEDAError(
+            "EXTRACTION_REPLACE_UNSUPPORTED",
+            "Footprint extraction replaces only an existing package with the exact same identity.",
+            str(request.output or request.native),
+            "Remove --replace; extraction applies its identity check automatically.",
+        )
     artifact_tier = resolve_artifact_tier(request.mode, request.artifact_tier)
     project_unit = context.project.units if context.project is not None else None
     project_accuracy = context.project.accuracy if context.project is not None else None
@@ -334,7 +341,6 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         destination,
         state,
         runtime,
-        replace=request.replace,
         unit=request.unit,
         accuracy=request.accuracy,
         project_unit=project_unit,
