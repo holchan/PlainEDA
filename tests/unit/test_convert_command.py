@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import shutil
 import sys
@@ -10,6 +11,8 @@ from contextlib import redirect_stdout
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,10 +24,12 @@ from plaineda.cli import main
 from plaineda.commands import convert as convert_command
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import load, table
+from plaineda.core.resolution import Resolver
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
 from plaineda.core.workspace import initialize_workspace
 from plaineda.footprint.package import read as read_footprint
+from plaineda.native.allegro.observation import Observation
 from tests.support import temporary_directory
 
 
@@ -425,6 +430,107 @@ class ConvertCommandTests(unittest.TestCase):
             self.assertFalse(destination.exists())
             self.assertEqual(native.read_bytes(), b"opaque fixture")
 
+    def test_native_no_change_preparation_reports_owner_comparison_not_run(self):
+        units = Units("mm", 4)
+        args = argparse.Namespace(unit=None, accuracy=None)
+
+        with temporary_directory() as root:
+            observed = SimpleNamespace(board=SimpleNamespace(units=units))
+            with (
+                patch(
+                    "plaineda.native.allegro.runtime.Runtime.discover", return_value=object()
+                ),
+                patch("plaineda.native.allegro.board.port.AllegroBoardPort") as port_type,
+                patch("plaineda.board.engine.audit") as audit,
+                patch.object(convert_command, "convert_board_units") as convert_units,
+            ):
+                port_type.return_value.inspect_native.return_value = observed
+
+                prepared = convert_command._prepare_native_board(
+                    root / "source.brd",
+                    root / "work",
+                    args,
+                    resolver=cast(Resolver, None),
+                    project=None,
+                )
+
+            self.assertEqual(prepared.method, "native-copy-no-change")
+            self.assertEqual(prepared.typed_owner_comparison, "NOT_RUN")
+            port_type.return_value.inspect_native.assert_called_once()
+            audit.assert_not_called()
+            convert_units.assert_not_called()
+
+    def test_footprint_native_no_change_preparation_skips_typed_conversion(self):
+        from plaineda.native.allegro import metadata, observation, source_reader
+
+        units = Units("mm", 4)
+        args = argparse.Namespace(unit=None, accuracy=None)
+        before = cast(Observation, object())
+
+        with temporary_directory() as root:
+            with (
+                patch(
+                    "plaineda.native.allegro.runtime.Runtime.discover", return_value=object()
+                ),
+                patch.object(observation, "observe", return_value=before),
+                patch.object(source_reader, "read_units", return_value=units) as read_units,
+                patch.object(metadata, "read") as read_metadata,
+                patch.object(source_reader, "read") as read_sources,
+                patch.object(convert_command, "convert_sources_units") as convert_units,
+            ):
+                prepared = convert_command._prepare_native_footprint(
+                    root / "source.dra", root / "work", args, project=None
+                )
+
+            self.assertEqual(prepared.method, "native-copy-no-change")
+            self.assertEqual(prepared.typed_owner_comparison, "NOT_RUN")
+            read_units.assert_called_once_with(before)
+            read_metadata.assert_not_called()
+            read_sources.assert_not_called()
+            convert_units.assert_not_called()
+
+    def test_native_no_change_reports_not_run_and_preserves_bytes_for_brd_and_dra(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            units = Units("mm", 4)
+            for suffix, prepare_name in (
+                (".brd", "_prepare_native_board"),
+                (".dra", "_prepare_native_footprint"),
+            ):
+                with self.subTest(suffix=suffix):
+                    native = root / f"source{suffix}"
+                    original = b"unchanged native design"
+                    native.write_bytes(original)
+                    prepared = convert_command._NativeConversion(
+                        native,
+                        units,
+                        units,
+                        convert_command._empty_conversion_report(units, units),
+                        "native-copy-no-change",
+                        "NOT_RUN",
+                    )
+
+                    with patch.object(
+                        convert_command, prepare_name, return_value=prepared
+                    ):
+                        code, output = self.invoke(
+                            [
+                                "convert",
+                                str(native),
+                                "--workspace",
+                                str(workspace.root),
+                                "--json",
+                            ]
+                        )
+
+                    self.assertEqual(code, 0, output)
+                    result = json.loads(output)
+                    self.assertEqual(native.read_bytes(), original)
+                    self.assertEqual(Path(result["output"]).read_bytes(), original)
+                    report = load(Path(result["report"]))
+                    self.assertEqual(report.require("method"), "native-copy-no-change")
+                    self.assertEqual(report.require("typed_owner_comparison"), "NOT_RUN")
+
     def test_native_in_place_replaces_only_after_verified_candidate_is_staged(self):
         with temporary_directory() as root:
             workspace = self.workspace(root)
@@ -438,6 +544,7 @@ class ConvertCommandTests(unittest.TestCase):
                 Units("mil", 4),
                 convert_command._empty_conversion_report(Units("mm", 4), Units("mil", 4)),
                 "test-independent-reopen",
+                "PASSED",
             )
 
             with patch.object(
@@ -460,6 +567,8 @@ class ConvertCommandTests(unittest.TestCase):
             self.assertTrue(result["in_place"])
             self.assertEqual(native.read_bytes(), b"verified converted board")
             self.assertTrue(Path(result["report"]).is_file())
+            report = load(Path(result["report"]))
+            self.assertEqual(report.require("typed_owner_comparison"), "PASSED")
 
     def test_native_in_place_race_preserves_concurrent_source_and_publishes_no_report(self):
         with temporary_directory() as root:
@@ -474,6 +583,7 @@ class ConvertCommandTests(unittest.TestCase):
                 Units("mil", 4),
                 convert_command._empty_conversion_report(Units("mm", 4), Units("mil", 4)),
                 "test-independent-reopen",
+                "PASSED",
             )
 
             def concurrent_edit(source: Path, *_args, **_kwargs):

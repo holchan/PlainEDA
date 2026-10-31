@@ -6,7 +6,7 @@ import argparse
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import uuid4
 
 from plaineda.application import Context
@@ -43,6 +43,7 @@ class _NativeConversion:
     target_units: Units
     report: Table
     method: str
+    typed_owner_comparison: Literal["NOT_RUN", "PASSED"]
     normalizations: tuple[Table, ...] = ()
 
 
@@ -360,7 +361,7 @@ def _run_native(
                     "target_accuracy": prepared.target_units.accuracy,
                     "conversion": prepared.report,
                     "native_normalizations": prepared.normalizations,
-                    "typed_owner_comparison": "PASSED",
+                    "typed_owner_comparison": prepared.typed_owner_comparison,
                     "lossless_extraction_claimed": False,
                     "source_sha256": source_digest,
                     "candidate_sha256": candidate_digest,
@@ -501,6 +502,7 @@ def _prepare_native_board(
             target_units,
             _empty_conversion_report(source_units, target_units),
             "native-copy-no-change",
+            "NOT_RUN",
         )
 
     # Changing units from an uncertified source grid could silently discard
@@ -538,6 +540,7 @@ def _prepare_native_board(
         target_units,
         converted.report_document(source_units, target_units),
         "typed-source-rebuild-independent-reopen",
+        "PASSED",
     )
 
 
@@ -563,6 +566,7 @@ def _prepare_native_footprint(
             target_units,
             _empty_conversion_report(source_units, target_units),
             "native-copy-no-change",
+            "NOT_RUN",
         )
 
     _require_native_source_profile(source_units, target_units, ".dra")
@@ -626,6 +630,7 @@ def _prepare_native_footprint(
         target_units,
         converted.report_document(source_units, target_units),
         "native-allegro-unit-change-independent-reopen",
+        "PASSED",
         tuple(item.document() for item in normalizations),
     )
 
