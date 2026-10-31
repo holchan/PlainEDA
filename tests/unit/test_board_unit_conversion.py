@@ -595,6 +595,68 @@ class BoardUnitConversionTests(unittest.TestCase):
         self.assertEqual(len(serialized_rows), 3)
         self.assertTrue(all(item.require("count") == 1 for item in serialized_rows))
 
+    def test_board_global_spacing_bbvia_gap_quantizes_as_global_owner(self) -> None:
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        cset_name = "SPACING_GLOBAL_BBVIA_GAP"
+        authored = replace(
+            self.board(accuracy=3),
+            technology=BoardTechnology(layers=(Layer("TOP"),)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "CSET_GLOBAL_BBVIA_CONVERSION",
+                        csets=m.NetCSetAssignments(spacing=cset_name),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        cset_name,
+                        "spacing",
+                        rules=(ConstraintRule("bbvia_gap", Decimal("0.205")),),
+                    ),
+                )
+            ),
+        )
+
+        with temporary_directory() as temporary:
+            authored_path = source.write_source(authored, temporary / "authored/board.toml")
+            authored_digest = content_digest(authored_path.parent)
+            authored_read = source.load(authored_path).value
+            converted = convert_board_units(authored_read, target_units)
+
+            self.assertEqual(content_digest(authored_path.parent), authored_digest)
+            self.assertEqual(converted.board.units, target_units)
+            self.assertEqual(len(converted.report), 1)
+            row = converted.report[0]
+            self.assertEqual(row.owner, f"constraints.cset[spacing:{cset_name}]")
+            self.assertEqual(row.field, "rules.bbvia_gap")
+            self.assertEqual((row.observed, row.observed_units), (Decimal("0.205"), source_units))
+            self.assertEqual((row.emitted, row.emitted_units), (Decimal("0.20"), target_units))
+            self.assertEqual(row.difference_mm, Decimal("0.000127"))
+            self.assertEqual(row.count, 1)
+            self.assertTrue(row.quantized)
+            self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+            self.assertEqual(
+                row.quantization_evidence,
+                "footprint/units.adoc#policy-a-half-even",
+            )
+
+            converted_path = source.write_source(
+                converted.board, temporary / "converted/board.toml"
+            )
+            converted_read = source.load(converted_path).value
+            (converted_cset,) = converted_read.constraints.csets
+            self.assertEqual(converted_cset.rules, (ConstraintRule("bbvia_gap", Decimal("0.20")),))
+            self.assertEqual(converted_cset.layers, ())
+            self.assertEqual(
+                converted_read.logical.nets[0].csets,
+                m.NetCSetAssignments(spacing=cset_name),
+            )
+            self.assertEqual(content_digest(authored_path.parent), authored_digest)
+
     def test_board_physical_cset_layer_length_quantizes_and_reports_owner_loss(self) -> None:
         source_units = Units("mil", 3)
         target_units = Units("mil", 2)

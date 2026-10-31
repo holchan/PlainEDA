@@ -313,6 +313,82 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         self.assertTrue(report_path.is_file())
         self.assertEqual(content_digest(authored_source.parent), authored_digest)
 
+    def test_quantized_board_global_spacing_bbvia_gap_reopens_without_layer_override(self):
+        root = ROOT / ".plaineda/native-tests" / f"quantized-board-global-bbvia-gap-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Board global Spacing bbvia_gap conversion evidence: {root}", flush=True)
+
+        authored_units = Units("mil", 3)
+        target_units = Units("mil", 2)
+        cset_name = "SPACING_GLOBAL_BBVIA_GAP"
+        authored = replace(
+            from_data(blank(unit="mil", accuracy=3)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "CSET_GLOBAL_BBVIA_CONVERSION",
+                        csets=m.NetCSetAssignments(spacing=cset_name),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        cset_name,
+                        "spacing",
+                        rules=(ConstraintRule("bbvia_gap", D("0.205")),),
+                    ),
+                )
+            ),
+        )
+        authored_source = write_source(authored, root / "authored" / "board.toml")
+        authored_digest = content_digest(authored_source.parent)
+        converted = convert_board_units(authored, target_units)
+        converted_source = write_source(converted.board, root / "converted" / "board.toml")
+        report_path = root / "conversion-report.toml"
+        report_path.write_text(
+            dumps(converted.report_document(authored_units, target_units)),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        self.assertEqual(len(converted.report), 1)
+        row = converted.report[0]
+        self.assertEqual(row.owner, f"constraints.cset[spacing:{cset_name}]")
+        self.assertEqual(row.field, "rules.bbvia_gap")
+        self.assertEqual((row.observed, row.observed_units), (D("0.205"), authored_units))
+        self.assertEqual((row.emitted, row.emitted_units), (D("0.20"), target_units))
+        self.assertEqual(row.difference_mm, D("0.000127"))
+        self.assertEqual(row.count, 1)
+        self.assertTrue(row.quantized)
+        self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+        self.assertEqual(
+            row.quantization_evidence,
+            "footprint/units.adoc#policy-a-half-even",
+        )
+
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        built = engine.build(converted_source, root / "converted.brd", root / "state", port)
+        reopened = port.observe_reopened(built, root / "independent-reopen")
+
+        self.assertEqual(reopened.unknowns, ())
+        self.assertEqual(reopened.board.units, target_units)
+        self.assertEqual(compare(converted.board, reopened.board), ())
+        (reopened_cset,) = tuple(
+            cset
+            for cset in reopened.board.constraints.csets
+            if cset.family == "spacing" and cset.name == cset_name
+        )
+        self.assertEqual(reopened_cset.rules, (ConstraintRule("bbvia_gap", D("0.20")),))
+        self.assertEqual(reopened_cset.layers, ())
+        self.assertEqual(
+            reopened.board.logical.nets[0].csets,
+            m.NetCSetAssignments(spacing=cset_name),
+        )
+        self.assertTrue(report_path.is_file())
+        self.assertEqual(content_digest(authored_source.parent), authored_digest)
+
     def test_quantized_board_physical_cset_layer_reopens_from_converted_board(self):
         root = ROOT / ".plaineda/native-tests" / f"quantized-board-cset-layer-{uuid4()}"
         root.mkdir(parents=True)
