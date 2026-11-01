@@ -232,6 +232,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         context.state(destination),
         connect(request.cadence_root, request.product, request.timeout),
         replace=request.replace,
+        keep_previous=request.keep,
         unit=request.unit,
         accuracy=request.accuracy,
         project_unit=project_unit,

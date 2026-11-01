@@ -305,6 +305,7 @@ class Sources:
         state: Path,
         *,
         inputs: tuple[tuple[Path, str], ...] = (),
+        keep_previous: bool = False,
     ) -> Footprint:
         """Publish extracted Footprint sources with canonical-identity protection."""
         return self._write(
@@ -313,6 +314,7 @@ class Sources:
             replace=True,
             inputs=inputs,
             extraction_identity=True,
+            keep_previous=keep_previous,
         )
 
     def _write(
@@ -323,6 +325,7 @@ class Sources:
         replace: bool,
         inputs: tuple[tuple[Path, str], ...],
         extraction_identity: bool = False,
+        keep_previous: bool = True,
     ) -> Footprint:
         if not self.name.strip() or any(ord(character) < 32 for character in self.name):
             raise PlainEDAError("INVALID_NAME", "A Footprint requires a display name.")
@@ -346,7 +349,8 @@ class Sources:
                 )
             guarded[asset.path] = fingerprint
         with Publication(
-            destination, state, replace=replace, inputs=tuple(guarded.items())
+            destination, state, replace=replace, inputs=tuple(guarded.items()),
+            keep_previous=keep_previous,
         ) as publication:
             if extraction_identity and publication.initial != "absent":
                 self._require_same_extraction_identity(destination)

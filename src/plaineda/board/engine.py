@@ -186,6 +186,7 @@ def extract(
     port: BoardPort,
     *,
     replace: bool = False,
+    keep_previous: bool = False,
     unit: str | None = None,
     accuracy: int | None = None,
     project_unit: str | None = None,
@@ -202,7 +203,11 @@ def extract(
     stage_results: list[dict[str, str]] = []
     try:
         with Publication(
-            destination, state, replace=replace, inputs=((native, input_digest_before),)
+            destination,
+            state,
+            replace=replace,
+            inputs=((native, input_digest_before),),
+            keep_previous=keep_previous,
         ) as publication:
             isolated = publication.directory / "observe"
             isolated.mkdir()

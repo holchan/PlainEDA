@@ -117,6 +117,7 @@ class ExtractRequest:
     accuracy: int | None = None
     mode: Literal["normal", "debug"] = "normal"
     artifact_tier: Literal["minimal", "diagnostics", "full"] | None = None
+    keep: bool = False
 
     def __post_init__(self) -> None:
         if self.mode not in {"normal", "debug"}:

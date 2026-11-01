@@ -49,6 +49,15 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
                 )
                 if action == "build":
                     parser.add_argument("--replace", action="store_true")
+                else:
+                    parser.add_argument(
+                        "--keep",
+                        action="store_true",
+                        help=(
+                            "Retain the previous source generation when a same-identity "
+                            "extraction replaces it"
+                        ),
+                    )
                 parser.add_argument("--cadence-root", type=Path)
                 parser.add_argument("--timeout", type=int, default=120)
             parsers.append(parser)
@@ -93,6 +102,7 @@ def run(
                 output=args.output,
                 cadence_root=args.cadence_root,
                 timeout=args.timeout,
+                keep=getattr(args, "keep", False),
             ),
             context,
             args.json,

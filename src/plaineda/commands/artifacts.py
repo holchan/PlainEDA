@@ -89,6 +89,14 @@ def parsers(
                     ),
                 )
                 parser.add_argument(
+                    "--keep",
+                    action="store_true",
+                    help=(
+                        "Retain the previous source generation when a same-identity extraction "
+                        "replaces it"
+                    ),
+                )
+                parser.add_argument(
                     "--project",
                     type=Path,
                     metavar="TOML",
@@ -184,6 +192,7 @@ def run(
             accuracy=args.accuracy,
             mode=getattr(args, "mode", "normal"),
             artifact_tier=getattr(args, "artifacts", None),
+            keep=args.keep,
         )
         return extract(request, Context(resolver, workspace, project), args.json, domain)
     if action == "diff":

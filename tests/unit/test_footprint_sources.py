@@ -11,7 +11,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.commands.recover import pending
+from plaineda.commands.recover import review as review_recovery
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import sequence, table
+from plaineda.core.recovery import Journal
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Artwork, Entity, Kind, Line, Point
@@ -78,6 +82,41 @@ class SourceSetTests(unittest.TestCase):
         self.assertEqual(
             tuple(art.id for _, art in output.artworks), tuple(art.id for _, art in second.artworks)
         )
+
+    def test_extracted_source_history_is_independent_from_transaction_artifact_retention(self):
+        for keep in (False, True):
+            with self.subTest(keep=keep):
+                destination = self.root / f"extracted-{keep}"
+                state = self.root / f"state-{keep}"
+                original = self.sources.write_extracted(destination, state)
+                original_digest = content_digest(destination)
+                updated_sources = replace(self.sources, name=self.sources.name + " revised")
+                updated = updated_sources.write_extracted(
+                    destination, state, keep_previous=keep
+                )
+                self.assertEqual(updated.name, self.sources.name + " revised")
+                self.assertNotEqual(content_digest(destination), original_digest)
+                journals = [
+                    Journal.load(state, path.name)
+                    for path in (state / "transactions").iterdir()
+                ]
+                replacement = next(
+                    journal
+                    for journal in journals
+                    if journal.destination == destination.absolute()
+                    and journal.initial == original_digest
+                )
+                self.assertIn(replacement.identity, pending(state, all_history=True))
+                recovery = review_recovery(state, replacement.identity, False)
+                member = table(sequence(recovery.require("members"))[0])
+                self.assertEqual(member.require("previous"), str(replacement.previous))
+                if keep:
+                    self.assertEqual(content_digest(replacement.previous), original_digest)
+                    self.assertEqual(
+                        read(replacement.previous).semantic_state, original.semantic_state
+                    )
+                else:
+                    self.assertEqual(content_digest(replacement.previous), "absent")
 
     def test_text_identity_is_omitted_unless_a_relationship_selects_it(self):
         block = TextBlock(

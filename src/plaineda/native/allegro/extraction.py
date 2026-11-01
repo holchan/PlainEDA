@@ -207,6 +207,8 @@ class _ExtractionReport:
                 if code == "NATIVE_TIMEOUT"
                 else "INTERRUPTED"
                 if code == "CANCELLED" or interrupted
+                else "FAILED"
+                if code == "POST_COMMIT_PREVIOUS_CLEANUP_FAILED"
                 else "REFUSED"
             )
         else:
@@ -224,7 +226,12 @@ class _ExtractionReport:
                 error_code=code,
             )
         if self.active_stage == "canonical_source_publication":
-            if not self.destination_preexisting and not self.destination.exists():
+            if code == "POST_COMMIT_PREVIOUS_CLEANUP_FAILED":
+                self.fields["canonical_source_published"] = True
+                self.fields["publication_status"] = "PUBLISHED"
+                self.fields["previous_source_cleanup_status"] = "FAILED"
+                self.fields["previous_source_path"] = self.fields["error_location"]
+            elif not self.destination_preexisting and not self.destination.exists():
                 self.fields["canonical_source_published"] = False
                 self.fields["publication_status"] = "NOT_PUBLISHED"
             else:
@@ -535,6 +542,7 @@ def _extract(
     project_accuracy: int | None = None,
     report_output: Path | None = None,
     mode: Literal["normal", "debug"] = "normal",
+    keep_previous: bool = False,
     reporter: _ExtractionReport,
 ) -> Footprint:
     if mode not in {"normal", "debug"}:
@@ -682,7 +690,10 @@ def _extract(
         reporter.complete("input_integrity")
         reporter.begin("canonical_source_publication")
         published = authored.write_extracted(
-            destination, state, inputs=((source, fingerprint),)
+            destination,
+            state,
+            inputs=((source, fingerprint),),
+            keep_previous=keep_previous,
         )
         reporter.complete("canonical_source_publication")
         return published
@@ -784,7 +795,10 @@ def _extract(
     reporter.complete("input_integrity")
     reporter.begin("canonical_source_publication")
     published = authored.write_extracted(
-        destination, state, inputs=((source, fingerprint),)
+        destination,
+        state,
+        inputs=((source, fingerprint),),
+        keep_previous=keep_previous,
     )
     reporter.complete("canonical_source_publication")
     return published
@@ -832,6 +846,7 @@ def extract(
     report_output: Path | None = None,
     mode: Literal["normal", "debug"] = "normal",
     artifact_tier: str | None = None,
+    keep_previous: bool = False,
 ) -> Footprint:
     selected_tier = resolve_artifact_tier(mode, artifact_tier)
     selected_report = report_output or (
@@ -859,6 +874,7 @@ def extract(
             project_accuracy=project_accuracy,
             report_output=selected_report,
             mode=mode,
+            keep_previous=keep_previous,
             reporter=reporter,
         )
         diagnostics_value = reporter.fields.get("diagnostics_path")

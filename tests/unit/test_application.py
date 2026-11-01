@@ -536,6 +536,28 @@ class ApplicationTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 self.assertTrue(parser.parse_args(arguments).replace)
 
+    def test_keep_is_available_on_all_extract_routes_and_build_replace_stays_separate(self):
+        parser = command_interface().root
+        for arguments in (
+            ["extract", "input.dra", "--keep"],
+            ["footprint", "extract", "input.dra", "--keep"],
+            ["board", "extract", "input.brd", "--keep"],
+            ["symbol", "extract", "input.olb", "--keep"],
+            ["schematic", "extract", "input.dsn", "--keep"],
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertTrue(parser.parse_args(arguments).keep)
+
+        for arguments in (
+            ["build", "footprint.toml", "--replace"],
+            ["footprint", "build", "footprint.toml", "--replace"],
+            ["board", "build", "board.toml", "--replace"],
+            ["symbol", "build", "symbol.toml", "--replace"],
+            ["schematic", "build", "schematic.toml", "--replace"],
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertTrue(parser.parse_args(arguments).replace)
+
     def test_footprint_extraction_request_cannot_bypass_identity_replacement(self):
         with temporary_directory() as root:
             request = ExtractRequest(
@@ -772,12 +794,13 @@ class ApplicationTests(unittest.TestCase):
                 )
             )
             cases = (
-                ([], "normal", None),
-                (["--mode", "debug"], "debug", None),
-                (["--artifacts", "full"], "normal", "full"),
-                (["--mode", "debug", "--artifacts", "minimal"], "debug", "minimal"),
+                ([], "normal", None, False),
+                (["--mode", "debug"], "debug", None, False),
+                (["--artifacts", "full"], "normal", "full", False),
+                (["--mode", "debug", "--artifacts", "minimal"], "debug", "minimal", False),
+                (["--mode", "debug", "--artifacts", "full", "--keep"], "debug", "full", True),
             )
-            for mode_args, expected, expected_tier in cases:
+            for mode_args, expected, expected_tier, expected_keep in cases:
                 arguments = ["extract", "input.fake", "--output", str(root / "out"), *mode_args]
                 with (
                     self.subTest(mode=expected),
@@ -789,6 +812,7 @@ class ApplicationTests(unittest.TestCase):
                 self.assertEqual(requests[-2], requests[-1])
                 self.assertEqual(requests[-1].mode, expected)
                 self.assertEqual(requests[-1].artifact_tier, expected_tier)
+                self.assertEqual(requests[-1].keep, expected_keep)
 
             with self.assertRaises(PlainEDAError) as invalid:
                 ExtractRequest(Path("input.dra"), Path("out"), mode="other")

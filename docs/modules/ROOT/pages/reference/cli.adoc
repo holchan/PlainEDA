@@ -517,7 +517,7 @@ options:
 usage: plaineda extract [-h] [--output OUTPUT] [--cadence-root CADENCE_ROOT]
                         [--timeout TIMEOUT] [--product PRODUCT]
                         [--mode {normal,debug}]
-                        [--artifacts {minimal,diagnostics,full}]
+                        [--artifacts {minimal,diagnostics,full}] [--keep]
                         [--project TOML] [--unit {mm,mil,in,um}]
                         [--accuracy {0,1,2,3,4,5,6}] [--json]
                         [--workspace PATH] [--library NAME=PATH]
@@ -537,6 +537,8 @@ options:
   --artifacts {minimal,diagnostics,full}
                         Select retained extraction evidence (default: minimal
                         for normal, diagnostics for debug)
+  --keep                Retain the previous source generation when a same-
+                        identity extraction replaces it
   --project TOML        Use this Project's unit and accuracy defaults
   --unit {mm,mil,in,um}
                         Convert dimensional Footprint values to this unit

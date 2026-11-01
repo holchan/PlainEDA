@@ -114,10 +114,12 @@ class Publication(AbstractContextManager["Publication"]):
         replace: bool = False,
         inputs: tuple[tuple[Path, str], ...] = (),
         checkpoint: Callable[[str], None] | None = None,
+        keep_previous: bool = True,
     ):
         self.destination = destination.absolute()
         self.state = state.absolute()
         self.replace = replace
+        self.keep_previous = keep_previous
         self.inputs = inputs
         self.checkpoint: Callable[[str], None] = checkpoint or _noop
         self.identity = str(uuid4())
@@ -268,6 +270,32 @@ class Publication(AbstractContextManager["Publication"]):
             raise PlainEDAError("CANDIDATE_CHANGED", "Published content changed during the rename.")
         self.verify_inputs((*relocations, (self.destination, self.backup)))
         self._journal("committed")
+        if not self.keep_previous:
+            self._discard_previous_after_commit()
+
+    def _discard_previous_after_commit(self) -> None:
+        if not self.backup.exists():
+            return
+        try:
+            if content_digest(self.backup) != self.initial:
+                raise PlainEDAError(
+                    "PREVIOUS_GENERATION_CHANGED",
+                    "The previous generation changed after the destination was replaced.",
+                    str(self.backup),
+                )
+            if self.backup.is_dir():
+                shutil.rmtree(self.backup)
+            else:
+                self.backup.unlink()
+        except (OSError, PlainEDAError) as error:
+            raise PlainEDAError(
+                "POST_COMMIT_PREVIOUS_CLEANUP_FAILED",
+                "The new generation is durably published, but cleanup of the previous "
+                "generation failed.",
+                str(self.backup),
+                "The current destination is already published. Inspect the previous path "
+                "before retrying.",
+            ) from error
 
     def join_group(self, identity: str) -> None:
         if (
