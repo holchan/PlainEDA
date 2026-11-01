@@ -348,6 +348,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         report_output=report_output,
         mode=request.mode,
         artifact_tier=artifact_tier,
+        keep_previous=request.keep,
     )
     result = (
         summary(value)

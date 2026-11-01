@@ -140,6 +140,11 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
             "Select retained evidence (default: minimal for normal, diagnostics for debug)"
         ),
     )
+    extract.add_argument(
+        "--keep",
+        action="store_true",
+        help="Retain the previous source generation when same-identity extraction replaces it",
+    )
     return root, new, validate, inspect, diff, replace, build, extract
 
 
@@ -173,6 +178,7 @@ def run(
                 accuracy=args.accuracy,
                 mode=args.mode,
                 artifact_tier=args.artifacts,
+                keep=args.keep,
             ),
             Context(resolver, workspace, project),
             args.json,

@@ -28,7 +28,13 @@ from tests.support import temporary_directory
 
 class NativeExtractionTests(unittest.TestCase):
     def _run_fake_normal_extraction(
-        self, original: Path, published: Path, state: Path, authored: Sources
+        self,
+        original: Path,
+        published: Path,
+        state: Path,
+        authored: Sources,
+        *,
+        keep_previous: bool = False,
     ) -> Footprint:
         decoded = Decoded(authored, (), ())
         observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
@@ -54,7 +60,14 @@ class NativeExtractionTests(unittest.TestCase):
                 "plaineda.native.allegro.extraction._require_complete_property_dictionary_discovery"
             ),
         ):
-            return extract(original, published, state, runtime, mode="normal")
+            return extract(
+                original,
+                published,
+                state,
+                runtime,
+                mode="normal",
+                keep_previous=keep_previous,
+            )
 
     def test_same_identity_extraction_atomically_replaces_canonical_package(self):
         with temporary_directory() as root:
@@ -83,12 +96,39 @@ class NativeExtractionTests(unittest.TestCase):
             ]
             self.assertTrue(committed)
             self.assertTrue(
-                any(
-                    content_digest(transaction / "previous") == previous_digest
+                all(
+                    content_digest(transaction / "previous") == "absent"
                     for transaction in committed
                 )
             )
             self.assertEqual(original.read_bytes(), b"unchanged fake native input")
+
+    def test_same_identity_extraction_can_retain_previous_generation_when_requested(self):
+        with temporary_directory() as root:
+            original = root / "input.dra"
+            original.write_bytes(b"unchanged fake native input")
+            state = root / "state"
+            published = root / "published"
+            previous = dataclass_replace(sources(), name="Previous generation")
+            previous.write(published, state)
+            previous_digest = content_digest(published)
+
+            self._run_fake_normal_extraction(
+                original, published, state, sources(), keep_previous=True
+            )
+
+            replacements = [
+                transaction
+                for transaction in (state / "transactions").iterdir()
+                if (journal := json.loads(
+                    (transaction / "journal.json").read_text(encoding="utf-8")
+                ))["phase"]
+                == "committed"
+                and journal["destination"] == str(published.absolute())
+                and journal["initial_digest"] == previous_digest
+            ]
+            self.assertEqual(len(replacements), 1)
+            self.assertEqual(content_digest(replacements[0] / "previous"), previous_digest)
 
     def test_different_and_case_fold_only_identity_refusals_preserve_both_inputs(self):
         cases = (
@@ -229,6 +269,9 @@ class NativeExtractionTests(unittest.TestCase):
             original.write_bytes(b"bounded fake native input")
             state = root / "state"
             published = root / "published"
+            previous = dataclass_replace(sources(), name="Previous generation")
+            previous.write(published, state)
+            previous_digest = content_digest(published)
             decoded = Decoded(sources(), (), ())
             observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
             runtime = Mock()
@@ -261,7 +304,15 @@ class NativeExtractionTests(unittest.TestCase):
                 patch("plaineda.native.allegro.extraction.verify", return_value=()),
                 patch("plaineda.native.allegro.extraction.verification_report") as report,
             ):
-                result = extract(original, published, state, runtime, mode="debug")
+                result = extract(
+                    original,
+                    published,
+                    state,
+                    runtime,
+                    mode="debug",
+                    artifact_tier="minimal",
+                    keep_previous=True,
+                )
 
             self.assertTrue((published / "footprint.toml").is_file())
             self.assertEqual(result.root, published.resolve())
@@ -281,6 +332,18 @@ class NativeExtractionTests(unittest.TestCase):
             self.assertEqual(stages["generation_1_comparison"], "COMPLETED")
             self.assertEqual(stages["generation_2_comparison"], "COMPLETED")
             self.assertTrue(report.require("canonical_source_published"))
+            committed = [
+                transaction
+                for transaction in (state / "transactions").iterdir()
+                if (journal := json.loads(
+                    (transaction / "journal.json").read_text(encoding="utf-8")
+                ))["phase"]
+                == "committed"
+                and journal["destination"] == str(published.absolute())
+                and journal["initial_digest"] == previous_digest
+            ]
+            self.assertEqual(len(committed), 1)
+            self.assertEqual(content_digest(committed[0] / "previous"), previous_digest)
 
     def test_report_lifecycle_fault_matrix_preserves_stage_truth_and_known_digests(self):
         cases = (

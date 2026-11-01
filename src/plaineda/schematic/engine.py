@@ -212,13 +212,23 @@ def write_sources(value: Schematic, destination: Path) -> Path:
 
 
 def extract(
-    native: Path, destination: Path, state: Path, capture: CapturePort, *, replace: bool = False
+    native: Path,
+    destination: Path,
+    state: Path,
+    capture: CapturePort,
+    *,
+    replace: bool = False,
+    keep_previous: bool = False,
 ) -> Path:
     native = native.resolve()
     if native.suffix.lower() != ".dsn" or not native.is_file():
         raise PlainEDAError("CAPTURE_NATIVE_TYPE", "Select an existing DSN.", str(native))
     with Publication(
-        destination, state, replace=replace, inputs=((native, content_digest(native)),)
+        destination,
+        state,
+        replace=replace,
+        inputs=((native, content_digest(native)),),
+        keep_previous=keep_previous,
     ) as publication:
         isolated = publication.directory / "observe"
         isolated.mkdir()

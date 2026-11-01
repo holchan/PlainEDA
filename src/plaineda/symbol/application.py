@@ -88,6 +88,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         context.state(request.destination),
         connect(request.cadence_root, request.timeout),
         replace=request.replace,
+        keep_previous=request.keep,
     )
     return Result(path, table(freeze({"path": str(path.resolve()), "verified": True})))
 

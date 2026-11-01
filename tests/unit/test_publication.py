@@ -1,6 +1,7 @@
 """Exercise failures and concurrent changes around publication, not just the happy path."""
 
 import os
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -257,21 +258,30 @@ class PublicationTests(unittest.TestCase):
                 self.fail("second writer must not enter")
             self.assertTrue(first.lock.exists())
 
-    def test_exception_after_retaining_previous_restores_original(self):
-        before = self.original()
+    def test_exception_after_retaining_previous_restores_original_for_both_keep_modes(self):
+        for keep_previous in (False, True):
+            with self.subTest(keep_previous=keep_previous):
+                self.target = self.root / f"design-{keep_previous}"
+                before = self.original()
 
-        def fail(phase):
-            if phase == "previous_retained":
-                raise RuntimeError("injected failure")
+                def fail(phase):
+                    if phase == "previous_retained":
+                        raise RuntimeError("injected failure")
 
-        with (
-            self.assertRaises(RuntimeError),
-            Publication(self.target, self.state, replace=True, checkpoint=fail) as transaction,
-        ):
-            self.candidate(transaction)
-            transaction.commit(lambda _: None)
-        self.assertEqual(content_digest(self.target), before)
-        self.assertFalse(transaction.lock.exists())
+                with (
+                    self.assertRaises(RuntimeError),
+                    Publication(
+                        self.target,
+                        self.state,
+                        replace=True,
+                        keep_previous=keep_previous,
+                        checkpoint=fail,
+                    ) as transaction,
+                ):
+                    self.candidate(transaction)
+                    transaction.commit(lambda _: None)
+                self.assertEqual(content_digest(self.target), before)
+                self.assertFalse(transaction.lock.exists())
 
     def test_success_retains_previous_generation_for_recovery(self):
         before = self.original()
@@ -281,6 +291,44 @@ class PublicationTests(unittest.TestCase):
             transaction.commit(lambda _: None)
         self.assertEqual(content_digest(self.target), expected)
         self.assertEqual(content_digest(transaction.backup), before)
+        self.assertFalse(transaction.lock.exists())
+
+    def test_success_discards_previous_only_after_durable_commit_when_requested(self):
+        self.original()
+        with Publication(self.target, self.state, replace=True, keep_previous=False) as transaction:
+            self.candidate(transaction)
+            expected = content_digest(transaction.staged)
+            transaction.commit(lambda _: None)
+        self.assertEqual(content_digest(self.target), expected)
+        self.assertEqual(content_digest(transaction.backup), "absent")
+        self.assertFalse(transaction.lock.exists())
+
+    def test_previous_cleanup_failure_reports_that_new_generation_is_already_committed(self):
+        before = self.original()
+        real_rmtree = shutil.rmtree
+
+        def fail_cleanup(path, *args, **kwargs):
+            if Path(path).name == "previous":
+                raise OSError("injected cleanup failure")
+            return real_rmtree(path, *args, **kwargs)
+
+        with (
+            patch("plaineda.core.transactions.shutil.rmtree", fail_cleanup),
+            self.assertRaises(PlainEDAError) as caught,
+            Publication(
+                self.target, self.state, replace=True, keep_previous=False
+            ) as transaction,
+        ):
+            self.candidate(transaction)
+            expected = content_digest(transaction.staged)
+            transaction.commit(lambda _: None)
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "POST_COMMIT_PREVIOUS_CLEANUP_FAILED"
+        )
+        self.assertEqual(content_digest(self.target), expected)
+        self.assertEqual(content_digest(transaction.backup), before)
+        self.assertEqual(transaction.phase, "committed")
         self.assertFalse(transaction.lock.exists())
 
     def test_commit_journal_failure_restores_previous_and_retains_candidate(self):
