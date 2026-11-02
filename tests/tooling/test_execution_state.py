@@ -910,12 +910,9 @@ class ExecutionStateTests(unittest.TestCase):
             descendant = "b" * 40
             with (
                 patch.object(execution_state, "_product_commit_is_ancestor", return_value=True),
-                patch.object(execution_state, "product_head", return_value=descendant),
                 patch.object(
-                    execution_state,
-                    "_product_path_sha256_at",
-                    return_value=behavior_hash,
-                ) as path_hash,
+                    execution_state, "_product_paths_unchanged", return_value=True
+                ) as path_check,
             ):
                 self.assertTrue(
                     execution_state.acceptance_applies_to_product_revision(event, descendant, root)
@@ -923,15 +920,15 @@ class ExecutionStateTests(unittest.TestCase):
                 self.assertEqual(
                     execution_state.acceptance_qualified_count([event], descendant, root), 1
                 )
-                self.assertEqual(path_hash.call_count, 2)
+                self.assertEqual(path_check.call_count, 2)
+                self.assertEqual(path_check.call_args.args[2], ["behavior.py"])
 
             with (
                 patch.object(execution_state, "_product_commit_is_ancestor", return_value=True),
-                patch.object(execution_state, "product_head", return_value=descendant),
                 patch.object(
                     execution_state,
-                    "_product_path_sha256_at",
-                    return_value="f" * 64,
+                    "_product_paths_unchanged",
+                    return_value=False,
                 ),
             ):
                 self.assertFalse(
@@ -943,7 +940,6 @@ class ExecutionStateTests(unittest.TestCase):
 
             with (
                 patch.object(execution_state, "_product_commit_is_ancestor", return_value=False),
-                patch.object(execution_state, "product_head", return_value=descendant),
             ):
                 self.assertFalse(
                     execution_state.acceptance_applies_to_product_revision(event, descendant, root)

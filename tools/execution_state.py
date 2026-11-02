@@ -536,27 +536,32 @@ def _product_commit_is_ancestor(ancestor: str, descendant: str, root: Path) -> b
     return result.returncode == 0
 
 
-def _product_path_sha256_at(
-    path: str, revision: str, root: Path, *, current_head: str | None = None
-) -> str | None:
-    normalized = path.replace("\\", "/")
-    relative = PurePosixPath(normalized)
-    if relative.is_absolute() or not relative.parts or ".." in relative.parts:
-        return None
+def _product_paths_unchanged(
+    ancestor: str, descendant: str, paths: Sequence[str], root: Path
+) -> bool:
+    if not paths:
+        return False
+    if ancestor == descendant:
+        return True
     try:
-        if revision == (current_head or product_head(root)):
-            candidate = root.joinpath(*relative.parts)
-            return sha256_file(candidate) if _ordinary_file(candidate) else None
         result = subprocess.run(
-            [GIT_EXECUTABLE, "-C", str(root), "show", f"{revision}:{normalized}"],
+            [
+                GIT_EXECUTABLE,
+                "-C",
+                str(root),
+                "diff",
+                "--quiet",
+                ancestor,
+                descendant,
+                "--",
+                *paths,
+            ],
             capture_output=True,
             check=False,
         )
-    except (OSError, subprocess.CalledProcessError, ValueError):
-        return None
-    if result.returncode != 0:
-        return None
-    return hashlib.sha256(result.stdout).hexdigest()
+    except OSError:
+        return False
+    return result.returncode == 0
 
 
 def acceptance_applies_to_product_revision(
@@ -570,13 +575,10 @@ def acceptance_applies_to_product_revision(
     accepted_head = str(product_revision.get("head", ""))
     if not _product_commit_is_ancestor(accepted_head, target_head, root):
         return False
-    try:
-        current_head = product_head(root)
-    except (OSError, subprocess.CalledProcessError, ValueError):
-        return False
     reviewed_paths = applicability.get("paths_reviewed")
     if not isinstance(reviewed_paths, list) or not reviewed_paths:
         return False
+    behavior_paths: list[str] = []
     for item in reviewed_paths:
         if not isinstance(item, dict):
             return False
@@ -587,19 +589,26 @@ def acceptance_applies_to_product_revision(
         normalized = path.replace("\\", "/")
         if normalized in ACCEPTANCE_NON_BEHAVIORAL_PATHS:
             continue
-        if (
-            _product_path_sha256_at(
-                normalized, target_head, root, current_head=current_head
-            )
-            != expected_hash
-        ):
+        relative = PurePosixPath(normalized)
+        if relative.is_absolute() or not relative.parts or ".." in relative.parts:
             return False
-    return True
+        behavior_paths.append(normalized)
+    return _product_paths_unchanged(accepted_head, target_head, behavior_paths, root)
 
 
 def acceptance_qualified_count(
-    decisions: Sequence[dict[str, Any]], target_head: str, root: Path = ROOT
+    decisions: Sequence[dict[str, Any]],
+    target_head: str,
+    root: Path = ROOT,
+    *,
+    require_clean: bool = False,
 ) -> int:
+    if require_clean:
+        try:
+            if not product_worktree_clean(root):
+                return 0
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            return 0
     return sum(
         1
         for event in decisions
@@ -1256,7 +1265,7 @@ def adjudicate_acceptance(
         state["acceptance_statuses_changed"] = True
         state["acceptance_snapshot"]["new_product_passes"] = len(state["acceptance_decisions"])
         state["acceptance_snapshot"]["current_revision_qualified"] = acceptance_qualified_count(
-            state["acceptance_decisions"], current_head, ROOT
+            state["acceptance_decisions"], current_head, ROOT, require_clean=True
         )
         state["acceptance_snapshot"]["assessed_product_head"] = current_head
         state["acceptance_snapshot"]["assessed_product_revision_id"] = current["revision"]
@@ -1522,6 +1531,7 @@ def _load_and_validate_state(
             [event for event in decisions if isinstance(event, dict)],
             current_head or "",
             ROOT,
+            require_clean=True,
         )
         report["acceptance_assessment_stale"] = (
             state.get("acceptance_snapshot", {}).get("assessed_product_head") != current_head
@@ -1669,7 +1679,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 decisions = state.get("acceptance_decisions", [])
                 snapshot["new_product_passes"] = len(decisions)
                 snapshot["current_revision_qualified"] = acceptance_qualified_count(
-                    decisions, current_head, ROOT
+                    decisions, current_head, ROOT, require_clean=True
                 )
                 snapshot["assessed_product_head"] = current_head
                 snapshot["assessed_product_revision_id"] = current["revision"]
