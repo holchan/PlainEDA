@@ -59,6 +59,19 @@ ACCEPTANCE_APPROVAL_IDS_BY_SCOPE = {
     frozenset(ACCEPTANCE_DECISION_IDS): ACCEPTANCE_APPROVAL_EVIDENCE_ID,
     frozenset(ADDITIONAL_ACCEPTANCE_DECISION_IDS): REL1_013_APPROVAL_EVIDENCE_ID,
 }
+APPLICABILITY_REVALIDATION_CRITERIA = frozenset(
+    {"REL1-011", "REL1-012", "REL1-013", "REL1-014"}
+)
+APPLICABILITY_REVALIDATION_EVIDENCE_ID = (
+    "EVID-USER-AUTH-APPLICABILITY-REVALIDATION-2026-11-02"
+)
+APPLICABILITY_REVIEW_RESULTS = {"APPLICABLE", "NOT_APPLICABLE"}
+APPLICABILITY_CHANGE_ASSESSMENTS = {
+    "ORACLE_EQUIVALENT",
+    "OUTSIDE_ORACLE",
+    "ORACLE_CHANGED",
+    "UNRESOLVED",
+}
 # These paths implement acceptance bookkeeping or generated status reporting. Their
 # changes do not alter the product behavior witnessed by criterion-specific evidence.
 ACCEPTANCE_NON_BEHAVIORAL_PATHS = frozenset(
@@ -485,8 +498,9 @@ def _decision_identity(event: dict[str, Any]) -> str:
     )
 
 
-def product_head(root: Path = ROOT) -> str:
+def product_head(root: Path | None = None) -> str:
     """Return the committed Product revision used to bind an adjudication."""
+    root = root or ROOT
     result = subprocess.run(
         [GIT_EXECUTABLE, "-C", str(root), "rev-parse", "HEAD"],
         check=True,
@@ -564,10 +578,288 @@ def _product_paths_unchanged(
     return result.returncode == 0
 
 
+def _safe_product_relative_path(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    relative = PurePosixPath(normalized)
+    return (
+        normalized == path
+        and not relative.is_absolute()
+        and bool(relative.parts)
+        and ".." not in relative.parts
+        and "." not in relative.parts
+    )
+
+
+def _product_diff_snapshot(
+    base_head: str, review_head: str, root: Path
+) -> tuple[bytes, list[dict[str, Any]]]:
+    """Return the exact full diff and complete file-level coverage for two commits."""
+    if not _product_commit_is_ancestor(base_head, review_head, root):
+        raise ValueError("The reviewed Product revision must descend from the accepted revision.")
+    raw_names = subprocess.run(
+        [
+            GIT_EXECUTABLE,
+            "-C",
+            str(root),
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            base_head,
+            review_head,
+            "--",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if raw_names.returncode != 0:
+        raise ValueError("The complete Product diff could not be enumerated.")
+    tokens = raw_names.stdout.split(b"\0")
+    if tokens and tokens[-1] == b"":
+        tokens.pop()
+    if len(tokens) % 2:
+        raise ValueError("The Product diff has an ambiguous name-status encoding.")
+    changed: list[dict[str, Any]] = []
+    for index in range(0, len(tokens), 2):
+        try:
+            status = tokens[index].decode("ascii")
+            path = tokens[index + 1].decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError("The Product diff contains a path that is not valid UTF-8.") from exc
+        if status not in {"A", "M", "D", "T"} or not _safe_product_relative_path(path):
+            raise ValueError(
+                f"The Product diff contains an unsupported or unsafe change: {status} {path}."
+            )
+        changed.append(
+            {
+                "path": path,
+                "change_type": status,
+                "base_sha256": _product_blob_sha256(base_head, path, root),
+                "review_sha256": _product_blob_sha256(review_head, path, root),
+            }
+        )
+    diff = subprocess.run(
+        [
+            GIT_EXECUTABLE,
+            "-C",
+            str(root),
+            "diff",
+            "--binary",
+            "--full-index",
+            "--no-renames",
+            base_head,
+            review_head,
+            "--",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if diff.returncode != 0:
+        raise ValueError("The full Product diff could not be captured.")
+    if not changed or not diff.stdout:
+        raise ValueError("Applicability revalidation requires a non-empty, complete Product diff.")
+    return diff.stdout, changed
+
+
+def _product_blob_sha256(commit: str, path: str, root: Path) -> str | None:
+    result = subprocess.run(
+        [GIT_EXECUTABLE, "-C", str(root), "show", f"{commit}:{path}"],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return hashlib.sha256(result.stdout).hexdigest()
+
+
+def _control_vault_blob_path(state_path: Path, digest: str) -> Path:
+    return state_path.parent / "vault" / "sha256" / digest[:2] / f"{digest}.blob"
+
+
+def _persist_control_blob(state_path: Path, data: bytes) -> tuple[Path, str]:
+    digest = hashlib.sha256(data).hexdigest()
+    blob_path = _control_vault_blob_path(state_path, digest)
+    is_junction = getattr(Path, "is_junction", lambda item: False)
+    for parent in (
+        state_path.parent,
+        state_path.parent / "vault",
+        state_path.parent / "vault" / "sha256",
+        blob_path.parent,
+    ):
+        if parent.is_symlink() or is_junction(parent):
+            raise ValueError(
+                "Refusing to store applicability evidence through a linked Vault path."
+            )
+    blob_path.parent.mkdir(parents=True, exist_ok=True)
+    if blob_path.exists():
+        if not _ordinary_file(blob_path) or sha256_file(blob_path) != digest:
+            raise ValueError("The content-addressed Vault object exists with different bytes.")
+        return blob_path, digest
+    staged = blob_path.with_name(f".{blob_path.name}.{uuid4().hex}.tmp")
+    try:
+        with staged.open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(staged, blob_path)
+    finally:
+        staged.unlink(missing_ok=True)
+    return blob_path, digest
+
+
+def _applicability_review_identity(event: dict[str, Any]) -> str:
+    volatile = {
+        "review_id",
+        "review_sha256",
+        "sequence",
+        "previous_review_sha256",
+        "reviewed_at",
+        "state_sha256_before",
+    }
+    identity = {key: value for key, value in event.items() if key not in volatile}
+    return f"APR-{_digest_json(identity)}"
+
+
+def _registered_evidence_snapshot(
+    state: dict[str, Any], evidence_id: str, *, role: str, observation: str
+) -> dict[str, str]:
+    registry = state.get("evidence", {})
+    record = registry.get(evidence_id) if isinstance(registry, dict) else None
+    if not isinstance(record, dict):
+        raise ValueError(f"Applicability evidence is not registered: {evidence_id}.")
+    path = Path(str(record.get("path", "")))
+    digest = str(record.get("sha256", ""))
+    if (
+        not _ordinary_file(path)
+        or not re.fullmatch(r"[0-9a-f]{64}", digest)
+        or sha256_file(path) != digest
+    ):
+        raise ValueError(
+            f"Applicability evidence is missing or has a hash mismatch: {evidence_id}."
+        )
+    if role not in {"positive", "negative", "review", "bundle"} or not observation.strip():
+        raise ValueError(
+            f"Applicability evidence has an invalid role or observation: {evidence_id}."
+        )
+    if not record.get("revision_id") or not record.get("kind"):
+        raise ValueError(f"Applicability evidence lacks revision or kind: {evidence_id}.")
+    return {
+        "evidence_id": evidence_id,
+        "path": str(path),
+        "sha256": digest,
+        "revision_id": str(record["revision_id"]),
+        "kind": str(record["kind"]),
+        "role": role,
+        "observation": observation.strip(),
+    }
+
+
+def _validate_applicability_authorization(
+    state: dict[str, Any], criterion_id: str, approval_file: Path | None = None
+) -> tuple[dict[str, Any], Path]:
+    evidence = state.get("evidence", {})
+    record = (
+        evidence.get(APPLICABILITY_REVALIDATION_EVIDENCE_ID)
+        if isinstance(evidence, dict)
+        else None
+    )
+    if not isinstance(record, dict):
+        raise ValueError("The approved applicability authorization is not registered in OPS.")
+    authorized = record.get("authorized_criteria")
+    if (
+        record.get("kind") != "USER_AUTHORIZATION"
+        or record.get("authorized_actions") != ["REVALIDATE_APPLICABILITY"]
+        or record.get("authorized_verdicts") != []
+        or not isinstance(authorized, list)
+        or set(authorized) != APPLICABILITY_REVALIDATION_CRITERIA
+        or criterion_id not in authorized
+    ):
+        raise ValueError("The registered authorization does not permit this criterion or action.")
+    path = Path(str(record.get("path", "")))
+    if approval_file is not None and _absolute_path(approval_file) != _absolute_path(path):
+        raise ValueError("The supplied authorization file differs from the registered source.")
+    digest = str(record.get("sha256", ""))
+    if not _ordinary_file(path) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("The registered applicability authorization is missing or invalid.")
+    if sha256_file(path) != digest:
+        raise ValueError(
+            "The registered applicability authorization hash does not match its bytes."
+        )
+    try:
+        text = _decode_approval_text(path.read_bytes())
+    except (OSError, UnicodeError) as exc:
+        raise ValueError("The registered applicability authorization cannot be read.") from exc
+    required = (
+        "APROVO uma intervenção delimitada no mecanismo existente de aplicabilidade",
+        "A autorização desta mensagem abrange a análise e a revalidação de aplicabilidade de:",
+        "Não substitua a revisão original da decisão nem reescreva seus hashes.",
+    )
+    if any(phrase not in text for phrase in required):
+        raise ValueError(
+            "The authorization source does not contain the approved revalidation scope."
+        )
+    marker = "### 4. Revalide especificamente as quatro decisões regionais"
+    if marker not in text:
+        raise ValueError(
+            "The source authorization does not have a distinct four-criterion scope section."
+        )
+    scoped_section = text.split(marker, 1)[1].split("### ", 1)[0]
+    scoped = set(re.findall(r"\b(?:TX1|REL1)-\d{3}\b", scoped_section))
+    if scoped != APPLICABILITY_REVALIDATION_CRITERIA:
+        raise ValueError("The source authorization does not match the exact four-criterion scope.")
+    return record, path
+
+
+def _review_evidence_snapshots(
+    state: dict[str, Any], decision: dict[str, Any], payload: dict[str, Any]
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    reused: list[dict[str, str]] = []
+    for item in decision.get("evidence", []):
+        if not isinstance(item, dict):
+            raise ValueError("Original decision contains malformed evidence.")
+        evidence_id = str(item.get("evidence_id", ""))
+        snapshot = _registered_evidence_snapshot(
+            state,
+            evidence_id,
+            role=str(item.get("role", "")),
+            observation=str(item.get("observation", "")),
+        )
+        for field in ("path", "sha256", "revision_id", "kind"):
+            if snapshot[field] != item.get(field):
+                raise ValueError(f"Original decision evidence changed: {evidence_id}.")
+        reused.append(snapshot)
+    raw = payload.get("evidence")
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("The review must cite current review or test evidence.")
+    additional: list[dict[str, str]] = []
+    seen = {item["evidence_id"] for item in reused}
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("Each current applicability evidence reference must be an object.")
+        evidence_id = str(item.get("evidence_id", ""))
+        if evidence_id in seen:
+            raise ValueError(f"Duplicate applicability evidence reference: {evidence_id}.")
+        seen.add(evidence_id)
+        additional.append(
+            _registered_evidence_snapshot(
+                state,
+                evidence_id,
+                role=str(item.get("role", "")),
+                observation=str(item.get("observation", "")),
+            )
+        )
+    if not any(item["role"] in {"review", "bundle"} for item in additional):
+        raise ValueError("At least one new review or bundle evidence reference is required.")
+    return reused, additional
+
+
 def acceptance_applies_to_product_revision(
-    event: dict[str, Any], target_head: str, root: Path = ROOT
+    event: dict[str, Any],
+    target_head: str,
+    root: Path = ROOT,
+    applicability_reviews: Sequence[dict[str, Any]] = (),
 ) -> bool:
-    """Preserve a result only when a descendant keeps its reviewed behavior paths."""
+    """Preserve a result on unchanged paths or an explicitly reviewed descendant."""
     product_revision = event.get("product_revision")
     applicability = event.get("applicability")
     if not isinstance(product_revision, dict) or not isinstance(applicability, dict):
@@ -593,7 +885,49 @@ def acceptance_applies_to_product_revision(
         if relative.is_absolute() or not relative.parts or ".." in relative.parts:
             return False
         behavior_paths.append(normalized)
-    return _product_paths_unchanged(accepted_head, target_head, behavior_paths, root)
+    if _product_paths_unchanged(accepted_head, target_head, behavior_paths, root):
+        return True
+
+    decision_id = event.get("decision_id")
+    decision_sha256 = event.get("decision_sha256")
+    candidates = [
+        review
+        for review in applicability_reviews
+        if isinstance(review, dict)
+        and review.get("decision_id") == decision_id
+        and review.get("decision_sha256") == decision_sha256
+        and isinstance(review.get("product_revision"), dict)
+        and _product_commit_is_ancestor(
+            str(review["product_revision"].get("head", "")), target_head, root
+        )
+    ]
+    if not candidates:
+        return False
+    latest = max(candidates, key=lambda item: int(item.get("sequence", 0)))
+    if latest.get("result") != "APPLICABLE":
+        return False
+    watched = latest.get("watch_paths")
+    if not isinstance(watched, list) or not watched:
+        return False
+    paths: list[str] = []
+    for item in watched:
+        if not isinstance(item, dict):
+            return False
+        path = item.get("path")
+        digest = item.get("sha256")
+        if (
+            not isinstance(path, str)
+            or (
+                digest is not None
+                and (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest))
+            )
+        ):
+            return False
+        if not _safe_product_relative_path(path):
+            return False
+        paths.append(path)
+    review_head = str(latest["product_revision"].get("head", ""))
+    return _product_paths_unchanged(review_head, target_head, paths, root)
 
 
 def acceptance_qualified_count(
@@ -602,6 +936,7 @@ def acceptance_qualified_count(
     root: Path = ROOT,
     *,
     require_clean: bool = False,
+    applicability_reviews: Sequence[dict[str, Any]] = (),
 ) -> int:
     if require_clean:
         try:
@@ -613,7 +948,9 @@ def acceptance_qualified_count(
         1
         for event in decisions
         if event.get("verdict") == "PASS"
-        and acceptance_applies_to_product_revision(event, target_head, root)
+        and acceptance_applies_to_product_revision(
+            event, target_head, root, applicability_reviews
+        )
     )
 
 
@@ -700,7 +1037,8 @@ def _parse_approved_ids(text: str) -> set[str]:
         authorized_section = authorized_section.split("## AUTORIZAÇÃO B —", 1)[0]
         required_phrases = (
             "Autorizo a avaliação formal individual de `REL1-013`",
-            "esta mensagem constitui minha autorização explícita para registrar PASS de `REL1-013`",
+            "esta mensagem constitui minha autorização explícita para registrar PASS "
+            "de `REL1-013`",
         )
         if any(phrase not in authorized_section for phrase in required_phrases):
             raise ValueError("The REL1-013 approval does not explicitly authorize its PASS.")
@@ -1150,6 +1488,9 @@ def _validate_acceptance_decisions(
             r"[0-9a-f]{64}", str(event.get("state_sha256_before", ""))
         ):
             errors.append(f"Prior state fingerprint is missing for {criterion_id}.")
+    errors.extend(
+        _validate_acceptance_applicability_reviews(state, current_head=current_head)
+    )
     snapshot = state.get("acceptance_snapshot")
     if not isinstance(snapshot, dict):
         errors.append("Acceptance summary snapshot is missing or malformed.")
@@ -1157,12 +1498,926 @@ def _validate_acceptance_decisions(
         if snapshot.get("new_product_passes") != new_passes:
             errors.append("Acceptance summary count does not match individual decisions.")
         snapshot_head = snapshot.get("assessed_product_head")
-        snapshot_qualified = acceptance_qualified_count(decisions, str(snapshot_head), ROOT)
+        snapshot_qualified = acceptance_qualified_count(
+            decisions,
+            str(snapshot_head),
+            ROOT,
+            applicability_reviews=state.get("acceptance_applicability_reviews", []),
+        )
         if snapshot.get("current_revision_qualified") != snapshot_qualified:
             errors.append("Current-revision qualified count does not match individual decisions.")
         if snapshot.get("release_state") != "RELEASE_HOLD":
             errors.append("Acceptance adjudication must preserve RELEASE_HOLD.")
     return errors
+
+
+def _validate_acceptance_applicability_reviews(
+    state: dict[str, Any], *, current_head: str
+) -> list[str]:
+    """Validate the append-only applicability chain and its source objects."""
+    errors: list[str] = []
+    raw_reviews = state.get("acceptance_applicability_reviews", [])
+    if not isinstance(raw_reviews, list):
+        return ["Acceptance applicability reviews must be an append-only list."]
+    decisions = state.get("acceptance_decisions", [])
+    by_id = {
+        str(item.get("decision_id", "")): item
+        for item in decisions
+        if isinstance(item, dict)
+    }
+    evidence_registry = state.get("evidence", {})
+    seen_review_ids: set[str] = set()
+    seen_pairs: set[tuple[str, str]] = set()
+    prior_digest = "0" * 64
+    latest_by_decision: dict[str, dict[str, Any]] = {}
+    for sequence, event in enumerate(raw_reviews, start=1):
+        if not isinstance(event, dict):
+            errors.append("Every applicability review must be an object.")
+            continue
+        review_id = str(event.get("review_id", ""))
+        decision_id = str(event.get("decision_id", ""))
+        decision = by_id.get(decision_id)
+        review_head = str(event.get("product_revision", {}).get("head", "")) if isinstance(
+            event.get("product_revision"), dict
+        ) else ""
+        if (
+            not review_id
+            or review_id in seen_review_ids
+            or review_id != _applicability_review_identity(event)
+        ):
+            errors.append(
+                f"Applicability review identity is missing, duplicated, or invalid: {review_id}."
+            )
+        seen_review_ids.add(review_id)
+        pair = (decision_id, review_head)
+        if pair in seen_pairs:
+            errors.append(
+                f"Conflicting applicability reviews exist for {decision_id} at {review_head}."
+            )
+        seen_pairs.add(pair)
+        if (
+            event.get("sequence") != sequence
+            or event.get("previous_review_sha256") != prior_digest
+        ):
+            errors.append(f"Applicability review chain is invalid at sequence {sequence}.")
+        event_without_hash = {
+            key: value for key, value in event.items() if key != "review_sha256"
+        }
+        expected_hash = _digest_json(event_without_hash)
+        if event.get("review_sha256") != expected_hash:
+            errors.append(f"Applicability review integrity hash mismatch: {review_id}.")
+        prior_digest = str(event.get("review_sha256", ""))
+        if not isinstance(decision, dict):
+            errors.append(f"Applicability review refers to an absent decision: {decision_id}.")
+            continue
+        criterion_id = str(decision.get("criterion_id", ""))
+        accepted_revision = decision.get("product_revision")
+        review_revision = event.get("product_revision")
+        if criterion_id not in APPLICABILITY_REVALIDATION_CRITERIA:
+            errors.append(
+                f"Applicability revalidation is outside its authorized scope: {criterion_id}."
+            )
+        if (
+            event.get("decision_sha256") != decision.get("decision_sha256")
+            or event.get("criterion_id") != criterion_id
+            or event.get("original_product_revision") != accepted_revision
+            or not isinstance(accepted_revision, dict)
+            or not isinstance(review_revision, dict)
+            or not re.fullmatch(r"[0-9a-f]{40,64}", str(review_revision.get("head", "")))
+            or not isinstance(review_revision.get("revision_id"), str)
+            or not review_revision.get("revision_id")
+            or event.get("oracle") != decision.get("oracle")
+            or event.get("result") not in APPLICABILITY_REVIEW_RESULTS
+        ):
+            errors.append(
+                "Applicability review is not immutably bound to its original decision: "
+                f"{review_id}."
+            )
+            continue
+        base_head = str(accepted_revision.get("head", ""))
+        if not _product_commit_is_ancestor(base_head, str(review_revision["head"]), ROOT):
+            errors.append(f"Applicability review Product history is divergent: {review_id}.")
+            continue
+        prior_for_decision = latest_by_decision.get(decision_id)
+        expected_supersedes = prior_for_decision.get("review_id") if prior_for_decision else None
+        if event.get("supersedes_review_id") != expected_supersedes:
+            errors.append(f"Applicability review does not name the previous review: {review_id}.")
+        if prior_for_decision is not None:
+            prior_head = str(prior_for_decision.get("product_revision", {}).get("head", ""))
+            if not _product_commit_is_ancestor(prior_head, str(review_revision["head"]), ROOT):
+                errors.append(f"Applicability review sequence diverges for {decision_id}.")
+        latest_by_decision[decision_id] = event
+
+        try:
+            authorization, _ = _validate_applicability_authorization(state, criterion_id)
+        except (OSError, ValueError) as exc:
+            errors.append(f"Applicability review authorization is invalid: {exc}")
+        else:
+            expected_authorization = {
+                "evidence_id": APPLICABILITY_REVALIDATION_EVIDENCE_ID,
+                "sha256": authorization.get("sha256"),
+                "authorized_action": "REVALIDATE_APPLICABILITY",
+                "authorized_verdicts": [],
+            }
+            if event.get("authorization") != expected_authorization:
+                errors.append(
+                    f"Applicability review authorization binding is invalid: {review_id}."
+                )
+
+        diff = event.get("diff")
+        if not isinstance(diff, dict):
+            errors.append(f"Applicability review lacks a complete diff reference: {review_id}.")
+            continue
+        try:
+            actual_diff, actual_changes = _product_diff_snapshot(
+                base_head, str(review_revision["head"]), ROOT
+            )
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            errors.append(f"Applicability review diff cannot be reconstructed: {exc}")
+            continue
+        diff_record = evidence_registry.get(str(diff.get("evidence_id", "")))
+        if (
+            diff.get("base_head") != base_head
+            or diff.get("review_head") != review_revision.get("head")
+            or diff.get("changed_paths") != actual_changes
+            or not isinstance(diff_record, dict)
+            or diff.get("path") != diff_record.get("path")
+            or diff.get("sha256") != diff_record.get("sha256")
+            or hashlib.sha256(actual_diff).hexdigest() != diff.get("sha256")
+            or not _ordinary_file(Path(str(diff.get("path", ""))))
+            or Path(str(diff.get("path", ""))).read_bytes() != actual_diff
+        ):
+            errors.append(
+                "Applicability review diff is missing, altered, or incompletely covered: "
+                f"{review_id}."
+            )
+        changed = event.get("reviewed_changes")
+        changed_paths_in_event = (
+            [item.get("path") for item in changed if isinstance(item, dict)]
+            if isinstance(changed, list)
+            else []
+        )
+        if not isinstance(changed, list) or changed_paths_in_event != [
+            item["path"] for item in actual_changes
+        ]:
+            errors.append(f"Applicability review does not cover every changed path: {review_id}.")
+        else:
+            allowed_for_result = {"ORACLE_EQUIVALENT", "OUTSIDE_ORACLE"}
+            classifications: set[str] = set()
+            for derived, reviewed in zip(actual_changes, changed, strict=True):
+                if any(reviewed.get(key) != derived.get(key) for key in (
+                    "path", "change_type", "base_sha256", "review_sha256"
+                )):
+                    errors.append(f"Applicability review path hashes differ from Git: {review_id}.")
+                classification = reviewed.get("assessment")
+                classifications.add(str(classification))
+                if classification not in APPLICABILITY_CHANGE_ASSESSMENTS:
+                    errors.append(
+                        f"Applicability review has an unknown change assessment: {review_id}."
+                    )
+                if (
+                    not isinstance(reviewed.get("symbols"), list)
+                    or not reviewed["symbols"]
+                    or any(
+                        not isinstance(symbol, str) or not symbol.strip()
+                        for symbol in reviewed["symbols"]
+                    )
+                    or not isinstance(reviewed.get("finding"), str)
+                    or not reviewed["finding"].strip()
+                    or not isinstance(reviewed.get("oracle_impact"), str)
+                    or not reviewed["oracle_impact"].strip()
+                ):
+                    errors.append(f"Applicability review lacks symbol-level findings: {review_id}.")
+            if event.get("result") == "APPLICABLE" and not classifications <= allowed_for_result:
+                errors.append(
+                    f"An unresolved or changed oracle cannot be marked applicable: {review_id}."
+                )
+            if event.get("result") == "NOT_APPLICABLE" and not classifications & {
+                "ORACLE_CHANGED", "UNRESOLVED"
+            }:
+                errors.append(
+                    "A not-applicable result requires a changed or unresolved oracle: "
+                    f"{review_id}."
+                )
+
+        dependency_rows = event.get("dependencies")
+        if not isinstance(dependency_rows, list):
+            errors.append(f"Applicability review dependency inventory is malformed: {review_id}.")
+            dependency_rows = []
+        dependency_paths: set[str] = set()
+        for dependency in dependency_rows:
+            if not isinstance(dependency, dict):
+                errors.append(f"Applicability review contains a malformed dependency: {review_id}.")
+                continue
+            path = dependency.get("path")
+            digest = dependency.get("sha256")
+            base_digest = (
+                _product_blob_sha256(base_head, path, ROOT)
+                if isinstance(path, str) and _safe_product_relative_path(path)
+                else None
+            )
+            changed_paths = {item["path"] for item in actual_changes}
+            expected_assessment = (
+                "AFFECTED_AND_COVERED"
+                if isinstance(path, str) and path in changed_paths
+                else "UNCHANGED"
+            )
+            if (
+                not isinstance(path, str)
+                or not _safe_product_relative_path(path)
+                or path in dependency_paths
+                or not isinstance(digest, str)
+                or _product_blob_sha256(str(review_revision["head"]), path, ROOT) != digest
+                or not isinstance(dependency.get("symbols"), list)
+                or not dependency["symbols"]
+                or not isinstance(dependency.get("purpose"), str)
+                or not dependency["purpose"].strip()
+                or not isinstance(dependency.get("oracle_impact"), str)
+                or not dependency["oracle_impact"].strip()
+                or dependency.get("base_sha256") != base_digest
+                or dependency.get("assessment") != expected_assessment
+                or (expected_assessment == "UNCHANGED" and base_digest != digest)
+            ):
+                errors.append(
+                    "Applicability review dependency is missing, changed, or incomplete: "
+                    f"{review_id}."
+                )
+                continue
+            dependency_paths.add(path)
+        expected_watch = {
+            item["path"]: item.get("review_sha256")
+            for item in actual_changes
+            if item["path"] not in ACCEPTANCE_NON_BEHAVIORAL_PATHS
+        }
+        expected_watch.update(
+            {item["path"]: item["sha256"] for item in dependency_rows if isinstance(item, dict)}
+        )
+        expected_watch_rows = [
+            {"path": path, "sha256": digest}
+            for path, digest in sorted(expected_watch.items())
+        ]
+        if event.get("watch_paths") != expected_watch_rows:
+            errors.append(f"Applicability review future-watch set is incomplete: {review_id}.")
+        if not isinstance(event.get("summary"), str) or not event["summary"].strip():
+            errors.append(f"Applicability review summary is missing: {review_id}.")
+        if not isinstance(event.get("oracle_impact"), str) or not event["oracle_impact"].strip():
+            errors.append(f"Applicability review oracle impact is missing: {review_id}.")
+        if (
+            not isinstance(event.get("dependency_analysis"), str)
+            or not event["dependency_analysis"].strip()
+        ):
+            errors.append(f"Applicability review dependency analysis is missing: {review_id}.")
+
+        review_record = event.get("review_record")
+        if not isinstance(review_record, dict):
+            errors.append(f"Applicability review source record is missing: {review_id}.")
+        else:
+            registered = evidence_registry.get(str(review_record.get("evidence_id", "")))
+            path = Path(str(review_record.get("path", "")))
+            try:
+                source_payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                source_payload = None
+            if (
+                not isinstance(registered, dict)
+                or review_record.get("path") != registered.get("path")
+                or review_record.get("sha256") != registered.get("sha256")
+                or not _ordinary_file(path)
+                or sha256_file(path) != review_record.get("sha256")
+                or source_payload != event.get("review_input")
+            ):
+                errors.append(
+                    f"Applicability review source record is missing or altered: {review_id}."
+                )
+        evidence_items = event.get("evidence")
+        review_input = event.get("review_input")
+        if not isinstance(review_input, dict):
+            errors.append(f"Applicability review source payload is malformed: {review_id}.")
+            review_input = {}
+        if (
+            event.get("result") != review_input.get("result")
+            or event.get("summary") != str(review_input.get("summary", "")).strip()
+            or event.get("oracle_impact") != str(review_input.get("oracle_impact", "")).strip()
+            or event.get("dependency_analysis")
+            != str(review_input.get("dependency_analysis", "")).strip()
+            or event.get("reviewer") != str(review_input.get("reviewer", "Codex Task137"))
+            or review_input.get("authorization_evidence_id")
+            != APPLICABILITY_REVALIDATION_EVIDENCE_ID
+        ):
+            errors.append(
+                "Applicability review summary or authorization differs from its source: "
+                f"{review_id}."
+            )
+        if not isinstance(evidence_items, list) or not evidence_items:
+            errors.append(f"Applicability review evidence is missing: {review_id}.")
+        else:
+            evidence_ids: set[str] = set()
+            for item in evidence_items:
+                if not isinstance(item, dict):
+                    errors.append(
+                        f"Applicability review evidence reference is malformed: {review_id}."
+                    )
+                    continue
+                evidence_id = str(item.get("evidence_id", ""))
+                registered = evidence_registry.get(evidence_id)
+                path = Path(str(item.get("path", "")))
+                if (
+                    evidence_id in evidence_ids
+                    or not isinstance(registered, dict)
+                    or any(
+                        item.get(key) != registered.get(key)
+                        for key in ("path", "sha256", "revision_id", "kind")
+                    )
+                    or not _ordinary_file(path)
+                    or sha256_file(path) != item.get("sha256")
+                ):
+                    errors.append(
+                        f"Applicability review evidence is missing or altered: {evidence_id}."
+                    )
+                evidence_ids.add(evidence_id)
+            original_ids = {
+                str(item.get("evidence_id", ""))
+                for item in decision.get("evidence", [])
+                if isinstance(item, dict)
+            }
+            if not original_ids <= evidence_ids:
+                errors.append(
+                    f"Applicability review dropped original evidence references: {review_id}."
+                )
+            current_ids = {
+                str(item.get("evidence_id", ""))
+                for item in review_input.get("evidence", [])
+                if isinstance(item, dict)
+            }
+            expected_ids = original_ids | current_ids | {
+                str(diff.get("evidence_id", "")),
+                str(review_record.get("evidence_id", ""))
+                if isinstance(review_record, dict)
+                else "",
+            }
+            if evidence_ids != expected_ids:
+                errors.append(
+                    f"Applicability review evidence set differs from its source: {review_id}."
+                )
+        if event.get("state_sha256_before") is None or not re.fullmatch(
+            r"[0-9a-f]{64}", str(event.get("state_sha256_before", ""))
+        ):
+            errors.append(
+                f"Applicability review lacks its pre-write state fingerprint: {review_id}."
+            )
+        expected_reused = [
+            {
+                key: value
+                for key, value in item.items()
+                if key
+                in {
+                    "evidence_id",
+                    "path",
+                    "sha256",
+                    "revision_id",
+                    "kind",
+                    "role",
+                    "observation",
+                }
+            }
+            for item in decision.get("evidence", [])
+            if isinstance(item, dict)
+        ]
+        if event.get("reused_evidence") != expected_reused:
+            errors.append(
+                "Applicability review altered or omitted reused historical evidence: "
+                f"{review_id}."
+            )
+        if event.get("reviewed_changes") and isinstance(review_input.get("reviewed_changes"), list):
+            submitted_by_path = {
+                item.get("path"): item
+                for item in review_input["reviewed_changes"]
+                if isinstance(item, dict)
+            }
+            expected_reviewed_changes = []
+            for derived in actual_changes:
+                submitted = submitted_by_path.get(derived["path"], {})
+                expected_reviewed_changes.append(
+                    {
+                        **derived,
+                        "assessment": submitted.get("assessment"),
+                        "symbols": [str(item).strip() for item in submitted.get("symbols", [])]
+                        if isinstance(submitted.get("symbols"), list)
+                        else [],
+                        "finding": str(submitted.get("finding", "")).strip(),
+                        "oracle_impact": str(submitted.get("oracle_impact", "")).strip(),
+                    }
+                )
+            if event.get("reviewed_changes") != expected_reviewed_changes:
+                errors.append(
+                    "Applicability changed-path review differs from its source input: "
+                    f"{review_id}."
+                )
+        if isinstance(review_input.get("dependencies"), list):
+            submitted_dependencies = {
+                item.get("path"): item
+                for item in review_input["dependencies"]
+                if isinstance(item, dict)
+            }
+            expected_dependencies = []
+            for path, submitted in sorted(submitted_dependencies.items()):
+                if not isinstance(path, str):
+                    continue
+                expected_dependencies.append(
+                    {
+                        "path": path,
+                        "base_sha256": _product_blob_sha256(base_head, path, ROOT),
+                        "sha256": _product_blob_sha256(str(review_revision["head"]), path, ROOT),
+                        "symbols": [str(item).strip() for item in submitted.get("symbols", [])]
+                        if isinstance(submitted.get("symbols"), list)
+                        else [],
+                        "purpose": str(submitted.get("purpose", "")).strip(),
+                        "assessment": submitted.get("assessment"),
+                        "oracle_impact": str(submitted.get("oracle_impact", "")).strip(),
+                    }
+                )
+            if event.get("dependencies") != expected_dependencies:
+                errors.append(
+                    "Applicability dependency review differs from its source input: "
+                    f"{review_id}."
+                )
+
+    return errors
+
+
+def _make_applicability_review_event(
+    state: dict[str, Any],
+    payload: dict[str, Any],
+    *,
+    review_file_bytes: bytes,
+    state_path: Path,
+    before_hash: str,
+    current_head: str,
+    current_revision: str,
+) -> tuple[dict[str, Any], bytes, bytes, dict[str, dict[str, Any]]]:
+    required = {
+        "decision_id",
+        "result",
+        "summary",
+        "oracle_impact",
+        "dependency_analysis",
+        "reviewed_changes",
+        "dependencies",
+        "evidence",
+        "authorization_evidence_id",
+    }
+    if set(payload) - (required | {"reviewer"}) or not required <= set(payload):
+        raise ValueError("Review input has missing or unsupported fields.")
+    decision_id = str(payload.get("decision_id", ""))
+    decision = next(
+        (
+            item
+            for item in state.get("acceptance_decisions", [])
+            if isinstance(item, dict) and item.get("decision_id") == decision_id
+        ),
+        None,
+    )
+    if not isinstance(decision, dict) or decision.get("verdict") != "PASS":
+        raise ValueError("Applicability revalidation requires an existing immutable PASS decision.")
+    criterion_id = str(decision.get("criterion_id", ""))
+    if criterion_id not in APPLICABILITY_REVALIDATION_CRITERIA:
+        raise ValueError(
+            "The authorization does not permit applicability review of this criterion."
+        )
+    if payload.get("authorization_evidence_id") != APPLICABILITY_REVALIDATION_EVIDENCE_ID:
+        raise ValueError("Review input does not cite the exact registered user authorization.")
+    authorization, _ = _validate_applicability_authorization(state, criterion_id)
+    accepted = decision.get("product_revision")
+    if not isinstance(accepted, dict):
+        raise ValueError("Original acceptance has no Product revision binding.")
+    base_head = str(accepted.get("head", ""))
+    diff_bytes, derived_changes = _product_diff_snapshot(base_head, current_head, ROOT)
+    if not isinstance(payload.get("summary"), str) or not payload["summary"].strip():
+        raise ValueError("A concise applicability review summary is required.")
+    if not isinstance(payload.get("oracle_impact"), str) or not payload["oracle_impact"].strip():
+        raise ValueError("The criterion oracle impact must be explicitly analyzed.")
+    if (
+        not isinstance(payload.get("dependency_analysis"), str)
+        or not payload["dependency_analysis"].strip()
+    ):
+        raise ValueError("The dependency review must explicitly state its coverage and limits.")
+    result = str(payload.get("result", ""))
+    if result not in APPLICABILITY_REVIEW_RESULTS:
+        raise ValueError(
+            "Applicability result must be APPLICABLE or NOT_APPLICABLE; PASS is forbidden."
+        )
+
+    raw_changes = payload.get("reviewed_changes")
+    if not isinstance(raw_changes, list):
+        raise ValueError("Every changed Product path must have an explicit review entry.")
+    by_path: dict[str, dict[str, Any]] = {}
+    for item in raw_changes:
+        if not isinstance(item, dict):
+            raise ValueError("Each changed-path review must be an object.")
+        path = item.get("path")
+        if not isinstance(path, str) or path in by_path:
+            raise ValueError("Changed-path reviews must use unique exact Product paths.")
+        if item.get("assessment") not in APPLICABILITY_CHANGE_ASSESSMENTS:
+            raise ValueError(f"Unknown change assessment for {path}.")
+        symbols = item.get("symbols")
+        if (
+            not isinstance(symbols, list)
+            or not symbols
+            or any(not isinstance(symbol, str) or not symbol.strip() for symbol in symbols)
+        ):
+            raise ValueError(f"Changed path {path} must name the symbols or constructs examined.")
+        for field in ("finding", "oracle_impact"):
+            if not isinstance(item.get(field), str) or not item[field].strip():
+                raise ValueError(f"Changed path {path} is missing {field}.")
+        by_path[path] = item
+    derived_paths = {item["path"] for item in derived_changes}
+    if set(by_path) != derived_paths:
+        missing = sorted(derived_paths - set(by_path))
+        extra = sorted(set(by_path) - derived_paths)
+        raise ValueError(
+            "Changed-path review coverage is incomplete or ambiguous; "
+            f"missing={missing}, extra={extra}."
+        )
+    reviewed_changes: list[dict[str, Any]] = []
+    for derived in derived_changes:
+        submitted = by_path[derived["path"]]
+        reviewed_changes.append(
+            {
+                **derived,
+                "assessment": submitted["assessment"],
+                "symbols": [str(item).strip() for item in submitted["symbols"]],
+                "finding": str(submitted["finding"]).strip(),
+                "oracle_impact": str(submitted["oracle_impact"]).strip(),
+            }
+        )
+    classifications = {str(item["assessment"]) for item in reviewed_changes}
+    if result == "APPLICABLE" and not classifications <= {"ORACLE_EQUIVALENT", "OUTSIDE_ORACLE"}:
+        raise ValueError("An unresolved or changed oracle cannot be revalidated as applicable.")
+    if result == "NOT_APPLICABLE" and not classifications & {"ORACLE_CHANGED", "UNRESOLVED"}:
+        raise ValueError("NOT_APPLICABLE requires a changed or unresolved oracle finding.")
+
+    raw_dependencies = payload.get("dependencies")
+    if not isinstance(raw_dependencies, list):
+        raise ValueError("The review must include a dependency inventory, even when empty.")
+    changed_by_path = {item["path"]: item for item in derived_changes}
+    dependency_rows: list[dict[str, Any]] = []
+    dependency_paths: set[str] = set()
+    for item in raw_dependencies:
+        if not isinstance(item, dict):
+            raise ValueError("Each dependency review must be an object.")
+        path = item.get("path")
+        if (
+            not isinstance(path, str)
+            or not _safe_product_relative_path(path)
+            or path in dependency_paths
+        ):
+            raise ValueError("Dependency paths must be unique safe Product-relative paths.")
+        dependency_paths.add(path)
+        symbols = item.get("symbols")
+        if (
+            not isinstance(symbols, list)
+            or not symbols
+            or any(not isinstance(symbol, str) or not symbol.strip() for symbol in symbols)
+        ):
+            raise ValueError(f"Dependency {path} must name the symbols or constructs examined.")
+        for field in ("purpose", "oracle_impact", "assessment"):
+            if not isinstance(item.get(field), str) or not item[field].strip():
+                raise ValueError(f"Dependency {path} is missing {field}.")
+        review_hash = _product_blob_sha256(current_head, path, ROOT)
+        if review_hash is None:
+            raise ValueError(
+                f"Declared dependency is absent at the reviewed Product revision: {path}."
+            )
+        base_hash = _product_blob_sha256(base_head, path, ROOT)
+        assessment = item["assessment"]
+        if path in changed_by_path:
+            if assessment != "AFFECTED_AND_COVERED":
+                raise ValueError(
+                    f"Changed dependency {path} must be covered by its path-level review."
+                )
+        elif assessment != "UNCHANGED" or base_hash != review_hash:
+            raise ValueError(f"Unchanged dependency claim does not match Git for {path}.")
+        dependency_rows.append(
+            {
+                "path": path,
+                "base_sha256": base_hash,
+                "sha256": review_hash,
+                "symbols": [str(symbol).strip() for symbol in symbols],
+                "purpose": str(item["purpose"]).strip(),
+                "assessment": assessment,
+                "oracle_impact": str(item["oracle_impact"]).strip(),
+            }
+        )
+    dependency_rows.sort(key=lambda item: item["path"])
+
+    reused_evidence, additional_evidence = _review_evidence_snapshots(state, decision, payload)
+    review_input = json.loads(review_file_bytes.decode("utf-8"))
+    if review_input != payload:
+        raise ValueError("Review file bytes changed while being read.")
+    diff_path = _control_vault_blob_path(state_path, hashlib.sha256(diff_bytes).hexdigest())
+    diff_hash = hashlib.sha256(diff_bytes).hexdigest()
+    review_hash = hashlib.sha256(review_file_bytes).hexdigest()
+    diff_evidence_id = (
+        f"EVID-OPS-APP-DIFF-{criterion_id}-{current_head[:12]}-{diff_hash[:12]}"
+    )
+    review_evidence_id = (
+        f"EVID-OPS-APP-REVIEW-{criterion_id}-{current_head[:12]}-{review_hash[:12]}"
+    )
+    diff_record = {
+        "binding_note": (
+            f"Complete binary Git diff from {base_head} to {current_head} "
+            f"for {criterion_id} applicability review."
+        ),
+        "kind": "PRODUCT_APPLICABILITY_DIFF",
+        "path": str(diff_path),
+        "revision_id": current_revision,
+        "sha256": diff_hash,
+        "supports_work_ids": ["OPS-TASK-0137"],
+        "task_completion": "SUPPORT_ONLY",
+    }
+    review_record_path = _control_vault_blob_path(state_path, review_hash)
+    review_record = {
+        "binding_note": f"Exact human applicability review input for {criterion_id}.",
+        "kind": "PRODUCT_APPLICABILITY_REVIEW_INPUT",
+        "path": str(review_record_path),
+        "revision_id": current_revision,
+        "sha256": review_hash,
+        "supports_work_ids": ["OPS-TASK-0137"],
+        "task_completion": "SUPPORT_ONLY",
+    }
+    registry = state.get("evidence", {})
+    if not isinstance(registry, dict):
+        raise ValueError("OPS evidence registry is malformed.")
+    for evidence_id, record in (
+        (diff_evidence_id, diff_record),
+        (review_evidence_id, review_record),
+    ):
+        existing = registry.get(evidence_id)
+        if existing is not None and existing != record:
+            raise ValueError(f"Content-addressed applicability evidence conflicts: {evidence_id}.")
+
+    evidence = [*reused_evidence, *additional_evidence]
+    evidence.extend(
+        [
+            {
+                "evidence_id": diff_evidence_id,
+                "path": str(diff_path),
+                "sha256": diff_hash,
+                "revision_id": current_revision,
+                "kind": diff_record["kind"],
+                "role": "review",
+                "observation": (
+                    "Exact full binary diff from the original accepted Product revision "
+                    "to the reviewed revision."
+                ),
+            },
+            {
+                "evidence_id": review_evidence_id,
+                "path": str(review_record_path),
+                "sha256": review_hash,
+                "revision_id": current_revision,
+                "kind": review_record["kind"],
+                "role": "review",
+                "observation": (
+                    "Exact source input containing the criterion-specific path, symbol, "
+                    "dependency, and oracle review."
+                ),
+            },
+        ]
+    )
+    changes_for_watch = {
+        item["path"]: item.get("review_sha256")
+        for item in derived_changes
+        if item["path"] not in ACCEPTANCE_NON_BEHAVIORAL_PATHS
+    }
+    changes_for_watch.update({item["path"]: item["sha256"] for item in dependency_rows})
+    watch_paths = [
+        {"path": path, "sha256": digest}
+        for path, digest in sorted(changes_for_watch.items())
+    ]
+    latest = next(
+        (
+            item
+            for item in reversed(state.get("acceptance_applicability_reviews", []))
+            if isinstance(item, dict) and item.get("decision_id") == decision_id
+        ),
+        None,
+    )
+    same_head = next(
+        (
+            item
+            for item in state.get("acceptance_applicability_reviews", [])
+            if isinstance(item, dict)
+            and item.get("decision_id") == decision_id
+            and isinstance(item.get("product_revision"), dict)
+            and item["product_revision"].get("head") == current_head
+        ),
+        None,
+    )
+    event: dict[str, Any] = {
+        "decision_id": decision_id,
+        "decision_sha256": decision["decision_sha256"],
+        "criterion_id": criterion_id,
+        "original_product_revision": dict(accepted),
+        "product_revision": {"head": current_head, "revision_id": current_revision},
+        "oracle": decision["oracle"],
+        "result": result,
+        "summary": payload["summary"].strip(),
+        "oracle_impact": payload["oracle_impact"].strip(),
+        "dependency_analysis": payload["dependency_analysis"].strip(),
+        "reviewed_changes": reviewed_changes,
+        "dependencies": dependency_rows,
+        "watch_paths": watch_paths,
+        "reused_evidence": reused_evidence,
+        "evidence": evidence,
+        "authorization": {
+            "evidence_id": APPLICABILITY_REVALIDATION_EVIDENCE_ID,
+            "sha256": authorization["sha256"],
+            "authorized_action": "REVALIDATE_APPLICABILITY",
+            "authorized_verdicts": [],
+        },
+        "diff": {
+            "base_head": base_head,
+            "review_head": current_head,
+            "evidence_id": diff_evidence_id,
+            "path": str(diff_path),
+            "sha256": diff_hash,
+            "changed_paths": derived_changes,
+        },
+        "review_record": {
+            "evidence_id": review_evidence_id,
+            "path": str(review_record_path),
+            "sha256": review_hash,
+        },
+        "review_input": payload,
+        "reviewer": str(payload.get("reviewer", "Codex Task137")),
+        "supersedes_review_id": (
+            same_head.get("supersedes_review_id")
+            if same_head is not None
+            else (latest.get("review_id") if latest is not None else None)
+        ),
+        "state_sha256_before": before_hash,
+        "reviewed_at": datetime.now(UTC).isoformat(),
+    }
+    event["review_id"] = _applicability_review_identity(event)
+    return event, diff_bytes, review_file_bytes, {
+        diff_evidence_id: diff_record,
+        review_evidence_id: review_record,
+    }
+
+
+def revalidate_acceptance_applicability(
+    state_path: Path,
+    payload: dict[str, Any],
+    *,
+    review_file: Path,
+    approval_file: Path,
+    expected_state_sha256: str,
+) -> dict[str, Any]:
+    """Append one authorized applicability review without changing acceptance history."""
+    state_path = _absolute_path(state_path)
+    review_file = _absolute_path(review_file)
+    approval_file = _absolute_path(approval_file)
+    with state_write_lock(state_path):
+        if not _ordinary_file(state_path):
+            raise ValueError("Execution state is missing or linked; no fallback was attempted.")
+        before_hash = sha256_file(state_path)
+        state, report = _load_and_validate_state(state_path, verify_evidence_hashes=True)
+        if state is None or report["queue"] != "VALID":
+            raise ValueError(
+                f"OPS state must be valid before applicability review: {report['errors']}."
+            )
+        if not _ordinary_file(review_file) or not _ordinary_file(approval_file):
+            raise ValueError("Review and authorization files must be existing ordinary files.")
+        review_file_bytes = review_file.read_bytes()
+        try:
+            parsed_payload = json.loads(review_file_bytes.decode("utf-8"))
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("Review file must contain one valid UTF-8 JSON object.") from exc
+        if not isinstance(parsed_payload, dict) or parsed_payload != payload:
+            raise ValueError("In-memory review payload differs from the preserved review file.")
+        current_head = product_head()
+        if not product_worktree_clean():
+            raise ValueError(
+                "Product worktree must be clean so the review binds committed content."
+            )
+        authority = state["authority"]
+        current = revision_fingerprints(
+            ROOT, authority["product_spec_sha256"], authority["operations_spec_sha256"]
+        )
+        event, diff_bytes, review_bytes, new_records = _make_applicability_review_event(
+            state,
+            payload,
+            review_file_bytes=review_file_bytes,
+            state_path=state_path,
+            before_hash=before_hash,
+            current_head=current_head,
+            current_revision=current["revision"],
+        )
+        existing_reviews = state.get("acceptance_applicability_reviews", [])
+        same_head = next(
+            (
+                item
+                for item in existing_reviews
+                if isinstance(item, dict)
+                and item.get("decision_id") == event["decision_id"]
+                and isinstance(item.get("product_revision"), dict)
+                and item["product_revision"].get("head") == current_head
+            ),
+            None,
+        )
+        if same_head is not None:
+            if same_head.get("review_id") == event["review_id"]:
+                return {
+                    "state_path": str(state_path),
+                    "decision_id": event["decision_id"],
+                    "criterion_id": event["criterion_id"],
+                    "review_id": event["review_id"],
+                    "result": event["result"],
+                    "idempotent_replay": True,
+                    "state_sha256": before_hash,
+                }
+            raise ValueError(
+                "An incompatible applicability review already exists for this decision "
+                "and Product HEAD."
+            )
+        if expected_state_sha256 != before_hash:
+            raise ValueError(
+                "Concurrent OPS state change detected; expected state fingerprint is stale."
+            )
+        authorization_record, _ = _validate_applicability_authorization(
+            state, event["criterion_id"], approval_file
+        )
+        if event["authorization"]["sha256"] != authorization_record["sha256"]:
+            raise ValueError("The authorization changed during applicability review.")
+        diff_path, diff_hash = _persist_control_blob(state_path, diff_bytes)
+        review_path, review_hash = _persist_control_blob(state_path, review_bytes)
+        for record in new_records.values():
+            record_path = Path(str(record["path"]))
+            expected_path = diff_path if record["sha256"] == diff_hash else review_path
+            if record_path != expected_path or sha256_file(record_path) != record["sha256"]:
+                raise ValueError("A content-addressed applicability object changed before commit.")
+        if product_head() != current_head or not product_worktree_clean():
+            raise ValueError("Product HEAD or cleanliness changed during applicability review.")
+        current_again = revision_fingerprints(
+            ROOT, authority["product_spec_sha256"], authority["operations_spec_sha256"]
+        )
+        if current_again["revision"] != current["revision"]:
+            raise ValueError("Product revision fingerprint changed during applicability review.")
+        if sha256_file(state_path) != before_hash:
+            raise ValueError("Concurrent OPS state change detected before applicability write.")
+        registry = state.setdefault("evidence", {})
+        registry.update(new_records)
+        event["sequence"] = len(existing_reviews) + 1
+        event["previous_review_sha256"] = (
+            str(existing_reviews[-1].get("review_sha256", "")) if existing_reviews else "0" * 64
+        )
+        event["review_sha256"] = _digest_json(event)
+        state.setdefault("acceptance_applicability_reviews", []).append(event)
+        snapshot = state.get("acceptance_snapshot")
+        if not isinstance(snapshot, dict) or snapshot.get("release_state") != "RELEASE_HOLD":
+            raise ValueError(
+                "Applicability review must preserve the existing RELEASE_HOLD snapshot."
+            )
+        decisions = state.get("acceptance_decisions", [])
+        snapshot["new_product_passes"] = len(decisions)
+        snapshot["current_revision_qualified"] = acceptance_qualified_count(
+            decisions,
+            current_head,
+            ROOT,
+            require_clean=True,
+            applicability_reviews=state["acceptance_applicability_reviews"],
+        )
+        snapshot["assessed_product_head"] = current_head
+        snapshot["assessed_product_revision_id"] = current["revision"]
+        state["updated_at"] = datetime.now(UTC).isoformat()
+        _, post_report = _load_and_validate_state_from_object(
+            state_path, state, verify_evidence_hashes=True
+        )
+        if post_report["queue"] != "VALID":
+            raise ValueError(
+                f"Applicability transition failed validation: {post_report['errors']}."
+            )
+        atomic_write_state(state_path, state)
+        stored_hash = sha256_file(state_path)
+        persisted, persisted_report = _load_and_validate_state(
+            state_path, verify_evidence_hashes=True
+        )
+        if persisted is None or persisted_report["queue"] != "VALID":
+            raise ValueError(
+                "Persisted applicability transition failed validation: "
+                f"{persisted_report['errors']}."
+            )
+        return {
+            "state_path": str(state_path),
+            "decision_id": event["decision_id"],
+            "criterion_id": event["criterion_id"],
+            "review_id": event["review_id"],
+            "result": event["result"],
+            "idempotent_replay": False,
+            "state_sha256": stored_hash,
+            "current_revision_qualified": snapshot["current_revision_qualified"],
+        }
 
 
 def adjudicate_acceptance(
@@ -1265,7 +2520,11 @@ def adjudicate_acceptance(
         state["acceptance_statuses_changed"] = True
         state["acceptance_snapshot"]["new_product_passes"] = len(state["acceptance_decisions"])
         state["acceptance_snapshot"]["current_revision_qualified"] = acceptance_qualified_count(
-            state["acceptance_decisions"], current_head, ROOT, require_clean=True
+            state["acceptance_decisions"],
+            current_head,
+            ROOT,
+            require_clean=True,
+            applicability_reviews=state.get("acceptance_applicability_reviews", []),
         )
         state["acceptance_snapshot"]["assessed_product_head"] = current_head
         state["acceptance_snapshot"]["assessed_product_revision_id"] = current["revision"]
@@ -1443,7 +2702,7 @@ def _state_report(
     except (OSError, ValueError, KeyError, TypeError) as exc:
         errors.append(f"Current implementation revision cannot be fingerprinted: {exc}")
         return errors, None
-    if state.get("acceptance_decisions"):
+    if state.get("acceptance_decisions") or state.get("acceptance_applicability_reviews"):
         try:
             current_head = product_head()
         except (OSError, subprocess.CalledProcessError, ValueError) as exc:
@@ -1532,6 +2791,7 @@ def _load_and_validate_state(
             current_head or "",
             ROOT,
             require_clean=True,
+            applicability_reviews=state.get("acceptance_applicability_reviews", []),
         )
         report["acceptance_assessment_stale"] = (
             state.get("acceptance_snapshot", {}).get("assessed_product_head") != current_head
@@ -1564,6 +2824,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     adjudicate.add_argument("--decision-file", type=Path, required=True)
     adjudicate.add_argument("--expected-state-sha256", required=True)
     adjudicate.add_argument("--approval-file", type=Path, required=True)
+    revalidate = commands.add_parser(
+        "revalidate-applicability",
+        help="Append one authorized criterion-specific applicability review",
+    )
+    revalidate.add_argument("--state", type=Path)
+    revalidate.add_argument("--review-file", type=Path, required=True)
+    revalidate.add_argument("--expected-state-sha256", required=True)
+    revalidate.add_argument("--approval-file", type=Path, required=True)
     gates = commands.add_parser("gates", help="Select conservative gates for a change impact")
     gates.add_argument("--impact", required=True, choices=sorted(IMPACT_GATES))
     gates.add_argument("--release-candidate", action="store_true")
@@ -1600,6 +2868,36 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = adjudicate_acceptance(
                 state_path,
                 payload,
+                expected_state_sha256=args.expected_state_sha256,
+                approval_file=args.approval_file,
+            )
+            result["state_source"] = state_source
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError, KeyError) as exc:
+            print(
+                json.dumps(
+                    {
+                        "state_path": str(state_path),
+                        "state_source": state_source,
+                        "queue": "UNCHANGED",
+                        "acceptance_statuses_changed": False,
+                        "errors": [str(exc)],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "revalidate-applicability":
+        try:
+            payload = json.loads(args.review_file.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("Review file must contain one JSON object.")
+            result = revalidate_acceptance_applicability(
+                state_path,
+                payload,
+                review_file=args.review_file,
                 expected_state_sha256=args.expected_state_sha256,
                 approval_file=args.approval_file,
             )
@@ -1679,7 +2977,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 decisions = state.get("acceptance_decisions", [])
                 snapshot["new_product_passes"] = len(decisions)
                 snapshot["current_revision_qualified"] = acceptance_qualified_count(
-                    decisions, current_head, ROOT, require_clean=True
+                    decisions,
+                    current_head,
+                    ROOT,
+                    require_clean=True,
+                    applicability_reviews=state.get("acceptance_applicability_reviews", []),
                 )
                 snapshot["assessed_product_head"] = current_head
                 snapshot["assessed_product_revision_id"] = current["revision"]

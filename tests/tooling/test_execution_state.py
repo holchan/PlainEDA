@@ -5,6 +5,8 @@ import csv
 import io
 import json
 import os
+import stat
+import subprocess
 import sys
 import tomllib
 import unittest
@@ -23,6 +25,7 @@ from execution_state import (  # noqa: E402
     evidence_errors,
     impact_plan,
     next_ready_task,
+    revalidate_acceptance_applicability,
     resolve_state_path,
     sha256_file,
     validate_state,
@@ -419,6 +422,251 @@ def run_state_command(
     with patch.dict(os.environ, environment or {}, clear=True), contextlib.redirect_stdout(output):
         code = execution_state.main(arguments)
     return code, json.loads(output.getvalue())
+
+
+def _git(root: Path, *arguments: str) -> str:
+    result = subprocess.run(
+        [execution_state.GIT_EXECUTABLE, "-C", str(root), *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    git_dir = root / ".git"
+    if git_dir.is_dir():
+        for path in git_dir.rglob("*"):
+            if path.is_file():
+                path.chmod(path.stat().st_mode | stat.S_IWRITE)
+    return result.stdout.strip()
+
+
+def _applicability_fixture(root: Path, *, seven_decisions: bool = False) -> dict:
+    control = root / "control-fixture"
+    state_path, state, pass_approval, matrix, _, evidence = acceptance_fixture(control)
+    product = root / "product-fixture"
+    product.mkdir()
+    reviewed = product / "port.py"
+    reviewed.write_text("REGION_SUPPORT = 'baseline'\n", encoding="utf-8")
+    dependency = product / "src" / "region.py"
+    dependency.parent.mkdir(parents=True)
+    dependency.write_text("class Region: pass\n", encoding="utf-8")
+    development_tool = product / "tools" / "execution_state.py"
+    development_tool.parent.mkdir(parents=True)
+    development_tool.write_text("# baseline development-control tool\n", encoding="utf-8")
+    _git(product, "init", "--quiet")
+    _git(product, "config", "user.email", "fixture@example.invalid")
+    _git(product, "config", "user.name", "Fixture")
+    _git(product, "add", "--", "port.py", "src/region.py", "tools/execution_state.py")
+    _git(product, "commit", "--quiet", "-m", "accepted baseline")
+    base_head = _git(product, "rev-parse", "HEAD")
+
+    def revision(root_path: Path, product_spec: str, operations_spec: str) -> dict:
+        return {
+            "revision": f"fixture-{_git(root_path, 'rev-parse', 'HEAD')}",
+            "environment_details": {},
+        }
+
+    def adjudicate(criterion: str, approval: Path) -> None:
+        current_head = _git(product, "rev-parse", "HEAD")
+        payload = acceptance_payload(
+            state,
+            matrix,
+            reviewed,
+            evidence,
+            criterion_id=criterion,
+            product_head=current_head,
+            product_revision_id=f"fixture-{current_head}",
+        )
+        with patch.object(execution_state, "ROOT", product), patch.object(
+            execution_state, "revision_fingerprints", side_effect=revision
+        ):
+            adjudicate_acceptance(
+                state_path,
+                payload,
+                expected_state_sha256=sha256_file(state_path),
+                approval_file=approval,
+            )
+
+    if seven_decisions:
+        for criterion in (
+            "TX1-001",
+            "TX1-003",
+            "TX1-004",
+            "REL1-011",
+            "REL1-012",
+            "REL1-014",
+        ):
+            adjudicate(criterion, pass_approval)
+        rel13_approval = control / "rel13-approval.txt"
+        rel13_approval.write_text(
+            "## AUTORIZAÇÃO A — Adjudicar REL1-013\n"
+            "Autorizo a avaliação formal individual de `REL1-013`.\n"
+            "Se o oráculo completo estiver satisfeito, esta mensagem constitui minha "
+            "autorização explícita para registrar PASS de `REL1-013`.\n",
+            encoding="utf-8",
+        )
+        adjudicate("REL1-013", rel13_approval)
+    else:
+        adjudicate("REL1-011", pass_approval)
+
+    auth_text = (
+        "APROVO uma intervenção delimitada no mecanismo existente de aplicabilidade.\n"
+        "### 4. Revalide especificamente as quatro decisões regionais\n"
+        "A autorização desta mensagem abrange a análise e a revalidação de "
+        "aplicabilidade de:\n"
+        "`REL1-011`, `REL1-012`, `REL1-013` e `REL1-014`.\n"
+        "### 5. Prove o mecanismo\n"
+        "Não substitua a revisão original da decisão nem reescreva seus hashes.\n"
+    )
+    auth_bytes = auth_text.encode("utf-8")
+    auth_path, auth_hash = execution_state._persist_control_blob(state_path, auth_bytes)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["evidence"][execution_state.APPLICABILITY_REVALIDATION_EVIDENCE_ID] = {
+        "authorized_actions": ["REVALIDATE_APPLICABILITY"],
+        "authorized_criteria": ["REL1-011", "REL1-012", "REL1-013", "REL1-014"],
+        "authorized_verdicts": [],
+        "binding_note": "Fixture authorization restricted to applicability.",
+        "kind": "USER_AUTHORIZATION",
+        "path": str(auth_path),
+        "revision_id": f"user-authorization:{auth_hash}",
+        "sha256": auth_hash,
+        "supports_work_ids": ["OPS-TASK-0137"],
+        "task_completion": "SUPPORT_ONLY",
+    }
+    current_review_evidence = control / "current-review.evidence"
+    current_review_evidence.write_text("review against exact fixture diff\n", encoding="utf-8")
+    state["evidence"]["EVID-TEST-APP-CURRENT"] = {
+        "path": str(current_review_evidence),
+        "sha256": sha256_file(current_review_evidence),
+        "revision_id": "fixture-current-review",
+        "kind": "FIXTURE_APPLICABILITY_REVIEW",
+        "supports_work_ids": [],
+    }
+    atomic_write_state(state_path, state)
+    original_decisions = json.loads(state_path.read_text(encoding="utf-8"))["acceptance_decisions"]
+
+    reviewed.write_text("REGION_SUPPORT = 'reviewed display value'\n", encoding="utf-8")
+    development_tool.write_text("# reviewed development-control tool\n", encoding="utf-8")
+    _git(product, "add", "--", "port.py", "tools/execution_state.py")
+    _git(product, "commit", "--quiet", "-m", "change reviewed capability label")
+    current_head = _git(product, "rev-parse", "HEAD")
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    decision = next(
+        item for item in state["acceptance_decisions"] if item["criterion_id"] == "REL1-011"
+    )
+    return {
+        "state_path": state_path,
+        "state": state,
+        "original_decisions": original_decisions,
+        "product": product,
+        "base_head": base_head,
+        "current_head": current_head,
+        "reviewed": reviewed,
+        "dependency": dependency,
+        "development_tool": development_tool,
+        "approval": auth_path,
+        "matrix": matrix,
+        "decision": decision,
+        "review_evidence_id": "EVID-TEST-APP-CURRENT",
+        "revision": revision,
+    }
+
+
+def _applicability_review_input(
+    fixture: dict,
+    *,
+    result: str = "APPLICABLE",
+    change_assessment: str = "OUTSIDE_ORACLE",
+    include_all_paths: bool = True,
+) -> dict:
+    _, changes = execution_state._product_diff_snapshot(
+        fixture["base_head"], fixture["current_head"], fixture["product"]
+    )
+    reviewed_changes = []
+    for item in changes:
+        tool_path = item["path"] in execution_state.ACCEPTANCE_NON_BEHAVIORAL_PATHS
+        reviewed_changes.append(
+            {
+                "path": item["path"],
+                "assessment": "OUTSIDE_ORACLE" if tool_path else change_assessment,
+                "symbols": ["revalidation control path"]
+                if tool_path
+                else ["SUPPORTED[Feature.REGIONS]"],
+                "finding": (
+                    "Internal acceptance bookkeeping changed; it does not run in Board "
+                    "construction or Region ownership."
+                )
+                if tool_path
+                else "The changed value affects the displayed capability text only.",
+                "oracle_impact": (
+                    "No Region owner, relation, geometry, readback, or native call changed."
+                ),
+            }
+        )
+    if not include_all_paths:
+        reviewed_changes = reviewed_changes[:-1]
+    dep_hash = execution_state._product_blob_sha256(
+        fixture["current_head"], "src/region.py", fixture["product"]
+    )
+    dependency_changed = "src/region.py" in {item["path"] for item in changes}
+    return {
+        "decision_id": fixture["decision"]["decision_id"],
+        "result": result,
+        "summary": "The full change set was compared with the original Region oracle.",
+        "oracle_impact": (
+            "The reviewed changes do not alter the Region or Class relation facts "
+            "required by this criterion."
+        )
+        if result == "APPLICABLE"
+        else "The changed Region owner behavior alters a fact required by the criterion oracle.",
+        "dependency_analysis": (
+            "The Region model dependency is unchanged at the reviewed Product revision; "
+            "all changed paths are individually classified."
+        ),
+        "reviewed_changes": reviewed_changes,
+        "dependencies": [
+            {
+                "path": "src/region.py",
+                "symbols": ["Region"],
+                "purpose": "Typed Region owner model referenced by the native adapter.",
+                "assessment": "AFFECTED_AND_COVERED" if dependency_changed else "UNCHANGED",
+                "oracle_impact": (
+                    "The changed dependency is included in the full path-level diff review."
+                    if dependency_changed
+                    else (
+                        f"Blob SHA-256 at reviewed HEAD is {dep_hash}; "
+                        "unchanged from accepted revision."
+                    )
+                ),
+            }
+        ],
+        "evidence": [
+            {
+                "evidence_id": fixture["review_evidence_id"],
+                "role": "review",
+                "observation": (
+                    "The criterion-specific review was performed against the exact derived diff."
+                ),
+            }
+        ],
+        "authorization_evidence_id": execution_state.APPLICABILITY_REVALIDATION_EVIDENCE_ID,
+        "reviewer": "fixture reviewer",
+    }
+
+
+def _execute_applicability_review(fixture: dict, payload: dict) -> dict:
+    review_file = fixture["state_path"].parent / "review-input.json"
+    review_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+        execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+    ):
+        return revalidate_acceptance_applicability(
+            fixture["state_path"],
+            payload,
+            review_file=review_file,
+            approval_file=fixture["approval"],
+            expected_state_sha256=sha256_file(fixture["state_path"]),
+        )
 
 
 class ExecutionStateTests(unittest.TestCase):
@@ -944,6 +1192,338 @@ class ExecutionStateTests(unittest.TestCase):
                 self.assertFalse(
                     execution_state.acceptance_applies_to_product_revision(event, descendant, root)
                 )
+
+    def test_applicability_review_is_append_only_idempotent_and_preserves_all_seven_decisions(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root, seven_decisions=True)
+            before = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            original_history = before["acceptance_decisions"]
+            original_counts = before["acceptance_snapshot"]["historical_status_counts"].copy()
+            payload = _applicability_review_input(fixture)
+            first = _execute_applicability_review(fixture, payload)
+            self.assertEqual(first["result"], "APPLICABLE")
+            self.assertFalse(first["idempotent_replay"])
+            after_first_hash = sha256_file(fixture["state_path"])
+            replay = _execute_applicability_review(fixture, payload)
+            self.assertTrue(replay["idempotent_replay"])
+            self.assertEqual(replay["review_id"], first["review_id"])
+            self.assertEqual(sha256_file(fixture["state_path"]), after_first_hash)
+
+            saved = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            self.assertEqual(saved["acceptance_decisions"], original_history)
+            self.assertEqual(len(saved["acceptance_decisions"]), 7)
+            self.assertEqual(
+                saved["acceptance_snapshot"]["historical_status_counts"], original_counts
+            )
+            self.assertEqual(saved["acceptance_snapshot"]["new_product_passes"], 7)
+            self.assertEqual(saved["acceptance_snapshot"]["current_revision_qualified"], 1)
+            self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
+            self.assertEqual(len(saved["acceptance_applicability_reviews"]), 1)
+            self.assertEqual(saved["acceptance_applicability_reviews"][0]["result"], "APPLICABLE")
+            self.assertEqual(
+                saved["acceptance_applicability_reviews"][0]["authorization"][
+                    "authorized_verdicts"
+                ],
+                [],
+            )
+
+            fixture["development_tool"].write_text(
+                "# later internal bookkeeping change\n", encoding="utf-8"
+            )
+            _git(fixture["product"], "add", "--", "tools/execution_state.py")
+            _git(fixture["product"], "commit", "--quiet", "-m", "later internal tooling change")
+            region_event = next(
+                item for item in saved["acceptance_decisions"] if item["criterion_id"] == "REL1-011"
+            )
+            with patch.object(execution_state, "ROOT", fixture["product"]):
+                self.assertTrue(
+                    execution_state.acceptance_applies_to_product_revision(
+                        region_event,
+                        _git(fixture["product"], "rev-parse", "HEAD"),
+                        fixture["product"],
+                        saved["acceptance_applicability_reviews"],
+                    )
+                )
+
+            unrelated = fixture["product"] / "unrelated.py"
+            unrelated.write_text("UNRELATED = True\n", encoding="utf-8")
+            _git(fixture["product"], "add", "--", "unrelated.py")
+            _git(fixture["product"], "commit", "--quiet", "-m", "unrelated descendant change")
+            with patch.object(execution_state, "ROOT", fixture["product"]):
+                self.assertTrue(
+                    execution_state.acceptance_applies_to_product_revision(
+                        region_event,
+                        _git(fixture["product"], "rev-parse", "HEAD"),
+                        fixture["product"],
+                        saved["acceptance_applicability_reviews"],
+                    )
+                )
+            fixture["dependency"].write_text("class Region: changed\n", encoding="utf-8")
+            _git(fixture["product"], "add", "--", "src/region.py")
+            _git(fixture["product"], "commit", "--quiet", "-m", "change watched dependency")
+            with patch.object(execution_state, "ROOT", fixture["product"]):
+                self.assertFalse(
+                    execution_state.acceptance_applies_to_product_revision(
+                        region_event,
+                        _git(fixture["product"], "rev-parse", "HEAD"),
+                        fixture["product"],
+                        saved["acceptance_applicability_reviews"],
+                    )
+                )
+
+    def test_applicability_review_suspends_when_a_reviewed_oracle_changes(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            payload = _applicability_review_input(
+                fixture,
+                result="NOT_APPLICABLE",
+                change_assessment="ORACLE_CHANGED",
+            )
+            result = _execute_applicability_review(fixture, payload)
+            self.assertEqual(result["result"], "NOT_APPLICABLE")
+            saved = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            self.assertEqual(saved["acceptance_snapshot"]["current_revision_qualified"], 0)
+            self.assertEqual(saved["acceptance_decisions"], fixture["original_decisions"])
+            self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
+
+    def test_applicability_review_official_cli_uses_the_explicit_state_destination(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            payload = _applicability_review_input(fixture)
+            review_file = fixture["state_path"].parent / "cli-review.json"
+            review_file.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            ):
+                code, report = run_state_command(
+                    [
+                        "revalidate-applicability",
+                        "--state",
+                        str(fixture["state_path"]),
+                        "--review-file",
+                        str(review_file),
+                        "--expected-state-sha256",
+                        sha256_file(fixture["state_path"]),
+                        "--approval-file",
+                        str(fixture["approval"]),
+                    ]
+                )
+            self.assertEqual(code, 0, report)
+            self.assertEqual(report["state_source"], "explicit")
+            self.assertEqual(report["criterion_id"], "REL1-011")
+            self.assertEqual(report["result"], "APPLICABLE")
+
+    def test_applicability_review_covers_changed_indirect_dependency(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            fixture["dependency"].write_text(
+                "class Region: oracle behavior changed\n", encoding="utf-8"
+            )
+            _git(fixture["product"], "add", "--", "src/region.py")
+            _git(fixture["product"], "commit", "--quiet", "-m", "change Region model dependency")
+            fixture["current_head"] = _git(fixture["product"], "rev-parse", "HEAD")
+            payload = _applicability_review_input(
+                fixture,
+                result="NOT_APPLICABLE",
+                change_assessment="ORACLE_CHANGED",
+            )
+            dependency_review = next(
+                item for item in payload["reviewed_changes"] if item["path"] == "src/region.py"
+            )
+            self.assertEqual(dependency_review["assessment"], "ORACLE_CHANGED")
+            result = _execute_applicability_review(fixture, payload)
+            self.assertEqual(result["result"], "NOT_APPLICABLE")
+            saved = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            self.assertIn(
+                "src/region.py",
+                {
+                    item["path"]
+                    for item in saved["acceptance_applicability_reviews"][0]["diff"][
+                        "changed_paths"
+                    ]
+                },
+            )
+            self.assertEqual(saved["acceptance_snapshot"]["current_revision_qualified"], 0)
+
+    def test_applicability_review_rejects_incomplete_diff_and_altered_or_missing_evidence(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            before = sha256_file(fixture["state_path"])
+            incomplete = _applicability_review_input(fixture, include_all_paths=False)
+            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            ), self.assertRaisesRegex(ValueError, "coverage is incomplete"):
+                review_file = fixture["state_path"].parent / "incomplete-review.json"
+                review_file.write_text(json.dumps(incomplete), encoding="utf-8")
+                revalidate_acceptance_applicability(
+                    fixture["state_path"],
+                    incomplete,
+                    review_file=review_file,
+                    approval_file=fixture["approval"],
+                    expected_state_sha256=before,
+                )
+            self.assertEqual(sha256_file(fixture["state_path"]), before)
+
+            payload = _applicability_review_input(fixture)
+            review_evidence = fixture["state"]["evidence"][fixture["review_evidence_id"]]
+            Path(review_evidence["path"]).write_text("tampered evidence\n", encoding="utf-8")
+            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            ), self.assertRaisesRegex(ValueError, "hash mismatch"):
+                review_file = fixture["state_path"].parent / "tampered-evidence-review.json"
+                review_file.write_text(json.dumps(payload), encoding="utf-8")
+                revalidate_acceptance_applicability(
+                    fixture["state_path"],
+                    payload,
+                    review_file=review_file,
+                    approval_file=fixture["approval"],
+                    expected_state_sha256=before,
+                )
+            self.assertEqual(sha256_file(fixture["state_path"]), before)
+
+            Path(review_evidence["path"]).unlink()
+            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            ), self.assertRaisesRegex(ValueError, "missing or has a hash mismatch"):
+                revalidate_acceptance_applicability(
+                    fixture["state_path"],
+                    payload,
+                    review_file=review_file,
+                    approval_file=fixture["approval"],
+                    expected_state_sha256=before,
+                )
+            self.assertEqual(sha256_file(fixture["state_path"]), before)
+
+    def test_applicability_review_rejects_dirty_divergent_and_unauthorized_operations(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            payload = _applicability_review_input(fixture)
+            before = sha256_file(fixture["state_path"])
+            wrong_approval = fixture["state_path"].parent / "wrong-approval.txt"
+            wrong_approval.write_text("not the approved authorization\n", encoding="utf-8")
+            review_file = fixture["state_path"].parent / "review-input.json"
+            review_file.write_text(json.dumps(payload), encoding="utf-8")
+            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            ), self.assertRaisesRegex(ValueError, "differs from the registered source"):
+                revalidate_acceptance_applicability(
+                    fixture["state_path"],
+                    payload,
+                    review_file=review_file,
+                    approval_file=wrong_approval,
+                    expected_state_sha256=before,
+                )
+            self.assertEqual(sha256_file(fixture["state_path"]), before)
+
+            state = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            authorization_id = execution_state.APPLICABILITY_REVALIDATION_EVIDENCE_ID
+            authorized_record = json.loads(
+                json.dumps(state["evidence"][authorization_id])
+            )
+            state["evidence"][authorization_id]["authorized_actions"] = []
+            atomic_write_state(fixture["state_path"], state)
+            insufficient_hash = sha256_file(fixture["state_path"])
+            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            ), self.assertRaisesRegex(ValueError, "does not permit this criterion or action"):
+                revalidate_acceptance_applicability(
+                    fixture["state_path"],
+                    payload,
+                    review_file=review_file,
+                    approval_file=fixture["approval"],
+                    expected_state_sha256=insufficient_hash,
+                )
+            self.assertEqual(sha256_file(fixture["state_path"]), insufficient_hash)
+            state["evidence"][authorization_id] = authorized_record
+            atomic_write_state(fixture["state_path"], state)
+            before = sha256_file(fixture["state_path"])
+
+            fixture["reviewed"].write_text("UNCOMMITTED = True\n", encoding="utf-8")
+            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            ), self.assertRaisesRegex(ValueError, "worktree must be clean"):
+                revalidate_acceptance_applicability(
+                    fixture["state_path"],
+                    payload,
+                    review_file=review_file,
+                    approval_file=fixture["approval"],
+                    expected_state_sha256=before,
+                )
+            fixture["reviewed"].write_text(
+                "REGION_SUPPORT = 'reviewed display value'\n", encoding="utf-8"
+            )
+
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            payload = _applicability_review_input(fixture)
+            review_file = fixture["state_path"].parent / "review-input.json"
+            review_file.write_text(json.dumps(payload), encoding="utf-8")
+            _git(fixture["product"], "checkout", "--orphan", "divergent")
+            _git(fixture["product"], "add", "--", "port.py", "src/region.py")
+            _git(fixture["product"], "commit", "--quiet", "-m", "unrelated root")
+            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            ), self.assertRaisesRegex(ValueError, "must descend from the accepted revision"):
+                revalidate_acceptance_applicability(
+                    fixture["state_path"],
+                    payload,
+                    review_file=review_file,
+                    approval_file=fixture["approval"],
+                    expected_state_sha256=sha256_file(fixture["state_path"]),
+                )
+
+    def test_incompatible_concurrent_applicability_reviews_cannot_both_commit(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            applicable = _applicability_review_input(fixture)
+            not_applicable = _applicability_review_input(
+                fixture,
+                result="NOT_APPLICABLE",
+                change_assessment="ORACLE_CHANGED",
+            )
+            review_files = []
+            for name, payload in (("review-a.json", applicable), ("review-b.json", not_applicable)):
+                path = fixture["state_path"].parent / name
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                review_files.append(path)
+            initial_hash = sha256_file(fixture["state_path"])
+
+            def submit(payload: dict, review_file: Path) -> dict | str:
+                try:
+                    return revalidate_acceptance_applicability(
+                        fixture["state_path"],
+                        payload,
+                        review_file=review_file,
+                        approval_file=fixture["approval"],
+                        expected_state_sha256=initial_hash,
+                    )
+                except ValueError as exc:
+                    return str(exc)
+
+            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
+                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            ), ThreadPoolExecutor(max_workers=2) as executor:
+                outcomes = list(
+                    executor.map(
+                        lambda args: submit(*args),
+                        [(applicable, review_files[0]), (not_applicable, review_files[1])],
+                    )
+                )
+            successes = [
+                item
+                for item in outcomes
+                if isinstance(item, dict) and not item["idempotent_replay"]
+            ]
+            failures = [item for item in outcomes if isinstance(item, str)]
+            self.assertEqual(len(successes), 1, outcomes)
+            self.assertEqual(len(failures), 1, outcomes)
+            self.assertIn("incompatible applicability review", failures[0])
+            saved = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            self.assertEqual(len(saved["acceptance_applicability_reviews"]), 1)
+            self.assertEqual(saved["acceptance_decisions"], fixture["original_decisions"])
+            self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
 
     def test_adjudication_rejects_missing_authority_evidence_and_incompatible_revision(self):
         head = "a" * 40
