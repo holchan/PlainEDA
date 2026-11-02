@@ -16,6 +16,7 @@ class Feature(StrEnum):
     CONSTRAINT_ASSIGNMENTS = "board.constraint-assignments"
     NET_CLASSES = "board.net-classes"
     CLASS_CLASS_SPACING = "board.class-class-spacing"
+    REGIONS = "board.constraint-regions"
     CONSTRAINTS = "board.constraints"
     LOGICAL = "board.logical"
     PLACEMENT = "board.placement"

@@ -375,6 +375,40 @@ def validate(board: m.Board) -> None:
 
     for net_class in board.constraints.net_classes:
         net_class_cset_family(board, net_class)
+    for region in board.constraints.regions:
+        for index, rule in enumerate(region.class_rules):
+            location = f"constraints.regions[{region.name}].class_rules[{index}]"
+            net_class = net_classes.get(rule.class_name)
+            if net_class is None:
+                raise PlainEDAError(
+                    "BOARD_DANGLING_REGION_CLASS_REFERENCE",
+                    "A Region-Class relation must reference a declared NetClass.",
+                    f"{location}.class={rule.class_name}",
+                )
+            if net_class.domain != rule.domain:
+                raise PlainEDAError(
+                    "BOARD_REGION_CLASS_DOMAIN_MISMATCH",
+                    "The Region-Class domain must match its NetClass domain.",
+                    f"{location}.domain={rule.domain.value}",
+                )
+            matching_csets = tuple(
+                cset
+                for cset in normalized
+                if cset.name == rule.cset and cset.family in pair_family_options[rule.domain]
+            )
+            if not matching_csets:
+                raise PlainEDAError(
+                    "BOARD_DANGLING_REGION_CSET_REFERENCE",
+                    "A Region-Class relation must reference a declared CSet compatible "
+                    "with its domain.",
+                    f"{location}.cset={rule.cset}",
+                )
+            if len(matching_csets) != 1:
+                raise PlainEDAError(
+                    "BOARD_AMBIGUOUS_REGION_CSET_REFERENCE",
+                    "A Region-Class CSet name must select one compatible family.",
+                    f"{location}.cset={rule.cset}",
+                )
     class_fields = {
         m.NetClassDomain.PHYSICAL: "physical",
         m.NetClassDomain.SPACING: "spacing",
@@ -446,7 +480,12 @@ def validate(board: m.Board) -> None:
         target(override.target)
     for region in board.constraints.regions:
         for name in region.layers:
-            layer(name)
+            if name != "CONSTRAINT REGION/OUTER_LAYERS":
+                raise PlainEDAError(
+                    "BOARD_UNSUPPORTED_REGION_LAYER",
+                    "This Board profile supports only CONSTRAINT REGION/OUTER_LAYERS.",
+                    f"constraints.regions[{region.name}].layers={name}",
+                )
     for value in board.routing.vias:
         net(value.net)
         point(value.at)

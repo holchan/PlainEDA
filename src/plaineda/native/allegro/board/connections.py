@@ -1,13 +1,18 @@
 """Explicit component terminal membership, acquired independently of geometry."""
 
+from dataclasses import replace
 from typing import cast
 
+from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
 from plaineda.board.validation import net_class_cset_family
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import Path
+from plaineda.core.values import Units, decimal_text
 from plaineda.native.allegro.board import property_dictionary
 from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.electrical import inventory
+from plaineda.native.allegro.geometry_reader import read as read_geometry
 from plaineda.native.allegro.observation import Foreign, NativeObject, NativeValue, Observation
 from plaineda.native.allegro.skill import literal, string
 from plaineda.native.allegro.source_reader import read_units
@@ -207,10 +212,20 @@ def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair
         raise PlainEDAError(
             "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED", "Native Class-Class inventory is invalid."
         )
-    if any(value not in (0, None) for value in scopes):
+    region_rows = inventories.get("board_region_class_rules")
+    if region_rows is None:
+        region_count = 0
+    elif isinstance(region_rows, tuple):
+        region_count = len(region_rows)
+    else:
+        raise PlainEDAError(
+            "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+            "Native Region-Class inventory is invalid.",
+        )
+    if scopes[0] not in (region_count, None) or scopes[1] not in (0, None):
         raise PlainEDAError(
             "BOARD_NATIVE_CLASS_PAIR_SCOPE_UNSUPPORTED",
-            "Native Region-Class or Class-Class-Region table entries remain outside this profile.",
+            "Native Region-Class count is inconsistent or Class-Class-Region is present.",
         )
 
     net_classes = {value.name: value for value in board.constraints.net_classes}
@@ -304,6 +319,203 @@ def _net_csets(properties: NativeValue, name: str) -> m.NetCSetAssignments:
         if row[1] != "DEFAULT":
             values[family] = row[1]
     return m.NetCSetAssignments(**values)
+
+
+def regions_plan(board: m.Board) -> tuple[str, ...]:
+    """Create the characterized named Region rectangle and one Physical class rule."""
+    if not board.constraints.regions:
+        return ()
+    board_constraints.require_supported_relations(board)
+    lines: list[str] = []
+    for index, region in enumerate(board.constraints.regions):
+        boundary = region.boundary
+        if not isinstance(boundary, Path):
+            raise PlainEDAError(
+                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                "Region construction requires the characterized polygon boundary.",
+                f"constraints.regions[{region.name}].boundary",
+            )
+        xs = tuple(segment.start.x for segment in boundary.segments)
+        ys = tuple(segment.start.y for segment in boundary.segments)
+        minimum_x, maximum_x = min(xs), max(xs)
+        minimum_y, maximum_y = min(ys), max(ys)
+        for value in (minimum_x, minimum_y, maximum_x, maximum_y):
+            if value != value.quantize(board.units.quantum):
+                raise PlainEDAError(
+                    "OFF_NATIVE_GRID",
+                    "A Region coordinate is outside the selected Board grid.",
+                    decimal_text(value),
+                )
+        region_var = f"pedaRegion{index}"
+        shape_var = f"pedaRegionShape{index}"
+        rectangle_var = f"pedaRegionRectangle{index}"
+        coordinate = (
+            f"(list {decimal_text(minimum_x)}:{decimal_text(minimum_y)} "
+            f"{decimal_text(maximum_x)}:{decimal_text(maximum_y)})"
+        )
+        lines.extend(
+            (
+                f"(setq {region_var} (axlRegionCreate {string(region.name)}))",
+                f'(unless {region_var} (error "BOARD_REGION_CREATE_FAILED"))',
+                f"(setq {rectangle_var} (axlDBCreateRectangle {coordinate} nil "
+                f'{string(region.layers[0])}))',
+                f"(unless (and {rectangle_var} (car {rectangle_var})) "
+                '(error "BOARD_REGION_SHAPE_CREATE_FAILED"))',
+                f"(setq {shape_var} (car {rectangle_var}))",
+                f"(unless (axlRegionAdd {region_var} {shape_var}) "
+                '(error "BOARD_REGION_MEMBER_ADD_FAILED"))',
+            )
+        )
+        for rule in region.class_rules:
+            lines.append(
+                f"(unless (axlCnsClassTableCreate {string(rule.class_name)} nil "
+                f"{region_var} 'physical {string(rule.cset)}) "
+                '(error "BOARD_REGION_CLASS_CREATE_FAILED"))'
+            )
+    return tuple(lines)
+
+
+def read_regions(
+    observed: Observation, units: Units, board: m.Board
+) -> tuple[m.Region, ...]:
+    """Read native Region ownership and classRegion facts by natural names."""
+    inventories = dict(observed.inventory)
+    if "board_regions" not in inventories or "board_region_class_rules" not in inventories:
+        raise PlainEDAError(
+            "BOARD_NATIVE_REGION_UNCLASSIFIED",
+            "Native Region and Region-Class inventories are missing.",
+        )
+    region_names = inventories["board_regions"]
+    relation_rows = inventories["board_region_class_rules"]
+    region_names = () if region_names is None else region_names
+    relation_rows = () if relation_rows is None else relation_rows
+    if not isinstance(region_names, tuple) or not isinstance(relation_rows, tuple):
+        raise PlainEDAError(
+            "BOARD_NATIVE_REGION_UNCLASSIFIED",
+            "Native Region and Region-Class inventories are invalid.",
+        )
+    names: list[str] = []
+    for raw_name in region_names:
+        if not isinstance(raw_name, str) or not raw_name:
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_UNCLASSIFIED", "Native Region names are invalid."
+            )
+        names.append(raw_name)
+    if len(names) > 1:
+        raise PlainEDAError(
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+            "Only one native Region is characterized in this Board profile.",
+        )
+
+    object_groups = {
+        dict(item.attributes.entries).get("name"): item
+        for item in observed.objects
+        if dict(item.attributes.entries).get("objType") == "group"
+        and dict(item.attributes.entries).get("type") == "REGION"
+        and isinstance(dict(item.attributes.entries).get("name"), str)
+    }
+    regions: list[m.Region] = []
+    for name in names:
+        group = object_groups.get(name)
+        if group is None:
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_UNCLASSIFIED",
+                "A Region listed by the native design was not independently observed.",
+                name,
+            )
+        children = related(group.attributes.get("groupMembers"), observed)
+        if len(children) != 1:
+            raise PlainEDAError(
+                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                "The characterized Region has exactly one geometric member.",
+                name,
+            )
+        child = children[0]
+        fields = dict(child.attributes.entries)
+        layer = fields.get("layer")
+        if fields.get("objType") != "polygon" or not isinstance(layer, str):
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_UNCLASSIFIED",
+                "The Region member is not an observed polygon with a named layer.",
+                name,
+            )
+        parent_names = tuple(
+            parent.attributes.get("name")
+            for parent in related(fields.get("parentGroups"), observed)
+        )
+        if parent_names.count(name) != 1:
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
+                "The geometric child does not report the Region in parentGroups.",
+                name,
+            )
+        boundary = read_geometry(child, observed, units)
+        if not isinstance(boundary, Path) or not board_constraints.characterized_region_rectangle(
+            boundary
+        ):
+            raise PlainEDAError(
+                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                "The reopened Region member is not the characterized rectangle.",
+                name,
+            )
+        regions.append(m.Region(name, boundary, (layer,)))
+
+    if len(relation_rows) > 1:
+        raise PlainEDAError(
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+            "Only one native Region-Class row is characterized in this Board profile.",
+        )
+    if relation_rows:
+        row = relation_rows[0]
+        if not isinstance(row, tuple) or len(row) != 6:
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_CLASS_UNCLASSIFIED",
+                "Invalid native Region-Class inventory row.",
+            )
+        net_class, other_class, region_name, physical, spacing, same_net = row
+        if not isinstance(net_class, str) or not net_class:
+            raise PlainEDAError(
+                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                "The Region-Class row has no observed named NetClass.",
+            )
+        if other_class is not None:
+            raise PlainEDAError(
+                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                "The characterized Region-Class row has one NetClass endpoint.",
+            )
+        if not isinstance(region_name, str) or not region_name:
+            raise PlainEDAError(
+                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                "The Region-Class row has no observed named Region.",
+            )
+        if not isinstance(physical, str) or not physical:
+            raise PlainEDAError(
+                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                "The Region-Class row has no observed Physical CSet name.",
+            )
+        if spacing is not None or same_net is not None:
+            raise PlainEDAError(
+                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                "Only a Physical Region-Class row is characterized.",
+            )
+        if len(regions) != 1 or regions[0].name != region_name:
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_CLASS_UNCLASSIFIED",
+                "The classRegion row must reference the one observed named Region.",
+                region_name,
+            )
+        regions[0] = m.Region(
+            regions[0].name,
+            regions[0].boundary,
+            regions[0].layers,
+            (m.RegionClassRule(m.NetClassDomain.PHYSICAL, net_class, physical),),
+        )
+
+    result = tuple(regions)
+    board_constraints.require_supported_relations(
+        replace(board, constraints=replace(board.constraints, regions=result))
+    )
+    return result
 
 
 def read_net_classes(

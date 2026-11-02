@@ -73,6 +73,21 @@ def _section_encoded(value: object) -> Table:
     document = table(encode(value))
     if isinstance(value, m.BoardConstraints) and value.csets:
         document = document.with_field("csets", tuple(cset.document() for cset in value.csets))
+    if isinstance(value, m.BoardConstraints) and value.regions:
+        regions: list[Value] = []
+        for raw_region in sequence(document.get("regions", ())):
+            region = table(raw_region)
+            rules: list[Value] = []
+            for raw_rule in sequence(region.get("class_rules", ())):
+                rule = table(raw_rule)
+                class_name = rule.get("class_name")
+                if class_name is not None:
+                    rule = rule.with_field("class", class_name).without("class_name")
+                rules.append(rule)
+            if rules:
+                region = region.with_field("class_rules", tuple(rules))
+            regions.append(region)
+        document = document.with_field("regions", tuple(regions))
     return document
 
 
@@ -82,9 +97,34 @@ def _section(name: str, document: Table) -> object:
     content = document.without("schema")
     if name == "constraints" and content.get("csets") is not None:
         csets = tuple(cset_from_document(table(row)) for row in sequence(content.get("csets")))
-        decoded = decode(m.BoardConstraints, content.without("csets"))
+        content = content.without("csets")
+        content = _region_class_names(content)
+        decoded = decode(m.BoardConstraints, content)
         return replace(decoded, csets=csets)
+    if name == "constraints":
+        content = _region_class_names(content)
     return decode(m.SECTIONS[name], content)
+
+
+def _region_class_names(content: Table) -> Table:
+    """Map the source's readable `class` key to the Python-safe `class_name` field."""
+    raw_regions = content.get("regions")
+    if raw_regions is None:
+        return content
+    regions: list[Value] = []
+    for raw_region in sequence(raw_regions):
+        region = table(raw_region)
+        rules: list[Value] = []
+        for raw_rule in sequence(region.get("class_rules", ())):
+            rule = table(raw_rule)
+            class_name = rule.get("class")
+            if class_name is not None:
+                rule = rule.with_field("class_name", class_name).without("class")
+            rules.append(rule)
+        if rules:
+            region = region.with_field("class_rules", tuple(rules))
+        regions.append(region)
+    return content.with_field("regions", tuple(regions))
 
 
 def from_data(
@@ -639,7 +679,7 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
         ):
             result.add(feature)
     constraint_model = replace(
-        board.constraints, csets=(), net_classes=(), class_pairs=(), modes=()
+        board.constraints, csets=(), net_classes=(), class_pairs=(), modes=(), regions=()
     )
     if constraint_model != m.BoardConstraints():
         result.add(Feature.CONSTRAINTS)
@@ -651,6 +691,8 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
         result.add(Feature.NET_CLASSES)
     if board.constraints.class_pairs:
         result.add(Feature.CLASS_CLASS_SPACING)
+    if board.constraints.regions:
+        result.add(Feature.REGIONS)
     if any(
         net.csets.physical or net.csets.spacing or net.csets.same_net
         for net in board.logical.nets

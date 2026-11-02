@@ -34,6 +34,7 @@ STRUCTURES = (
     model.NetClassMemberships,
     model.NetCSetAssignments,
     model.Region,
+    model.RegionClassRule,
     model.ClassTable,
     model.ClassPair,
     model.BoardConstraints,
@@ -94,7 +95,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
         with MATRIX.open(encoding="utf-8", newline="") as stream:
             rows = list(csv.DictReader(stream, delimiter="\t"))
 
-        self.assertEqual(len(rows), 87)
+        self.assertEqual(len(rows), 91)
         promoted = {
             "BoardConstraints.csets",
             "BoardConstraints.modes",
@@ -110,6 +111,13 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             "ClassPair.classes",
             "ClassPair.cset",
             "BoardConstraints.class_pairs",
+            "Region.name",
+            "Region.boundary",
+            "Region.layers",
+            "Region.class_rules",
+            "RegionClassRule.domain",
+            "RegionClassRule.class_name",
+            "RegionClassRule.cset",
         }
         for row in rows:
             with self.subTest(source_field=row["source field"], family=row["ConstraintFamily"]):
@@ -119,7 +127,9 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
                         row["transport TCFX|DCFX|PRM|direct API|unsupported"], "direct API"
                     )
                     native_test = (
-                        "tests/native/test_board_classclass.py"
+                        "tests/native/test_board_regions.py"
+                        if row["source field"].startswith("Region")
+                        else "tests/native/test_board_classclass.py"
                         if row["source field"] in {
                             "ClassPair.classes",
                             "ClassPair.cset",
