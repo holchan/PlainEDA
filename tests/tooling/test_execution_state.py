@@ -25,8 +25,8 @@ from execution_state import (  # noqa: E402
     evidence_errors,
     impact_plan,
     next_ready_task,
-    revalidate_acceptance_applicability,
     resolve_state_path,
+    revalidate_acceptance_applicability,
     sha256_file,
     validate_state,
 )
@@ -1125,13 +1125,19 @@ class ExecutionStateTests(unittest.TestCase):
             decided_ids = {item["criterion_id"] for item in saved["acceptance_decisions"]}
             self.assertNotIn("REL1-018", decided_ids)
 
-            forbidden = dict(payload, criterion_id="REL1-018")
+            forbidden = acceptance_payload(
+                original,
+                matrix,
+                applicable_path,
+                evidence,
+                criterion_id="REL1-018",
+            )
             with (
                 patch.object(execution_state, "ROOT", root),
                 patch.object(execution_state, "product_head", return_value=head),
                 patch.object(execution_state, "product_worktree_clean", return_value=True),
                 patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
-                self.assertRaisesRegex(ValueError, "does not permit a different acceptance ID"),
+                self.assertRaisesRegex(ValueError, "does not cover this criterion"),
             ):
                 adjudicate_acceptance(
                     state_path,
@@ -1139,6 +1145,71 @@ class ExecutionStateTests(unittest.TestCase):
                     expected_state_sha256=sha256_file(state_path),
                     approval_file=approval,
                 )
+
+    def test_rel1_018_pass_authorization_is_exact_and_uses_official_adjudication(self):
+        with temporary_directory() as root:
+            state_path, original, _, matrix, applicable_path, evidence = acceptance_fixture(root)
+            approval = root / "rel1-018-pass-approval.txt"
+            approval.write_text(
+                "### 1. AUTORIZAÇÃO — Adjudicação normativa de REL1-018\n"
+                "Autorizo a avaliação formal de `REL1-018`, utilizando o mecanismo individual.\n"
+                "Se o oráculo completo estiver demonstrado, autorizo expressamente registrar "
+                "PASS individual "
+                "para REL1-018 dentro do perfil comprovado.\n",
+                encoding="utf-8",
+            )
+            payload = acceptance_payload(
+                original,
+                matrix,
+                applicable_path,
+                evidence,
+                criterion_id="REL1-018",
+            )
+            decision_path = root / "rel1-018-decision.json"
+            decision_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            before_hash = sha256_file(state_path)
+            head = "a" * 40
+            fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+            ):
+                code = execution_state.main(
+                    [
+                        "adjudicate",
+                        "--state",
+                        str(state_path),
+                        "--decision-file",
+                        str(decision_path),
+                        "--expected-state-sha256",
+                        before_hash,
+                        "--approval-file",
+                        str(approval),
+                    ]
+                )
+            self.assertEqual(code, 0, output.getvalue())
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(saved["acceptance_decisions"]), 1)
+            decision = saved["acceptance_decisions"][0]
+            self.assertEqual(decision["criterion_id"], "REL1-018")
+            self.assertEqual(decision["verdict"], "PASS")
+            self.assertEqual(
+                decision["approval_evidence_id"],
+                execution_state.REL1_018_APPROVAL_EVIDENCE_ID,
+            )
+            authorization = saved["evidence"][execution_state.REL1_018_APPROVAL_EVIDENCE_ID]
+            self.assertEqual(authorization["authorized_criteria"], ["REL1-018"])
+            self.assertEqual(authorization["authorized_verdicts"], ["PASS"])
+            self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
+
+            unauthorized = approval.read_text(encoding="utf-8").replace(
+                "PASS individual para REL1-018", "PASS individual para REL1-018 e TX1-001"
+            )
+            with self.assertRaisesRegex(ValueError, "unexpected criterion scope"):
+                execution_state._parse_approved_ids(unauthorized)
 
     def test_acceptance_remains_current_on_descendant_only_for_unchanged_reviewed_behavior(self):
         with temporary_directory() as root:
