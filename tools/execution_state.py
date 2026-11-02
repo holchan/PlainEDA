@@ -49,15 +49,23 @@ ACCEPTANCE_DECISION_IDS = {
     "REL1-014",
 }
 ADDITIONAL_ACCEPTANCE_DECISION_IDS = {"REL1-013"}
-ADJUDICABLE_ACCEPTANCE_IDS = ACCEPTANCE_DECISION_IDS | ADDITIONAL_ACCEPTANCE_DECISION_IDS
+REL1_018_ACCEPTANCE_DECISION_IDS = {"REL1-018"}
+ADJUDICABLE_ACCEPTANCE_IDS = (
+    ACCEPTANCE_DECISION_IDS
+    | ADDITIONAL_ACCEPTANCE_DECISION_IDS
+    | REL1_018_ACCEPTANCE_DECISION_IDS
+)
 ACCEPTANCE_DECISION_STATUSES = {"PASS"}
 ACCEPTANCE_APPROVAL_MARKER = "AUTORIZAÇÃO — Adjudicação normativa dos seis critérios V1"
 ACCEPTANCE_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-SIX-CRITERIA-2026-11-02"
 REL1_013_APPROVAL_MARKER = "## AUTORIZAÇÃO A — Adjudicar REL1-013"
 REL1_013_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-REL1-013-2026-11-02"
+REL1_018_APPROVAL_MARKER = "### 1. AUTORIZAÇÃO — Adjudicação normativa de REL1-018"
+REL1_018_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-REL1-018-PASS-2026-11-02"
 ACCEPTANCE_APPROVAL_IDS_BY_SCOPE = {
     frozenset(ACCEPTANCE_DECISION_IDS): ACCEPTANCE_APPROVAL_EVIDENCE_ID,
     frozenset(ADDITIONAL_ACCEPTANCE_DECISION_IDS): REL1_013_APPROVAL_EVIDENCE_ID,
+    frozenset(REL1_018_ACCEPTANCE_DECISION_IDS): REL1_018_APPROVAL_EVIDENCE_ID,
 }
 APPLICABILITY_REVALIDATION_CRITERIA = frozenset(
     {"REL1-011", "REL1-012", "REL1-013", "REL1-014"}
@@ -1045,6 +1053,20 @@ def _parse_approved_ids(text: str) -> set[str]:
         found = set(re.findall(r"\b(?:TX1|REL1)-\d{3}\b", authorized_section))
         if found != ADDITIONAL_ACCEPTANCE_DECISION_IDS:
             raise ValueError("The REL1-013 approval section has an unexpected criterion scope.")
+        return found
+
+    if REL1_018_APPROVAL_MARKER in text:
+        authorized_section = text.split(REL1_018_APPROVAL_MARKER, 1)[1]
+        authorized_section = authorized_section.split("### 2. RECUPERAR OS GATES", 1)[0]
+        required_phrases = (
+            "Autorizo a avaliação formal de `REL1-018`",
+            "autorizo expressamente registrar PASS individual para REL1-018",
+        )
+        if any(phrase not in authorized_section for phrase in required_phrases):
+            raise ValueError("The REL1-018 approval does not explicitly authorize its PASS.")
+        found = set(re.findall(r"\b(?:TX1|REL1)-\d{3}\b", authorized_section))
+        if found != REL1_018_ACCEPTANCE_DECISION_IDS:
+            raise ValueError("The REL1-018 approval section has an unexpected criterion scope.")
         return found
 
     raise ValueError("The approval evidence is not a recognized criterion-specific authorization.")
