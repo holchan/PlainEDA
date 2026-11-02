@@ -96,8 +96,11 @@ SUPPORTED = {
         "CONSTRAINT REGION/OUTER_LAYERS; optional one Region-Class relation to a directly "
         "populated Physical NetClass and one named Physical CSet. The geometry owner is read "
         "through Region groupMembers and child parentGroups; the separate classRegion table "
-        "is read by natural names. Additional Regions, children, layers, class domains, "
-        "regional/global Class-Class behavior and spatial refresh remain gated."
+        "is read by natural names. One Physical width_min inside/outside calculation, route "
+        "movement across the rectangular Region, explicit refresh, save/reopen and source-only "
+        "generation two are characterized with authored same-net copper anchors. Additional "
+        "Regions, children, layers, class domains, regional/global Class-Class behavior and "
+        "other spatial checks remain gated."
     ),
     Feature.RIGID_FLEX: (
         "One explicitly named Zone with a simple closed straight-edge boundary of at most 512 "
