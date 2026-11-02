@@ -5123,6 +5123,9 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`cset`
 |String
 |Required.
+|`region`
+|String
+|inherit if absent.
 |===
 
 [[type-ClassTable]]

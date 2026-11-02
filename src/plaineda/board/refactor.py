@@ -44,6 +44,7 @@ def collect(index: Index, path: Path) -> None:
         key = index.key(row, "name", f"board-cset-{family}", scope)
         csets.setdefault(family, {})[name] = key
     net_classes = keys(constraints, "net_classes", "name", "board-net-class")
+    regions = keys(constraints, "regions", "name", "board-region")
     definitions: dict[str, int] = {}
     padstacks: dict[str, int] = {}
     for relationship in rows(root, "padstacks"):
@@ -135,6 +136,7 @@ def collect(index: Index, path: Path) -> None:
         candidates = tuple(family for family in family_options if selected in csets.get(family, {}))
         if len(candidates) == 1:
             index.use(csets[candidates[0]][selected], pair, "cset")
+        scalar(pair, "region", regions)
     for pair in rows(logical, "diff_pairs"):
         scalar(pair, "positive", nets)
         scalar(pair, "negative", nets)
@@ -170,7 +172,6 @@ def collect(index: Index, path: Path) -> None:
         scalar(shape, "net", nets)
         scalar(shape, "layer", layers)
     for row in rows(constraints, "regions"):
-        index.key(row, "name", "board-region", scope)
         for rule in rows(row, "class_rules"):
             scalar(rule, "class", net_classes)
             domain = text(rule.require("domain"))

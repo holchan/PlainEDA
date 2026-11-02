@@ -512,10 +512,11 @@ class ClassTable:
 
 @dataclass(frozen=True)
 class ClassPair:
-    """One source-authored, unordered Board Class-Class CSet relation."""
+    """One source-authored, unordered global or Region-scoped Class-Class relation."""
 
     classes: tuple[str, str]
     cset: str
+    region: str | None = None
 
     def __post_init__(self) -> None:
         if len(self.classes) != 2:
@@ -527,6 +528,8 @@ class ClassPair:
         for name in self.classes:
             named(name)
         named(self.cset)
+        if self.region is not None:
+            named(self.region)
         object.__setattr__(self, "classes", tuple(sorted(self.classes)))
 
 
@@ -564,7 +567,12 @@ class BoardConstraints:
         object.__setattr__(
             self,
             "class_pairs",
-            tuple(sorted(self.class_pairs, key=lambda item: (item.classes, item.cset))),
+            tuple(
+                sorted(
+                    self.class_pairs,
+                    key=lambda item: (item.region or "", item.classes, item.cset),
+                )
+            ),
         )
 
 

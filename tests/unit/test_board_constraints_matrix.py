@@ -95,7 +95,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
         with MATRIX.open(encoding="utf-8", newline="") as stream:
             rows = list(csv.DictReader(stream, delimiter="\t"))
 
-        self.assertEqual(len(rows), 91)
+        self.assertEqual(len(rows), 92)
         promoted = {
             "BoardConstraints.csets",
             "BoardConstraints.modes",
@@ -110,6 +110,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             "NetCSetAssignments.same_net",
             "ClassPair.classes",
             "ClassPair.cset",
+            "ClassPair.region",
             "BoardConstraints.class_pairs",
             "Region.name",
             "Region.boundary",
@@ -133,6 +134,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
                         if row["source field"] in {
                             "ClassPair.classes",
                             "ClassPair.cset",
+                            "ClassPair.region",
                             "BoardConstraints.class_pairs",
                         }
                         else "tests/native/test_board_constraints.py"

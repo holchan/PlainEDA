@@ -368,6 +368,11 @@ class AllegroBoardPort:
                     net_classes=observed_classes,
                 ),
             )
+            regions = connections.read_regions(observed, units, board)
+            board = replace(
+                board,
+                constraints=replace(board.constraints, regions=regions),
+            )
             class_pairs = connections.read_class_pairs(observed, board)
             board = replace(
                 board,
@@ -388,13 +393,6 @@ class AllegroBoardPort:
                     pin_pairs=observed_pin_pairs,
                     match_groups=connections.read_match_groups(observed, observed_pin_pairs),
                     schedules=connections.read_schedules(observed, observed_nets),
-                ),
-            )
-            board = replace(
-                board,
-                constraints=replace(
-                    board.constraints,
-                    regions=connections.read_regions(observed, units, board),
                 ),
             )
             routing_plan(board)

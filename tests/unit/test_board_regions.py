@@ -9,9 +9,11 @@ from decimal import Decimal as D
 from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.board.capabilities import Feature
+from plaineda.commands.refactor import prepare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Line, Path
+from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.values import EntityId, Units
 from plaineda.native.allegro.board.connections import regions_plan
 from plaineda.native.allegro.board.port import preflight
@@ -21,8 +23,12 @@ LAYER = "CONSTRAINT REGION/OUTER_LAYERS"
 
 
 def rectangle() -> Path:
-    points = ((D("100"), D("100")), (D("200"), D("100")),
-              (D("200"), D("200")), (D("100"), D("200")))
+    points = (
+        (D("100"), D("100")),
+        (D("200"), D("100")),
+        (D("200"), D("200")),
+        (D("100"), D("200")),
+    )
     return Path(
         tuple(
             Line(m.Point(*start), m.Point(*end))
@@ -64,6 +70,30 @@ def board(*, domain: m.NetClassDomain = m.NetClassDomain.PHYSICAL) -> m.Board:
     )
 
 
+def class_pair_region_board() -> m.Board:
+    authored = board()
+    region = replace(authored.constraints.regions[0], class_rules=())
+    base = source.from_data(source.blank(unit="mm", accuracy=4))
+    return replace(
+        base,
+        logical=m.BoardLogical(
+            nets=(
+                m.Net("N_A", classes=m.NetClassMemberships(spacing="CLASS_A")),
+                m.Net("N_B", classes=m.NetClassMemberships(spacing="CLASS_B")),
+            )
+        ),
+        constraints=m.BoardConstraints(
+            csets=(CSet("CLEARANCE", "spacing", (ConstraintRule("shape_shape", D("0.2")),)),),
+            net_classes=(
+                m.NetClass("CLASS_A", m.NetClassDomain.SPACING),
+                m.NetClass("CLASS_B", m.NetClassDomain.SPACING),
+            ),
+            regions=(region,),
+            class_pairs=(m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_A"),),
+        ),
+    )
+
+
 class BoardRegionTests(unittest.TestCase):
     def test_region_and_region_class_have_readable_source_and_roundtrip(self):
         authored = board()
@@ -82,6 +112,105 @@ class BoardRegionTests(unittest.TestCase):
         self.assertIn('(axlRegionCreate "REGION_A")', "\n".join(regions_plan(authored)))
         self.assertIn("axlDBCreateRectangle", "\n".join(regions_plan(authored)))
         self.assertIn("'physical", "\n".join(regions_plan(authored)))
+
+    def test_regional_class_pair_is_typed_source_and_allows_global_same_pair(self):
+        authored = class_pair_region_board()
+        authored = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                class_pairs=(
+                    m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE"),
+                    m.ClassPair(("CLASS_B", "CLASS_A"), "CLEARANCE", "REGION_A"),
+                ),
+            ),
+        )
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest)
+            self.assertEqual(source.data(loaded.value), source.data(authored))
+            text = (manifest.parent / "board.sources" / "constraints.toml").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('region = "REGION_A"', text)
+            self.assertEqual(len(loaded.value.constraints.class_pairs), 2)
+        preflight(authored)
+
+    def test_regional_class_pair_requires_existing_region_and_rejects_scoped_duplicate(self):
+        authored = class_pair_region_board()
+        with self.assertRaises(PlainEDAError) as missing_region:
+            source.from_data(
+                source.data(
+                    replace(
+                        authored,
+                        constraints=replace(
+                            authored.constraints,
+                            class_pairs=(
+                                m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "MISSING"),
+                            ),
+                        ),
+                    )
+                )
+            )
+        self.assertEqual(
+            missing_region.exception.diagnostic.code,
+            "BOARD_DANGLING_CLASS_PAIR_REGION_REFERENCE",
+        )
+        with self.assertRaises(PlainEDAError) as duplicate:
+            source.from_data(
+                source.data(
+                    replace(
+                        authored,
+                        constraints=replace(
+                            authored.constraints,
+                            class_pairs=(
+                                m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_A"),
+                                m.ClassPair(("CLASS_B", "CLASS_A"), "CLEARANCE", "REGION_A"),
+                            ),
+                        ),
+                    )
+                )
+            )
+        self.assertEqual(duplicate.exception.diagnostic.code, "BOARD_DUPLICATE_CLASS_PAIR")
+
+    def test_region_rename_updates_class_pair_scope_reference(self):
+        authored = class_pair_region_board()
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            plan, validate = prepare(
+                manifest, "board-region", "REGION_A", "REGION_B", EMPTY_RESOLVER
+            )
+            plan.apply(root / "rename", validate)
+            changed = source.load(manifest).value
+        self.assertEqual(changed.constraints.class_pairs[0].region, "REGION_B")
+
+    def test_regional_class_pair_fails_closed_for_unsupported_cset_or_self_pair(self):
+        authored = class_pair_region_board()
+        physical = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_A"),),
+                csets=(CSet("CLEARANCE", "same_net"),),
+            ),
+        )
+        with self.assertRaises(PlainEDAError):
+            preflight(physical)
+        self_pair = replace(
+            authored,
+            logical=replace(
+                authored.logical,
+                nets=(m.Net("N_A", classes=m.NetClassMemberships(spacing="CLASS_A")),),
+            ),
+            constraints=replace(
+                authored.constraints,
+                net_classes=(m.NetClass("CLASS_A", m.NetClassDomain.SPACING),),
+                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE", "REGION_A"),),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as unsupported:
+            preflight(self_pair)
+        self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
 
     def test_region_class_rejects_dangling_class_and_cset(self):
         authored = board()
@@ -140,9 +269,7 @@ class BoardRegionTests(unittest.TestCase):
     def test_only_observed_physical_region_relation_and_layer_are_supported(self):
         with self.assertRaises(PlainEDAError) as domain:
             preflight(board(domain=m.NetClassDomain.SPACING))
-        self.assertEqual(
-            domain.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
-        )
+        self.assertEqual(domain.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED")
 
         authored = board()
         with self.assertRaises(PlainEDAError) as layer:
@@ -155,9 +282,7 @@ class BoardRegionTests(unittest.TestCase):
                     ),
                 )
             )
-        self.assertEqual(
-            layer.exception.diagnostic.code, "BOARD_UNSUPPORTED_REGION_LAYER"
-        )
+        self.assertEqual(layer.exception.diagnostic.code, "BOARD_UNSUPPORTED_REGION_LAYER")
 
 
 if __name__ == "__main__":

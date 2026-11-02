@@ -71,6 +71,7 @@ INVENTORY_MEMBERSHIPS = frozenset(
         "board_zone_index",
         "board_schedules",
         "board_class_pairs",
+        "board_class_class_region_pairs",
         "board_regions",
         "board_region_class_rules",
         "attachments",
@@ -312,8 +313,8 @@ def records(observation: Observation) -> dict[str, Token]:
             property_definitions(value)
             if name == "property_definitions"
             else collection(
-                normalize_class_pair_inventory(value)
-                if name == "board_class_pairs"
+            normalize_class_pair_inventory(value)
+            if name in {"board_class_pairs", "board_class_class_region_pairs"}
                 else value,
                 name in INVENTORY_MEMBERSHIPS,
             ),

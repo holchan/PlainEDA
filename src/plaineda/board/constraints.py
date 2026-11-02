@@ -20,6 +20,8 @@ from plaineda.native.allegro import constraints as native
 from plaineda.native.allegro.observation import Observation
 
 _SOURCE_FAMILIES = {native_family: source for source, native_family in native.CSET_FAMILIES.items()}
+
+
 def topology(board: m.Board) -> tuple[tuple[str, ...], tuple[str, ...]]:
     layers = tuple(
         dict.fromkeys(
@@ -60,6 +62,7 @@ def require_supported_relations(board: m.Board) -> None:
 
     classes = {value.name: value for value in board.constraints.net_classes}
     csets = normalized_csets(board)
+    region_names = {value.name for value in board.constraints.regions}
     for index, pair in enumerate(board.constraints.class_pairs):
         location = f"constraints.class_pairs[{index}]"
         first, second = (classes.get(name) for name in pair.classes)
@@ -71,12 +74,24 @@ def require_supported_relations(board: m.Board) -> None:
         ):
             raise PlainEDAError(
                 "BOARD_CLASS_PAIR_UNSUPPORTED",
-                "This Board profile supports only global Class-Class relations between "
-                "two Spacing NetClasses.",
+                "This Board profile supports only global or Region-scoped Class-Class relations "
+                "between two Spacing NetClasses.",
                 location,
-                "Physical, SameNet, Electrical, mixed-domain, and regional relations "
-                "remain fail-closed.",
+                "Physical, SameNet, Electrical, and mixed-domain relations remain fail-closed.",
             )
+        if pair.region is not None:
+            if pair.region not in region_names:
+                raise PlainEDAError(
+                    "BOARD_CLASS_PAIR_UNSUPPORTED",
+                    "A regional Class-Class relation must name the declared Region owner.",
+                    f"{location}.region={pair.region}",
+                )
+            if pair.classes[0] == pair.classes[1]:
+                raise PlainEDAError(
+                    "BOARD_CLASS_PAIR_UNSUPPORTED",
+                    "Regional Class-Class self-pairs are outside the characterized native slice.",
+                    f"{location}.classes={pair.classes[0]}",
+                )
         if pair.classes[0] == pair.classes[1] and not any(
             net.classes.spacing == pair.classes[0] for net in board.logical.nets
         ):
@@ -91,7 +106,7 @@ def require_supported_relations(board: m.Board) -> None:
         if len(matching) != 1:
             raise PlainEDAError(
                 "BOARD_CLASS_PAIR_UNSUPPORTED",
-                "A global Class-Class relation must reference exactly one Spacing CSet.",
+                "A Class-Class relation must reference exactly one Spacing CSet.",
                 f"{location}.cset={pair.cset}",
                 "Physical, SameNet, or ambiguous CSet owners remain fail-closed.",
             )
@@ -185,9 +200,7 @@ def plan(board: m.Board) -> tuple[str, ...]:
     if board.constraints.csets:
         layers, eligible = topology(board)
         result.extend(
-            native.plan(
-                _state(board), units=board.units, layers=layers, eligible_layers=eligible
-            )
+            native.plan(_state(board), units=board.units, layers=layers, eligible_layers=eligible)
         )
     if board.constraints.modes:
         modes = _profiled_modes(board.constraints.modes)
@@ -257,9 +270,7 @@ def _vias(value: Scalar, name: str) -> Scalar | tuple[str, ...]:
     return names
 
 
-def read_state(
-    observed: Observation, units: Units, board: m.Board
-) -> m.BoardConstraints:
+def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardConstraints:
     """Decode Board CSet values and per-check modes as separate native owners."""
     definitions, modes = native.read_generic(observed, units)
     modes = (*modes, *native.read_electrical_modes(observed))
@@ -363,6 +374,4 @@ def signature(
     layers, eligible = topology(board)
     selected = board.constraints.csets if csets is None else csets
     state = Constraints(csets=selected, source_schema=CONSTRAINTS_SCHEMA)
-    return native.cset_signature(
-        state, board.units, layers=layers, eligible_layers=eligible
-    )
+    return native.cset_signature(state, board.units, layers=layers, eligible_layers=eligible)
