@@ -170,7 +170,23 @@ def collect(index: Index, path: Path) -> None:
         scalar(shape, "net", nets)
         scalar(shape, "layer", layers)
     for row in rows(constraints, "regions"):
-        members(row, "layers", layers)
+        index.key(row, "name", "board-region", scope)
+        for rule in rows(row, "class_rules"):
+            scalar(rule, "class", net_classes)
+            domain = text(rule.require("domain"))
+            selected = rule.get("cset")
+            if not isinstance(selected, str) or not selected:
+                continue
+            family_options = {
+                "physical": ("physical",),
+                "spacing": ("spacing", "same_net"),
+                "electrical": ("electrical",),
+            }.get(domain, ())
+            candidates = tuple(
+                family for family in family_options if selected in csets.get(family, {})
+            )
+            if len(candidates) == 1:
+                index.use(csets[candidates[0]][selected], rule, "cset")
     for collection in ("assignments", "overrides"):
         for assignment in rows(constraints, collection):
             target = table(assignment.require("target"))

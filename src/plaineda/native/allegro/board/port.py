@@ -91,6 +91,14 @@ SUPPORTED = {
         "NetClasses, owned by one named Spacing CSet. Physical, SameNet, Electrical, "
         "regional and self-pair relations remain fail-closed."
     ),
+    Feature.REGIONS: (
+        "One named Region with one canonical axis-aligned rectangular child on "
+        "CONSTRAINT REGION/OUTER_LAYERS; optional one Region-Class relation to a directly "
+        "populated Physical NetClass and one named Physical CSet. The geometry owner is read "
+        "through Region groupMembers and child parentGroups; the separate classRegion table "
+        "is read by natural names. Additional Regions, children, layers, class domains, "
+        "regional/global Class-Class behavior and spatial refresh remain gated."
+    ),
     Feature.RIGID_FLEX: (
         "One explicitly named Zone with a simple closed straight-edge boundary of at most 512 "
         "segments, associated with PRIMARY or a named TOP-only secondary stackup; curves, "
@@ -263,6 +271,12 @@ class AllegroBoardPort:
                 *(
                     ("axlCnsClassTableCreate", "axlCnsClassTableSeek")
                     if plan.board.constraints.class_pairs
+                    or any(region.class_rules for region in plan.board.constraints.regions)
+                    else ()
+                ),
+                *(
+                    ("axlRegionCreate", "axlRegionAdd", "axlDBCreateRectangle")
+                    if plan.board.constraints.regions
                     else ()
                 ),
                 *(
@@ -374,6 +388,13 @@ class AllegroBoardPort:
                     pin_pairs=observed_pin_pairs,
                     match_groups=connections.read_match_groups(observed, observed_pin_pairs),
                     schedules=connections.read_schedules(observed, observed_nets),
+                ),
+            )
+            board = replace(
+                board,
+                constraints=replace(
+                    board.constraints,
+                    regions=connections.read_regions(observed, units, board),
                 ),
             )
             routing_plan(board)

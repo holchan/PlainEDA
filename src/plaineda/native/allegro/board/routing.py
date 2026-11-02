@@ -87,7 +87,7 @@ def validate(board: m.Board) -> m.Board:
             "This native slice cannot materialize the authored sections.", ", ".join(sorted(extra))
         )
     if replace(
-        board.constraints, csets=(), net_classes=(), class_pairs=(), modes=()
+        board.constraints, csets=(), net_classes=(), class_pairs=(), modes=(), regions=()
     ) != m.BoardConstraints():
         raise unsupported(
             "Typed Board constraint values, assignments and overrides remain gated.",
@@ -249,6 +249,7 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
     lines.extend(connections.net_csets_plan(board))
     lines.extend(connections.net_classes_plan(board))
     lines.extend(connections.class_pairs_plan(board))
+    lines.extend(connections.regions_plan(board))
     lines.extend(vias.plan(board))
     lines.extend(components.plan(board))
     lines.extend(components.pin_padstack_plan(board))

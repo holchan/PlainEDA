@@ -461,14 +461,47 @@ class NetClass:
 
 
 @dataclass(frozen=True)
+class RegionClassRule:
+    """A Region-owned relation to one named NetClass and CSet."""
+
+    domain: NetClassDomain
+    class_name: str
+    cset: str
+
+    def __post_init__(self) -> None:
+        named(self.class_name)
+        named(self.cset)
+
+
+@dataclass(frozen=True)
 class Region:
     name: str
     boundary: Geometry
     layers: tuple[str, ...] = ()
+    class_rules: tuple[RegionClassRule, ...] = ()
 
     def __post_init__(self) -> None:
         named(self.name)
         closed(self.boundary)
+        for layer in self.layers:
+            named(layer)
+        keys = tuple((rule.domain, rule.class_name.casefold()) for rule in self.class_rules)
+        if len(keys) != len(set(keys)):
+            raise PlainEDAError(
+                "BOARD_DUPLICATE_REGION_CLASS_RULE",
+                "A Region can define only one CSet relation per class domain.",
+                f"constraints.regions[{self.name}].class_rules",
+            )
+        object.__setattr__(
+            self,
+            "class_rules",
+            tuple(
+                sorted(
+                    self.class_rules,
+                    key=lambda item: (item.domain.value, item.class_name.casefold()),
+                )
+            ),
+        )
 
 
 @dataclass(frozen=True)
@@ -522,6 +555,12 @@ class BoardConstraints:
                 "constraints.modes",
             )
         object.__setattr__(self, "modes", modes)
+        region_keys = tuple(region.name.casefold() for region in self.regions)
+        if len(region_keys) != len(set(region_keys)):
+            raise PlainEDAError("BOARD_DUPLICATE_KEY", "Duplicate Region name.")
+        object.__setattr__(
+            self, "regions", tuple(sorted(self.regions, key=lambda item: item.name.casefold()))
+        )
         object.__setattr__(
             self,
             "class_pairs",

@@ -6648,6 +6648,26 @@ Named properties with text values.
 |`layers`
 |Array of String
 |deterministic. Default: `[]`.
+|`class_rules`
+|Array of <<type-RegionClassRule,RegionClassRule>>
+|deterministic. Default: `[]`.
+|===
+
+[[type-RegionClassRule]]
+=== `RegionClassRule`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`domain`
+|`"physical"` / `"spacing"` / `"electrical"`
+|Required.
+|`class_name`
+|String
+|Required.
+|`cset`
+|String
+|Required.
 |===
 
 [[type-Route]]

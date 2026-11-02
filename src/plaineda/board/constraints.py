@@ -8,6 +8,7 @@ from plaineda.board import model as m
 from plaineda.core.constraints import ConstraintRuleValue, CSet, CSetLayerGroup, RuleScope
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Scalar
+from plaineda.core.geometry import Line, Path
 from plaineda.core.values import Units
 from plaineda.footprint.constraints import (
     CONSTRAINTS_SCHEMA,
@@ -52,8 +53,8 @@ def _state(board: m.Board) -> Constraints:
 
 
 def require_supported_relations(board: m.Board) -> None:
-    """Permit only global Spacing Class-Class relations with an exact native owner."""
-    if not board.constraints.class_pairs:
+    """Permit only characterized global and Region-owned constraint relations."""
+    if not board.constraints.class_pairs and not board.constraints.regions:
         return
     from plaineda.board.validation import normalized_csets
 
@@ -94,6 +95,88 @@ def require_supported_relations(board: m.Board) -> None:
                 f"{location}.cset={pair.cset}",
                 "Physical, SameNet, or ambiguous CSet owners remain fail-closed.",
             )
+
+    if not board.constraints.regions:
+        return
+    if len(board.constraints.regions) != 1:
+        raise _region_unsupported("Only one Region is characterized.", "constraints.regions")
+    region = board.constraints.regions[0]
+    if region.name != region.name.upper():
+        raise _region_unsupported(
+            "Allegro persists Region names in uppercase; source must use that observed name.",
+            f"constraints.regions[{region.name}].name",
+        )
+    if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
+        raise _region_unsupported(
+            "The characterized Region has one shape on CONSTRAINT REGION/OUTER_LAYERS.",
+            f"constraints.regions[{region.name}].layers",
+        )
+    if not characterized_region_rectangle(region.boundary):
+        raise _region_unsupported(
+            "The characterized Region boundary is one closed axis-aligned rectangle.",
+            f"constraints.regions[{region.name}].boundary",
+        )
+    if len(region.class_rules) > 1:
+        raise _region_unsupported(
+            "Only one Region-Class relation is characterized in this Board profile.",
+            f"constraints.regions[{region.name}].class_rules",
+        )
+    for index, rule in enumerate(region.class_rules):
+        location = f"constraints.regions[{region.name}].class_rules[{index}]"
+        net_class = classes.get(rule.class_name)
+        if rule.domain is not m.NetClassDomain.PHYSICAL or net_class is None:
+            raise _region_unsupported(
+                "Only a Region-Class relation to a declared Physical NetClass is characterized.",
+                location,
+            )
+        if net_class.domain is not m.NetClassDomain.PHYSICAL:
+            raise _region_unsupported(
+                "The Region-Class domain must be Physical.", f"{location}.class={rule.class_name}"
+            )
+        if not any(net.classes.physical == rule.class_name for net in board.logical.nets):
+            raise _region_unsupported(
+                "Allegro retains a NetClass only when it has direct Net membership.",
+                f"{location}.class={rule.class_name}",
+            )
+        matching = tuple(
+            value for value in csets if value.name == rule.cset and value.family == "physical"
+        )
+        if len(matching) != 1:
+            raise _region_unsupported(
+                "A Region-Class relation must name exactly one Physical CSet.",
+                f"{location}.cset={rule.cset}",
+            )
+
+
+def _region_unsupported(message: str, location: str) -> PlainEDAError:
+    return PlainEDAError(
+        "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        message,
+        location,
+        "Keep the source; this Allegro profile is limited to the independently "
+        "characterized Region slice.",
+    )
+
+
+def characterized_region_rectangle(boundary: object) -> bool:
+    if not isinstance(boundary, Path) or not boundary.closed or len(boundary.segments) != 4:
+        return False
+    if not all(isinstance(segment, Line) for segment in boundary.segments):
+        return False
+    points = tuple(segment.start for segment in boundary.segments)
+    if len(set(points)) != 4:
+        return False
+    if any(
+        (segment.start.x != segment.end.x and segment.start.y != segment.end.y)
+        for segment in boundary.segments
+    ):
+        return False
+    xs = {point.x for point in points}
+    ys = {point.y for point in points}
+    if len(xs) != 2 or len(ys) != 2:
+        return False
+    corners = {(x, y) for x in xs for y in ys}
+    return {(point.x, point.y) for point in points} == corners
 
 
 def plan(board: m.Board) -> tuple[str, ...]:

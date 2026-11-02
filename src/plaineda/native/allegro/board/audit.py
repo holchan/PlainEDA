@@ -71,6 +71,8 @@ INVENTORY_MEMBERSHIPS = frozenset(
         "board_zone_index",
         "board_schedules",
         "board_class_pairs",
+        "board_regions",
+        "board_region_class_rules",
         "attachments",
         "property_user",
     }
