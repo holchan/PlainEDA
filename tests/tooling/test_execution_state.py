@@ -8,6 +8,7 @@ import os
 import sys
 import tomllib
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import execution_state  # noqa: E402
 from execution_state import (  # noqa: E402
+    adjudicate_acceptance,
     atomic_write_state,
     checkpoint_status,
     evidence_errors,
@@ -104,9 +106,7 @@ def runnable_state_fixture(root: Path) -> dict:
         writer.writerow({"id": "OPS-A-007"})
     index_path = root / "index.json"
     index = {
-        "product_acceptance": [
-            {"id": "ID1-001", "execution_work_packages": ["WP-08"]}
-        ],
+        "product_acceptance": [{"id": "ID1-001", "execution_work_packages": ["WP-08"]}],
         "operations_acceptance": [{"id": "OPS-A-007"}],
         "specifications": {
             "product": {
@@ -182,6 +182,224 @@ def runnable_state_fixture(root: Path) -> dict:
     }
 
 
+def acceptance_fixture(
+    root: Path,
+) -> tuple[Path, dict, Path, Path, Path, list[dict[str, str]]]:
+    control = root / "control"
+    control.mkdir(parents=True)
+    product_archive = root / "product-spec.zip"
+    operations_archive = root / "operations-spec.zip"
+    product_archive.write_bytes(b"audited Product SPEC fixture")
+    operations_archive.write_bytes(b"OPS master fixture")
+    matrix_path = root / "03_NEW_ACCEPTANCE_MATRIX.csv"
+    rows = [
+        ("TX1-001", "WP-10", "Font Style nomeada preserva atributos demonstrados", "style reopen"),
+        (
+            "TX1-003",
+            "WP-10",
+            "Font Style e Text Block fornecidos juntos produzem effective style observado",
+            "native both refs",
+        ),
+        ("TX1-004", "WP-10", "Bold italic underline preservados", "style attribute readback"),
+        (
+            "REL1-011",
+            "WP-05,WP-06,WP-16",
+            "Region dona de geometria e membros observados após reopen",
+            "reopened region child properties",
+        ),
+        (
+            "REL1-012",
+            "WP-05,WP-06,WP-16",
+            "Region-Class é relação nativa distinta da região e da classe global",
+            "native relation reopen",
+        ),
+        (
+            "REL1-014",
+            "WP-05,WP-06,WP-16",
+            "Class-Class global não se confunde com par regional",
+            "scoped relation oracle",
+        ),
+        ("TX1-002", "WP-10", "Fixture criterion left untouched", "fixture oracle"),
+    ]
+    with matrix_path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            ["id", "work_packages", "environment", "acceptance", "oracle", "initial_status"]
+        )
+        for criterion_id, work_packages, acceptance, oracle in rows:
+            writer.writerow(
+                [criterion_id, work_packages, "pure+native", acceptance, oracle, "NOT_RUN"]
+            )
+    matrix_hash = sha256_file(matrix_path)
+    product_rows = [
+        {
+            "id": criterion_id,
+            "source_file": str(matrix_path),
+            "execution_work_packages": [f"V1/{part}" for part in work_packages.split(",")],
+            "namespace": "V1",
+            "reported_status": "NOT_RUN",
+        }
+        for criterion_id, work_packages, _, _ in rows
+    ]
+    operations_matrix = root / "operations.csv"
+    with operations_matrix.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["id"])
+        writer.writeheader()
+        writer.writerow({"id": "OPS-A-007"})
+    index = {
+        "product_acceptance": product_rows,
+        "operations_acceptance": [{"id": "OPS-A-007"}],
+        "matrix_sha256": {matrix_path.name: matrix_hash},
+        "specifications": {
+            "product": {"archive": str(product_archive), "sha256": sha256_file(product_archive)},
+            "operations": {
+                "archive": str(operations_archive),
+                "sha256": sha256_file(operations_archive),
+            },
+        },
+    }
+    index_path = root / "index.json"
+    index_path.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+    revision = "revision-fixture"
+    evidence: dict[str, dict] = {}
+    evidence_items: list[dict[str, str]] = []
+    for suffix, role, observation in (
+        ("positive", "positive", "Native positive observation and source-only reopen passed."),
+        ("negative", "negative", "Applicable invalid-source case refused before native work."),
+        ("review", "review", "Current Product code paths were compared to the evidence revision."),
+        ("bundle", "bundle", "The immutable verification bundle and manifest were checked."),
+    ):
+        evidence_id = f"EVID-TEST-{suffix.upper()}"
+        evidence_path = root / f"{suffix}.evidence"
+        evidence_path.write_text(f"fixture evidence: {suffix}\n", encoding="utf-8")
+        evidence_hash = sha256_file(evidence_path)
+        evidence[evidence_id] = {
+            "path": str(evidence_path),
+            "sha256": evidence_hash,
+            "revision_id": revision,
+            "kind": f"FIXTURE_{suffix.upper()}",
+            "supports_work_ids": [],
+        }
+        evidence_items.append(
+            {"evidence_id": evidence_id, "role": role, "observation": observation}
+        )
+    task_active = {
+        "work_id": "OPS-TASK-ACTIVE",
+        "state": "ACTIVE",
+        "kind": "HARNESS",
+        "priority": "P0",
+        "lane": "mutation",
+        "owner_groups": ["execution-state"],
+        "work_packages": ["V1/WP-10"],
+        "acceptance_ids": ["TX1-001"],
+        "evidence_ids": [],
+        "owner_oracle": "fixture oracle",
+        "exit_condition": "state transition works",
+        "next_action": "complete isolated test",
+    }
+    state = {
+        "schema": "plaineda/ops-execution-state/1",
+        "acceptance_statuses_changed": False,
+        "authority_refs": ["fixture Product SPEC", "fixture OPS master"],
+        "authority": {
+            "spec_index_path": str(index_path),
+            "spec_index_sha256": sha256_file(index_path),
+            "operations_matrix_path": str(operations_matrix),
+            "operations_matrix_sha256": sha256_file(operations_matrix),
+            "product_spec_sha256": index["specifications"]["product"]["sha256"],
+            "operations_spec_sha256": index["specifications"]["operations"]["sha256"],
+        },
+        "acceptance_snapshot": {
+            "current_revision_qualified": 0,
+            "new_product_passes": 0,
+            "historical_status_counts": {"BLOCKED": 1, "FAIL": 2, "NOT_RUN": 201, "PASS": 34},
+            "ops_acceptance": "All 69 OPS-A criteria remain NOT_RUN.",
+            "release_state": "RELEASE_HOLD",
+            "original_product_ids": 238,
+            "v1_ids": 159,
+            "legacy_ids": 79,
+        },
+        "evidence": evidence,
+        "tasks": [task_active],
+        "checkpoint": {
+            "active_work_id": task_active["work_id"],
+            "revision_id": revision,
+            "next_command": "fixture",
+            "next_step_reason": "exercise isolated decision path",
+            "fingerprints": {
+                "source": "a",
+                "tests": "b",
+                "harness": "c",
+                "product_spec": "d",
+                "operations_spec": "e",
+                "environment": "f",
+                "revision": revision,
+            },
+        },
+    }
+    state_path = control / "ops-execution-state.json"
+    state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    approval_file = root / "approval.txt"
+    approval_file.write_text(
+        "## AUTORIZAÇÃO — Adjudicação normativa dos seis critérios V1\n"
+        "Aprovo expressamente os pareceres técnicos favoráveis para "
+        "`TX1-001`, `TX1-003`, `TX1-004`, `REL1-011`, `REL1-012` e `REL1-014`.\n"
+        "Se o oráculo completo estiver satisfeito, esta mensagem constitui minha "
+        "aprovação explícita "
+        "para registrar seu PASS por meio da transição autoritativa.\n",
+        encoding="utf-8",
+    )
+    applicability_path = root / "reviewed.py"
+    applicability_path.write_text("# reviewed path\n", encoding="utf-8")
+    evidence_items[-1]["observation"] = "The immutable bundle and manifest were verified."
+    return state_path, state, approval_file, matrix_path, applicability_path, evidence_items
+
+
+def acceptance_payload(
+    state: dict,
+    matrix_path: Path,
+    applicability_path: Path,
+    evidence: list[dict[str, str]],
+    *,
+    criterion_id: str = "TX1-001",
+    product_head: str = "a" * 40,
+    product_revision_id: str = "revision-fixture",
+) -> dict:
+    with matrix_path.open(encoding="utf-8", newline="") as stream:
+        row = next(item for item in csv.DictReader(stream) if item["id"] == criterion_id)
+    source_hash = sha256_file(matrix_path)
+    source_rows = state["authority"]["spec_index_path"]
+    index = json.loads(Path(source_rows).read_text(encoding="utf-8"))
+    contract_hash = index["specifications"]["product"]["sha256"]
+    return {
+        "criterion_id": criterion_id,
+        "verdict": "PASS",
+        "contract_id": "PlainEDA SPEC V1 AUDITADO 2026-10-26",
+        "contract_sha256": contract_hash,
+        "matrix_sha256": source_hash,
+        "acceptance": row["acceptance"],
+        "oracle": row["oracle"],
+        "profile": "Allegro 25.1 S010",
+        "product_head": product_head,
+        "product_revision_id": product_revision_id,
+        "applicability": {
+            "current_product_head": product_head,
+            "current_revision_id": product_revision_id,
+            "evidence_revision_ids": ["revision-fixture"],
+            "finding": "Affected native source and test paths remain applicable.",
+            "paths_reviewed": [
+                {"path": applicability_path.name, "sha256": sha256_file(applicability_path)}
+            ],
+        },
+        "scope": "Single criterion positive and negative oracle on the characterized fixture.",
+        "limitations": "Fixture does not generalize beyond its declared profile.",
+        "reason": "The complete criterion-specific oracle is supported by the cited evidence.",
+        "oracle_results": {
+            "positive": "PASS: native reopen and source-only roundtrip facts matched.",
+            "negative": "PASS: invalid source was refused before native mutation.",
+        },
+        "evidence": evidence,
+    }
 def run_state_command(
     arguments: list[str], environment: dict[str, str] | None = None
 ) -> tuple[int, dict]:
@@ -229,9 +447,7 @@ class ExecutionStateTests(unittest.TestCase):
     def test_execution_state_cannot_promote_product_acceptance(self):
         state = state_fixture()
         state["acceptance_statuses_changed"] = True
-        self.assertTrue(
-            any("must not promote product" in error for error in self.validate(state))
-        )
+        self.assertTrue(any("guard must match" in error for error in self.validate(state)))
 
     def test_serializes_shared_mutation_and_allows_one_disjoint_pure_lane(self):
         state = state_fixture()
@@ -435,9 +651,7 @@ class ExecutionStateTests(unittest.TestCase):
             self.assertEqual(control_report["state_path"], str(control.absolute()))
             self.assertEqual(control_report["state_source"], "control")
 
-            code, next_report = run_state_command(
-                ["next"], {"PLAINEDA_OPS_STATE": str(control)}
-            )
+            code, next_report = run_state_command(["next"], {"PLAINEDA_OPS_STATE": str(control)})
             self.assertEqual(code, 0, next_report)
             self.assertEqual(next_report["state_path"], str(control.absolute()))
             self.assertEqual(next_report["task"]["work_id"], "OPS-TASK-READY")
@@ -492,9 +706,7 @@ class ExecutionStateTests(unittest.TestCase):
 
             invalid = root / "invalid-control.json"
             invalid.write_text("{not json", encoding="utf-8")
-            code, invalid_report = run_state_command(
-                ["next"], {"PLAINEDA_OPS_STATE": str(invalid)}
-            )
+            code, invalid_report = run_state_command(["next"], {"PLAINEDA_OPS_STATE": str(invalid)})
             self.assertEqual(code, 1)
             self.assertEqual(invalid_report["state_path"], str(invalid.absolute()))
             self.assertIn("cannot be read or parsed", invalid_report["errors"][0])
@@ -530,6 +742,260 @@ class ExecutionStateTests(unittest.TestCase):
             self.assertEqual(report["state_source"], "legacy")
             self.assertEqual(report["state_path"], str(absent_legacy.absolute()))
             self.assertFalse(absent_legacy.parent.exists())
+
+    def test_official_adjudication_records_one_authorized_criterion_and_preserves_others(self):
+        with temporary_directory() as root:
+            state_path, original, approval, matrix, applicable_path, evidence = acceptance_fixture(
+                root
+            )
+            payload = acceptance_payload(original, matrix, applicable_path, evidence)
+            decision_path = root / "decision.json"
+            decision_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            before_hash = sha256_file(state_path)
+            original_history = original["acceptance_snapshot"]["historical_status_counts"].copy()
+            head = "a" * 40
+            fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+            ):
+                code = execution_state.main(
+                    [
+                        "adjudicate",
+                        "--state",
+                        str(state_path),
+                        "--decision-file",
+                        str(decision_path),
+                        "--expected-state-sha256",
+                        before_hash,
+                        "--approval-file",
+                        str(approval),
+                    ]
+                )
+            self.assertEqual(code, 0, output.getvalue())
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(saved["acceptance_decisions"]), 1)
+            self.assertEqual(saved["acceptance_decisions"][0]["criterion_id"], "TX1-001")
+            self.assertEqual(saved["acceptance_decisions"][0]["previous_status"], "NOT_RUN")
+            self.assertEqual(saved["acceptance_decisions"][0]["verdict"], "PASS")
+            self.assertTrue(saved["acceptance_statuses_changed"])
+            self.assertEqual(saved["acceptance_snapshot"]["current_revision_qualified"], 1)
+            self.assertEqual(saved["acceptance_snapshot"]["new_product_passes"], 1)
+            self.assertEqual(
+                saved["acceptance_snapshot"]["historical_status_counts"], original_history
+            )
+            self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
+            other_ids = {"TX1-003", "TX1-004", "REL1-011", "REL1-012", "REL1-014", "TX1-002"}
+            self.assertFalse(
+                other_ids & {event["criterion_id"] for event in saved["acceptance_decisions"]}
+            )
+            approval_id = execution_state.ACCEPTANCE_APPROVAL_EVIDENCE_ID
+            approval_record = saved["evidence"][approval_id]
+            self.assertEqual(approval_record["sha256"], sha256_file(Path(approval_record["path"])))
+            self.assertEqual(
+                approval_record["authorized_criteria"],
+                sorted(execution_state.ACCEPTANCE_DECISION_IDS),
+            )
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+            ):
+                _, report = execution_state._load_and_validate_state(
+                    state_path, verify_evidence_hashes=True
+                )
+            self.assertEqual(report["queue"], "VALID", report["errors"])
+
+    def test_adjudication_rejects_missing_authority_evidence_and_incompatible_revision(self):
+        head = "a" * 40
+        fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+        with temporary_directory() as root:
+            state_path, original, approval, matrix, applicable_path, evidence = acceptance_fixture(
+                root
+            )
+            payload = acceptance_payload(original, matrix, applicable_path, evidence)
+            before_hash = sha256_file(state_path)
+            rejected_approval = root / "not-an-approval.txt"
+            rejected_approval.write_text("No approval is present here.", encoding="utf-8")
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+                self.assertRaisesRegex(ValueError, "approval evidence"),
+            ):
+                adjudicate_acceptance(
+                    state_path,
+                    payload,
+                    expected_state_sha256=before_hash,
+                    approval_file=rejected_approval,
+                )
+            self.assertEqual(sha256_file(state_path), before_hash)
+            self.assertFalse((state_path.parent / "vault").exists())
+
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+                self.assertRaisesRegex(ValueError, "incompatible with the current checkout"),
+            ):
+                incompatible = dict(payload)
+                incompatible["product_revision_id"] = "old-revision"
+                adjudicate_acceptance(
+                    state_path,
+                    incompatible,
+                    expected_state_sha256=before_hash,
+                    approval_file=approval,
+                )
+            self.assertEqual(sha256_file(state_path), before_hash)
+
+    def test_adjudication_rejects_a_dirty_product_worktree(self):
+        head = "a" * 40
+        fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+        with temporary_directory() as root:
+            state_path, original, approval, matrix, applicable_path, evidence = acceptance_fixture(
+                root
+            )
+            payload = acceptance_payload(original, matrix, applicable_path, evidence)
+            before_hash = sha256_file(state_path)
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=False),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+                self.assertRaisesRegex(
+                    ValueError,
+                    "Product worktree must be clean so the decision binds a committed revision",
+                ),
+            ):
+                adjudicate_acceptance(
+                    state_path,
+                    payload,
+                    expected_state_sha256=before_hash,
+                    approval_file=approval,
+                )
+            self.assertEqual(sha256_file(state_path), before_hash)
+            self.assertFalse((state_path.parent / "vault").exists())
+
+    def test_adjudication_rejects_missing_or_hash_mismatched_evidence(self):
+        head = "a" * 40
+        fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+        with temporary_directory() as root:
+            state_path, original, approval, matrix, applicable_path, evidence = acceptance_fixture(
+                root
+            )
+            before_hash = sha256_file(state_path)
+            payload = acceptance_payload(original, matrix, applicable_path, evidence)
+            missing = json.loads(json.dumps(payload))
+            missing["evidence"][0]["evidence_id"] = "EVIDENCE-ABSENT"
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+                self.assertRaisesRegex(ValueError, "not registered"),
+            ):
+                adjudicate_acceptance(
+                    state_path, missing, expected_state_sha256=before_hash, approval_file=approval
+                )
+            evidence_path = Path(
+                original["evidence"][payload["evidence"][0]["evidence_id"]]["path"]
+            )
+            evidence_path.write_text("tampered after registration\n", encoding="utf-8")
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+                self.assertRaisesRegex(ValueError, "hash mismatch"),
+            ):
+                adjudicate_acceptance(
+                    state_path, payload, expected_state_sha256=before_hash, approval_file=approval
+                )
+            self.assertEqual(sha256_file(state_path), before_hash)
+            self.assertFalse((state_path.parent / "vault").exists())
+
+    def test_adjudication_is_idempotent_and_rejects_a_concurrent_stale_writer(self):
+        head = "a" * 40
+        fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+        with temporary_directory() as root:
+            state_path, original, approval, matrix, applicable_path, evidence = acceptance_fixture(
+                root
+            )
+            initial_hash = sha256_file(state_path)
+            first_payload = acceptance_payload(original, matrix, applicable_path, evidence)
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+            ):
+                first = adjudicate_acceptance(
+                    state_path,
+                    first_payload,
+                    expected_state_sha256=initial_hash,
+                    approval_file=approval,
+                )
+                replay = adjudicate_acceptance(
+                    state_path,
+                    first_payload,
+                    expected_state_sha256=initial_hash,
+                    approval_file=approval,
+                )
+                self.assertFalse(first["idempotent_replay"])
+                self.assertTrue(replay["idempotent_replay"])
+                self.assertEqual(first["decision_id"], replay["decision_id"])
+                after_first = sha256_file(state_path)
+                second_payload = acceptance_payload(
+                    original, matrix, applicable_path, evidence, criterion_id="REL1-011"
+                )
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    futures = [
+                        executor.submit(
+                            adjudicate_acceptance,
+                            state_path,
+                            second_payload,
+                            expected_state_sha256=after_first,
+                            approval_file=approval,
+                        ),
+                        executor.submit(
+                            adjudicate_acceptance,
+                            state_path,
+                            acceptance_payload(
+                                original, matrix, applicable_path, evidence, criterion_id="REL1-012"
+                            ),
+                            expected_state_sha256=after_first,
+                            approval_file=approval,
+                        ),
+                    ]
+                    outcomes = []
+                    for future in futures:
+                        try:
+                            outcomes.append(future.result())
+                        except ValueError as exc:
+                            outcomes.append(str(exc))
+            successes = [
+                item
+                for item in outcomes
+                if isinstance(item, dict) and not item["idempotent_replay"]
+            ]
+            failures = [item for item in outcomes if isinstance(item, str)]
+            self.assertEqual(len(successes), 1, outcomes)
+            self.assertEqual(len(failures), 1, outcomes)
+            self.assertIn("Concurrent OPS state change", failures[0])
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(saved["acceptance_decisions"]), 2)
+            self.assertEqual(saved["acceptance_snapshot"]["current_revision_qualified"], 2)
+            self.assertEqual(
+                saved["acceptance_snapshot"]["historical_status_counts"],
+                original["acceptance_snapshot"]["historical_status_counts"],
+            )
+            self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
 
 
 if __name__ == "__main__":

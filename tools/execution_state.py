@@ -3,21 +3,29 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import hashlib
 import json
 import os
 import platform
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import threading
 import tomllib
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 from uuid import uuid4
 
 from run_unit_tests import fingerprint
 
 ROOT = Path(__file__).resolve().parents[1]
+GIT_EXECUTABLE = shutil.which("git") or "git"
 LEGACY_STATE_PATH = ROOT / ".plaineda/ops-execution-state.json"
 CONTROL_STATE_ENV = "PLAINEDA_OPS_STATE"
 TASK_STATES = {"READY", "ACTIVE", "WAIT_NATIVE", "BLOCKED", "REVIEW", "DONE"}
@@ -32,6 +40,19 @@ TASK_KINDS = {
     "RECONCILIATION",
 }
 PRIORITIES = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+ACCEPTANCE_DECISION_IDS = {
+    "TX1-001",
+    "TX1-003",
+    "TX1-004",
+    "REL1-011",
+    "REL1-012",
+    "REL1-014",
+}
+ACCEPTANCE_DECISION_STATUSES = {"PASS"}
+ACCEPTANCE_APPROVAL_MARKER = "AUTORIZAÇÃO — Adjudicação normativa dos seis critérios V1"
+ACCEPTANCE_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-SIX-CRITERIA-2026-11-02"
+_STATE_LOCK_GUARD = threading.Lock()
+_STATE_THREAD_LOCKS: dict[str, threading.RLock] = {}
 
 IMPACT_GATES: dict[str, dict[str, list[str]]] = {
     "documentation": {
@@ -169,11 +190,19 @@ def validate_state(
     errors: list[str] = []
     if state.get("schema") != "plaineda/ops-execution-state/1":
         errors.append("Unsupported execution-state schema.")
-    if state.get("acceptance_statuses_changed") is not False:
-        errors.append("Operational execution must not promote product acceptance statuses.")
+    acceptance_decisions = state.get("acceptance_decisions", [])
+    if not isinstance(acceptance_decisions, list):
+        errors.append("Acceptance decisions must be an append-only list in the OPS ledger.")
+        acceptance_decisions = []
+    if state.get("acceptance_statuses_changed") is not bool(acceptance_decisions):
+        errors.append(
+            "Acceptance status-change guard must match the presence of adjudication events."
+        )
     authority_refs = state.get("authority_refs")
-    if not isinstance(authority_refs, list) or not authority_refs or any(
-        not isinstance(reference, str) or not reference for reference in authority_refs
+    if (
+        not isinstance(authority_refs, list)
+        or not authority_refs
+        or any(not isinstance(reference, str) or not reference for reference in authority_refs)
     ):
         errors.append("Authority references must point to source sections without copying them.")
     tasks = state.get("tasks")
@@ -263,9 +292,11 @@ def validate_state(
             errors.append(f"{work_id}: DONE requires evidence qualified for its exit oracle.")
         if task.get("state") == "BLOCKED":
             blocker = task.get("blocker")
-            if not isinstance(blocker, dict) or not all(
-                blocker.get(field) for field in ("cause", "unlock_condition")
-            ) or not evidence_ids:
+            if (
+                not isinstance(blocker, dict)
+                or not all(blocker.get(field) for field in ("cause", "unlock_condition"))
+                or not evidence_ids
+            ):
                 errors.append(f"{work_id}: BLOCKED requires cause, unlock condition, and evidence.")
 
     for task in tasks:
@@ -279,10 +310,14 @@ def validate_state(
             )
 
     checkpoint = state.get("checkpoint")
-    active_task = next(
-        (task for task in tasks if task.get("work_id") == checkpoint.get("active_work_id")),
-        None,
-    ) if isinstance(checkpoint, dict) else None
+    active_task = (
+        next(
+            (task for task in tasks if task.get("work_id") == checkpoint.get("active_work_id")),
+            None,
+        )
+        if isinstance(checkpoint, dict)
+        else None
+    )
     if active_task is None or active_task.get("state") not in {"ACTIVE", "WAIT_NATIVE", "REVIEW"}:
         errors.append("Checkpoint must identify a task in the queue.")
     elif (
@@ -380,9 +415,7 @@ def impact_plan(impact: str, *, release_candidate: bool = False) -> dict[str, An
     if impact not in IMPACT_GATES:
         raise ValueError(f"Unknown impact category {impact!r}; select a known category explicitly.")
     gates = IMPACT_GATES[impact]
-    native_regression_units = (
-        _native_regression_units() if impact == "units-accuracy" else []
-    )
+    native_regression_units = _native_regression_units() if impact == "units-accuracy" else []
     return {
         "impact": impact,
         "required_before_close": {level: list(gates[level]) for level in ("L0", "L1", "L2")},
@@ -408,6 +441,714 @@ def _native_regression_units() -> list[str]:
     if len(units) != len(set(units)):
         raise ValueError("The implementation catalog declares duplicate native regression units.")
     return units
+
+
+def _canonical_json(value: Any) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
+
+
+def _digest_json(value: Any) -> str:
+    return hashlib.sha256(_canonical_json(value)).hexdigest()
+
+
+def _decision_identity(event: dict[str, Any]) -> str:
+    volatile = {
+        "decision_id",
+        "decision_sha256",
+        "state_sha256_before",
+        "decided_at",
+        "sequence",
+        "previous_decision_sha256",
+    }
+    return (
+        f"ADJ-{_digest_json({key: value for key, value in event.items() if key not in volatile})}"
+    )
+
+
+def product_head(root: Path = ROOT) -> str:
+    """Return the committed Product revision used to bind an adjudication."""
+    result = subprocess.run(
+        [GIT_EXECUTABLE, "-C", str(root), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    head = result.stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40,64}", head):
+        raise ValueError("Product HEAD is not a valid Git object ID.")
+    return head
+
+
+def product_worktree_clean(root: Path | None = None) -> bool:
+    """Require an adjudication to identify committed Product content exactly."""
+    result = subprocess.run(
+        [
+            GIT_EXECUTABLE,
+            "-C",
+            str(root or ROOT),
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=normal",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return not result.stdout.strip()
+
+
+@contextlib.contextmanager
+def state_write_lock(path: Path) -> Iterator[None]:
+    """Serialize official state transitions across threads and processes."""
+    normalized = os.path.normcase(os.fspath(_absolute_path(path)))
+    key = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    with _STATE_LOCK_GUARD:
+        thread_lock = _STATE_THREAD_LOCKS.setdefault(key, threading.RLock())
+    lock_path = Path(tempfile.gettempdir()) / f"plaineda-ops-state-{key}.lock"
+    with thread_lock, lock_path.open("a+b") as stream:
+        if os.fstat(stream.fileno()).st_size == 0:
+            stream.write(b"\0")
+            stream.flush()
+        stream.seek(0)
+        locked = False
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+                locked = True
+            else:
+                import fcntl
+
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+                locked = True
+            yield
+        finally:
+            if locked:
+                if os.name == "nt":
+                    import msvcrt
+
+                    stream.seek(0)
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+def _load_acceptance_row(index: dict[str, Any], criterion_id: str) -> tuple[dict[str, str], str]:
+    indexed_rows = [
+        row for row in index.get("product_acceptance", []) if row.get("id") == criterion_id
+    ]
+    if len(indexed_rows) != 1:
+        raise ValueError(f"Acceptance ID {criterion_id} is missing or duplicated in the index.")
+    source_path = Path(str(indexed_rows[0].get("source_file", "")))
+    if not _ordinary_file(source_path):
+        raise ValueError(f"Acceptance matrix for {criterion_id} is missing or linked.")
+    matrix_hash = sha256_file(source_path)
+    expected_hash = index.get("matrix_sha256", {}).get(source_path.name)
+    if not isinstance(expected_hash, str) or matrix_hash != expected_hash:
+        raise ValueError(f"Acceptance matrix fingerprint changed for {criterion_id}.")
+    try:
+        content = source_path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        content = source_path.read_text(encoding="cp1252")
+    rows = list(csv.DictReader(content.splitlines()))
+    matches = [row for row in rows if row.get("id") == criterion_id]
+    if len(matches) != 1:
+        raise ValueError(f"Acceptance row for {criterion_id} is missing or duplicated.")
+    return matches[0], matrix_hash
+
+
+def _parse_approved_ids(text: str) -> set[str]:
+    if ACCEPTANCE_APPROVAL_MARKER not in text:
+        raise ValueError("The approval evidence is not the authorized six-criterion decision.")
+    if "Aprovo expressamente os pareceres técnicos favoráveis" not in text:
+        raise ValueError("The approval evidence does not contain an express approval statement.")
+    if "esta mensagem constitui minha aprovação explícita" not in text:
+        raise ValueError("The approval evidence does not authorize PASS transitions.")
+    found = set(re.findall(r"\b(?:TX1|REL1)-\d{3}\b", text))
+    if found != ACCEPTANCE_DECISION_IDS:
+        raise ValueError("The approval evidence does not match the exact authorized criterion set.")
+    return found
+
+
+def _acceptance_evidence_snapshot(
+    state: dict[str, Any], payload: dict[str, Any]
+) -> list[dict[str, str]]:
+    raw_evidence = payload.get("evidence")
+    if not isinstance(raw_evidence, list) or not raw_evidence:
+        raise ValueError("A decision must cite immutable evidence references.")
+    evidence = state.get("evidence", {})
+    snapshots: list[dict[str, str]] = []
+    seen: set[str] = set()
+    roles: set[str] = set()
+    for item in raw_evidence:
+        if not isinstance(item, dict):
+            raise ValueError("Each acceptance evidence reference must be an object.")
+        evidence_id = str(item.get("evidence_id", ""))
+        role = str(item.get("role", ""))
+        observation = str(item.get("observation", "")).strip()
+        if not evidence_id or evidence_id in seen:
+            raise ValueError("Acceptance evidence IDs must be present and unique.")
+        seen.add(evidence_id)
+        record = evidence.get(evidence_id)
+        if not isinstance(record, dict):
+            raise ValueError(f"Acceptance evidence is not registered: {evidence_id}.")
+        path = Path(str(record.get("path", "")))
+        expected_hash = str(record.get("sha256", ""))
+        if not _ordinary_file(path) or len(expected_hash) != 64:
+            raise ValueError(f"Acceptance evidence is missing or invalid: {evidence_id}.")
+        if sha256_file(path) != expected_hash:
+            raise ValueError(f"Acceptance evidence hash mismatch: {evidence_id}.")
+        if role not in {"positive", "negative", "review", "bundle"} or not observation:
+            raise ValueError(
+                f"Acceptance evidence has an invalid role or observation: {evidence_id}."
+            )
+        if not record.get("revision_id") or not record.get("kind"):
+            raise ValueError(f"Acceptance evidence lacks its revision or kind: {evidence_id}.")
+        roles.add(role)
+        snapshots.append(
+            {
+                "evidence_id": evidence_id,
+                "path": str(path),
+                "sha256": expected_hash,
+                "revision_id": str(record["revision_id"]),
+                "kind": str(record["kind"]),
+                "role": role,
+                "observation": observation,
+            }
+        )
+    if not {"positive", "negative", "review"} <= roles:
+        raise ValueError(
+            "Acceptance needs positive, negative, and current-revision review evidence."
+        )
+    return snapshots
+
+
+def _approval_record(
+    state_path: Path, approval_file: Path, state: dict[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    if not _ordinary_file(approval_file):
+        raise ValueError("User approval file is missing or linked.")
+    approval_bytes = approval_file.read_bytes()
+    approval_hash = hashlib.sha256(approval_bytes).hexdigest()
+    try:
+        approval_text = approval_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("User approval evidence must be UTF-8 text.") from exc
+    authorized_ids = _parse_approved_ids(approval_text)
+    blob_dir = state_path.parent / "vault" / "sha256" / approval_hash[:2]
+    blob_path = blob_dir / f"{approval_hash}.blob"
+    record = {
+        "binding_note": "Original user authorization attachment; scope parsed and checked by "
+        "the official adjudication command.",
+        "kind": "USER_AUTHORIZATION",
+        "path": str(blob_path),
+        "revision_id": f"user-authorization:{approval_hash}",
+        "sha256": approval_hash,
+        "supports_work_ids": [],
+        "task_completion": "SUPPORT_ONLY",
+        "authorized_criteria": sorted(authorized_ids),
+        "authorized_verdicts": ["PASS"],
+    }
+    existing = state.get("evidence", {}).get(ACCEPTANCE_APPROVAL_EVIDENCE_ID)
+    if existing is not None and existing != record:
+        raise ValueError("The registered user authorization evidence conflicts with this approval.")
+    return approval_hash, record
+
+
+def _persist_approval_blob(state_path: Path, approval_file: Path, expected_hash: str) -> Path:
+    approval_bytes = approval_file.read_bytes()
+    if hashlib.sha256(approval_bytes).hexdigest() != expected_hash:
+        raise ValueError("User approval source changed during the transition.")
+    blob_dir = state_path.parent / "vault" / "sha256" / expected_hash[:2]
+    for parent in (
+        state_path.parent,
+        state_path.parent / "vault",
+        state_path.parent / "vault" / "sha256",
+        blob_dir,
+    ):
+        is_junction = getattr(Path, "is_junction", lambda item: False)
+        if parent.is_symlink() or is_junction(parent):
+            raise ValueError("Refusing to store user approval through a linked Vault path.")
+    blob_dir.mkdir(parents=True, exist_ok=True)
+    blob_path = blob_dir / f"{expected_hash}.blob"
+    if blob_path.exists():
+        if not _ordinary_file(blob_path) or sha256_file(blob_path) != expected_hash:
+            raise ValueError(
+                "The content-addressed approval object already exists with wrong bytes."
+            )
+        return blob_path
+    staged = blob_path.with_name(f".{blob_path.name}.{uuid4().hex}.tmp")
+    try:
+        with staged.open("xb") as stream:
+            stream.write(approval_bytes)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(staged, blob_path)
+    finally:
+        staged.unlink(missing_ok=True)
+    return blob_path
+
+
+def _make_acceptance_event(
+    state: dict[str, Any],
+    payload: dict[str, Any],
+    *,
+    index: dict[str, Any],
+    approval_record: dict[str, Any],
+    approval_hash: str,
+    before_hash: str,
+    current_revision: str,
+    current_head: str,
+) -> dict[str, Any]:
+    criterion_id = str(payload.get("criterion_id", ""))
+    if criterion_id not in ACCEPTANCE_DECISION_IDS:
+        raise ValueError("This authorization does not permit a different acceptance ID.")
+    if payload.get("verdict") not in ACCEPTANCE_DECISION_STATUSES:
+        raise ValueError(
+            "This authorization permits PASS only after the criterion oracle is satisfied."
+        )
+    row, matrix_hash = _load_acceptance_row(index, criterion_id)
+    if row.get("initial_status") != "NOT_RUN":
+        raise ValueError(
+            "Only an original NOT_RUN acceptance can be adjudicated by this transition."
+        )
+    if str(payload.get("contract_id", "")) != "PlainEDA SPEC V1 AUDITADO 2026-10-26":
+        raise ValueError("The decision must name the exact audited V1 contract edition.")
+    if payload.get("contract_sha256") != state["authority"]["product_spec_sha256"]:
+        raise ValueError(
+            "The decision contract fingerprint does not match the adopted Product SPEC."
+        )
+    if payload.get("matrix_sha256") != matrix_hash:
+        raise ValueError(
+            "The decision matrix fingerprint does not match the adopted acceptance matrix."
+        )
+    if payload.get("acceptance") != row.get("acceptance") or payload.get("oracle") != row.get(
+        "oracle"
+    ):
+        raise ValueError("The decision obligation or oracle differs from the normative matrix row.")
+    if payload.get("profile") != "Allegro 25.1 S010":
+        raise ValueError("The approved scope is limited to Allegro 25.1 S010.")
+    if payload.get("product_head") != current_head:
+        raise ValueError("The decision Product HEAD is incompatible with the current checkout.")
+    if payload.get("product_revision_id") != current_revision:
+        raise ValueError(
+            "The decision Product revision fingerprint is incompatible with the current checkout."
+        )
+    if not product_worktree_clean():
+        raise ValueError(
+            "Product worktree must be clean so the decision binds a committed revision."
+        )
+    if payload.get("applicability", {}).get("current_product_head") != current_head:
+        raise ValueError("The applicability review is not bound to current Product HEAD.")
+    changed_paths = payload.get("applicability", {}).get("paths_reviewed")
+    if (
+        not isinstance(changed_paths, list)
+        or not changed_paths
+        or any(
+            not isinstance(item, dict) or not item.get("path") or not item.get("sha256")
+            for item in changed_paths
+        )
+    ):
+        raise ValueError(
+            "The current-revision applicability review must list affected Product paths."
+        )
+    for item in changed_paths:
+        path_text = str(item["path"])
+        path = (ROOT / path_text).resolve()
+        if not _ordinary_file(path) or not re.fullmatch(r"[0-9a-f]{64}", str(item["sha256"])):
+            raise ValueError(f"Applicability path is missing or invalid: {path_text}.")
+        if sha256_file(path) != item["sha256"]:
+            raise ValueError(f"Applicability path changed after review: {path_text}.")
+    scope = str(payload.get("scope", "")).strip()
+    limitations = str(payload.get("limitations", "")).strip()
+    reason = str(payload.get("reason", "")).strip()
+    if not scope or not limitations or not reason:
+        raise ValueError("Scope, limitations, and adjudication reason are required.")
+    if (
+        approval_record.get("sha256") != approval_hash
+        or criterion_id not in approval_record["authorized_criteria"]
+    ):
+        raise ValueError("The user authorization evidence does not cover this criterion.")
+    evidence = _acceptance_evidence_snapshot(state, payload)
+    evidence_revisions = {item["revision_id"] for item in evidence}
+    basis_revisions = payload.get("applicability", {}).get("evidence_revision_ids")
+    if not isinstance(basis_revisions, list) or not set(basis_revisions) <= evidence_revisions:
+        raise ValueError(
+            "The applicability review must cite evidence revisions recorded in the evidence set."
+        )
+    prior_events = state.get("acceptance_decisions", [])
+    sequence = len(prior_events) + 1
+    previous_digest = str(prior_events[-1].get("decision_sha256", "")) if prior_events else "0" * 64
+    event_core = {
+        "sequence": sequence,
+        "criterion_id": criterion_id,
+        "contract_id": "PlainEDA SPEC V1 AUDITADO 2026-10-26",
+        "contract_sha256": state["authority"]["product_spec_sha256"],
+        "matrix_sha256": matrix_hash,
+        "acceptance": row["acceptance"],
+        "oracle": row["oracle"],
+        "previous_status": "NOT_RUN",
+        "verdict": "PASS",
+        "scope": scope,
+        "profile": "Allegro 25.1 S010",
+        "product_revision": {
+            "head": current_head,
+            "revision_id": current_revision,
+        },
+        "product_worktree_clean": True,
+        "applicability": payload["applicability"],
+        "evidence": evidence,
+        "oracle_results": payload.get("oracle_results"),
+        "limitations": limitations,
+        "reason": reason,
+        "approval_evidence_id": ACCEPTANCE_APPROVAL_EVIDENCE_ID,
+        "approval_sha256": approval_hash,
+        "state_sha256_before": before_hash,
+        "previous_decision_sha256": previous_digest,
+        "decided_at": datetime.now(UTC).isoformat(),
+    }
+    results = event_core["oracle_results"]
+    if not isinstance(results, dict) or not all(
+        isinstance(results.get(key), str) and results[key].strip()
+        for key in ("positive", "negative")
+    ):
+        raise ValueError("Positive and applicable negative oracle results are both required.")
+    event_core["decision_id"] = _decision_identity(event_core)
+    event_core["decision_sha256"] = _digest_json(event_core)
+    return event_core
+
+
+def _validate_acceptance_decisions(
+    state: dict[str, Any], *, index: dict[str, Any], current_revision: str, current_head: str
+) -> list[str]:
+    errors: list[str] = []
+    decisions = state.get("acceptance_decisions", [])
+    if not isinstance(decisions, list):
+        return ["Acceptance decisions must be an append-only list."]
+    if state.get("acceptance_statuses_changed") is not bool(decisions):
+        errors.append("Acceptance change guard does not match adjudication history.")
+    seen_ids: set[str] = set()
+    seen_criteria: set[str] = set()
+    prior_digest = "0" * 64
+    new_passes = 0
+    evidence_registry = state.get("evidence", {})
+    for sequence, event in enumerate(decisions, start=1):
+        if not isinstance(event, dict):
+            errors.append("Every acceptance decision must be an object.")
+            continue
+        decision_id = str(event.get("decision_id", ""))
+        criterion_id = str(event.get("criterion_id", ""))
+        if not decision_id or decision_id in seen_ids:
+            errors.append("Acceptance decision IDs must be present and unique.")
+        seen_ids.add(decision_id)
+        if decision_id != _decision_identity(event):
+            errors.append(f"Acceptance decision identity hash mismatch: {decision_id}.")
+        if criterion_id not in ACCEPTANCE_DECISION_IDS or criterion_id in seen_criteria:
+            errors.append(f"Acceptance decision is unauthorized or duplicated: {criterion_id}.")
+        seen_criteria.add(criterion_id)
+        if (
+            event.get("sequence") != sequence
+            or event.get("previous_decision_sha256") != prior_digest
+        ):
+            errors.append(f"Acceptance decision chain is invalid at sequence {sequence}.")
+        event_without_hash = {
+            key: value for key, value in event.items() if key != "decision_sha256"
+        }
+        expected_event_hash = _digest_json(event_without_hash)
+        if event.get("decision_sha256") != expected_event_hash:
+            errors.append(f"Acceptance decision integrity hash mismatch: {decision_id}.")
+        prior_digest = str(event.get("decision_sha256", ""))
+        try:
+            row, matrix_hash = _load_acceptance_row(index, criterion_id)
+        except (OSError, ValueError, csv.Error) as exc:
+            errors.append(f"Acceptance authority row invalid for {criterion_id}: {exc}")
+            continue
+        if (
+            event.get("contract_id") != "PlainEDA SPEC V1 AUDITADO 2026-10-26"
+            or event.get("contract_sha256") != state.get("authority", {}).get("product_spec_sha256")
+            or event.get("matrix_sha256") != matrix_hash
+            or event.get("acceptance") != row.get("acceptance")
+            or event.get("oracle") != row.get("oracle")
+        ):
+            errors.append(f"Acceptance decision does not match its normative row: {criterion_id}.")
+        if row.get("initial_status") != "NOT_RUN":
+            errors.append(
+                "Acceptance decision does not start from the matrix's NOT_RUN state: "
+                f"{criterion_id}."
+            )
+        if event.get("previous_status") != "NOT_RUN" or event.get("verdict") != "PASS":
+            errors.append(f"Unauthorized acceptance status transition for {criterion_id}.")
+        if event.get("profile") != "Allegro 25.1 S010":
+            errors.append(f"Unsupported profile in acceptance decision: {criterion_id}.")
+        if event.get("product_worktree_clean") is not True:
+            errors.append(f"Product revision was not proven clean when accepted: {criterion_id}.")
+        revision = event.get("product_revision")
+        if (
+            not isinstance(revision, dict)
+            or not revision.get("head")
+            or not revision.get("revision_id")
+        ):
+            errors.append(f"Product revision binding is missing for {criterion_id}.")
+        elif not isinstance(event.get("applicability"), dict) or (
+            event["applicability"].get("current_product_head") != revision.get("head")
+            or event["applicability"].get("current_revision_id") != revision.get("revision_id")
+        ):
+            errors.append(
+                "Applicability review is not bound to the accepted Product revision: "
+                f"{criterion_id}."
+            )
+        new_passes += 1
+        approval_id = str(event.get("approval_evidence_id", ""))
+        approval = evidence_registry.get(approval_id)
+        if (
+            approval_id != ACCEPTANCE_APPROVAL_EVIDENCE_ID
+            or not isinstance(approval, dict)
+            or approval.get("kind") != "USER_AUTHORIZATION"
+            or approval.get("sha256") != event.get("approval_sha256")
+            or criterion_id not in approval.get("authorized_criteria", [])
+            or "PASS" not in approval.get("authorized_verdicts", [])
+        ):
+            errors.append(f"User authorization does not cover {criterion_id}.")
+        elif not _ordinary_file(Path(str(approval.get("path", "")))) or sha256_file(
+            Path(str(approval["path"]))
+        ) != approval.get("sha256"):
+            errors.append(f"User authorization evidence is missing or changed for {criterion_id}.")
+        else:
+            try:
+                approval_text = Path(str(approval["path"])).read_text(encoding="utf-8")
+                authorized_ids = _parse_approved_ids(approval_text)
+                if authorized_ids != set(approval.get("authorized_criteria", [])):
+                    errors.append(
+                        "Registered approval scope differs from its preserved source text."
+                    )
+            except (OSError, UnicodeError, ValueError) as exc:
+                errors.append(f"User approval source cannot be verified: {exc}")
+        evidence_items = event.get("evidence")
+        role_set: set[str] = set()
+        if not isinstance(evidence_items, list) or not evidence_items:
+            errors.append(f"Acceptance evidence is missing for {criterion_id}.")
+        else:
+            for item in evidence_items:
+                if not isinstance(item, dict):
+                    errors.append(f"Malformed evidence reference for {criterion_id}.")
+                    continue
+                evidence_id = str(item.get("evidence_id", ""))
+                registered = evidence_registry.get(evidence_id)
+                if not isinstance(registered, dict):
+                    errors.append(f"Unregistered evidence {evidence_id} for {criterion_id}.")
+                    continue
+                evidence_path = Path(str(item.get("path", "")))
+                if (
+                    item.get("path") != registered.get("path")
+                    or item.get("sha256") != registered.get("sha256")
+                    or item.get("revision_id") != registered.get("revision_id")
+                    or item.get("kind") != registered.get("kind")
+                    or not _ordinary_file(evidence_path)
+                    or sha256_file(evidence_path) != item.get("sha256")
+                ):
+                    errors.append(
+                        f"Evidence reference is missing, changed, or rebound: {evidence_id}."
+                    )
+                if item.get("role") not in {"positive", "negative", "review", "bundle"}:
+                    errors.append(f"Invalid evidence role for {criterion_id}: {evidence_id}.")
+                role_set.add(str(item.get("role", "")))
+                if not isinstance(item.get("observation"), str) or not item["observation"].strip():
+                    errors.append(
+                        f"Evidence observation is missing for {criterion_id}: {evidence_id}."
+                    )
+        if not {"positive", "negative", "review"} <= role_set:
+            errors.append(
+                f"Positive, negative, and revision-review evidence are required for {criterion_id}."
+            )
+        if not isinstance(event.get("limitations"), str) or not event["limitations"].strip():
+            errors.append(f"Scope limitations are required for {criterion_id}.")
+        if not isinstance(event.get("reason"), str) or not event["reason"].strip():
+            errors.append(f"Adjudication reason is required for {criterion_id}.")
+        applicability = event.get("applicability")
+        if not isinstance(applicability, dict):
+            errors.append(f"Product applicability review is missing for {criterion_id}.")
+        else:
+            reviewed_paths = applicability.get("paths_reviewed")
+            if not isinstance(reviewed_paths, list) or not reviewed_paths:
+                errors.append(f"Product paths are not recorded for {criterion_id}.")
+            else:
+                for item in reviewed_paths:
+                    if (
+                        not isinstance(item, dict)
+                        or not isinstance(item.get("path"), str)
+                        or not item["path"].strip()
+                        or not re.fullmatch(r"[0-9a-f]{64}", str(item.get("sha256", "")))
+                    ):
+                        errors.append(f"Malformed current Product path review for {criterion_id}.")
+                        break
+        if event.get("state_sha256_before") is None or not re.fullmatch(
+            r"[0-9a-f]{64}", str(event.get("state_sha256_before", ""))
+        ):
+            errors.append(f"Prior state fingerprint is missing for {criterion_id}.")
+    snapshot = state.get("acceptance_snapshot")
+    if not isinstance(snapshot, dict):
+        errors.append("Acceptance summary snapshot is missing or malformed.")
+    else:
+        if snapshot.get("new_product_passes") != new_passes:
+            errors.append("Acceptance summary count does not match individual decisions.")
+        snapshot_head = snapshot.get("assessed_product_head")
+        snapshot_revision = snapshot.get("assessed_product_revision_id")
+        snapshot_qualified = sum(
+            1
+            for event in decisions
+            if event.get("verdict") == "PASS"
+            and event.get("product_revision", {}).get("head") == snapshot_head
+            and event.get("product_revision", {}).get("revision_id") == snapshot_revision
+        )
+        if snapshot.get("current_revision_qualified") != snapshot_qualified:
+            errors.append("Current-revision qualified count does not match individual decisions.")
+        if snapshot.get("release_state") != "RELEASE_HOLD":
+            errors.append("Acceptance adjudication must preserve RELEASE_HOLD.")
+    return errors
+
+
+def adjudicate_acceptance(
+    state_path: Path,
+    payload: dict[str, Any],
+    *,
+    expected_state_sha256: str,
+    approval_file: Path,
+) -> dict[str, Any]:
+    """Apply one authorized criterion decision through the single OPS ledger."""
+    state_path = _absolute_path(state_path)
+    with state_write_lock(state_path):
+        if not _ordinary_file(state_path):
+            raise ValueError("Execution state is missing or linked; no fallback was attempted.")
+        before_hash = sha256_file(state_path)
+        state, report = _load_and_validate_state(state_path, verify_evidence_hashes=True)
+        if state is None or report["queue"] != "VALID":
+            raise ValueError(f"OPS state must be valid before acceptance: {report['errors']}.")
+        approval_hash, approval_record = _approval_record(state_path, approval_file, state)
+        current_head = product_head()
+        authority = state["authority"]
+        current = revision_fingerprints(
+            ROOT, authority["product_spec_sha256"], authority["operations_spec_sha256"]
+        )
+        index = json.loads(Path(authority["spec_index_path"]).read_text(encoding="utf-8"))
+        existing = state.get("acceptance_decisions", [])
+        candidate = _make_acceptance_event(
+            state,
+            payload,
+            index=index,
+            approval_record=approval_record,
+            approval_hash=approval_hash,
+            before_hash=before_hash,
+            current_revision=current["revision"],
+            current_head=current_head,
+        )
+        match = next(
+            (event for event in existing if event.get("decision_id") == candidate["decision_id"]),
+            None,
+        )
+        if match is not None:
+            comparable = {
+                key: value
+                for key, value in candidate.items()
+                if key
+                not in {
+                    "state_sha256_before",
+                    "decided_at",
+                    "sequence",
+                    "previous_decision_sha256",
+                    "decision_sha256",
+                }
+            }
+            old_comparable = {
+                key: value
+                for key, value in match.items()
+                if key
+                not in {
+                    "state_sha256_before",
+                    "decided_at",
+                    "sequence",
+                    "previous_decision_sha256",
+                    "decision_sha256",
+                }
+            }
+            if comparable != old_comparable:
+                raise ValueError("Idempotency key already exists with different decision content.")
+            return {
+                "state_path": str(state_path),
+                "decision_id": match["decision_id"],
+                "criterion_id": match["criterion_id"],
+                "status": match["verdict"],
+                "idempotent_replay": True,
+                "state_sha256": before_hash,
+            }
+        if expected_state_sha256 != before_hash:
+            raise ValueError(
+                "Concurrent OPS state change detected; expected state fingerprint is stale."
+            )
+        if any(
+            event.get("criterion_id") == candidate["criterion_id"]
+            for event in existing
+            if isinstance(event, dict)
+        ):
+            raise ValueError(f"Acceptance ID {candidate['criterion_id']} already has a decision.")
+        approval_blob = _persist_approval_blob(state_path, approval_file, approval_hash)
+        approval_record["path"] = str(approval_blob)
+        if state.get("evidence", {}).get(ACCEPTANCE_APPROVAL_EVIDENCE_ID) not in (
+            None,
+            approval_record,
+        ):
+            raise ValueError("The existing approval evidence record differs from this source file.")
+        evidence_registry = state.setdefault("evidence", {})
+        registered_approval = evidence_registry.get(ACCEPTANCE_APPROVAL_EVIDENCE_ID)
+        if registered_approval is not None and registered_approval != approval_record:
+            raise ValueError(
+                "The existing approval evidence record differs from the supplied source."
+            )
+        evidence_registry[ACCEPTANCE_APPROVAL_EVIDENCE_ID] = approval_record
+        state.setdefault("acceptance_decisions", []).append(candidate)
+        state["acceptance_statuses_changed"] = True
+        state["acceptance_snapshot"]["new_product_passes"] = len(state["acceptance_decisions"])
+        state["acceptance_snapshot"]["current_revision_qualified"] = sum(
+            1
+            for event in state["acceptance_decisions"]
+            if event.get("verdict") == "PASS"
+            and event.get("product_revision", {}).get("head") == current_head
+            and event.get("product_revision", {}).get("revision_id") == current["revision"]
+        )
+        state["acceptance_snapshot"]["assessed_product_head"] = current_head
+        state["acceptance_snapshot"]["assessed_product_revision_id"] = current["revision"]
+        state["updated_at"] = datetime.now(UTC).isoformat()
+        _, post_report = _load_and_validate_state_from_object(
+            state_path, state, verify_evidence_hashes=True
+        )
+        if post_report["queue"] != "VALID":
+            raise ValueError(f"Acceptance transition failed validation: {post_report['errors']}.")
+        atomic_write_state(state_path, state)
+        stored_hash = sha256_file(state_path)
+        persisted, persisted_report = _load_and_validate_state(
+            state_path, verify_evidence_hashes=True
+        )
+        if persisted is None or persisted_report["queue"] != "VALID":
+            raise ValueError(
+                f"Persisted acceptance transition failed validation: {persisted_report['errors']}."
+            )
+        return {
+            "state_path": str(state_path),
+            "decision_id": candidate["decision_id"],
+            "criterion_id": candidate["criterion_id"],
+            "status": candidate["verdict"],
+            "idempotent_replay": False,
+            "state_sha256": stored_hash,
+            "current_revision_qualified": state["acceptance_snapshot"][
+                "current_revision_qualified"
+            ],
+        }
 
 
 def atomic_write_state(path: Path, state: dict[str, Any]) -> None:
@@ -556,7 +1297,42 @@ def _state_report(
     except (OSError, ValueError, KeyError, TypeError) as exc:
         errors.append(f"Current implementation revision cannot be fingerprinted: {exc}")
         return errors, None
+    if state.get("acceptance_decisions"):
+        try:
+            current_head = product_head()
+        except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+            errors.append(f"Product HEAD cannot be identified for acceptance validation: {exc}")
+        else:
+            errors.extend(
+                _validate_acceptance_decisions(
+                    state,
+                    index=index,
+                    current_revision=current["revision"],
+                    current_head=current_head,
+                )
+            )
     return errors, current["revision"]
+
+
+def _load_and_validate_state_from_object(
+    state_path: Path, state: dict[str, Any], *, verify_evidence_hashes: bool
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    errors, current_revision = _state_report(state, verify_evidence_hashes=verify_evidence_hashes)
+    report = {
+        "state_path": str(state_path),
+        "queue": "INVALID" if errors else "VALID",
+        "checkpoint": "UNKNOWN",
+        "active_work_id": None,
+        "revision_id": current_revision,
+        "errors": errors,
+        "acceptance_statuses_changed": bool(state.get("acceptance_decisions")),
+    }
+    checkpoint = state.get("checkpoint")
+    if isinstance(checkpoint, dict):
+        report["active_work_id"] = checkpoint.get("active_work_id")
+        if current_revision:
+            report["checkpoint"] = checkpoint_status(checkpoint, current_revision)
+    return state, report
 
 
 def _load_and_validate_state(
@@ -584,9 +1360,7 @@ def _load_and_validate_state(
         report["errors"] = ["Execution state must contain a JSON object."]
         return None, report
 
-    errors, current_revision = _state_report(
-        state, verify_evidence_hashes=verify_evidence_hashes
-    )
+    errors, current_revision = _state_report(state, verify_evidence_hashes=verify_evidence_hashes)
     checkpoint = state.get("checkpoint")
     if isinstance(checkpoint, dict):
         report["active_work_id"] = checkpoint.get("active_work_id")
@@ -598,6 +1372,29 @@ def _load_and_validate_state(
         else "UNKNOWN"
     )
     report["errors"] = errors
+    report["acceptance_statuses_changed"] = bool(state.get("acceptance_decisions"))
+    if isinstance(state.get("acceptance_snapshot"), dict):
+        report["acceptance_snapshot"] = state["acceptance_snapshot"]
+    decisions = state.get("acceptance_decisions", [])
+    if isinstance(decisions, list) and decisions and current_revision is not None:
+        try:
+            current_head = product_head()
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            current_head = None
+        report["current_revision_qualified"] = sum(
+            1
+            for event in decisions
+            if isinstance(event, dict)
+            and event.get("verdict") == "PASS"
+            and isinstance(event.get("product_revision"), dict)
+            and event["product_revision"].get("head") == current_head
+            and event["product_revision"].get("revision_id") == current_revision
+        )
+        report["acceptance_assessment_stale"] = (
+            state.get("acceptance_snapshot", {}).get("assessed_product_head") != current_head
+            or state.get("acceptance_snapshot", {}).get("assessed_product_revision_id")
+            != current_revision
+        )
     return state, report
 
 
@@ -617,6 +1414,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     checkpoint.add_argument("--next-command", required=True)
     checkpoint.add_argument("--reason", required=True)
     checkpoint.add_argument("--last-evidence", action="append", default=[])
+    adjudicate = commands.add_parser(
+        "adjudicate", help="Record one authorized criterion decision in the OPS ledger"
+    )
+    adjudicate.add_argument("--state", type=Path)
+    adjudicate.add_argument("--decision-file", type=Path, required=True)
+    adjudicate.add_argument("--expected-state-sha256", required=True)
+    adjudicate.add_argument("--approval-file", type=Path, required=True)
     gates = commands.add_parser("gates", help="Select conservative gates for a change impact")
     gates.add_argument("--impact", required=True, choices=sorted(IMPACT_GATES))
     gates.add_argument("--release-candidate", action="store_true")
@@ -626,9 +1430,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "gates":
         print(
-            json.dumps(
-                impact_plan(args.impact, release_candidate=args.release_candidate), indent=2
-            )
+            json.dumps(impact_plan(args.impact, release_candidate=args.release_candidate), indent=2)
         )
         return 0
     try:
@@ -647,11 +1449,38 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
         return 1
+    if args.command == "adjudicate":
+        try:
+            payload = json.loads(args.decision_file.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("Decision file must contain one JSON object.")
+            result = adjudicate_acceptance(
+                state_path,
+                payload,
+                expected_state_sha256=args.expected_state_sha256,
+                approval_file=args.approval_file,
+            )
+            result["state_source"] = state_source
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError, KeyError) as exc:
+            print(
+                json.dumps(
+                    {
+                        "state_path": str(state_path),
+                        "state_source": state_source,
+                        "queue": "UNCHANGED",
+                        "acceptance_statuses_changed": False,
+                        "errors": [str(exc)],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     state, report = _load_and_validate_state(
         state_path,
-        verify_evidence_hashes=(
-            not (args.command == "validate" and args.skip_evidence_hashes)
-        ),
+        verify_evidence_hashes=(not (args.command == "validate" and args.skip_evidence_hashes)),
     )
     report["state_source"] = state_source
     if state is None or report["queue"] != "VALID":
@@ -665,38 +1494,64 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if selected else 1
     if args.command == "checkpoint":
-        active_task = next(
-            (task for task in state["tasks"] if task.get("work_id") == args.active_work_id), None
-        )
-        if active_task is None or active_task.get("state") not in {
-            "ACTIVE",
-            "WAIT_NATIVE",
-            "REVIEW",
-        }:
-            report["errors"] = [
-                "--active-work-id must name an ACTIVE, WAIT_NATIVE, or REVIEW task"
-            ]
-            print(json.dumps(report, ensure_ascii=False, indent=2))
-            return 1
-        authority = state["authority"]
-        current = revision_fingerprints(
-            ROOT, authority["product_spec_sha256"], authority["operations_spec_sha256"]
-        )
-        state["checkpoint"] = {
-            "active_work_id": args.active_work_id,
-            "revision_id": current["revision"],
-            "fingerprints": {
-                key: value
-                for key, value in current.items()
-                if key != "environment_details"
-            },
-            "environment": current["environment_details"],
-            "updated_at": datetime.now(UTC).isoformat(),
-            "last_evidence_ids": args.last_evidence,
-            "next_command": args.next_command,
-            "next_step_reason": args.reason,
-        }
-        atomic_write_state(state_path, state)
+        with state_write_lock(state_path):
+            state, report = _load_and_validate_state(state_path, verify_evidence_hashes=True)
+            report["state_source"] = state_source
+            if state is None or report["queue"] != "VALID":
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return 1
+            active_task = next(
+                (task for task in state["tasks"] if task.get("work_id") == args.active_work_id),
+                None,
+            )
+            if active_task is None or active_task.get("state") not in {
+                "ACTIVE",
+                "WAIT_NATIVE",
+                "REVIEW",
+            }:
+                report["errors"] = [
+                    "--active-work-id must name an ACTIVE, WAIT_NATIVE, or REVIEW task"
+                ]
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return 1
+            authority = state["authority"]
+            current = revision_fingerprints(
+                ROOT, authority["product_spec_sha256"], authority["operations_spec_sha256"]
+            )
+            current_head = product_head()
+            state["checkpoint"] = {
+                "active_work_id": args.active_work_id,
+                "revision_id": current["revision"],
+                "fingerprints": {
+                    key: value for key, value in current.items() if key != "environment_details"
+                },
+                "environment": current["environment_details"],
+                "updated_at": datetime.now(UTC).isoformat(),
+                "last_evidence_ids": args.last_evidence,
+                "next_command": args.next_command,
+                "next_step_reason": args.reason,
+            }
+            snapshot = state.get("acceptance_snapshot")
+            if isinstance(snapshot, dict):
+                decisions = state.get("acceptance_decisions", [])
+                snapshot["new_product_passes"] = len(decisions)
+                snapshot["current_revision_qualified"] = sum(
+                    1
+                    for event in decisions
+                    if event.get("verdict") == "PASS"
+                    and event.get("product_revision", {}).get("head") == current_head
+                    and event.get("product_revision", {}).get("revision_id") == current["revision"]
+                )
+                snapshot["assessed_product_head"] = current_head
+                snapshot["assessed_product_revision_id"] = current["revision"]
+            state["updated_at"] = datetime.now(UTC).isoformat()
+            _, post_report = _load_and_validate_state_from_object(
+                state_path, state, verify_evidence_hashes=True
+            )
+            if post_report["queue"] != "VALID":
+                print(json.dumps(post_report, ensure_ascii=False, indent=2))
+                return 1
+            atomic_write_state(state_path, state)
         print(
             json.dumps(
                 {
