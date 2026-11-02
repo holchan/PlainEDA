@@ -34,7 +34,17 @@ from plaineda.footprint.parameters import Settings, TextBlock
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.step import Model, Step
 from plaineda.footprint.technology import Technology
-from plaineda.footprint.text import Text
+from plaineda.footprint.text import FontStyle, Text
+
+
+def _numbered_text(item: Text, block_numbers: dict[EntityId, int]) -> Text:
+    if item.block_number is not None:
+        return updated(item, block_number=item.block_number)
+    if item.block is None:
+        raise PlainEDAError(
+            "INVALID_TEXT_PRESENTATION", "A Text Block reference has no typed owner."
+        )
+    return updated(item, block_number=block_numbers.get(item.block))
 
 
 def clone_document(value: Table, relocate: Relocate, visit: Visit) -> Rewritten:
@@ -108,6 +118,7 @@ class Sources:
     step: Step = Step()
     assets: tuple[Asset, ...] = field(default=(), compare=False)
     vias: tuple[Via, ...] = ()
+    font_styles: tuple[FontStyle, ...] = ()
 
     def __post_init__(self) -> None:
         # Dictionary declarations are keyed by name; declaration order has no meaning.
@@ -115,6 +126,11 @@ class Sources:
             self,
             "definitions",
             tuple(sorted(self.definitions, key=lambda item: item.name.casefold())),
+        )
+        object.__setattr__(
+            self,
+            "font_styles",
+            tuple(sorted(self.font_styles, key=lambda item: item.name.casefold())),
         )
         owners: dict[str, list[Assignment]] = {}
         artwork_ids = {
@@ -201,6 +217,7 @@ class Sources:
         technology = Technology.read(footprint.section("technology"))
         layers, eligible = constraint_layer_context(technology)
         text_blocks = TextBlock.read_all(footprint.section("parameters"))
+        font_styles = FontStyle.read_all(footprint.section("text"))
         text_blocks_by_number = {block.index + 1: block.id for block in text_blocks}
         texts = tuple(
             updated(item, block=text_blocks_by_number.get(item.block_number, item.block))
@@ -230,6 +247,7 @@ class Sources:
             step=Step.read(footprint.section("step")),
             assets=footprint.assets,
             vias=Via.read_all(footprint.section("pins")),
+            font_styles=font_styles,
         )
 
     def documents(self) -> tuple[tuple[str, Table], ...]:
@@ -242,13 +260,10 @@ class Sources:
             )
         }
         text_rows = tuple(
-            updated(
-                item,
-                block_number=(
-                    item.block_number
-                    if item.block_number is not None
-                    else block_numbers.get(item.block)
-                ),
+            (
+                item
+                if item.font_style is not None
+                else _numbered_text(item, block_numbers)
             ).source_document(include_id=item.id.value in text_targets)
             for item in self.texts
         )
@@ -259,17 +274,21 @@ class Sources:
         )
         if self.vias:
             contacts = contacts.with_field("vias", tuple(item.document() for item in self.vias))
+        text_document = (
+            blank("text")
+            .without("source")
+            .with_field("texts", text_rows)
+        )
+        if self.font_styles:
+            text_document = text_document.with_field(
+                "font_styles", tuple(item.document() for item in self.font_styles)
+            )
         documents = (
             ("design", _canonical_design(self.design)),
             ("technology", self.technology.document()),
             ("materials", self.materials.document()),
             ("pins", contacts),
-            (
-                "text",
-                blank("text")
-                .without("source")
-                .with_field("texts", text_rows),
-            ),
+            ("text", text_document),
             ("parameters", self.settings.document(self.text_blocks)),
             ("constraints", self.technology.targets(self.constraints.document())),
             ("electrical", self.electrical.document()),

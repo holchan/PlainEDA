@@ -57,7 +57,7 @@ from plaineda.footprint.properties import (
 from plaineda.footprint.schema import validate
 from plaineda.footprint.step import Step
 from plaineda.footprint.technology import Technology
-from plaineda.footprint.text import Text
+from plaineda.footprint.text import FontStyle, Text, validate_font_style_references
 
 DOMAINS = (
     "design",
@@ -234,20 +234,18 @@ class Footprint:
             ),
         )
         texts = table(value.require("text"))
-        texts = texts.with_field(
-            "texts",
-            tuple(
-                table(row).with_field(
-                    "text_block",
-                    (
-                        integer(table(row).require("text_block"))
-                        if not isinstance(table(row).require("text_block"), str)
-                        else indices[text(table(row).require("text_block"))]
-                    ),
-                )
-                for row in sequence(texts.get("texts", ()))
-            ),
-        )
+        numbered_texts: list[Table] = []
+        for raw in sequence(texts.get("texts", ())):
+            row = table(raw)
+            reference = row.get("text_block")
+            if reference is None:
+                numbered_texts.append(row)
+                continue
+            number = (
+                integer(reference) if not isinstance(reference, str) else indices[text(reference)]
+            )
+            numbered_texts.append(row.with_field("text_block", number))
+        texts = texts.with_field("texts", tuple(numbered_texts))
         return value.with_field("parameters", parameters).with_field("text", texts)
 
     @property
@@ -266,7 +264,15 @@ class Footprint:
                 key=canonical_json,
             )
         )
-        fields.append(("text", blank("text").with_field("texts", text_rows)))
+        font_styles = tuple(
+            style.document() for style in FontStyle.read_all(self.section("text"))
+        )
+        fields.append(
+            (
+                "text",
+                blank("text").with_field("font_styles", font_styles).with_field("texts", text_rows),
+            )
+        )
         # Compare effective typed values: explicitly writing a default must not
         # turn an unchanged pin presentation into a semantic edit.
         pins = blank("pins").with_field(
@@ -373,7 +379,9 @@ def _unique(
 
 
 def validate_state(footprint: Footprint) -> None:
-    Text.read_all(footprint.section("text"))
+    texts = Text.read_all(footprint.section("text"))
+    font_styles = FontStyle.read_all(footprint.section("text"))
+    validate_font_style_references(texts, font_styles)
     Definition.read_all(footprint.section("properties"))
     Assignment.read_all(footprint.section("properties"))
     technology = Technology.read(footprint.section("technology"))
@@ -533,10 +541,20 @@ def validate_state(footprint: Footprint) -> None:
         else:
             text_block_ids.add(text(block.require("id")))
             text_block_numbers.add(integer(block.require("index")) + 1)
+    font_style_names = {style.name for style in font_styles}
     for row in sequence(footprint.section("text").get("texts")):
         entity = table(row)
         if entity.get("id") is not None:
             claim(text(entity.require("id")))
+        font_style = entity.get("font_style")
+        if font_style is not None:
+            if text(font_style) not in font_style_names:
+                raise PlainEDAError(
+                    "FONT_STYLE_NOT_FOUND",
+                    "Text refers to a missing Font Style.",
+                    text(font_style),
+                )
+            continue
         reference = entity.get("text_block")
         valid_reference = (
             reference in text_block_ids

@@ -17,8 +17,8 @@ from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.contacts import PadstackRef, Pin, PinText
 from plaineda.footprint.parameters import TextBlock
-from plaineda.footprint.text import Text
-from plaineda.native.allegro import metadata, unassigned_connections
+from plaineda.footprint.text import FontStyle, Text
+from plaineda.native.allegro import fontstyles, metadata, unassigned_connections
 from plaineda.native.allegro.contact_reader import Recipes
 from plaineda.native.allegro.contacts import angle, native_point, numeric, related, verify
 from plaineda.native.allegro.drill_reader import flag, text
@@ -35,6 +35,7 @@ class Presentation:
     texts: tuple[Text, ...]
     blocks: tuple[TextBlock, ...]
     locators: tuple[tuple[EntityId, str], ...]
+    font_styles: tuple[FontStyle, ...] = ()
 
 
 def match_pin_owners(
@@ -100,6 +101,12 @@ def match_text_owners(
     actual_groups: dict[str, list[Text]] = {}
 
     def signature(value: Text, numbers: dict[EntityId, int]) -> str:
+        if value.font_style is not None:
+            return canonical_json(value.document().without("id", "index"))
+        if value.block is None:
+            raise PlainEDAError(
+                "NATIVE_TEXT_BLOCK_MISSING", "Text Block owner is not represented.", value.id.value
+            )
         number = value.block_number or numbers.get(value.block)
         if number is None:
             raise PlainEDAError("NATIVE_TEXT_BLOCK_MISSING", "Text block number is unobserved.")
@@ -179,7 +186,7 @@ def _identity(artifact: EntityId, kind: str, key: str) -> EntityId:
 
 def _text_fields(
     item: NativeObject, units: Units, *, allow_empty: bool = False
-) -> tuple[str | ByteString, Point, Decimal, bool, str, int, str]:
+) -> tuple[str | ByteString, Point, Decimal, bool, str, int | None, Foreign | None, str]:
     fields = item.attributes
     _known(
         fields,
@@ -193,6 +200,7 @@ def _text_fields(
             "text",
             "layer",
             "textBlock",
+            "textStyle",
             "rotation",
             "xy",
             "isMirrored",
@@ -229,13 +237,23 @@ def _text_fields(
         raise PlainEDAError(
             "INVALID_NATIVE_TEXT", "Text needs a class/subclass layer.", item.locator
         )
+    available = dict(fields.entries)
+    style_reference = available.get("textStyle")
+    if style_reference is not None and not isinstance(style_reference, Foreign):
+        raise PlainEDAError(
+            "NATIVE_TEXT_STYLE_REFERENCE_UNAVAILABLE",
+            "Text Style reference is not a live native textStyle owner.",
+            item.locator,
+        )
+    block = None if style_reference is not None else _block(available.get("textBlock"))
     return (
         value,
         native_point(fields.get("xy"), units),
         angle(numeric(fields.get("rotation"), Units("mm", 4))),
         mirrored,
         layer,
-        _block(fields.get("textBlock")),
+        block,
+        style_reference,
         justify,
     )
 
@@ -406,13 +424,22 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
             )
         presentation = PinText(1, Point(Decimal(0), Decimal(0)), Decimal(0), False, "CENTER")
         if number_texts:
-            value, xy, text_rotation, text_mirrored, layer, block, justify = _text_fields(
-                number_texts[0], units, allow_empty=mechanical
-            )
+            (
+                value,
+                xy,
+                text_rotation,
+                text_mirrored,
+                layer,
+                block,
+                style_reference,
+                justify,
+            ) = _text_fields(number_texts[0], units, allow_empty=mechanical)
             if (
                 number_texts[0].attributes.get("parent") != Foreign(item.locator)
                 or value != number
                 or layer != "PACKAGE GEOMETRY/PIN_NUMBER"
+                or style_reference is not None
+                or block is None
                 or block not in by_index
             ):
                 raise PlainEDAError(
@@ -462,12 +489,24 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
     pins = [replace(pin, index=index) for index, pin in enumerate(pins)]
     texts: list[Text] = []
     text_seeds: dict[str, int] = {}
+    inventory = dict(observed.inventory).get("text_style_owners")
+    style_owners = (
+        fontstyles.read(observed, units)
+        if inventory is not None
+        else ()
+    )
+    font_style_definitions = tuple(style for style, _ in style_owners)
     for item in native_texts:
         _absent(item.attributes, ("parent",), item.locator)
-        value, xy, rotation, mirrored, layer, block, justify = _text_fields(
+        value, xy, rotation, mirrored, layer, block, style_reference, justify = _text_fields(
             item, units, allow_empty=True
         )
-        if block not in by_index:
+        font_style = (
+            fontstyles.reference_name(style_reference, style_owners, item.locator)
+            if style_reference is not None
+            else None
+        )
+        if font_style is None and (block is None or block not in by_index):
             raise PlainEDAError(
                 "NATIVE_TEXT_BLOCK_MISSING", "A text block was not observed.", item.locator
             )
@@ -479,10 +518,11 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
             rotation,
             mirrored,
             layer,
-            by_index[block],
+            by_index[block] if block is not None else None,
             justify,
             "escaped-bytes" if isinstance(value, ByteString) else "utf-8",
             block,
+            font_style,
         )
         seed = canonical_json(provisional.document().without("id", "index"))
         ordinal = text_seeds.get(seed, 0)
@@ -511,9 +551,12 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
         units,
         observed,
         identified,
+        styles=font_style_definitions,
         keyed_text_ids=(
             frozenset(identity.value for identity in frame.catalog.texts) if frame else frozenset()
         ),
     )
     verify_blocks(tuple(blocks), units, observed)
-    return Presentation(tuple(pins), tuple(texts), tuple(blocks), tuple(locators))
+    return Presentation(
+        tuple(pins), tuple(texts), tuple(blocks), tuple(locators), font_style_definitions
+    )

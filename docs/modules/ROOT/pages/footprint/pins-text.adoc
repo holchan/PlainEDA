@@ -86,6 +86,35 @@ Each record represents one line; embedded line breaks require a multiline model 
 
 The native presentation check compares content, text-block number, layer, alignment, mirror, rotation and position as a multiset. Two identical text records remain two occurrences even when native object handles change.
 
+=== Named Font Styles
+
+`text.toml` can declare named Font Styles and standalone text can select one by its native name. A text chooses exactly one presentation source: a numeric `text_block` or a `font_style` name. The style definition owns its font, height, line spacing, width scale and the observed bold, italic and underline flags.
+
+[source,toml]
+----
+[[font_styles]]
+name = "REF_LABEL"
+font = "Arial"
+height = 1.25
+line_spacing = 1.75
+width_scale_percent = 83
+bold = true
+underline = true
+
+[[texts]]
+value = "REF*"
+x = 0
+y = 2
+rotation = 0
+mirrored = false
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+font_style = "REF_LABEL"
+----
+
+Use another named entry when a second text needs different typography; style names are the references, so renaming one also requires updating its text rows. A separate numeric Text Block may still exist in the same Footprint for other texts, including pin numbers. It does not combine with the Font Style on a single source text. If a native text was created with both selectors and Cadence reopens it with only the effective Font Style reference, extraction writes that effective named reference and does not invent two layers of formatting.
+
+The Allegro 25.1 route reads and writes these named definitions through the public style API and resolves each text's live reference against the named owners observed in that same open drawing. The live database handle is temporary and never enters TOML. `No Style`, direct per-text font settings and multiline presentation use separate native behavior and are outside this route.
+
 A package reference designator is a text entity on a `REF DES` layer, commonly `REF DES/ASSEMBLY_TOP`.
 Use `REF*` as the reusable label and reference a text-block definition by its native number.
 The label remains part of the editable source and is checked after reconstruction.

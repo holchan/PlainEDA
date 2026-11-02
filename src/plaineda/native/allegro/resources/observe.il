@@ -176,6 +176,11 @@
   (let ((attachment (axlGetAttachment "PLAINEDA_EXACT_CURVES_V1" 'string)))
     (if attachment attachment->data nil))))
 (pedaRecord "inventory" (list "text_styles" (axlDBGetTextStyle nil)))
+(pedaRecord "inventory" (list "text_style_owners"
+  (foreach mapcar styleName (axlDBGetTextStyle nil)
+    (let ((style (axlDBGetTextStyle styleName)))
+      (unless style (error "TEXT_STYLE_OWNER_MISSING"))
+      (list styleName style (axlDBGetTextStyleCharacteristics style))))))
 (pedaRecord "inventory" (list "electrical_constraints"
   (foreach mapcar cset (axlDBGetDesign)->ecsets
     (list cset cset->name (axlCNSIsCsetLocked 'electrical cset->name)

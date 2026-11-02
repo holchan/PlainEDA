@@ -208,7 +208,11 @@ def read(
         grids=grids.read(observed, units),
         test_preparation=test_preparation.read(observed, units, contacts.padstacks),
     )
-    assert controls.shapes is not None and controls.shapes.dynamic is not None
+    if controls.shapes is None or controls.shapes.dynamic is None:
+        raise PlainEDAError(
+            "NATIVE_SHAPE_PARAMETERS_UNAVAILABLE",
+            "The Footprint's effective shape parameters were not observed.",
+        )
     shape_overrides.validate_effective(controls.shapes.dynamic, controls.shapes.overrides, layers)
     return Decoded(
         Sources(
@@ -231,6 +235,7 @@ def read(
             models.state,
             models.assets,
             placed_vias.values,
+            font_styles=presentation.font_styles,
         ),
         locators,
         properties.classified,

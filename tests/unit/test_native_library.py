@@ -91,7 +91,7 @@ class NativeLibraryTests(unittest.TestCase):
                 (board, definition, line, segment, instance_line),
                 (),
                 (),
-                (("pin_text", ()),),
+                (("pin_text", ()), ("text_style_owners", ())),
             )
             verify(footprint, observed, observed)
             for changes in (

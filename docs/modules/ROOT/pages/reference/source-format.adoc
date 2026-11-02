@@ -4073,10 +4073,46 @@ Required
 |string +
 Optional
 |Use the semantic contract for field meaning.
+|`font_styles`
+|array +
+Optional
+|Use the semantic contract for field meaning.
+|`font_styles[].name`
+|string +
+Required
+|`minLength=1` `maxLength=1024`
+|`font_styles[].font`
+|string +
+Required
+|`minLength=1` `maxLength=1024`
+|`font_styles[].height`
+|number +
+Required
+|`exclusiveMinimum=0`
+|`font_styles[].line_spacing`
+|number +
+Required
+|`exclusiveMinimum=0`
+|`font_styles[].width_scale_percent`
+|integer +
+Required
+|`minimum=1`
+|`font_styles[].bold`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`font_styles[].italic`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`font_styles[].underline`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
 |`texts`
 |array +
 Required
-|Use the semantic contract for field meaning.
+|Exclusive action: `text_block`. Exclusive action: `font_style`.
 |`texts[].id`
 |string +
 Optional
@@ -4115,8 +4151,12 @@ Required
 |`minLength=1`
 |`texts[].text_block`
 |declared variant +
-Required
+Optional
 |Use the semantic contract for field meaning.
+|`texts[].font_style`
+|string +
+Optional
+|`minLength=1`
 |`texts[].justify`
 |declared variant +
 Optional

@@ -36,7 +36,7 @@ from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.step import convert_step_units
 from plaineda.footprint.technology import convert_technology_units
-from plaineda.footprint.text import convert_text_units
+from plaineda.footprint.text import convert_font_style_units, convert_text_units
 
 
 @dataclass(frozen=True)
@@ -197,6 +197,24 @@ def convert_sources_units(
         }
     )
 
+    font_style_policies: dict[tuple[str, str], QuantizationPolicy] = {}
+    font_style_policy_keys: dict[tuple[str, str], tuple[str, str]] = {}
+    for (owner, field), policy in selected.items():
+        match = re.fullmatch(r"font_style\[name=(.*)]", owner)
+        if match:
+            policy_key = (match.group(1), field)
+            font_style_policies[policy_key] = policy
+            font_style_policy_keys[policy_key] = (owner, field)
+    font_styles, changes = convert_font_style_units(
+        sources.font_styles,
+        source,
+        target,
+        policies=font_style_policies,
+        default_quantization=default_quantization,
+    )
+    report.extend(changes)
+    use(set(font_style_policy_keys.values()))
+
     artwork_policies: dict[tuple[str, str, str], QuantizationPolicy] = {}
     artwork_policy_keys: dict[tuple[str, str, str], tuple[str, str]] = {}
     for (owner, field), policy in selected.items():
@@ -312,6 +330,7 @@ def convert_sources_units(
         materials=materials,
         step=step_value,
         vias=vias,
+        font_styles=font_styles,
     )
     return ConvertedFootprint(converted_sources, tuple(report))
 

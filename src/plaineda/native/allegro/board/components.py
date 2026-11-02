@@ -395,6 +395,7 @@ def definition_sources(value: Sources) -> Sources:
         padstacks=value.padstacks,
         pins=value.pins,
         texts=value.texts,
+        font_styles=value.font_styles,
         artworks=value.artworks,
         text_blocks=tuple(block for block in value.text_blocks if block.id in used),
     )
