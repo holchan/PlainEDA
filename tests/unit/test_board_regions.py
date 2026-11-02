@@ -136,6 +136,30 @@ class BoardRegionTests(unittest.TestCase):
             self.assertEqual(len(loaded.value.constraints.class_pairs), 2)
         preflight(authored)
 
+    def test_regional_class_pair_accepts_reversed_source_order_and_canonicalizes(self):
+        authored = class_pair_region_board()
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            constraints_path = manifest.parent / "board.sources" / "constraints.toml"
+            contents = constraints_path.read_text(encoding="utf-8")
+            canonical = 'classes = ["CLASS_A", "CLASS_B"]'
+            self.assertIn(canonical, contents)
+            constraints_path.write_text(
+                contents.replace(canonical, 'classes = ["CLASS_B", "CLASS_A"]', 1),
+                encoding="utf-8",
+            )
+            loaded = source.load(manifest).value
+            self.assertEqual(
+                loaded.constraints.class_pairs,
+                (m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_A"),),
+            )
+            canonical_manifest = source.write_source(loaded, root / "canonical" / "board.toml")
+            canonical_text = (canonical_manifest.parent / "board.sources" / "constraints.toml")
+            self.assertIn(
+                canonical,
+                canonical_text.read_text(encoding="utf-8"),
+            )
+
     def test_regional_class_pair_requires_existing_region_and_rejects_scoped_duplicate(self):
         authored = class_pair_region_board()
         with self.assertRaises(PlainEDAError) as missing_region:
@@ -184,7 +208,7 @@ class BoardRegionTests(unittest.TestCase):
             changed = source.load(manifest).value
         self.assertEqual(changed.constraints.class_pairs[0].region, "REGION_B")
 
-    def test_regional_class_pair_fails_closed_for_unsupported_cset_or_self_pair(self):
+    def test_regional_class_pair_fails_closed_for_unsupported_cset(self):
         authored = class_pair_region_board()
         physical = replace(
             authored,
@@ -196,6 +220,9 @@ class BoardRegionTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError):
             preflight(physical)
+
+    def test_regional_spacing_self_pair_is_supported_when_class_is_populated(self):
+        authored = class_pair_region_board()
         self_pair = replace(
             authored,
             logical=replace(
@@ -208,8 +235,44 @@ class BoardRegionTests(unittest.TestCase):
                 class_pairs=(m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE", "REGION_A"),),
             ),
         )
+        preflight(self_pair)
+        with temporary_directory() as root:
+            manifest = source.write_source(self_pair, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+        self.assertEqual(loaded.constraints.class_pairs, self_pair.constraints.class_pairs)
+
+    def test_regional_spacing_self_pair_requires_direct_class_membership(self):
+        authored = class_pair_region_board()
+        unpopulated = replace(
+            authored,
+            logical=m.BoardLogical(
+                nets=(m.Net("N_B", classes=m.NetClassMemberships(spacing="CLASS_B")),)
+            ),
+            constraints=replace(
+                authored.constraints,
+                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE", "REGION_A"),),
+            ),
+        )
         with self.assertRaises(PlainEDAError) as unsupported:
-            preflight(self_pair)
+            preflight(unpopulated)
+        self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
+
+    def test_regional_physical_self_pair_remains_unsupported(self):
+        authored = class_pair_region_board()
+        physical = replace(
+            authored,
+            logical=m.BoardLogical(
+                nets=(m.Net("N_A", classes=m.NetClassMemberships(physical="CLASS_A")),)
+            ),
+            constraints=replace(
+                authored.constraints,
+                csets=(CSet("CLEARANCE", "physical", (ConstraintRule("width_min", D("0.2")),)),),
+                net_classes=(m.NetClass("CLASS_A", m.NetClassDomain.PHYSICAL),),
+                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE", "REGION_A"),),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as unsupported:
+            preflight(physical)
         self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
 
     def test_region_class_rejects_dangling_class_and_cset(self):

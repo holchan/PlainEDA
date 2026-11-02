@@ -79,25 +79,18 @@ def require_supported_relations(board: m.Board) -> None:
                 location,
                 "Physical, SameNet, Electrical, and mixed-domain relations remain fail-closed.",
             )
-        if pair.region is not None:
-            if pair.region not in region_names:
-                raise PlainEDAError(
-                    "BOARD_CLASS_PAIR_UNSUPPORTED",
-                    "A regional Class-Class relation must name the declared Region owner.",
-                    f"{location}.region={pair.region}",
-                )
-            if pair.classes[0] == pair.classes[1]:
-                raise PlainEDAError(
-                    "BOARD_CLASS_PAIR_UNSUPPORTED",
-                    "Regional Class-Class self-pairs are outside the characterized native slice.",
-                    f"{location}.classes={pair.classes[0]}",
-                )
+        if pair.region is not None and pair.region not in region_names:
+            raise PlainEDAError(
+                "BOARD_CLASS_PAIR_UNSUPPORTED",
+                "A regional Class-Class relation must name the declared Region owner.",
+                f"{location}.region={pair.region}",
+            )
         if pair.classes[0] == pair.classes[1] and not any(
             net.classes.spacing == pair.classes[0] for net in board.logical.nets
         ):
             raise PlainEDAError(
                 "BOARD_CLASS_PAIR_UNSUPPORTED",
-                "A global Spacing self-pair requires a directly populated Spacing NetClass.",
+                "A Spacing self-pair requires a directly populated Spacing NetClass.",
                 f"{location}.classes={pair.classes[0]}",
             )
         matching = tuple(

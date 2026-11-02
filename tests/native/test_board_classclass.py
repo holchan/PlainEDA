@@ -68,6 +68,21 @@ def _regional_board(*, include_global: bool) -> m.Board:
     )
 
 
+def _regional_self_pair_board() -> m.Board:
+    authored = _regional_board(include_global=False)
+    return replace(
+        authored,
+        logical=m.BoardLogical(
+            nets=(m.Net("NET_A", classes=m.NetClassMemberships(spacing="CLASS_A")),)
+        ),
+        constraints=replace(
+            authored.constraints,
+            net_classes=(m.NetClass("CLASS_A", m.NetClassDomain.SPACING),),
+            class_pairs=(m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE", "REGION_SCOPE"),),
+        ),
+    )
+
+
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardClassClassTests(unittest.TestCase):
     def assert_same_native_owner(self, path: Path, directory: Path, runtime: Runtime) -> None:
@@ -192,7 +207,47 @@ class NativeBoardClassClassTests(unittest.TestCase):
         )
         self.assertEqual(content_digest(path), original_digest)
 
-    def _assert_scoped_generation_two(self, *, include_global: bool) -> None:
+    def assert_same_native_regional_self_owner(
+        self, path: Path, directory: Path, runtime: Runtime
+    ) -> None:
+        original_digest = content_digest(path)
+        code = """
+(setq pedaRows (axlCnsClassTableFind 'classClassRegion))
+(unless (equal (length pedaRows) 1) (error "REGIONAL_SELF_PAIR_CARDINALITY"))
+(setq pedaForward (axlCnsClassTableSeek "CLASS_A" "CLASS_A" "REGION_SCOPE"))
+(setq pedaReverse (axlCnsClassTableSeek "CLASS_A" "CLASS_A" "REGION_SCOPE"))
+(unless (and pedaForward pedaReverse (eq pedaForward pedaReverse))
+ (error "REGIONAL_SELF_PAIR_SEEK_IDENTITY"))
+(setq pedaCreated
+ (axlCnsClassTableCreate "CLASS_A" "CLASS_A" "REGION_SCOPE" 'spacing "CLEARANCE"))
+(unless (and pedaCreated (eq pedaForward pedaCreated))
+ (error "REGIONAL_SELF_PAIR_CREATE_IDENTITY"))
+(unless (equal (length (axlCnsClassTableFind 'classClassRegion)) 1)
+ (error "REGIONAL_SELF_PAIR_CREATE_ADDED_OWNER"))
+(unless (and (equal pedaForward->netclass1->name "CLASS_A")
+             (equal pedaForward->netclass2->name "CLASS_A")
+             (equal pedaForward->region->name "REGION_SCOPE")
+             (equal pedaForward->spacing "CLEARANCE")
+             (not pedaForward->physical)
+             (not pedaForward->sameNet))
+ (error "REGIONAL_SELF_PAIR_NATIVE_OWNER_MISMATCH"))
+"""
+        runtime.run(
+            directory,
+            code,
+            source=path,
+            required=(
+                *BASE_FUNCTIONS,
+                "axlCnsClassTableFind",
+                "axlCnsClassTableSeek",
+                "axlCnsClassTableCreate",
+            ),
+        )
+        self.assertEqual(content_digest(path), original_digest)
+
+    def _assert_scoped_generation_two(
+        self, *, include_global: bool, reverse_authored_orientation: bool = False
+    ) -> None:
         base = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
         )
@@ -202,6 +257,21 @@ class NativeBoardClassClassTests(unittest.TestCase):
         print(f"Board Class-Class-Region {mode} evidence: {root}", flush=True)
         authored = _regional_board(include_global=include_global)
         manifest = write_source(authored, root / "authored/board.toml")
+        if reverse_authored_orientation:
+            constraints = manifest.parent / "board.sources" / "constraints.toml"
+            text = constraints.read_text(encoding="utf-8")
+            canonical = 'classes = ["CLASS_A", "CLASS_B"]'
+            if canonical not in text:
+                self.fail("Expected canonical regional ClassPair in authored source")
+            constraints.write_text(
+                text.replace(canonical, 'classes = ["CLASS_B", "CLASS_A"]', 1),
+                encoding="utf-8",
+            )
+            authored = load(manifest).value
+            self.assertEqual(
+                authored.constraints.class_pairs,
+                (m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_SCOPE"),),
+            )
         authored_digest = content_digest(manifest.parent)
         runtime = Runtime.discover(timeout=180)
         port = AllegroBoardPort(runtime)
@@ -233,6 +303,11 @@ class NativeBoardClassClassTests(unittest.TestCase):
 
     def test_regional_spacing_class_pair_survives_reopen_and_source_only_generation_two(self):
         self._assert_scoped_generation_two(include_global=False)
+
+    def test_regional_spacing_reversed_source_orientation_survives_generation_two(self):
+        self._assert_scoped_generation_two(
+            include_global=False, reverse_authored_orientation=True
+        )
 
     def test_global_and_regional_spacing_class_pairs_coexist_through_generation_two(self):
         self._assert_scoped_generation_two(include_global=True)
@@ -380,6 +455,38 @@ class NativeBoardClassClassTests(unittest.TestCase):
             json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         self.assertEqual(report["source_digest_before"], report["source_digest_after"])
+
+    def test_regional_spacing_self_pair_survives_reopen_and_source_only_generation_two(self):
+        base = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = base / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board regional Class-Class Spacing self-pair evidence: {root}", flush=True)
+        authored = _regional_self_pair_board()
+        source_manifest = write_source(authored, root / "authored/board.toml")
+        authored_digest = content_digest(source_manifest.parent)
+        runtime = Runtime.discover(timeout=180)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source_manifest, root / "first.brd", root / "state", port)
+        first_digest = content_digest(first)
+        self.assertEqual(content_digest(source_manifest.parent), authored_digest)
+        self.assert_same_native_regional_self_owner(first, root / "first-owner-check", runtime)
+
+        extracted = engine.extract(first, root / "extracted", root / "state", port)
+        self.assertEqual(compare(authored, load(extracted).value), ())
+        self.assertEqual(content_digest(first), first_digest)
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source_manifest.parent, "retired-authored-source")
+        second = engine.build(extracted, root / "second.brd", root / "state", port)
+        second_digest = content_digest(second)
+        self.assert_same_native_regional_self_owner(second, root / "second-owner-check", runtime)
+        repeated = engine.extract(second, root / "repeated", root / "state", port)
+        self.assertEqual(compare(authored, load(repeated).value), ())
+        self.assertEqual(content_digest(second), second_digest)
+        self.assertEqual(content_digest(root / "retired-authored-source"), authored_digest)
 
 
 if __name__ == "__main__":
