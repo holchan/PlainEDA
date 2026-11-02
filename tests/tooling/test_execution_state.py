@@ -214,6 +214,18 @@ def acceptance_fixture(
             "native relation reopen",
         ),
         (
+            "REL1-013",
+            "WP-05,WP-06,WP-16",
+            "Region Class-Class é simétrica no escopo regional",
+            "pair orientation native fixture",
+        ),
+        (
+            "REL1-018",
+            "WP-05,WP-06,WP-16",
+            "Regra Region dentro/fora tem teste espacial e refresh",
+            "inside/outside native calculation",
+        ),
+        (
             "REL1-014",
             "WP-05,WP-06,WP-16",
             "Class-Class global não se confunde com par regional",
@@ -809,6 +821,133 @@ class ExecutionStateTests(unittest.TestCase):
                     state_path, verify_evidence_hashes=True
                 )
             self.assertEqual(report["queue"], "VALID", report["errors"])
+
+    def test_rel1_013_authorization_is_scoped_and_kept_separate_from_rel1_018(self):
+        with temporary_directory() as root:
+            state_path, original, _, matrix, applicable_path, evidence = acceptance_fixture(root)
+            approval = root / "rel1-013-approval.txt"
+            approval.write_text(
+                "## AUTORIZAÇÃO A — Adjudicar REL1-013\n"
+                "Autorizo a avaliação formal individual de `REL1-013`.\n"
+                "Se o oráculo completo estiver satisfeito, esta mensagem constitui minha "
+                "autorização explícita para registrar PASS de `REL1-013`.\n"
+                "## AUTORIZAÇÃO B — Intake REL1-018\n"
+                "Aprovo criar e executar uma Task para `REL1-018`.\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                execution_state._parse_approved_ids(approval.read_text(encoding="utf-8")),
+                {"REL1-013"},
+            )
+            payload = acceptance_payload(
+                original,
+                matrix,
+                applicable_path,
+                evidence,
+                criterion_id="REL1-013",
+            )
+            head = "a" * 40
+            fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+            before_hash = sha256_file(state_path)
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+            ):
+                result = adjudicate_acceptance(
+                    state_path,
+                    payload,
+                    expected_state_sha256=before_hash,
+                    approval_file=approval,
+                )
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(result["criterion_id"], "REL1-013")
+            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(
+                saved["acceptance_decisions"][0]["approval_evidence_id"],
+                execution_state.REL1_013_APPROVAL_EVIDENCE_ID,
+            )
+            self.assertEqual(
+                saved["evidence"][execution_state.REL1_013_APPROVAL_EVIDENCE_ID][
+                    "authorized_criteria"
+                ],
+                ["REL1-013"],
+            )
+            decided_ids = {item["criterion_id"] for item in saved["acceptance_decisions"]}
+            self.assertNotIn("REL1-018", decided_ids)
+
+            forbidden = dict(payload, criterion_id="REL1-018")
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+                self.assertRaisesRegex(ValueError, "does not permit a different acceptance ID"),
+            ):
+                adjudicate_acceptance(
+                    state_path,
+                    forbidden,
+                    expected_state_sha256=sha256_file(state_path),
+                    approval_file=approval,
+                )
+
+    def test_acceptance_remains_current_on_descendant_only_for_unchanged_reviewed_behavior(self):
+        with temporary_directory() as root:
+            behavior_path = root / "behavior.py"
+            behavior_path.write_text("observed behavior\n", encoding="utf-8")
+            behavior_hash = sha256_file(behavior_path)
+            event = {
+                "verdict": "PASS",
+                "product_revision": {"head": "a" * 40},
+                "applicability": {
+                    "paths_reviewed": [
+                        {"path": "tools/execution_state.py", "sha256": "0" * 64},
+                        {"path": "behavior.py", "sha256": behavior_hash},
+                    ]
+                },
+            }
+            descendant = "b" * 40
+            with (
+                patch.object(execution_state, "_product_commit_is_ancestor", return_value=True),
+                patch.object(execution_state, "product_head", return_value=descendant),
+                patch.object(
+                    execution_state,
+                    "_product_path_sha256_at",
+                    return_value=behavior_hash,
+                ) as path_hash,
+            ):
+                self.assertTrue(
+                    execution_state.acceptance_applies_to_product_revision(event, descendant, root)
+                )
+                self.assertEqual(
+                    execution_state.acceptance_qualified_count([event], descendant, root), 1
+                )
+                self.assertEqual(path_hash.call_count, 2)
+
+            with (
+                patch.object(execution_state, "_product_commit_is_ancestor", return_value=True),
+                patch.object(execution_state, "product_head", return_value=descendant),
+                patch.object(
+                    execution_state,
+                    "_product_path_sha256_at",
+                    return_value="f" * 64,
+                ),
+            ):
+                self.assertFalse(
+                    execution_state.acceptance_applies_to_product_revision(event, descendant, root)
+                )
+                self.assertEqual(
+                    execution_state.acceptance_qualified_count([event], descendant, root), 0
+                )
+
+            with (
+                patch.object(execution_state, "_product_commit_is_ancestor", return_value=False),
+                patch.object(execution_state, "product_head", return_value=descendant),
+            ):
+                self.assertFalse(
+                    execution_state.acceptance_applies_to_product_revision(event, descendant, root)
+                )
 
     def test_adjudication_rejects_missing_authority_evidence_and_incompatible_revision(self):
         head = "a" * 40

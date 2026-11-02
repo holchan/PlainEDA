@@ -18,7 +18,7 @@ import threading
 import tomllib
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
 
@@ -48,9 +48,27 @@ ACCEPTANCE_DECISION_IDS = {
     "REL1-012",
     "REL1-014",
 }
+ADDITIONAL_ACCEPTANCE_DECISION_IDS = {"REL1-013"}
+ADJUDICABLE_ACCEPTANCE_IDS = ACCEPTANCE_DECISION_IDS | ADDITIONAL_ACCEPTANCE_DECISION_IDS
 ACCEPTANCE_DECISION_STATUSES = {"PASS"}
 ACCEPTANCE_APPROVAL_MARKER = "AUTORIZAÇÃO — Adjudicação normativa dos seis critérios V1"
 ACCEPTANCE_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-SIX-CRITERIA-2026-11-02"
+REL1_013_APPROVAL_MARKER = "## AUTORIZAÇÃO A — Adjudicar REL1-013"
+REL1_013_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-REL1-013-2026-11-02"
+ACCEPTANCE_APPROVAL_IDS_BY_SCOPE = {
+    frozenset(ACCEPTANCE_DECISION_IDS): ACCEPTANCE_APPROVAL_EVIDENCE_ID,
+    frozenset(ADDITIONAL_ACCEPTANCE_DECISION_IDS): REL1_013_APPROVAL_EVIDENCE_ID,
+}
+# These paths implement acceptance bookkeeping or generated status reporting. Their
+# changes do not alter the product behavior witnessed by criterion-specific evidence.
+ACCEPTANCE_NON_BEHAVIORAL_PATHS = frozenset(
+    {
+        "tools/execution_state.py",
+        "tests/tooling/test_execution_state.py",
+        "tools/catalog/implementation.toml",
+        "docs/modules/ROOT/pages/developer/implementation-status.adoc",
+    }
+)
 _STATE_LOCK_GUARD = threading.Lock()
 _STATE_THREAD_LOCKS: dict[str, threading.RLock] = {}
 
@@ -501,6 +519,95 @@ def product_worktree_clean(root: Path | None = None) -> bool:
     return not result.stdout.strip()
 
 
+def _product_commit_is_ancestor(ancestor: str, descendant: str, root: Path) -> bool:
+    if ancestor == descendant:
+        return True
+    if not re.fullmatch(r"[0-9a-f]{40,64}", ancestor) or not re.fullmatch(
+        r"[0-9a-f]{40,64}", descendant
+    ):
+        return False
+    result = subprocess.run(
+        [GIT_EXECUTABLE, "-C", str(root), "merge-base", "--is-ancestor", ancestor, descendant],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def _product_path_sha256_at(
+    path: str, revision: str, root: Path, *, current_head: str | None = None
+) -> str | None:
+    normalized = path.replace("\\", "/")
+    relative = PurePosixPath(normalized)
+    if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+        return None
+    try:
+        if revision == (current_head or product_head(root)):
+            candidate = root.joinpath(*relative.parts)
+            return sha256_file(candidate) if _ordinary_file(candidate) else None
+        result = subprocess.run(
+            [GIT_EXECUTABLE, "-C", str(root), "show", f"{revision}:{normalized}"],
+            capture_output=True,
+            check=False,
+        )
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None
+    if result.returncode != 0:
+        return None
+    return hashlib.sha256(result.stdout).hexdigest()
+
+
+def acceptance_applies_to_product_revision(
+    event: dict[str, Any], target_head: str, root: Path = ROOT
+) -> bool:
+    """Preserve a result only when a descendant keeps its reviewed behavior paths."""
+    product_revision = event.get("product_revision")
+    applicability = event.get("applicability")
+    if not isinstance(product_revision, dict) or not isinstance(applicability, dict):
+        return False
+    accepted_head = str(product_revision.get("head", ""))
+    if not _product_commit_is_ancestor(accepted_head, target_head, root):
+        return False
+    try:
+        current_head = product_head(root)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return False
+    reviewed_paths = applicability.get("paths_reviewed")
+    if not isinstance(reviewed_paths, list) or not reviewed_paths:
+        return False
+    for item in reviewed_paths:
+        if not isinstance(item, dict):
+            return False
+        path = item.get("path")
+        expected_hash = item.get("sha256")
+        if not isinstance(path, str) or not re.fullmatch(r"[0-9a-f]{64}", str(expected_hash)):
+            return False
+        normalized = path.replace("\\", "/")
+        if normalized in ACCEPTANCE_NON_BEHAVIORAL_PATHS:
+            continue
+        if (
+            _product_path_sha256_at(
+                normalized, target_head, root, current_head=current_head
+            )
+            != expected_hash
+        ):
+            return False
+    return True
+
+
+def acceptance_qualified_count(
+    decisions: Sequence[dict[str, Any]], target_head: str, root: Path = ROOT
+) -> int:
+    return sum(
+        1
+        for event in decisions
+        if event.get("verdict") == "PASS"
+        and acceptance_applies_to_product_revision(event, target_head, root)
+    )
+
+
 @contextlib.contextmanager
 def state_write_lock(path: Path) -> Iterator[None]:
     """Serialize official state transitions across threads and processes."""
@@ -565,16 +672,49 @@ def _load_acceptance_row(index: dict[str, Any], criterion_id: str) -> tuple[dict
 
 
 def _parse_approved_ids(text: str) -> set[str]:
-    if ACCEPTANCE_APPROVAL_MARKER not in text:
-        raise ValueError("The approval evidence is not the authorized six-criterion decision.")
-    if "Aprovo expressamente os pareceres técnicos favoráveis" not in text:
-        raise ValueError("The approval evidence does not contain an express approval statement.")
-    if "esta mensagem constitui minha aprovação explícita" not in text:
-        raise ValueError("The approval evidence does not authorize PASS transitions.")
-    found = set(re.findall(r"\b(?:TX1|REL1)-\d{3}\b", text))
-    if found != ACCEPTANCE_DECISION_IDS:
-        raise ValueError("The approval evidence does not match the exact authorized criterion set.")
-    return found
+    if ACCEPTANCE_APPROVAL_MARKER in text:
+        if "Aprovo expressamente os pareceres técnicos favoráveis" not in text:
+            raise ValueError(
+                "The approval evidence does not contain an express approval statement."
+            )
+        if "esta mensagem constitui minha aprovação explícita" not in text:
+            raise ValueError("The approval evidence does not authorize PASS transitions.")
+        found = set(re.findall(r"\b(?:TX1|REL1)-\d{3}\b", text))
+        if found != ACCEPTANCE_DECISION_IDS:
+            raise ValueError(
+                "The approval evidence does not match the exact authorized criterion set."
+            )
+        return found
+
+    if REL1_013_APPROVAL_MARKER in text:
+        authorized_section = text.split(REL1_013_APPROVAL_MARKER, 1)[1]
+        authorized_section = authorized_section.split("## AUTORIZAÇÃO B —", 1)[0]
+        required_phrases = (
+            "Autorizo a avaliação formal individual de `REL1-013`",
+            "esta mensagem constitui minha autorização explícita para registrar PASS de `REL1-013`",
+        )
+        if any(phrase not in authorized_section for phrase in required_phrases):
+            raise ValueError("The REL1-013 approval does not explicitly authorize its PASS.")
+        found = set(re.findall(r"\b(?:TX1|REL1)-\d{3}\b", authorized_section))
+        if found != ADDITIONAL_ACCEPTANCE_DECISION_IDS:
+            raise ValueError("The REL1-013 approval section has an unexpected criterion scope.")
+        return found
+
+    raise ValueError("The approval evidence is not a recognized criterion-specific authorization.")
+
+
+def _decode_approval_text(data: bytes) -> str:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1252")
+
+
+def _approval_evidence_id(authorized_ids: set[str]) -> str:
+    evidence_id = ACCEPTANCE_APPROVAL_IDS_BY_SCOPE.get(frozenset(authorized_ids))
+    if evidence_id is None:
+        raise ValueError("The approval evidence does not match an exact authorized criterion set.")
+    return evidence_id
 
 
 def _acceptance_evidence_snapshot(
@@ -632,16 +772,14 @@ def _acceptance_evidence_snapshot(
 
 def _approval_record(
     state_path: Path, approval_file: Path, state: dict[str, Any]
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, dict[str, Any], str]:
     if not _ordinary_file(approval_file):
         raise ValueError("User approval file is missing or linked.")
     approval_bytes = approval_file.read_bytes()
     approval_hash = hashlib.sha256(approval_bytes).hexdigest()
-    try:
-        approval_text = approval_bytes.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ValueError("User approval evidence must be UTF-8 text.") from exc
+    approval_text = _decode_approval_text(approval_bytes)
     authorized_ids = _parse_approved_ids(approval_text)
+    approval_evidence_id = _approval_evidence_id(authorized_ids)
     blob_dir = state_path.parent / "vault" / "sha256" / approval_hash[:2]
     blob_path = blob_dir / f"{approval_hash}.blob"
     record = {
@@ -656,10 +794,10 @@ def _approval_record(
         "authorized_criteria": sorted(authorized_ids),
         "authorized_verdicts": ["PASS"],
     }
-    existing = state.get("evidence", {}).get(ACCEPTANCE_APPROVAL_EVIDENCE_ID)
+    existing = state.get("evidence", {}).get(approval_evidence_id)
     if existing is not None and existing != record:
         raise ValueError("The registered user authorization evidence conflicts with this approval.")
-    return approval_hash, record
+    return approval_hash, record, approval_evidence_id
 
 
 def _persist_approval_blob(state_path: Path, approval_file: Path, expected_hash: str) -> Path:
@@ -708,7 +846,7 @@ def _make_acceptance_event(
     current_head: str,
 ) -> dict[str, Any]:
     criterion_id = str(payload.get("criterion_id", ""))
-    if criterion_id not in ACCEPTANCE_DECISION_IDS:
+    if criterion_id not in ADJUDICABLE_ACCEPTANCE_IDS:
         raise ValueError("This authorization does not permit a different acceptance ID.")
     if payload.get("verdict") not in ACCEPTANCE_DECISION_STATUSES:
         raise ValueError(
@@ -808,7 +946,9 @@ def _make_acceptance_event(
         "oracle_results": payload.get("oracle_results"),
         "limitations": limitations,
         "reason": reason,
-        "approval_evidence_id": ACCEPTANCE_APPROVAL_EVIDENCE_ID,
+        "approval_evidence_id": _approval_evidence_id(
+            set(approval_record.get("authorized_criteria", []))
+        ),
         "approval_sha256": approval_hash,
         "state_sha256_before": before_hash,
         "previous_decision_sha256": previous_digest,
@@ -850,7 +990,7 @@ def _validate_acceptance_decisions(
         seen_ids.add(decision_id)
         if decision_id != _decision_identity(event):
             errors.append(f"Acceptance decision identity hash mismatch: {decision_id}.")
-        if criterion_id not in ACCEPTANCE_DECISION_IDS or criterion_id in seen_criteria:
+        if criterion_id not in ADJUDICABLE_ACCEPTANCE_IDS or criterion_id in seen_criteria:
             errors.append(f"Acceptance decision is unauthorized or duplicated: {criterion_id}.")
         seen_criteria.add(criterion_id)
         if (
@@ -908,11 +1048,15 @@ def _validate_acceptance_decisions(
         approval_id = str(event.get("approval_evidence_id", ""))
         approval = evidence_registry.get(approval_id)
         if (
-            approval_id != ACCEPTANCE_APPROVAL_EVIDENCE_ID
+            approval_id not in ACCEPTANCE_APPROVAL_IDS_BY_SCOPE.values()
             or not isinstance(approval, dict)
             or approval.get("kind") != "USER_AUTHORIZATION"
             or approval.get("sha256") != event.get("approval_sha256")
             or criterion_id not in approval.get("authorized_criteria", [])
+            or approval_id
+            != ACCEPTANCE_APPROVAL_IDS_BY_SCOPE.get(
+                frozenset(approval.get("authorized_criteria", []))
+            )
             or "PASS" not in approval.get("authorized_verdicts", [])
         ):
             errors.append(f"User authorization does not cover {criterion_id}.")
@@ -922,9 +1066,14 @@ def _validate_acceptance_decisions(
             errors.append(f"User authorization evidence is missing or changed for {criterion_id}.")
         else:
             try:
-                approval_text = Path(str(approval["path"])).read_text(encoding="utf-8")
+                approval_text = _decode_approval_text(
+                    Path(str(approval["path"])).read_bytes()
+                )
                 authorized_ids = _parse_approved_ids(approval_text)
-                if authorized_ids != set(approval.get("authorized_criteria", [])):
+                if (
+                    authorized_ids != set(approval.get("authorized_criteria", []))
+                    or _approval_evidence_id(authorized_ids) != approval_id
+                ):
                     errors.append(
                         "Registered approval scope differs from its preserved source text."
                     )
@@ -999,14 +1148,7 @@ def _validate_acceptance_decisions(
         if snapshot.get("new_product_passes") != new_passes:
             errors.append("Acceptance summary count does not match individual decisions.")
         snapshot_head = snapshot.get("assessed_product_head")
-        snapshot_revision = snapshot.get("assessed_product_revision_id")
-        snapshot_qualified = sum(
-            1
-            for event in decisions
-            if event.get("verdict") == "PASS"
-            and event.get("product_revision", {}).get("head") == snapshot_head
-            and event.get("product_revision", {}).get("revision_id") == snapshot_revision
-        )
+        snapshot_qualified = acceptance_qualified_count(decisions, str(snapshot_head), ROOT)
         if snapshot.get("current_revision_qualified") != snapshot_qualified:
             errors.append("Current-revision qualified count does not match individual decisions.")
         if snapshot.get("release_state") != "RELEASE_HOLD":
@@ -1030,7 +1172,9 @@ def adjudicate_acceptance(
         state, report = _load_and_validate_state(state_path, verify_evidence_hashes=True)
         if state is None or report["queue"] != "VALID":
             raise ValueError(f"OPS state must be valid before acceptance: {report['errors']}.")
-        approval_hash, approval_record = _approval_record(state_path, approval_file, state)
+        approval_hash, approval_record, approval_evidence_id = _approval_record(
+            state_path, approval_file, state
+        )
         current_head = product_head()
         authority = state["authority"]
         current = revision_fingerprints(
@@ -1099,27 +1243,20 @@ def adjudicate_acceptance(
             raise ValueError(f"Acceptance ID {candidate['criterion_id']} already has a decision.")
         approval_blob = _persist_approval_blob(state_path, approval_file, approval_hash)
         approval_record["path"] = str(approval_blob)
-        if state.get("evidence", {}).get(ACCEPTANCE_APPROVAL_EVIDENCE_ID) not in (
-            None,
-            approval_record,
-        ):
+        if state.get("evidence", {}).get(approval_evidence_id) not in (None, approval_record):
             raise ValueError("The existing approval evidence record differs from this source file.")
         evidence_registry = state.setdefault("evidence", {})
-        registered_approval = evidence_registry.get(ACCEPTANCE_APPROVAL_EVIDENCE_ID)
+        registered_approval = evidence_registry.get(approval_evidence_id)
         if registered_approval is not None and registered_approval != approval_record:
             raise ValueError(
                 "The existing approval evidence record differs from the supplied source."
             )
-        evidence_registry[ACCEPTANCE_APPROVAL_EVIDENCE_ID] = approval_record
+        evidence_registry[approval_evidence_id] = approval_record
         state.setdefault("acceptance_decisions", []).append(candidate)
         state["acceptance_statuses_changed"] = True
         state["acceptance_snapshot"]["new_product_passes"] = len(state["acceptance_decisions"])
-        state["acceptance_snapshot"]["current_revision_qualified"] = sum(
-            1
-            for event in state["acceptance_decisions"]
-            if event.get("verdict") == "PASS"
-            and event.get("product_revision", {}).get("head") == current_head
-            and event.get("product_revision", {}).get("revision_id") == current["revision"]
+        state["acceptance_snapshot"]["current_revision_qualified"] = acceptance_qualified_count(
+            state["acceptance_decisions"], current_head, ROOT
         )
         state["acceptance_snapshot"]["assessed_product_head"] = current_head
         state["acceptance_snapshot"]["assessed_product_revision_id"] = current["revision"]
@@ -1381,14 +1518,10 @@ def _load_and_validate_state(
             current_head = product_head()
         except (OSError, subprocess.CalledProcessError, ValueError):
             current_head = None
-        report["current_revision_qualified"] = sum(
-            1
-            for event in decisions
-            if isinstance(event, dict)
-            and event.get("verdict") == "PASS"
-            and isinstance(event.get("product_revision"), dict)
-            and event["product_revision"].get("head") == current_head
-            and event["product_revision"].get("revision_id") == current_revision
+        report["current_revision_qualified"] = acceptance_qualified_count(
+            [event for event in decisions if isinstance(event, dict)],
+            current_head or "",
+            ROOT,
         )
         report["acceptance_assessment_stale"] = (
             state.get("acceptance_snapshot", {}).get("assessed_product_head") != current_head
@@ -1535,12 +1668,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if isinstance(snapshot, dict):
                 decisions = state.get("acceptance_decisions", [])
                 snapshot["new_product_passes"] = len(decisions)
-                snapshot["current_revision_qualified"] = sum(
-                    1
-                    for event in decisions
-                    if event.get("verdict") == "PASS"
-                    and event.get("product_revision", {}).get("head") == current_head
-                    and event.get("product_revision", {}).get("revision_id") == current["revision"]
+                snapshot["current_revision_qualified"] = acceptance_qualified_count(
+                    decisions, current_head, ROOT
                 )
                 snapshot["assessed_product_head"] = current_head
                 snapshot["assessed_product_revision_id"] = current["revision"]
