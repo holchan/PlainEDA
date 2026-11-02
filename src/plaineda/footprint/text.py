@@ -24,6 +24,90 @@ from plaineda.footprint.schema import validate
 
 
 @dataclass(frozen=True)
+class FontStyle:
+    """A named reusable text presentation owned by its native style name."""
+
+    name: str
+    font: str
+    height: Decimal
+    line_spacing: Decimal
+    width_scale_percent: int
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+
+    def document(self) -> Table:
+        return table(
+            freeze(
+                {
+                    "name": self.name,
+                    "font": self.font,
+                    "height": self.height,
+                    "line_spacing": self.line_spacing,
+                    "width_scale_percent": self.width_scale_percent,
+                    "bold": self.bold,
+                    "italic": self.italic,
+                    "underline": self.underline,
+                }
+            )
+        )
+
+    @classmethod
+    def read_all(cls, document: Table) -> tuple[FontStyle, ...]:
+        """Read and validate the natural-name style definitions in text.toml."""
+        validate(document)
+        result: list[FontStyle] = []
+        for raw in sequence(document.get("font_styles", ())):
+            row = table(raw)
+            name = text(row.require("name"))
+            font = text(row.require("font"))
+            if (
+                not name.strip()
+                or len(name) > 1024
+                or any(ord(char) < 32 or ord(char) == 127 for char in name)
+            ):
+                raise PlainEDAError("INVALID_FONT_STYLE_NAME", "Font Style needs a printable name.")
+            if (
+                not font.strip()
+                or len(font) > 1024
+                or any(ord(char) < 32 or ord(char) == 127 for char in font)
+            ):
+                raise PlainEDAError("INVALID_FONT_STYLE_FONT", "Font Style needs a font name.")
+            height = scalar(row, "height")
+            line_spacing = scalar(row, "line_spacing")
+            if height <= 0 or line_spacing <= 0:
+                raise PlainEDAError(
+                    "INVALID_FONT_STYLE_DIMENSION",
+                    "Font Style height and line spacing must be positive.",
+                    name,
+                )
+            width_scale = integer(row.require("width_scale_percent"))
+            if width_scale <= 0:
+                raise PlainEDAError(
+                    "INVALID_FONT_STYLE_WIDTH_SCALE",
+                    "Font Style width_scale_percent must be positive.",
+                    name,
+                )
+            attributes: dict[str, bool] = {}
+            for field in ("bold", "italic", "underline"):
+                value = row.get(field, False)
+                if not isinstance(value, bool):
+                    raise PlainEDAError(
+                        "INVALID_FONT_STYLE_ATTRIBUTE",
+                        f"Font Style {field} must be a boolean.",
+                        name,
+                    )
+                attributes[field] = value
+            result.append(
+                cls(name, font, height, line_spacing, width_scale, **attributes)
+            )
+        keys = [item.name for item in result]
+        if len(keys) != len(set(keys)):
+            raise PlainEDAError("DUPLICATE_FONT_STYLE_NAME", "Font Style names must be unique.")
+        return tuple(sorted(result, key=lambda item: item.name.casefold()))
+
+
+@dataclass(frozen=True)
 class Text:
     id: EntityId
     index: int
@@ -32,15 +116,23 @@ class Text:
     rotation: Decimal
     mirrored: bool
     layer: str
-    block: EntityId
+    block: EntityId | None
     justify: str = "LEFT"
     encoding: str = "utf-8"
     block_number: int | None = None
+    font_style: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.block is None) == (self.font_style is None):
+            raise PlainEDAError(
+                "INVALID_TEXT_PRESENTATION",
+                "Text must select exactly one numeric Text Block or named Font Style.",
+            )
+        if self.font_style is not None and not self.font_style.strip():
+            raise PlainEDAError("INVALID_FONT_STYLE_REFERENCE", "Font Style name is required.")
 
     def document(self) -> Table:
-        result = table(
-            freeze(
-                {
+        fields: dict[str, object] = {
                     "id": self.id.value,
                     "index": self.index,
                     "value": self.value,
@@ -49,15 +141,19 @@ class Text:
                     "rotation": self.rotation,
                     "mirrored": self.mirrored,
                     "layer": self.layer,
-                    "text_block": (
-                        self.block_number
-                        if self.block_number is not None
-                        else self.block.value
-                    ),
                     "justify": self.justify,
                 }
+        if self.font_style is not None:
+            fields["font_style"] = self.font_style
+        else:
+            if self.block is None:
+                raise PlainEDAError(
+                    "INVALID_TEXT_PRESENTATION", "A Text Block reference has no typed owner."
+                )
+            fields["text_block"] = (
+                self.block_number if self.block_number is not None else self.block.value
             )
-        )
+        result = table(freeze(fields))
         return result if self.encoding == "utf-8" else result.with_field("encoding", self.encoding)
 
     def source_document(self, *, include_id: bool = False) -> Table:
@@ -74,7 +170,8 @@ class Text:
             row = table(raw)
             index = integer(row.get("index", ordinal))
             mirrored = row.require("mirrored")
-            assert isinstance(mirrored, bool)
+            if not isinstance(mirrored, bool):
+                raise PlainEDAError("INVALID_TEXT_MIRROR", "Text mirrored must be Boolean.")
             value = text(row.require("value"))
             raw = octets(value, text(row.get("encoding", "utf-8")))
             value, encoding = content(raw)
@@ -86,18 +183,39 @@ class Text:
             layer = text(row.require("layer"))
             if len(layer.split("/")) != 2 or not all(layer.split("/")):
                 raise PlainEDAError("INVALID_LAYER", "Text requires a class/subclass layer.")
-            block = row.require("text_block")
-            if isinstance(block, int | Decimal) and not isinstance(block, bool):
-                block_number = integer(block)
-                if not 1 <= block_number <= 128:
-                    raise PlainEDAError(
-                        "INVALID_TEXT_BLOCK_NUMBER",
-                        "Text requires a native text block number from 1 through 128.",
-                    )
-                block_id = EntityId(f"text-block:{block_number}")
-            else:
+            raw_block = row.get("text_block")
+            raw_style = row.get("font_style")
+            if (raw_block is None) == (raw_style is None):
+                raise PlainEDAError(
+                    "INVALID_TEXT_PRESENTATION",
+                    "Text must select exactly one numeric Text Block or named Font Style.",
+                )
+            if raw_style is not None:
                 block_number = None
-                block_id = EntityId(text(block))
+                block_id = None
+                font_style = text(raw_style)
+                if not font_style.strip():
+                    raise PlainEDAError(
+                        "INVALID_FONT_STYLE_REFERENCE", "Font Style name is required."
+                    )
+            else:
+                if raw_block is None:
+                    raise PlainEDAError(
+                        "INVALID_TEXT_PRESENTATION",
+                        "Text must select one Font Style or Text Block.",
+                    )
+                font_style = None
+                if isinstance(raw_block, int | Decimal) and not isinstance(raw_block, bool):
+                    block_number = integer(raw_block)
+                    if not 1 <= block_number <= 128:
+                        raise PlainEDAError(
+                            "INVALID_TEXT_BLOCK_NUMBER",
+                            "Text requires a native text block number from 1 through 128.",
+                        )
+                    block_id = EntityId(f"text-block:{block_number}")
+                else:
+                    block_number = None
+                    block_id = EntityId(text(raw_block))
             source_identity = row.without("id", "index")
             fingerprint = hashlib.sha256(
                 canonical_json(source_identity).encode("utf-8")
@@ -122,9 +240,24 @@ class Text:
                     text(row.get("justify", "LEFT")),
                     encoding,
                     block_number,
+                    font_style,
                 )
             )
         return tuple(sorted(result, key=lambda item: item.index))
+
+
+def validate_font_style_references(
+    texts: tuple[Text, ...], styles: tuple[FontStyle, ...]
+) -> None:
+    """Reject dangling natural-name references at the source boundary."""
+    names = {style.name for style in styles}
+    for item in texts:
+        if item.font_style is not None and item.font_style not in names:
+            raise PlainEDAError(
+                "FONT_STYLE_NOT_FOUND",
+                "Text references an undeclared Font Style.",
+                item.font_style,
+            )
 
 
 def convert_text_units(
@@ -176,5 +309,52 @@ def convert_text_units(
             "UNUSED_QUANTIZATION_POLICY",
             "A quantization policy does not match a text coordinate field.",
             f"text[index={index}].{field}",
+        )
+    return tuple(converted), tuple(reports)
+
+
+def convert_font_style_units(
+    styles: tuple[FontStyle, ...],
+    source: Units,
+    target: Units,
+    *,
+    policies: Mapping[tuple[str, str], QuantizationPolicy] | None = None,
+    default_quantization: QuantizationPolicy | None = None,
+) -> tuple[tuple[FontStyle, ...], tuple[LengthConversion, ...]]:
+    """Convert the dimensional fields owned by each named Font Style."""
+    selected_policies = policies or {}
+    used_policies: set[tuple[str, str]] = set()
+    reports: list[LengthConversion] = []
+    converted: list[FontStyle] = []
+    for style in styles:
+        owner = f"font_style[name={style.name}]"
+        dimensions: dict[str, Decimal] = {}
+        for field, value in (
+            ("height", style.height),
+            ("line_spacing", style.line_spacing),
+        ):
+            key = (style.name, field)
+            if key in selected_policies:
+                used_policies.add(key)
+            change = convert_length(
+                value,
+                source,
+                target,
+                owner=owner,
+                field=field,
+                quantization=selected_policies.get(key, default_quantization),
+            )
+            reports.append(change)
+            dimensions[field] = change.emitted
+        converted.append(
+            replace(style, height=dimensions["height"], line_spacing=dimensions["line_spacing"])
+        )
+    unused = set(selected_policies) - used_policies
+    if unused:
+        name, field = sorted(unused)[0]
+        raise PlainEDAError(
+            "UNUSED_QUANTIZATION_POLICY",
+            "A quantization policy does not match a named Font Style dimension.",
+            f"font_style[name={name}].{field}",
         )
     return tuple(converted), tuple(reports)

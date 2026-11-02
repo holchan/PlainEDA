@@ -15,6 +15,24 @@
     "source": {
       "type": "string"
     },
+    "font_styles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "font": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "height": {"type": "number", "exclusiveMinimum": 0},
+          "line_spacing": {"type": "number", "exclusiveMinimum": 0},
+          "width_scale_percent": {"type": "integer", "minimum": 1},
+          "bold": {"type": "boolean"},
+          "italic": {"type": "boolean"},
+          "underline": {"type": "boolean"}
+        },
+        "required": ["name", "font", "height", "line_spacing", "width_scale_percent"]
+      }
+    },
     "texts": {
       "type": "array",
       "items": {
@@ -57,6 +75,10 @@
               {"type": "string", "minLength": 1}
             ]
           },
+          "font_style": {
+            "type": "string",
+            "minLength": 1
+          },
           "justify": {
             "enum": [
               "LEFT",
@@ -65,14 +87,10 @@
             ]
           }
         },
-        "required": [
-          "value",
-          "x",
-          "y",
-          "rotation",
-          "mirrored",
-          "layer",
-          "text_block"
+        "required": ["value", "x", "y", "rotation", "mirrored", "layer"],
+        "oneOf": [
+          {"required": ["text_block"], "not": {"required": ["font_style"]}},
+          {"required": ["font_style"], "not": {"required": ["text_block"]}}
         ]
       }
     }

@@ -224,6 +224,7 @@ def program(property_names: tuple[str, ...] = ()) -> tuple[str, tuple[str, ...]]
         "axlDBGetPropDictEntry",
         "axlGetAllAttachmentNames",
         "axlGetAttachment",
+        "axlDBGetTextStyleCharacteristics",
         "axlStepGet",
         "axlDBGetTextStyle",
         "axlCNSEcsetValueGet",

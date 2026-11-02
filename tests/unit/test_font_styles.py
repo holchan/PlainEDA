@@ -1,0 +1,180 @@
+"""Typed named Font Style source, reference and dimension conversion checks."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, freeze, table
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.package import blank
+from plaineda.footprint.sources import Sources
+from plaineda.footprint.text import (
+    FontStyle,
+    Text,
+    convert_font_style_units,
+    validate_font_style_references,
+)
+from plaineda.footprint.unit_conversion import convert_sources_units
+
+
+def style_document(*, name: str = "LABEL", **changes: object) -> Table:
+    value: dict[str, object] = {
+        "name": name,
+        "font": "Arial",
+        "height": D("1.25"),
+        "line_spacing": D("1.75"),
+        "width_scale_percent": 83,
+        "bold": True,
+        "italic": False,
+        "underline": True,
+    }
+    value.update(changes)
+    return table(freeze(value))
+
+
+def text_document(*rows: dict[str, object]) -> Table:
+    return blank("text").with_field("texts", tuple(table(freeze(row)) for row in rows))
+
+
+def text_row(**changes: object) -> dict[str, object]:
+    value: dict[str, object] = {
+        "value": "LABEL",
+        "x": D(0),
+        "y": D(0),
+        "rotation": D(0),
+        "mirrored": False,
+        "layer": "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+        "font_style": "LABEL",
+    }
+    value.update(changes)
+    return value
+
+
+class FontStyleSourceTests(unittest.TestCase):
+    def test_named_style_roundtrips_natural_name_and_characteristics(self):
+        document = blank("text").with_field("font_styles", (style_document(),))
+
+        (style,) = FontStyle.read_all(document)
+
+        self.assertEqual(
+            style,
+            FontStyle("LABEL", "Arial", D("1.25"), D("1.75"), 83, True, False, True),
+        )
+        self.assertEqual(style.document().require("name"), "LABEL")
+
+    def test_duplicate_natural_names_are_rejected(self):
+        document = blank("text").with_field(
+            "font_styles", (style_document(), style_document())
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            FontStyle.read_all(document)
+
+        self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_FONT_STYLE_NAME")
+
+    def test_invalid_style_dimensions_width_and_boolean_are_rejected(self):
+        cases = (
+            (style_document(height=D(0)), "SCHEMA_VIOLATION"),
+            (style_document(line_spacing=D(-1)), "SCHEMA_VIOLATION"),
+            (style_document(width_scale_percent=0), "SCHEMA_VIOLATION"),
+            (style_document(bold="true"), "SCHEMA_VIOLATION"),
+        )
+        for row, diagnostic in cases:
+            with self.subTest(diagnostic=diagnostic):
+                document = blank("text").with_field("font_styles", (row,))
+                with self.assertRaises(PlainEDAError) as caught:
+                    FontStyle.read_all(document)
+                self.assertEqual(caught.exception.diagnostic.code, diagnostic)
+
+    def test_text_selects_exactly_one_style_or_numeric_block(self):
+        (styled,) = Text.read_all(text_document(text_row()))
+        blocked_row = text_row()
+        blocked_row.pop("font_style")
+        blocked_row["text_block"] = 1
+        (blocked,) = Text.read_all(text_document(blocked_row))
+
+        self.assertEqual(styled.font_style, "LABEL")
+        self.assertIsNone(styled.block)
+        self.assertEqual(blocked.block_number, 1)
+        self.assertIsNone(blocked.font_style)
+        self.assertIsNone(styled.source_document().get("text_block"))
+
+        with self.assertRaises(PlainEDAError):
+            Text.read_all(text_document(text_row(text_block=1)))
+
+    def test_dangling_natural_name_reference_is_rejected(self):
+        (styled,) = Text.read_all(text_document(text_row()))
+
+        with self.assertRaises(PlainEDAError) as caught:
+            validate_font_style_references((styled,), ())
+
+        self.assertEqual(caught.exception.diagnostic.code, "FONT_STYLE_NOT_FOUND")
+
+    def test_text_block_numeric_route_remains_a_block_reference(self):
+        block_row = text_row()
+        block_row.pop("font_style")
+        block_row["text_block"] = 65
+        (blocked,) = Text.read_all(text_document(block_row))
+
+        self.assertEqual(blocked.document().require("text_block"), 65)
+        self.assertIsNone(blocked.document().get("font_style"))
+
+    def test_font_style_dimensions_convert_with_owner_scoped_reports(self):
+        (source_style,) = FontStyle.read_all(
+            blank("text").with_field(
+                "font_styles", (style_document(height=D("25.4"), line_spacing=D("50.8")),)
+            )
+        )
+
+        converted, reports = convert_font_style_units(
+            (source_style,), Units("mm", 4), Units("mil", 3)
+        )
+
+        self.assertEqual(converted[0].height, D("1000"))
+        self.assertEqual(converted[0].line_spacing, D("2000"))
+        self.assertEqual(tuple(item.owner for item in reports), ("font_style[name=LABEL]",) * 2)
+        self.assertEqual(tuple(item.field for item in reports), ("height", "line_spacing"))
+        self.assertEqual(tuple(item.difference_mm for item in reports), (D(0), D(0)))
+
+    def test_footprint_conversion_keeps_named_style_dimensions_and_reports(self):
+        style = FontStyle("LABEL", "Arial", D("25.4"), D("50.8"), 83)
+        empty = Sources.empty(EntityId("footprint:empty"), "Empty", Units("mm", 4))
+        design = empty.design.with_field(
+            "extents",
+            table(
+                freeze(
+                    {"min_x": D(0), "min_y": D(0), "max_x": D("25.4"), "max_y": D("25.4")}
+                )
+            ),
+        )
+        sources = replace(
+            empty,
+            design=design,
+            font_styles=(style,),
+        )
+
+        converted = convert_sources_units(sources, Units("mil", 3))
+
+        self.assertEqual(converted.sources.font_styles[0].height, D("1000"))
+        self.assertEqual(converted.sources.font_styles[0].line_spacing, D("2000"))
+        style_report = tuple(
+            (item.owner, item.field)
+            for item in converted.report
+            if item.owner.startswith("font_style")
+        )
+        self.assertEqual(
+            style_report,
+            (("font_style[name=LABEL]", "height"), ("font_style[name=LABEL]", "line_spacing")),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

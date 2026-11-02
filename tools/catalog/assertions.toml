@@ -97,14 +97,6 @@ expressions = ["isinstance(hidden, bool)"]
 reason = "validate(document) proves each required hidden field is Boolean before definition construction."
 
 [[scopes]]
-file = "src/plaineda/footprint/text.py"
-scope = "Text.read_all"
-kind = "A"
-sha256 = "fed343fcdaf98053bf4c66d985e7470979f35b92892ed0d10f7bb162c900db27"
-expressions = ["isinstance(mirrored, bool)"]
-reason = "validate(document) proves mirrored is Boolean and text_block is a one-based number or legacy string; numeric references are checked in range before conversion and the text index uses the exact-integer decoder."
-
-[[scopes]]
 file = "src/plaineda/native/allegro/arc_construction.py"
 scope = "_condition"
 kind = "D"
@@ -311,14 +303,6 @@ kind = "D"
 sha256 = "78485a14afb73fd8790a5934d0490d5454a6cdf3ad4d51e23990b3bcbdd5d813"
 expressions = ["live.static is not None"]
 reason = "live is the result of read(), which always constructs a StaticShapes from the complete explicitly validated native static inventory; missing inventory already raises."
-
-[[scopes]]
-file = "src/plaineda/native/allegro/source_reader.py"
-scope = "read"
-kind = "D"
-sha256 = "ec27817c0c964de8ffad1f72666a328c5d7c9a5c6d28ec8423cda0f58c6b72b1"
-expressions = ["controls.shapes is not None and controls.shapes.dynamic is not None"]
-reason = "controls is an immutable Settings replacement explicitly assigned shapes=shape_parameters.read(). That reader always constructs static and dynamic members from complete checked native inventories."
 
 [[scopes]]
 file = "src/plaineda/native/allegro/technology.py"

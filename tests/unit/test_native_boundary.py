@@ -325,7 +325,7 @@ class NativeBoundaryTests(unittest.TestCase):
                 ),
             ),
             (Foreign("line"),),
-            (),
+            (("text_style_owners", ()),),
         )
         verify_build(footprint, observed)
         legacy_state = encode_legacy_state(
@@ -334,7 +334,10 @@ class NativeBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(PlainEDAError, "retired PLAINEDA_STATE_V1"):
             verify_build(
                 footprint,
-                replace(observed, inventory=(("plaineda_state", legacy_state),)),
+                replace(
+                    observed,
+                    inventory=(("plaineda_state", legacy_state), ("text_style_owners", ())),
+                ),
             )
         drc = NativeObject("drc", fields(objType="drc", parent=Foreign("root")), None)
         with_drc = replace(

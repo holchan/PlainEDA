@@ -26,7 +26,7 @@ from plaineda.footprint.parameters import Settings, TextBlock
 from plaineda.footprint.properties import Definition
 from plaineda.footprint.step import Step
 from plaineda.footprint.technology import Technology
-from plaineda.footprint.text import Text
+from plaineda.footprint.text import FontStyle, Text
 from plaineda.native.allegro import (
     artwork_plan,
     artwork_reader,
@@ -36,6 +36,7 @@ from plaineda.native.allegro import (
     contacts,
     curves,
     families,
+    fontstyles,
     layer_state,
     master_compiler,
     master_reader,
@@ -156,6 +157,7 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
         '  (error "DESIGN_EXTENTS_FAILED"))',
     ]
     blocks = TextBlock.read_all(footprint.section("parameters"))
+    styles = FontStyle.read_all(footprint.section("text"))
     definitions = Definition.read_all(footprint.section("properties"))
     assignments = property_assignments(footprint)
     constraint_state = _constraint_state(footprint)
@@ -187,7 +189,8 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
                 "Number text needs its text-block definition in parameters.toml.", pin.id.value
             )
     lines.extend(textblocks.plan(blocks, units))
-    lines.extend(text.plan(texts, blocks, units, keyed_text_ids))
+    lines.extend(fontstyles.plan(styles, units))
+    lines.extend(text.plan(texts, blocks, units, keyed_text_ids, styles=styles))
     pad_context = PadContext(
         tuple(layer.name for layer in technology.stackup if layer.kind in {"CONDUCTOR", "PLANE"})
         or ("TOP", "BOTTOM"),
@@ -571,6 +574,8 @@ def verify(
         )
     materials.verify(MaterialLibrary.read(footprint.section("materials")), observation)
     textblocks.verify(TextBlock.read_all(footprint.section("parameters")), units, observation)
+    styles = FontStyle.read_all(footprint.section("text"))
+    fontstyles.verify(styles, units, observation)
     settings.verify(
         Settings.read(footprint.section("parameters")),
         observation,
@@ -586,6 +591,7 @@ def verify(
         units,
         observation,
         identified,
+        styles=styles,
         keyed_text_ids=keyed_text_ids,
     )
     properties.verify(
@@ -797,6 +803,7 @@ def build(
         "make_axlPinText",
         "make_axlTextOrientation",
         "axlDBCreateText",
+        "axlDBCreateTextStyle",
         "axlDBGetTextBlockCount",
         "axlDBTextBlockCreate",
         "axlDBTextBlockSetName",

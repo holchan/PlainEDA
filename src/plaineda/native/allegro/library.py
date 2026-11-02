@@ -11,11 +11,12 @@ from plaineda.footprint.contacts import Padstack, Pin, padstack_registry
 from plaineda.footprint.package import Footprint
 from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Definition
-from plaineda.footprint.text import Text
+from plaineda.footprint.text import FontStyle, Text
 from plaineda.native.allegro import (
     artwork_reader,
     automatic_keepouts,
     contacts,
+    fontstyles,
     master_reader,
     metadata,
     properties,
@@ -248,9 +249,17 @@ def verify(
         recipes, pins, footprint.units, view, identified, footprint.masters
     )
     blocks = TextBlock.read_all(footprint.section("parameters"))
+    styles = FontStyle.read_all(footprint.section("text"))
     textblocks.verify(blocks, footprint.units, view)
+    fontstyles.verify(styles, footprint.units, view)
     text.verify(
-        texts, blocks, footprint.units, view, identified, keyed_text_ids=keyed_text_ids
+        texts,
+        blocks,
+        footprint.units,
+        view,
+        identified,
+        styles=styles,
+        keyed_text_ids=keyed_text_ids,
     )
     normalizations = (
         *verify_artwork(
