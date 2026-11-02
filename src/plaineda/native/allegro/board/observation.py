@@ -84,6 +84,20 @@ def program() -> tuple[str, tuple[str, ...]]:
         "      (setq rows (cons (list first second region physical spacing sameNet) rows)))\n"
         "    (reverse rows))))"
     )
+    class_class_region_pairs = (
+        '(pedaRecord "inventory" (list "board_class_class_region_pairs"\n'
+        "  (let ((rows nil) (table nil) (first nil) (second nil) (region nil) "
+        "(physical nil) (spacing nil) (sameNet nil))\n"
+        "    (foreach table (axlCnsClassTableFind 'classClassRegion)\n"
+        "      (setq first (if table->netclass1 table->netclass1->name nil))\n"
+        "      (setq second (if table->netclass2 table->netclass2->name nil))\n"
+        "      (setq region (if table->region table->region->name nil))\n"
+        "      (setq physical table->physical)\n"
+        "      (setq spacing table->spacing)\n"
+        "      (setq sameNet table->sameNet)\n"
+        "      (setq rows (cons (list first second region physical spacing sameNet) rows)))\n"
+        "    (reverse rows))))"
+    )
     other_class_table_scopes = (
         '(pedaRecord "inventory" (list "board_other_class_table_scopes"\n'
         "  (let ((classRegions (axlCnsClassTableFind 'classRegion))\n"
@@ -122,6 +136,8 @@ def program() -> tuple[str, tuple[str, ...]]:
         + net_classes
         + "\n"
         + class_pairs
+        + "\n"
+        + class_class_region_pairs
         + "\n"
         + other_class_table_scopes
         + "\n"

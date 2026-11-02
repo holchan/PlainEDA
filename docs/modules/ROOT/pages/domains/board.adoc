@@ -106,7 +106,7 @@ The Allegro profile currently proves single-domain Physical and Spacing classes 
 
 === Class-Class relations
 
-Global Board Class-Class relations are authored in `board.sources/constraints.toml`, alongside the Board's CSet and NetClass declarations:
+Board Class-Class relations are authored in `board.sources/constraints.toml`, alongside the Board's CSet and NetClass declarations. Omit `region` for a global relation, or name a declared Region for a regional relation:
 
 [source,toml]
 ----
@@ -115,7 +115,17 @@ classes = ["HIGH_VOLTAGE", "SIGNALS"]
 cset = "HV_CLEARANCE"
 ----
 
-The Allegro 25.1 Board profile supports one bounded case: a global pair between directly populated Spacing NetClasses, including A/A when the same declared class is used at both ends, with one explicitly named Spacing CSet. The pair is unordered, so `A/B` and `B/A` have the same canonical meaning; declaring both is an error, and A/A is a single self-pair. The writer creates the native Class-Class table entry after the NetClass and CSet exist. Independent observation reads the native endpoint names, scope, and CSet; focused Allegro 25.1 S010 regressions cover save/reopen and source-only generation two for both A/B and A/A. Physical, SameNet, Electrical, mixed-domain, Region-Class, and Class-Class-Region behavior remain fail-closed. This bounded implementation evidence does not qualify REL1-006, REL1-007, REL1-008, or REL1-009.
+A regional row has the same endpoints and CSet plus its Region name. This may coexist with a global row for the same class pair:
+
+[source,toml]
+----
+[[class_pairs]]
+classes = ["HIGH_VOLTAGE", "SIGNALS"]
+cset = "HV_CLEARANCE"
+region = "REGION_A"
+----
+
+The Allegro 25.1 Board profile supports global or Region-scoped pairs between directly populated Spacing NetClasses, each with one explicitly named Spacing CSet. For example, a regional relation adds `region = "REGION_A"`. The pair is unordered, so `A/B` and `B/A` have the same canonical meaning within one scope; declaring both in the same scope is an error. A global pair and a regional pair for the same classes are separate owners and may coexist. Allegro persists the regional reference by the Region's natural name in its `classClassRegion` table. The writer creates Regions before their scoped Class-Class entries, and independent observation reads the global and regional inventories separately. Focused Allegro 25.1 S010 regressions cover global-only, regional-only, coexistence, save/reopen, extraction and source-only generation two. Global A/A remains supported by its separate evidence; regional self-pairs are outside this slice. Only Spacing CSet rows are supported; Physical, SameNet, Electrical and mixed-domain forms remain fail-closed. Region-Class, regional symmetry and spatial refresh are separate behaviors and are not claimed here. This bounded implementation evidence does not qualify REL1-006, REL1-007, REL1-008, or REL1-014.
 
 The checked `docs/examples/board/generic-csets/` package keeps definitions in `constraints.toml` and the owner-local association beside the logical Net in `logical.toml`. Its essential source is:
 

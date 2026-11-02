@@ -89,7 +89,7 @@ def net_properties_plan(board: m.Board) -> tuple[str, ...]:
         )
         lines.append(
             f"(unless (axlDBAddProp (list (pedaBoardNet {string(net.name)})) "
-            f"(list {assignments})) (error \"BOARD_NET_PROPERTIES_FAILED\"))"
+            f'(list {assignments})) (error "BOARD_NET_PROPERTIES_FAILED"))'
         )
     return tuple(lines)
 
@@ -111,7 +111,7 @@ def net_csets_plan(board: m.Board) -> tuple[str, ...]:
             if (cset_name := getattr(net.csets, family))
         )
         lines.append(
-            f'(unless (axlDBAddProp (list (pedaBoardNet {string(net.name)})) '
+            f"(unless (axlDBAddProp (list (pedaBoardNet {string(net.name)})) "
             f'(list {" ".join(properties)})) (error "BOARD_NET_CSET_ASSIGNMENT_FAILED"))'
         )
     return tuple(lines)
@@ -148,14 +148,12 @@ def net_classes_plan(board: m.Board) -> tuple[str, ...]:
             )
         domain = net_class.domain.value
         lines.append(
-            f'(setq pedaNetClass{index} (axlNetClassCreate {string(net_class.name)} \'{domain}))'
+            f"(setq pedaNetClass{index} (axlNetClassCreate {string(net_class.name)} '{domain}))"
         )
-        lines.append(
-            f'(unless pedaNetClass{index} (error "BOARD_NET_CLASS_CREATE_FAILED"))'
-        )
+        lines.append(f'(unless pedaNetClass{index} (error "BOARD_NET_CLASS_CREATE_FAILED"))')
         for name in members:
             lines.append(
-                f'(unless (axlNetClassAdd pedaNetClass{index} (pedaBoardNet {string(name)})) '
+                f"(unless (axlNetClassAdd pedaNetClass{index} (pedaBoardNet {string(name)})) "
                 '(error "BOARD_NET_CLASS_ADD_NET_FAILED"))'
             )
         family = net_class_cset_family(board, net_class)
@@ -168,25 +166,26 @@ def net_classes_plan(board: m.Board) -> tuple[str, ...]:
                     f"constraints.net_classes[{net_class.name}].cset",
                 )
             lines.append(
-                f'(unless (axlDBAddProp (list pedaNetClass{index}) '
-                f'(list (list {string(native_name)} {string(net_class.cset)}))) '
+                f"(unless (axlDBAddProp (list pedaNetClass{index}) "
+                f"(list (list {string(native_name)} {string(net_class.cset)}))) "
                 '(error "BOARD_NET_CLASS_CSET_FAILED"))'
             )
     return tuple(lines)
 
 
 def class_pairs_plan(board: m.Board) -> tuple[str, ...]:
-    """Create only the characterized global Spacing Class-Class CSet owner."""
+    """Create characterized global or Region-scoped Spacing Class-Class owners."""
     if not board.constraints.class_pairs:
         return ()
     lines: list[str] = []
     for pair in board.constraints.class_pairs:
         first, second = pair.classes
+        region = "nil" if pair.region is None else string(pair.region)
         lines.extend(
             (
-                f"(when (axlCnsClassTableSeek {string(first)} {string(second)} nil) "
+                f"(when (axlCnsClassTableSeek {string(first)} {string(second)} {region}) "
                 '(error "BOARD_CLASS_PAIR_PREEXISTS"))',
-                f"(unless (axlCnsClassTableCreate {string(first)} {string(second)} nil "
+                f"(unless (axlCnsClassTableCreate {string(first)} {string(second)} {region} "
                 f"'spacing {string(pair.cset)}) "
                 '(error "BOARD_CLASS_PAIR_CREATE_FAILED"))',
             )
@@ -195,9 +194,14 @@ def class_pairs_plan(board: m.Board) -> tuple[str, ...]:
 
 
 def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair, ...]:
-    """Decode only global Spacing pairs and refuse unmodeled table scopes/domains."""
+    """Decode characterized global and Region-scoped Spacing pairs by natural names."""
     inventories = dict(observed.inventory)
-    for name in ("board_class_pairs", "board_other_class_table_scopes"):
+    for name in (
+        "board_class_pairs",
+        "board_class_class_region_pairs",
+        "board_other_class_table_scopes",
+        "board_regions",
+    ):
         if name not in inventories:
             raise PlainEDAError(
                 "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
@@ -205,10 +209,23 @@ def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair
                 name,
             )
     rows = inventories["board_class_pairs"]
+    regional_rows = inventories["board_class_class_region_pairs"]
     scopes = inventories["board_other_class_table_scopes"]
+    regions = inventories["board_regions"]
     if rows is None:
         rows = ()
-    if not isinstance(rows, tuple) or not isinstance(scopes, tuple) or len(scopes) != 2:
+    if regional_rows is None:
+        regional_rows = ()
+    if regions is None:
+        regions = ()
+    if (
+        not isinstance(rows, tuple)
+        or not isinstance(regional_rows, tuple)
+        or not isinstance(scopes, tuple)
+        or len(scopes) != 2
+        or not isinstance(regions, tuple)
+        or any(not isinstance(name, str) or not name for name in regions)
+    ):
         raise PlainEDAError(
             "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED", "Native Class-Class inventory is invalid."
         )
@@ -222,68 +239,81 @@ def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair
             "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
             "Native Region-Class inventory is invalid.",
         )
-    if scopes[0] not in (region_count, None) or scopes[1] not in (0, None):
+    if scopes[0] not in (region_count, None) or scopes[1] != len(regional_rows):
         raise PlainEDAError(
             "BOARD_NATIVE_CLASS_PAIR_SCOPE_UNSUPPORTED",
-            "Native Region-Class count is inconsistent or Class-Class-Region is present.",
+            "Native Region-Class or Class-Class-Region inventory is inconsistent.",
         )
 
     net_classes = {value.name: value for value in board.constraints.net_classes}
-    spacing_csets = {
-        value.name for value in board.constraints.csets if value.family == "spacing"
-    }
+    spacing_csets = {value.name for value in board.constraints.csets if value.family == "spacing"}
     result: list[m.ClassPair] = []
-    seen: set[tuple[str, str]] = set()
-    for row in rows:
-        if not isinstance(row, tuple) or len(row) != 6:
-            raise PlainEDAError(
-                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED", "Invalid native Class-Class row."
-            )
-        first, second, region, physical, spacing, same_net = row
-        if (
-            not isinstance(first, str)
-            or not first
-            or not isinstance(second, str)
-            or not second
-            or region is not None
-            or physical is not None
-            or same_net is not None
-            or not isinstance(spacing, str)
-            or not spacing
-        ):
-            raise PlainEDAError(
-                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
-                "Only a global Class-Class table with a named Spacing CSet is supported.",
-                f"{first!r}/{second!r}",
-            )
-        classes = (first, second)
-        sorted_first, sorted_second = sorted(classes)
-        key = (sorted_first, sorted_second)
-        if key in seen:
-            raise PlainEDAError(
-                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
-                "Native Class-Class inventory contains a duplicate unordered pair.",
-                f"{key[0]}/{key[1]}",
-            )
-        seen.add(key)
-        if any(
-            name not in net_classes
-            or net_classes[name].domain != m.NetClassDomain.SPACING
-            for name in classes
-        ):
-            raise PlainEDAError(
-                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
-                "Native Class-Class endpoints do not resolve to declared Spacing NetClasses.",
-                f"{key[0]}/{key[1]}",
-            )
-        if spacing not in spacing_csets:
-            raise PlainEDAError(
-                "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
-                "Native Class-Class Spacing CSet does not resolve to one declared source CSet.",
-                f"{key[0]}/{key[1]} -> {spacing}",
-            )
-        result.append(m.ClassPair(classes, spacing))
-    return tuple(sorted(result, key=lambda item: (item.classes, item.cset)))
+    seen: set[tuple[str | None, str, str]] = set()
+    for selected_rows, is_regional in ((rows, False), (regional_rows, True)):
+        for row in selected_rows:
+            if not isinstance(row, tuple) or len(row) != 6:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED", "Invalid native Class-Class row."
+                )
+            first, second, region, physical, spacing, same_net = row
+            if is_regional:
+                if not isinstance(region, str) or region not in regions:
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                        "A regional Class-Class row must resolve to a declared Region owner.",
+                        f"{region!r}",
+                    )
+                scope: str | None = region
+            else:
+                if region is not None:
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                        "A global Class-Class row cannot carry a Region owner.",
+                        f"{region!r}",
+                    )
+                scope = None
+            if (
+                not isinstance(first, str)
+                or not first
+                or not isinstance(second, str)
+                or not second
+                or physical is not None
+                or same_net is not None
+                or not isinstance(spacing, str)
+                or not spacing
+            ):
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                    "Only global or named Region-scoped Class-Class Spacing rows are supported.",
+                    f"{first!r}/{second!r}",
+                )
+            classes = (first, second)
+            sorted_first, sorted_second = sorted(classes)
+            key = (scope, sorted_first, sorted_second)
+            if key in seen:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                    "Native Class-Class inventory contains a duplicate unordered pair.",
+                    f"{key[0]}/{key[1]}",
+                )
+            seen.add(key)
+            if any(
+                name not in net_classes or net_classes[name].domain != m.NetClassDomain.SPACING
+                for name in classes
+            ):
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                    "Native Class-Class endpoints do not resolve to declared Spacing NetClasses.",
+                    f"{key[0]}/{key[1]}",
+                )
+            if spacing not in spacing_csets:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                    "Native Class-Class Spacing CSet does not resolve to one declared source CSet.",
+                    f"{key[0]}/{key[1]} -> {spacing}",
+                )
+            result.append(m.ClassPair(classes, spacing, scope))
+    return tuple(sorted(result, key=lambda item: (item.region or "", item.classes, item.cset)))
 
 
 def _net_csets(properties: NativeValue, name: str) -> m.NetCSetAssignments:
@@ -358,7 +388,7 @@ def regions_plan(board: m.Board) -> tuple[str, ...]:
                 f"(setq {region_var} (axlRegionCreate {string(region.name)}))",
                 f'(unless {region_var} (error "BOARD_REGION_CREATE_FAILED"))',
                 f"(setq {rectangle_var} (axlDBCreateRectangle {coordinate} nil "
-                f'{string(region.layers[0])}))',
+                f"{string(region.layers[0])}))",
                 f"(unless (and {rectangle_var} (car {rectangle_var})) "
                 '(error "BOARD_REGION_SHAPE_CREATE_FAILED"))',
                 f"(setq {shape_var} (car {rectangle_var}))",
@@ -375,9 +405,7 @@ def regions_plan(board: m.Board) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def read_regions(
-    observed: Observation, units: Units, board: m.Board
-) -> tuple[m.Region, ...]:
+def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m.Region, ...]:
     """Read native Region ownership and classRegion facts by natural names."""
     inventories = dict(observed.inventory)
     if "board_regions" not in inventories or "board_region_class_rules" not in inventories:
@@ -570,8 +598,11 @@ def read_net_classes(
                 "BOARD_NATIVE_NET_CLASS_UNCLASSIFIED", "Invalid native NetClass row."
             )
         name, direct_by_domain = row
-        if not isinstance(name, str) or not name or name in seen or not isinstance(
-            direct_by_domain, tuple
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in seen
+            or not isinstance(direct_by_domain, tuple)
         ):
             raise PlainEDAError(
                 "BOARD_NATIVE_NET_CLASS_UNCLASSIFIED", "Invalid or duplicate NetClass name."
@@ -673,8 +704,7 @@ def read_net_classes(
             "electrical": {"electrical"},
         }[domain]
         if len(selected_csets) > 1 or any(
-            value and family not in allowed_families
-            for family, value in family_values.items()
+            value and family not in allowed_families for family, value in family_values.items()
         ):
             raise PlainEDAError(
                 "BOARD_NATIVE_NET_CLASS_UNCLASSIFIED",
@@ -705,10 +735,7 @@ def read_net_classes(
             memberships[member_name][domain] = name
     return (
         tuple(sorted(classes, key=lambda item: (item.name.casefold(), item.name))),
-        {
-            name: m.NetClassMemberships(**values)
-            for name, values in memberships.items()
-        },
+        {name: m.NetClassMemberships(**values) for name, values in memberships.items()},
     )
 
 
@@ -736,7 +763,7 @@ def diff_pairs_plan(board: m.Board) -> tuple[str, ...]:
             )
         lines.append(
             f"(unless (axlDiffPair {string(pair.name)} {string(pair.positive)} "
-            f"{string(pair.negative)}) (error \"BOARD_DIFF_PAIR_CREATE_FAILED\"))"
+            f'{string(pair.negative)}) (error "BOARD_DIFF_PAIR_CREATE_FAILED"))'
         )
     return tuple(lines)
 
@@ -840,9 +867,7 @@ def pin_pairs_plan(board: m.Board) -> tuple[str, ...]:
             "electrical constraint.",
             ", ".join(sorted(pair_keys - retained)),
         )
-    net_owners = {
-        selector: net.name for net in board.logical.nets for selector in net.pins
-    }
+    net_owners = {selector: net.name for net in board.logical.nets for selector in net.pins}
     lines: list[str] = []
     for index, pair in enumerate(sorted(board.logical.pin_pairs, key=lambda item: item.name)):
         if len(pair.pins) != 2 or pair.pins[0] == pair.pins[1]:
@@ -851,9 +876,10 @@ def pin_pairs_plan(board: m.Board) -> tuple[str, ...]:
                 "PinPair requires two distinct physical terminals.",
                 pair.name,
             )
-        if any(selector not in net_owners for selector in pair.pins) or len(
-            {net_owners.get(selector) for selector in pair.pins}
-        ) != 1:
+        if (
+            any(selector not in net_owners for selector in pair.pins)
+            or len({net_owners.get(selector) for selector in pair.pins}) != 1
+        ):
             raise PlainEDAError(
                 "BOARD_PIN_PAIR_OWNER_UNSUPPORTED",
                 "The native PinPair route supports two directly assigned pins on the same named "
@@ -864,9 +890,9 @@ def pin_pairs_plan(board: m.Board) -> tuple[str, ...]:
         first_refdes, first_number = first.split(".", 1)
         second_refdes, second_number = second.split(".", 1)
         lines.append(
-            f'(setq pedaPinPair{index} (axlPinPair '
-            f'{string(first_refdes + "." + first_number)} '
-            f'{string(second_refdes + "." + second_number)}))'
+            f"(setq pedaPinPair{index} (axlPinPair "
+            f"{string(first_refdes + '.' + first_number)} "
+            f"{string(second_refdes + '.' + second_number)}))"
         )
         lines.append(f'(unless pedaPinPair{index} (error "BOARD_PIN_PAIR_CREATE_FAILED"))')
     return tuple(lines)
@@ -930,22 +956,18 @@ def match_groups_plan(board: m.Board) -> tuple[str, ...]:
                 "MatchGroup references an undeclared PinPair.",
                 location + ".pin_pairs",
             )
-        lines.append(
-            f'(setq pedaMatchGroup{index} (axlMatchGroupCreate {string(group.name)}))'
-        )
-        lines.append(
-            f'(unless pedaMatchGroup{index} (error "BOARD_MATCH_GROUP_CREATE_FAILED"))'
-        )
+        lines.append(f"(setq pedaMatchGroup{index} (axlMatchGroupCreate {string(group.name)}))")
+        lines.append(f'(unless pedaMatchGroup{index} (error "BOARD_MATCH_GROUP_CREATE_FAILED"))')
         for name in sorted(group.nets, key=lambda item: (item.casefold(), item)):
             lines.append(
-                f'(unless (axlMatchGroupAdd pedaMatchGroup{index} '
-                f'(pedaBoardNet {string(name)})) '
+                f"(unless (axlMatchGroupAdd pedaMatchGroup{index} "
+                f"(pedaBoardNet {string(name)})) "
                 '(error "BOARD_MATCH_GROUP_ADD_NET_FAILED"))'
             )
         for name in sorted(group.pin_pairs, key=lambda item: (item.casefold(), item)):
             pair_index = pair_indexes[name]
             lines.append(
-                f'(unless (axlMatchGroupAdd pedaMatchGroup{index} pedaPinPair{pair_index}) '
+                f"(unless (axlMatchGroupAdd pedaMatchGroup{index} pedaPinPair{pair_index}) "
                 '(error "BOARD_MATCH_GROUP_ADD_PIN_PAIR_FAILED"))'
             )
     return tuple(lines)
@@ -959,9 +981,11 @@ def schedules_plan(board: m.Board) -> tuple[str, ...]:
     lines: list[str] = list(NET_LOOKUP)
     for schedule in sorted(board.logical.schedules, key=lambda item: item.net.casefold()):
         net = nets[schedule.net]
-        if len(schedule.pins) < 2 or len(schedule.pins) != len(net.pins) or set(
-            schedule.pins
-        ) != set(net.pins):
+        if (
+            len(schedule.pins) < 2
+            or len(schedule.pins) != len(net.pins)
+            or set(schedule.pins) != set(net.pins)
+        ):
             raise PlainEDAError(
                 "BOARD_SCHEDULE_PARTIAL_UNSUPPORTED",
                 "Only a complete schedule of the net's directly assigned physical pins is "
@@ -1165,9 +1189,7 @@ def read_diff_pairs(observed: Observation) -> tuple[m.DiffPair, ...]:
     result: list[m.DiffPair] = []
     groups = related(root.attributes.get("groups"), observed)
     for pair in (
-        item
-        for item in groups
-        if dict(item.attributes.entries).get("type") == "DIFF_PAIR"
+        item for item in groups if dict(item.attributes.entries).get("type") == "DIFF_PAIR"
     ):
         name = pair.attributes.get("name")
         members = related(pair.attributes.get("groupMembers"), observed)
@@ -1261,6 +1283,7 @@ def read_net_groups(observed: Observation) -> tuple[m.NetGroup, ...]:
 
 def read_pin_pairs(observed: Observation) -> tuple[m.PinPair, ...]:
     """Read only directly net-owned, unordered physical PinPairs retained by MatchGroups."""
+
     def has_authored_rpd(value: object) -> bool:
         if value is None or value == ():
             return False
@@ -1276,8 +1299,7 @@ def read_pin_pairs(observed: Observation) -> tuple[m.PinPair, ...]:
     for pair in (
         item
         for item in observed.objects
-        if item.attributes.get("objType") == "group"
-        and item.attributes.get("type") == "PIN_PAIR"
+        if item.attributes.get("objType") == "group" and item.attributes.get("type") == "PIN_PAIR"
     ):
         name = pair.attributes.get("name")
         members = related(pair.attributes.get("groupMembers"), observed)
@@ -1448,9 +1470,7 @@ def read_buses(observed: Observation) -> tuple[m.Bus, ...]:
         item for item in groups if dict(item.attributes.entries).get("type") == "BUS"
     )
     design_buses = related(root.attributes.get("bus"), observed)
-    if sorted(item.locator for item in design_buses) != sorted(
-        item.locator for item in bus_groups
-    ):
+    if sorted(item.locator for item in design_buses) != sorted(item.locator for item in bus_groups):
         raise PlainEDAError(
             "BOARD_BUS_UNCLASSIFIED",
             "The design Bus index and group inventory do not identify the same objects.",

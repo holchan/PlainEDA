@@ -13,6 +13,8 @@ from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.source import blank, from_data, load, write_source
 from plaineda.core.constraints import ConstraintRule, CSet
+from plaineda.core.geometry import Line, Point
+from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.transactions import content_digest
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
@@ -20,6 +22,50 @@ from plaineda.native.allegro.runtime import Runtime
 from tests.native.test_board import retire
 
 ROOT = Path(__file__).resolve().parents[2]
+REGION_LAYER = "CONSTRAINT REGION/OUTER_LAYERS"
+
+
+def _regional_board(*, include_global: bool) -> m.Board:
+    base = blank(unit="mm", accuracy=4)
+    points = (
+        Point(D("100"), D("100")),
+        Point(D("200"), D("100")),
+        Point(D("200"), D("200")),
+        Point(D("100"), D("200")),
+    )
+    boundary = GeometryPath(
+        tuple(
+            Line(start, end) for start, end in zip(points, (*points[1:], points[0]), strict=True)
+        ),
+        closed=True,
+    )
+    pairs = [m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_SCOPE")]
+    if include_global:
+        pairs.append(m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE"))
+    return replace(
+        from_data(base),
+        logical=m.BoardLogical(
+            nets=(
+                m.Net("NET_A", classes=m.NetClassMemberships(spacing="CLASS_A")),
+                m.Net("NET_B", classes=m.NetClassMemberships(spacing="CLASS_B")),
+            )
+        ),
+        constraints=m.BoardConstraints(
+            csets=(
+                CSet(
+                    "CLEARANCE",
+                    "spacing",
+                    (ConstraintRule("shape_shape", D("0.20")),),
+                ),
+            ),
+            net_classes=(
+                m.NetClass("CLASS_A", m.NetClassDomain.SPACING),
+                m.NetClass("CLASS_B", m.NetClassDomain.SPACING),
+            ),
+            regions=(m.Region("REGION_SCOPE", boundary, (REGION_LAYER,)),),
+            class_pairs=tuple(pairs),
+        ),
+    )
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
@@ -96,6 +142,100 @@ class NativeBoardClassClassTests(unittest.TestCase):
             ),
         )
         self.assertEqual(content_digest(path), original_digest)
+
+    def assert_scoped_native_owners(
+        self,
+        path: Path,
+        directory: Path,
+        runtime: Runtime,
+        *,
+        include_global: bool,
+    ) -> None:
+        original_digest = content_digest(path)
+        expected_global = 1 if include_global else 0
+        code = f"""
+(setq pedaGlobalRows (axlCnsClassTableFind 'classClass))
+(setq pedaRegionalRows (axlCnsClassTableFind 'classClassRegion))
+(unless (equal (length pedaGlobalRows) {expected_global})
+ (error "CLASS_PAIR_GLOBAL_CARDINALITY"))
+(unless (equal (length pedaRegionalRows) 1)
+ (error "CLASS_PAIR_REGIONAL_CARDINALITY"))
+(setq pedaRegional (axlCnsClassTableSeek "CLASS_A" "CLASS_B" "REGION_SCOPE"))
+(setq pedaRegionalReverse (axlCnsClassTableSeek "CLASS_B" "CLASS_A" "REGION_SCOPE"))
+(unless (and pedaRegional pedaRegionalReverse (eq pedaRegional pedaRegionalReverse))
+ (error "CLASS_PAIR_REGIONAL_SEEK_IDENTITY"))
+(unless (and (eq pedaRegional (car pedaRegionalRows))
+             (equal pedaRegional->region->name "REGION_SCOPE")
+             (not pedaRegional->physical)
+             (equal pedaRegional->spacing "CLEARANCE")
+             (not pedaRegional->sameNet))
+ (error "CLASS_PAIR_REGIONAL_OWNER_FACTS"))
+"""
+        if include_global:
+            code += """
+(setq pedaGlobal (axlCnsClassTableSeek "CLASS_A" "CLASS_B" nil))
+(unless (and pedaGlobal (eq pedaGlobal (car pedaGlobalRows))
+             (not pedaGlobal->region)
+             (equal pedaGlobal->spacing "CLEARANCE")
+             (not (eq pedaGlobal pedaRegional)))
+ (error "CLASS_PAIR_GLOBAL_REGIONAL_OWNERS_COLLAPSED"))
+"""
+        runtime.run(
+            directory,
+            code,
+            source=path,
+            required=(
+                *BASE_FUNCTIONS,
+                "axlCnsClassTableFind",
+                "axlCnsClassTableSeek",
+            ),
+        )
+        self.assertEqual(content_digest(path), original_digest)
+
+    def _assert_scoped_generation_two(self, *, include_global: bool) -> None:
+        base = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = base / str(uuid4())
+        root.mkdir(parents=True)
+        mode = "coexisting" if include_global else "regional-only"
+        print(f"Board Class-Class-Region {mode} evidence: {root}", flush=True)
+        authored = _regional_board(include_global=include_global)
+        manifest = write_source(authored, root / "authored/board.toml")
+        authored_digest = content_digest(manifest.parent)
+        runtime = Runtime.discover(timeout=180)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(manifest, root / "first.brd", root / "state", port)
+        self.assertEqual(content_digest(manifest.parent), authored_digest)
+        self.assert_scoped_native_owners(
+            first, root / "first-owner-check", runtime, include_global=include_global
+        )
+        extracted = engine.extract(first, root / "generation-one-source", root / "state", port)
+        self.assertEqual(compare(authored, load(extracted).value), ())
+        constraints_text = (extracted.parent / "board.sources" / "constraints.toml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('region = "REGION_SCOPE"', constraints_text)
+        self.assertNotIn("DBID", constraints_text)
+
+        retire(root, first, "retired-first.brd")
+        retire(root, manifest.parent, "retired-authored-source")
+        second = engine.build(extracted, root / "second.brd", root / "state", port)
+        second_digest = content_digest(second)
+        self.assert_scoped_native_owners(
+            second, root / "second-owner-check", runtime, include_global=include_global
+        )
+        repeated = engine.extract(second, root / "generation-two-source", root / "state", port)
+        self.assertEqual(compare(authored, load(repeated).value), ())
+        self.assertEqual(content_digest(second), second_digest)
+        self.assertEqual(content_digest(root / "retired-authored-source"), authored_digest)
+
+    def test_regional_spacing_class_pair_survives_reopen_and_source_only_generation_two(self):
+        self._assert_scoped_generation_two(include_global=False)
+
+    def test_global_and_regional_spacing_class_pairs_coexist_through_generation_two(self):
+        self._assert_scoped_generation_two(include_global=True)
 
     def test_global_spacing_class_pair_survives_reopen_and_source_only_generation_two(self):
         base = Path(

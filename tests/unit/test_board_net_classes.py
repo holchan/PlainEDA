@@ -13,6 +13,8 @@ from plaineda.board.validation import validate
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import sequence, table
+from plaineda.core.geometry import Line, Point
+from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.transactions import content_digest
 from plaineda.native.allegro.board.connections import (
     class_pairs_plan,
@@ -84,9 +86,7 @@ class BoardNetClassTests(unittest.TestCase):
                         (ConstraintRule("width_min", D("0.25")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "POWER"),
-                ),
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "POWER"),),
             ),
         )
 
@@ -115,14 +115,10 @@ class BoardNetClassTests(unittest.TestCase):
         value = replace(
             base,
             logical=m.BoardLogical(
-                nets=(
-                    m.Net("VCORE", csets=m.NetCSetAssignments(same_net="LOCAL")),
-                )
+                nets=(m.Net("VCORE", csets=m.NetCSetAssignments(same_net="LOCAL")),)
             ),
             constraints=m.BoardConstraints(
-                csets=(
-                    CSet("LOCAL", "same_net", (ConstraintRule("shape_shape", D("0.20")),)),
-                )
+                csets=(CSet("LOCAL", "same_net", (ConstraintRule("shape_shape", D("0.20")),)),)
             ),
         )
 
@@ -140,46 +136,48 @@ class BoardNetClassTests(unittest.TestCase):
     def test_net_membership_must_match_declared_class_domain(self):
         value = self.board()
         with self.assertRaises(PlainEDAError) as caught:
-            replace(
-                value,
-                logical=replace(
-                    value.logical,
-                    nets=(
-                        replace(
-                            value.logical.nets[0],
-                            classes=m.NetClassMemberships(spacing="POWER_RAILS"),
+            (
+                replace(
+                    value,
+                    logical=replace(
+                        value.logical,
+                        nets=(
+                            replace(
+                                value.logical.nets[0],
+                                classes=m.NetClassMemberships(spacing="POWER_RAILS"),
+                            ),
                         ),
                     ),
                 ),
-            ),
+            )
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_MISMATCH")
 
     def test_spacing_domain_cset_family_is_inferred_only_when_unambiguous(self):
         base = from_data(blank(unit="mm", accuracy=4))
         with self.assertRaises(PlainEDAError) as caught:
-            replace(
-                base,
-                constraints=m.BoardConstraints(
-                    csets=(
-                        CSet(
-                            "CLEARANCE",
-                            "spacing",
-                            (ConstraintRule("shape_shape", D("0.30")),),
+            (
+                replace(
+                    base,
+                    constraints=m.BoardConstraints(
+                        csets=(
+                            CSet(
+                                "CLEARANCE",
+                                "spacing",
+                                (ConstraintRule("shape_shape", D("0.30")),),
+                            ),
+                            CSet(
+                                "CLEARANCE",
+                                "same_net",
+                                (ConstraintRule("shape_shape", D("0.25")),),
+                            ),
                         ),
-                        CSet(
-                            "CLEARANCE",
-                            "same_net",
-                            (ConstraintRule("shape_shape", D("0.25")),),
+                        net_classes=(
+                            m.NetClass("CLEARANCE_CLASS", m.NetClassDomain.SPACING, "CLEARANCE"),
                         ),
-                    ),
-                    net_classes=(
-                        m.NetClass("CLEARANCE_CLASS", m.NetClassDomain.SPACING, "CLEARANCE"),
                     ),
                 ),
-            ),
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_AMBIGUOUS_CONSTRAINT_REFERENCE"
-        )
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_AMBIGUOUS_CONSTRAINT_REFERENCE")
 
     def test_netclass_default_cset_is_absence(self):
         value = m.NetClass("NO_OVERRIDE", m.NetClassDomain.PHYSICAL, "DEFAULT")
@@ -196,9 +194,7 @@ class BoardNetClassTests(unittest.TestCase):
         empty = replace(
             base,
             constraints=m.BoardConstraints(
-                net_classes=(
-                    m.NetClass("EMPTY", m.NetClassDomain.PHYSICAL),
-                )
+                net_classes=(m.NetClass("EMPTY", m.NetClassDomain.PHYSICAL),)
             ),
         )
         with self.assertRaises(PlainEDAError) as caught:
@@ -216,16 +212,12 @@ class BoardNetClassTests(unittest.TestCase):
                 )
             ),
             constraints=m.BoardConstraints(
-                net_classes=(
-                    m.NetClass("ELECTRICAL", m.NetClassDomain.ELECTRICAL),
-                )
+                net_classes=(m.NetClass("ELECTRICAL", m.NetClassDomain.ELECTRICAL),)
             ),
         )
         with self.assertRaises(PlainEDAError) as caught:
             net_classes_plan(electrical)
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_UNSUPPORTED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_UNSUPPORTED")
 
     def test_net_owned_rule_is_refused_before_native_publication(self):
         base = from_data(blank(unit="mm", accuracy=4))
@@ -264,48 +256,42 @@ class BoardNetClassTests(unittest.TestCase):
                 engine.build(source, destination, state, port)
 
             run.assert_not_called()
-            self.assertEqual(
-                caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_CAPABILITY"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_CAPABILITY")
             self.assertFalse(destination.exists())
             self.assertFalse(state.exists())
             self.assertEqual(content_digest(source.parent), source_digest)
 
     def test_native_read_uses_direct_members_and_class_owned_cset(self):
-        root = NativeObject(
-            "root", Fields((('objType', 'design'),)), None
-        )
-        net = NativeObject(
-            "net-1", Fields((('name', 'VCORE'), ('objType', 'net'))), None
-        )
+        root = NativeObject("root", Fields((("objType", "design"),)), None)
+        net = NativeObject("net-1", Fields((("name", "VCORE"), ("objType", "net"))), None)
         net_class = NativeObject(
             "class-1",
             Fields(
                 (
-                    ('groupMembers', (Foreign('net-1'),)),
-                    ('name', 'POWER_RAILS'),
-                    ('objType', 'group'),
-                    ('type', 'NETCLASS'),
+                    ("groupMembers", (Foreign("net-1"),)),
+                    ("name", "POWER_RAILS"),
+                    ("objType", "group"),
+                    ("type", "NETCLASS"),
                 )
             ),
-            (('PHYSICAL_CONSTRAINT_SET', 'CLASS_POWER'),),
+            (("PHYSICAL_CONSTRAINT_SET", "CLASS_POWER"),),
         )
         observed = Observation(
             "root",
-            ('LAYOUT', 'BOARD'),
+            ("LAYOUT", "BOARD"),
             (root, net, net_class),
             (),
             (),
             (
                 (
-                    'board_net_classes',
+                    "board_net_classes",
                     (
                         (
-                            'POWER_RAILS',
+                            "POWER_RAILS",
                             (
-                                ('physical', ('VCORE',)),
-                                ('spacing', ()),
-                                ('electrical', ()),
+                                ("physical", ("VCORE",)),
+                                ("spacing", ()),
+                                ("electrical", ()),
                             ),
                         ),
                     ),
@@ -315,79 +301,79 @@ class BoardNetClassTests(unittest.TestCase):
         classes, members = read_net_classes(observed)
         self.assertEqual(
             classes,
-            (m.NetClass('POWER_RAILS', m.NetClassDomain.PHYSICAL, 'CLASS_POWER'),),
+            (m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
         )
-        self.assertEqual(members['VCORE'].physical, 'POWER_RAILS')
+        self.assertEqual(members["VCORE"].physical, "POWER_RAILS")
 
     def test_native_read_treats_nil_inventory_as_empty_without_classes(self):
-        root = NativeObject(
-            'root', Fields((('netclass', None), ('objType', 'design'))), None
-        )
-        net = NativeObject(
-            'net-1', Fields((('name', 'VCORE'), ('objType', 'net'))), None
-        )
+        root = NativeObject("root", Fields((("netclass", None), ("objType", "design"))), None)
+        net = NativeObject("net-1", Fields((("name", "VCORE"), ("objType", "net"))), None)
         observed = Observation(
-            'root', ('LAYOUT', 'BOARD'), (root, net), (), (),
-            (('board_net_classes', None),),
+            "root",
+            ("LAYOUT", "BOARD"),
+            (root, net),
+            (),
+            (),
+            (("board_net_classes", None),),
         )
 
         classes, members = read_net_classes(observed)
 
         self.assertEqual(classes, ())
-        self.assertEqual(members, {'VCORE': m.NetClassMemberships()})
+        self.assertEqual(members, {"VCORE": m.NetClassMemberships()})
 
     def test_native_read_rejects_nil_inventory_when_class_definition_is_observed(self):
-        root = NativeObject(
-            'root', Fields((('netclass', None), ('objType', 'design'))), None
-        )
+        root = NativeObject("root", Fields((("netclass", None), ("objType", "design"))), None)
         net_class = NativeObject(
-            'class-1',
-            Fields((('name', 'POWER_RAILS'), ('objType', 'group'), ('type', 'NETCLASS'))),
+            "class-1",
+            Fields((("name", "POWER_RAILS"), ("objType", "group"), ("type", "NETCLASS"))),
             None,
         )
         observed = Observation(
-            'root', ('LAYOUT', 'BOARD'), (root, net_class), (), (),
-            (('board_net_classes', None),),
+            "root",
+            ("LAYOUT", "BOARD"),
+            (root, net_class),
+            (),
+            (),
+            (("board_net_classes", None),),
         )
 
         with self.assertRaises(PlainEDAError) as caught:
             read_net_classes(observed)
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, 'BOARD_NATIVE_NET_CLASS_UNCLASSIFIED'
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_NET_CLASS_UNCLASSIFIED")
 
     def test_native_read_refuses_non_net_class_members(self):
-        root = NativeObject('root', Fields((('objType', 'design'),)), None)
-        net = NativeObject('net-1', Fields((('name', 'VCORE'), ('objType', 'net'))), None)
-        bus = NativeObject('bus-1', Fields((('name', 'CORE_BUS'), ('objType', 'group'))), None)
+        root = NativeObject("root", Fields((("objType", "design"),)), None)
+        net = NativeObject("net-1", Fields((("name", "VCORE"), ("objType", "net"))), None)
+        bus = NativeObject("bus-1", Fields((("name", "CORE_BUS"), ("objType", "group"))), None)
         net_class = NativeObject(
-            'class-1',
+            "class-1",
             Fields(
                 (
-                    ('groupMembers', (Foreign('net-1'), Foreign('bus-1'))),
-                    ('name', 'POWER_RAILS'),
-                    ('objType', 'group'),
+                    ("groupMembers", (Foreign("net-1"), Foreign("bus-1"))),
+                    ("name", "POWER_RAILS"),
+                    ("objType", "group"),
                 )
             ),
             None,
         )
         observed = Observation(
-            'root',
-            ('LAYOUT', 'BOARD'),
+            "root",
+            ("LAYOUT", "BOARD"),
             (root, net, bus, net_class),
             (),
             (),
             (
                 (
-                    'board_net_classes',
+                    "board_net_classes",
                     (
                         (
-                            'POWER_RAILS',
+                            "POWER_RAILS",
                             (
-                                ('physical', ('VCORE',)),
-                                ('spacing', ()),
-                                ('electrical', ()),
+                                ("physical", ("VCORE",)),
+                                ("spacing", ()),
+                                ("electrical", ()),
                             ),
                         ),
                     ),
@@ -397,7 +383,7 @@ class BoardNetClassTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             read_net_classes(observed)
         self.assertEqual(
-            caught.exception.diagnostic.code, 'BOARD_NATIVE_NET_CLASS_MEMBER_UNSUPPORTED'
+            caught.exception.diagnostic.code, "BOARD_NATIVE_NET_CLASS_MEMBER_UNSUPPORTED"
         )
 
     def test_class_pair_plan_creates_only_the_global_spacing_owner(self):
@@ -418,6 +404,40 @@ class BoardNetClassTests(unittest.TestCase):
             planned[1],
         )
 
+    def test_class_pair_plan_uses_named_region_scope(self):
+        authored = self.class_pair_board()
+        points = (
+            Point(D("100"), D("100")),
+            Point(D("200"), D("100")),
+            Point(D("200"), D("200")),
+            Point(D("100"), D("200")),
+        )
+        region = m.Region(
+            "REGION_SCOPE",
+            GeometryPath(
+                tuple(
+                    Line(start, end)
+                    for start, end in zip(points, (*points[1:], points[0]), strict=True)
+                ),
+                closed=True,
+            ),
+            ("CONSTRAINT REGION/OUTER_LAYERS",),
+        )
+        scoped = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_SCOPE"),),
+                regions=(region,),
+            ),
+        )
+        planned = class_pairs_plan(scoped)
+        self.assertIn('axlCnsClassTableSeek "CLASS_A" "CLASS_B" "REGION_SCOPE"', planned[0])
+        self.assertIn(
+            'axlCnsClassTableCreate "CLASS_A" "CLASS_B" "REGION_SCOPE" \'spacing "CLEARANCE"',
+            planned[1],
+        )
+
     def test_class_pair_reader_decodes_unordered_spacing_owner(self):
         observed = Observation(
             "root",
@@ -430,7 +450,10 @@ class BoardNetClassTests(unittest.TestCase):
                     "board_class_pairs",
                     (("CLASS_B", "CLASS_A", None, None, "CLEARANCE", None),),
                 ),
+                ("board_class_class_region_pairs", ()),
                 ("board_other_class_table_scopes", (0, 0)),
+                ("board_regions", ()),
+                ("board_region_class_rules", ()),
             ),
         )
         self.assertEqual(
@@ -446,7 +469,13 @@ class BoardNetClassTests(unittest.TestCase):
             (NativeObject("root", Fields((("objType", "design"),)), None),),
             (),
             (),
-            (("board_class_pairs", (row,)), ("board_other_class_table_scopes", (0, 0))),
+            (
+                ("board_class_pairs", (row,)),
+                ("board_class_class_region_pairs", ()),
+                ("board_other_class_table_scopes", (0, 0)),
+                ("board_regions", ()),
+                ("board_region_class_rules", ()),
+            ),
         )
         self.assertEqual(
             read_class_pairs(observed, self.class_pair_self_board()),
@@ -461,12 +490,69 @@ class BoardNetClassTests(unittest.TestCase):
             (),
             (
                 ("board_class_pairs", (row, row)),
+                ("board_class_class_region_pairs", ()),
                 ("board_other_class_table_scopes", (0, 0)),
+                ("board_regions", ()),
+                ("board_region_class_rules", ()),
             ),
         )
         with self.assertRaises(PlainEDAError) as caught:
             read_class_pairs(duplicate, self.class_pair_self_board())
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED")
+
+    def test_class_pair_reader_keeps_global_and_regional_same_pair_as_distinct_owners(self):
+        authored = self.class_pair_board()
+        observed = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (NativeObject("root", Fields((("objType", "design"),)), None),),
+            (),
+            (),
+            (
+                ("board_class_pairs", (("CLASS_A", "CLASS_B", None, None, "CLEARANCE", None),)),
+                (
+                    "board_class_class_region_pairs",
+                    (("CLASS_B", "CLASS_A", "REGION_SCOPE", None, "CLEARANCE", None),),
+                ),
+                ("board_other_class_table_scopes", (0, 1)),
+                ("board_regions", ("REGION_SCOPE",)),
+                ("board_region_class_rules", ()),
+            ),
+        )
+        self.assertEqual(
+            read_class_pairs(observed, authored),
+            (
+                m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE"),
+                m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_SCOPE"),
+            ),
+        )
+
+    def test_class_pair_reader_rejects_dangling_region_and_scoped_duplicates(self):
+        row = ("CLASS_A", "CLASS_B", "REGION_SCOPE", None, "CLEARANCE", None)
+        for regions, rows in (
+            (("OTHER_REGION",), (row,)),
+            (
+                ("REGION_SCOPE",),
+                (row, ("CLASS_B", "CLASS_A", "REGION_SCOPE", None, "CLEARANCE", None)),
+            ),
+        ):
+            with self.subTest(regions=regions, row_count=len(rows)):
+                observed = Observation(
+                    "root",
+                    ("LAYOUT", "BOARD"),
+                    (NativeObject("root", Fields((("objType", "design"),)), None),),
+                    (),
+                    (),
+                    (
+                        ("board_class_pairs", ()),
+                        ("board_class_class_region_pairs", rows),
+                        ("board_other_class_table_scopes", (0, len(rows))),
+                        ("board_regions", regions),
+                        ("board_region_class_rules", ()),
+                    ),
+                )
+                with self.assertRaises(PlainEDAError):
+                    read_class_pairs(observed, self.class_pair_board())
 
     def test_class_pair_reader_fails_closed_on_unknown_scope_or_owner(self):
         authored = self.class_pair_board()
@@ -495,7 +581,13 @@ class BoardNetClassTests(unittest.TestCase):
                     (NativeObject("root", Fields((("objType", "design"),)), None),),
                     (),
                     (),
-                    (("board_class_pairs", rows), ("board_other_class_table_scopes", scopes)),
+                    (
+                        ("board_class_pairs", rows),
+                        ("board_class_class_region_pairs", ()),
+                        ("board_other_class_table_scopes", scopes),
+                        ("board_regions", ()),
+                        ("board_region_class_rules", ()),
+                    ),
                 )
                 with self.assertRaises(PlainEDAError) as caught:
                     read_class_pairs(observed, authored)

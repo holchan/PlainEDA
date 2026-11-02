@@ -324,9 +324,16 @@ def validate(board: m.Board) -> None:
         m.NetClassDomain.SPACING: {"spacing", "same_net"},
         m.NetClassDomain.ELECTRICAL: {"electrical"},
     }
-    class_pair_keys: set[tuple[m.NetClassDomain, tuple[str, str]]] = set()
+    region_names = {region.name for region in board.constraints.regions}
+    class_pair_keys: set[tuple[m.NetClassDomain, str | None, tuple[str, str]]] = set()
     for index, pair in enumerate(board.constraints.class_pairs):
         location = f"constraints.class_pairs[{index}]"
+        if pair.region is not None and pair.region not in region_names:
+            raise PlainEDAError(
+                "BOARD_DANGLING_CLASS_PAIR_REGION_REFERENCE",
+                "A regional Class-Class relation must reference a declared Region.",
+                f"{location}.region={pair.region}",
+            )
         pair_classes: list[m.NetClass] = []
         for name in pair.classes:
             selected = net_classes.get(name)
@@ -363,7 +370,7 @@ def validate(board: m.Board) -> None:
                 "A Class-Class CSet name must select one compatible family.",
                 f"{location}.cset={pair.cset}",
             )
-        key = (first.domain, pair.classes)
+        key = (first.domain, pair.region, pair.classes)
         if key in class_pair_keys:
             raise PlainEDAError(
                 "BOARD_DUPLICATE_CLASS_PAIR",
