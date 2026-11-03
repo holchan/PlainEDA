@@ -187,6 +187,8 @@ def runnable_state_fixture(root: Path) -> dict:
 
 def acceptance_fixture(
     root: Path,
+    *,
+    additional_criteria: tuple[tuple[str, str, str, str], ...] = (),
 ) -> tuple[Path, dict, Path, Path, Path, list[dict[str, str]]]:
     control = root / "control"
     control.mkdir(parents=True)
@@ -248,6 +250,7 @@ def acceptance_fixture(
             "independent source test",
         ),
     ]
+    rows.extend(additional_criteria)
     with matrix_path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(
@@ -449,6 +452,36 @@ def int1_002_approval_text(*, mention_other_id_after_scope: bool = True) -> str:
         "para `INT1-002`, limitado ao perfil demonstrado.\n"
         "### 5. Preserve a Task139\n"
         + trailing
+    )
+
+
+def int1_004_approval_text(
+    *, include_pass: bool = True, include_extension: bool = True, extra_id: str = ""
+) -> str:
+    pass_authorization = (
+        "Se as execuções nativas concluídas satisfizerem integralmente o oráculo de `INT1-004` "
+        "e as condições normativas permitirem utilizar essa evidência, autorizo registrar "
+        "**PASS individual**, limitado à Board e ao perfil Allegro 25.1 S010 demonstrados.\n"
+        if include_pass
+        else "A decisão fica condicionada a revisão posterior.\n"
+    )
+    extension_authorization = (
+        "Caso o ID não esteja habilitado, autorizo propor a extensão mínima e específica, "
+        "com revisão e testes de segurança.\n"
+        if include_extension
+        else "O adjudicador permanece como está.\n"
+    )
+    additional = f"Autorização também menciona `{extra_id}`.\n" if extra_id else ""
+    return (
+        "## AUTORIZAÇÃO — Adjudicação de INT1-004 e reconciliação de aplicabilidade\n"
+        "### 1. Adjudicação de INT1-004\n"
+        "Autorizo a adjudicação individual de `INT1-004`, condicionada à satisfação integral "
+        "de seu oráculo.\n"
+        + pass_authorization
+        + extension_authorization
+        + additional
+        + "### 2. Quatro decisões regionais\n"
+        "A reavaliação autorizada abrange `REL1-011`, `REL1-012`, `REL1-013` e `REL1-014`.\n"
     )
 
 
@@ -1344,6 +1377,111 @@ class ExecutionStateTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "exact authorized criterion set"):
             execution_state._approval_evidence_id({"INT1-005", "INT1-002"})
+
+    def test_int1_004_authorization_is_conditional_and_scoped_to_its_section(self):
+        approval = int1_004_approval_text()
+        self.assertEqual(execution_state._parse_approved_ids(approval), {"INT1-004"})
+        self.assertEqual(
+            execution_state._approval_evidence_id({"INT1-004"}),
+            execution_state.INT1_004_APPROVAL_EVIDENCE_ID,
+        )
+
+        without_pass = int1_004_approval_text(include_pass=False)
+        with self.assertRaisesRegex(ValueError, "exact bounded scope"):
+            execution_state._parse_approved_ids(without_pass)
+
+        without_extension = int1_004_approval_text(include_extension=False)
+        with self.assertRaisesRegex(ValueError, "exact bounded scope"):
+            execution_state._parse_approved_ids(without_extension)
+
+        with_other_id = int1_004_approval_text(extra_id="INT1-005")
+        with self.assertRaisesRegex(ValueError, "unexpected criterion scope"):
+            execution_state._parse_approved_ids(with_other_id)
+
+        with self.assertRaisesRegex(ValueError, "exact authorized criterion set"):
+            execution_state._approval_evidence_id({"INT1-004", "INT1-005"})
+
+    def test_int1_004_official_adjudication_preserves_prior_events_and_release_hold(self):
+        extra = (
+            (
+                "INT1-004",
+                "WP-16,WP-17",
+                "Source canonical de normal e debug coincide para mesmo estado",
+                "semantic source equality",
+            ),
+        )
+        with temporary_directory() as root:
+            state_path, original, prior_approval, matrix, applicable_path, evidence = (
+                acceptance_fixture(root, additional_criteria=extra)
+            )
+            approval = root / "int1-004-authorization.txt"
+            approval.write_text(int1_004_approval_text(), encoding="utf-8")
+            head = "a" * 40
+            fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+            ):
+                prior_payload = acceptance_payload(
+                    original, matrix, applicable_path, evidence, criterion_id="TX1-001"
+                )
+                adjudicate_acceptance(
+                    state_path,
+                    prior_payload,
+                    expected_state_sha256=sha256_file(state_path),
+                    approval_file=prior_approval,
+                )
+                before = json.loads(state_path.read_text(encoding="utf-8"))
+                prior_event = json.loads(json.dumps(before["acceptance_decisions"][0]))
+                payload = acceptance_payload(
+                    before, matrix, applicable_path, evidence, criterion_id="INT1-004"
+                )
+                decision_file = root / "int1-004-decision.json"
+                decision_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                before_hash = sha256_file(state_path)
+                with patch("sys.stdout", new_callable=io.StringIO) as output:
+                    code = execution_state.main(
+                        [
+                            "adjudicate",
+                            "--state",
+                            str(state_path),
+                            "--decision-file",
+                            str(decision_file),
+                            "--expected-state-sha256",
+                            before_hash,
+                            "--approval-file",
+                            str(approval),
+                        ]
+                    )
+                self.assertEqual(code, 0, output.getvalue())
+                saved = json.loads(state_path.read_text(encoding="utf-8"))
+                self.assertEqual(
+                    [item["criterion_id"] for item in saved["acceptance_decisions"]],
+                    ["TX1-001", "INT1-004"],
+                )
+                self.assertEqual(saved["acceptance_decisions"][0], prior_event)
+                self.assertEqual(saved["acceptance_decisions"][1]["verdict"], "PASS")
+                self.assertEqual(
+                    saved["acceptance_decisions"][1]["approval_evidence_id"],
+                    execution_state.INT1_004_APPROVAL_EVIDENCE_ID,
+                )
+                authorization = saved["evidence"][execution_state.INT1_004_APPROVAL_EVIDENCE_ID]
+                self.assertEqual(authorization["authorized_criteria"], ["INT1-004"])
+                self.assertEqual(authorization["authorized_verdicts"], ["PASS"])
+                self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
+                self.assertEqual(saved["acceptance_snapshot"]["current_revision_qualified"], 2)
+
+                unchanged_hash = sha256_file(state_path)
+                replay = adjudicate_acceptance(
+                    state_path,
+                    payload,
+                    expected_state_sha256=before_hash,
+                    approval_file=approval,
+                )
+                self.assertTrue(replay["idempotent_replay"])
+                self.assertEqual(sha256_file(state_path), unchanged_hash)
 
     def test_int1_005_official_adjudication_preserves_prior_events_and_guards(self):
         with temporary_directory() as root:
