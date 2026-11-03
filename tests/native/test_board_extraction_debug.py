@@ -209,12 +209,20 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                         with self.subTest(repetition=repetition, stage=stage):
                             self.assertEqual(stages[stage]["status"], "PASS")
                     proof = Path(report["proof_directory"])
+                    for generation in (1, 2):
+                        native = Path(report[f"generation_{generation}_native_path"])
+                        materialization = (
+                            proof / f"generation-{generation}" / "materialize"
+                        ).resolve()
+                        with self.subTest(
+                            repetition=repetition, artifact=f"generation-{generation}-native"
+                        ):
+                            self.assertTrue(native.is_file(), native)
+                            self.assertTrue(native.is_relative_to(materialization), native)
                     for relative in (
                         "generation-1-source/board.toml",
-                        "generation-1/materialize/result.brd",
                         "generation-1/reopen/independent/observation.sexp",
                         "generation-2-source/board.toml",
-                        "generation-2/materialize/result.brd",
                         "generation-2/reopen/independent/observation.sexp",
                     ):
                         with self.subTest(repetition=repetition, artifact=relative):
