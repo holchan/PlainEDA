@@ -29,6 +29,19 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _stable_sha256(path: Path) -> str:
+    before = path.stat()
+    digest = _sha256(path)
+    after = path.stat()
+    if (before.st_size, before.st_mtime_ns, before.st_ino) != (
+        after.st_size,
+        after.st_mtime_ns,
+        after.st_ino,
+    ):
+        raise AssertionError(f"Native input changed while its digest was read: {path}")
+    return digest
+
+
 def _file_hashes(root: Path) -> dict[str, str]:
     hashes: dict[str, str] = {}
     for directory, names, files in os.walk(root, followlinks=False):
@@ -151,7 +164,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             ],
         )
         self.assertTrue(native.is_file())
-        original_native_sha256 = _sha256(native)
+        original_native_sha256 = _stable_sha256(native)
         self.assertEqual(_file_hashes(authored_root), authored_hashes)
 
         workspaces: dict[str, Path] = {}
@@ -237,7 +250,8 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 cli_results[key] = payload
                 reports[key] = report
 
-        self.assertEqual(_sha256(native), original_native_sha256)
+        final_native_sha256 = _stable_sha256(native)
+        self.assertEqual(final_native_sha256, original_native_sha256)
         source_hashes = {key: _file_hashes(output) for key, output in outputs.items()}
         self.assertEqual(source_hashes["normal-1"], source_hashes["normal-2"])
         self.assertEqual(source_hashes["debug-1"], source_hashes["debug-2"])
@@ -305,7 +319,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 "native_input": str(native),
                 "native_input_sha256_before_after": [
                     original_native_sha256,
-                    _sha256(native),
+                    final_native_sha256,
                 ],
                 "authored_source_hashes": authored_hashes,
                 "workspaces": {key: str(path) for key, path in workspaces.items()},
