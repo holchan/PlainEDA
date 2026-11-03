@@ -51,11 +51,13 @@ ACCEPTANCE_DECISION_IDS = {
 ADDITIONAL_ACCEPTANCE_DECISION_IDS = {"REL1-013"}
 REL1_018_ACCEPTANCE_DECISION_IDS = {"REL1-018"}
 INT1_002_ACCEPTANCE_DECISION_IDS = {"INT1-002"}
+INT1_005_ACCEPTANCE_DECISION_IDS = {"INT1-005"}
 ADJUDICABLE_ACCEPTANCE_IDS = (
     ACCEPTANCE_DECISION_IDS
     | ADDITIONAL_ACCEPTANCE_DECISION_IDS
     | REL1_018_ACCEPTANCE_DECISION_IDS
     | INT1_002_ACCEPTANCE_DECISION_IDS
+    | INT1_005_ACCEPTANCE_DECISION_IDS
 )
 ACCEPTANCE_DECISION_STATUSES = {"PASS"}
 ACCEPTANCE_APPROVAL_MARKER = "AUTORIZAÇÃO — Adjudicação normativa dos seis critérios V1"
@@ -66,11 +68,18 @@ REL1_018_APPROVAL_MARKER = "### 1. AUTORIZAÇÃO — Adjudicação normativa de 
 REL1_018_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-REL1-018-PASS-2026-11-02"
 INT1_002_APPROVAL_MARKER = "## AUTORIZAÇÃO ESPECÍFICA — Extensão do adjudicador para INT1-002"
 INT1_002_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-INT1-002-ADJUDICATOR-2026-11-02"
+INT1_005_APPROVAL_MARKER = "## AUTORIZAÇÃO — Avaliação e possível adjudicação de INT1-005"
+INT1_005_CHAT_TRANSCRIPT_PREFIX = (
+    "[TRANSCRIÇÃO LITERAL DO TRECHO DE AUTORIZAÇÃO DO USUÁRIO RECEBIDO NO CHAT EM "
+    "2026-11-03; NÃO É UM ANEXO ORIGINAL.]"
+)
+INT1_005_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-INT1-005-PASS-2026-11-03"
 ACCEPTANCE_APPROVAL_IDS_BY_SCOPE = {
     frozenset(ACCEPTANCE_DECISION_IDS): ACCEPTANCE_APPROVAL_EVIDENCE_ID,
     frozenset(ADDITIONAL_ACCEPTANCE_DECISION_IDS): REL1_013_APPROVAL_EVIDENCE_ID,
     frozenset(REL1_018_ACCEPTANCE_DECISION_IDS): REL1_018_APPROVAL_EVIDENCE_ID,
     frozenset(INT1_002_ACCEPTANCE_DECISION_IDS): INT1_002_APPROVAL_EVIDENCE_ID,
+    frozenset(INT1_005_ACCEPTANCE_DECISION_IDS): INT1_005_APPROVAL_EVIDENCE_ID,
 }
 APPLICABILITY_REVALIDATION_CRITERIA = frozenset(
     {"REL1-011", "REL1-012", "REL1-013", "REL1-014"}
@@ -1106,6 +1115,42 @@ def _parse_approved_ids(text: str) -> set[str]:
             raise ValueError("The INT1-002 approval section has an unexpected criterion scope.")
         return extension_ids
 
+    if INT1_005_APPROVAL_MARKER in text:
+        transcript_suffix = text[len(INT1_005_CHAT_TRANSCRIPT_PREFIX) :]
+        if not text.startswith(INT1_005_CHAT_TRANSCRIPT_PREFIX) or not transcript_suffix.startswith(
+            ("\n", "\r\n")
+        ):
+            raise ValueError(
+                "The INT1-005 chat authorization must retain its transcription provenance."
+            )
+        approved_document = text.split(INT1_005_APPROVAL_MARKER, 1)[1]
+        authorization_sections = approved_document.split("### 2. Autorização normativa", 1)
+        if len(authorization_sections) != 2:
+            raise ValueError("The INT1-005 approval does not authorize its exact bounded scope.")
+        authorization_section = authorization_sections[1].split(
+            "### 3. Proteção do Control", 1
+        )[0]
+        extension_phrase = (
+            "Se o adjudicador não reconhecer o ID, autorizo propor e implementar somente a "
+            "extensão delimitada necessária para reconhecer `INT1-005`, preservando a exigência "
+            "de autorização específica e todos os controles de integridade."
+        )
+        pass_phrase = (
+            "Se todas as obrigações e condições normativas estiverem satisfeitas, autorizo "
+            "expressamente registrar PASS individual para `INT1-005`, limitado ao comportamento "
+            "demonstrado, pelo adjudicador oficial."
+        )
+        if (
+            extension_phrase not in authorization_section
+            or pass_phrase not in authorization_section
+        ):
+            raise ValueError("The INT1-005 approval does not authorize its exact bounded scope.")
+        criterion_pattern = r"\b(?:TX1|REL1|INT1)-\d{3}\b"
+        authorized_ids = set(re.findall(criterion_pattern, authorization_section))
+        if authorized_ids != INT1_005_ACCEPTANCE_DECISION_IDS:
+            raise ValueError("The INT1-005 approval section has an unexpected criterion scope.")
+        return authorized_ids
+
     raise ValueError("The approval evidence is not a recognized criterion-specific authorization.")
 
 
@@ -1189,8 +1234,14 @@ def _approval_record(
     blob_dir = state_path.parent / "vault" / "sha256" / approval_hash[:2]
     blob_path = blob_dir / f"{approval_hash}.blob"
     record = {
-        "binding_note": "Original user authorization attachment; scope parsed and checked by "
-        "the official adjudication command.",
+        "binding_note": (
+            "Literal excerpt transcribed from the user's 2026-11-03 chat authorization; not an "
+            "original attachment. Exact scope parsed and checked by the official adjudication "
+            "command."
+            if authorized_ids == INT1_005_ACCEPTANCE_DECISION_IDS
+            else "Original user authorization attachment; scope parsed and checked by "
+            "the official adjudication command."
+        ),
         "kind": "USER_AUTHORIZATION",
         "path": str(blob_path),
         "revision_id": f"user-authorization:{approval_hash}",
