@@ -1075,23 +1075,36 @@ def _parse_approved_ids(text: str) -> set[str]:
         return found
 
     if INT1_002_APPROVAL_MARKER in text:
-        authorized_section = text.split(INT1_002_APPROVAL_MARKER, 1)[1]
-        authorized_section = authorized_section.split("### 2. Extensão mínima", 1)[0]
-        required_phrases = (
+        approved_document = text.split(INT1_002_APPROVAL_MARKER, 1)[1]
+        extension_section = approved_document.split("### 2. Extensão mínima", 1)[0]
+        adjudication_sections = approved_document.split("### 4. Adjudicação de INT1-002", 1)
+        if len(adjudication_sections) != 2:
+            raise ValueError("The INT1-002 approval does not authorize its exact bounded scope.")
+        adjudication_section = adjudication_sections[1].split("### 5. Preserve a Task139", 1)[0]
+        extension_phrases = (
             "Esta aprovação é específica desse acceptance ID e da evidência da Task138.",
             "Não autoriza liberar outros critérios, remover verificações normativas ou "
             "registrar PASS automaticamente.",
             "APROVO a alteração mínima da fronteira de IDs permitidos no adjudicador existente "
             "para possibilitar a adjudicação individual de `INT1-002`.",
-            "Se todas as condições estiverem satisfeitas, autorizo registrar PASS individual "
-            "para `INT1-002`, limitado ao perfil demonstrado.",
         )
-        if any(phrase not in authorized_section for phrase in required_phrases):
+        pass_phrase = (
+            "Se todas as condições estiverem satisfeitas, autorizo registrar PASS individual "
+            "para `INT1-002`, limitado ao perfil demonstrado."
+        )
+        if any(phrase not in extension_section for phrase in extension_phrases) or (
+            pass_phrase not in adjudication_section
+        ):
             raise ValueError("The INT1-002 approval does not authorize its exact bounded scope.")
-        found = set(re.findall(r"\b(?:TX1|REL1|INT1)-\d{3}\b", authorized_section))
-        if found != INT1_002_ACCEPTANCE_DECISION_IDS:
+        criterion_pattern = r"\b(?:TX1|REL1|INT1)-\d{3}\b"
+        extension_ids = set(re.findall(criterion_pattern, extension_section))
+        adjudication_ids = set(re.findall(criterion_pattern, adjudication_section))
+        if (
+            extension_ids != INT1_002_ACCEPTANCE_DECISION_IDS
+            or adjudication_ids != INT1_002_ACCEPTANCE_DECISION_IDS
+        ):
             raise ValueError("The INT1-002 approval section has an unexpected criterion scope.")
-        return found
+        return extension_ids
 
     raise ValueError("The approval evidence is not a recognized criterion-specific authorization.")
 
