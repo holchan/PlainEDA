@@ -59,11 +59,7 @@ def parsers(
             parser.add_argument(
                 "--output",
                 type=Path,
-                help=(
-                    "Destination (default: Workspace storage)"
-                    if action == "extract"
-                    else None
-                ),
+                help=("Destination (default: Workspace storage)" if action == "extract" else None),
             )
             if action == "build":
                 parser.add_argument("--replace", action="store_true")
@@ -78,7 +74,10 @@ def parsers(
                         "--mode",
                         choices=("normal", "debug"),
                         default="normal",
-                        help="Select Footprint extraction stages (default: normal)",
+                        help=(
+                            "Select extraction stages supported by the native profile "
+                            "(default: normal)"
+                        ),
                     )
                 parser.add_argument(
                     "--artifacts",

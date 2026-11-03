@@ -1,0 +1,252 @@
+"""Task 145 public-CLI Board normal/debug proof for the Task 138 profile."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tomllib
+import unittest
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+from plaineda.board import source as board_source
+from tests.native.test_board_regions import _region_board
+from tests.native.test_board_relocation import (
+    CLI_TIMEOUT,
+    ROOT,
+    NativeBoardRelocationTests,
+    _file_hashes,
+    _sha256,
+)
+
+
+@unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
+class NativeBoardExtractionDebugTests(unittest.TestCase):
+    _run_cli = NativeBoardRelocationTests._run_cli
+    _assert_cli_ok = NativeBoardRelocationTests._assert_cli_ok
+    _init_workspace = NativeBoardRelocationTests._init_workspace
+
+    def setUp(self) -> None:
+        configured = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
+        base = (
+            Path(configured) if configured else Path(os.environ["TEMP"]) / "plaineda-native-tests"
+        )
+        base.mkdir(parents=True, exist_ok=True)
+        self.root = base / f"task145-board-debug-{uuid4()}"
+        self.root.mkdir()
+        self.logs = self.root / "cli-logs"
+        self.logs.mkdir()
+        self.commands: list[dict[str, object]] = []
+
+    def _save_evidence(self, payload: dict[str, object]) -> None:
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        evidence = {
+            "schema": "plaineda/task145-board-debug-evidence/1",
+            "product_head": head,
+            "root": str(self.root),
+            "commands": self.commands,
+            **payload,
+        }
+        (self.root / "task145-evidence.json").write_text(
+            json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
+    def test_public_cli_board_normal_debug_sources_match_and_repeat(self) -> None:
+        case_root = self.root / "int1-004-board-normal-debug"
+        authored_root = case_root / "authored"
+        authored_root.mkdir(parents=True)
+        authored_manifest = board_source.write_source(_region_board(), authored_root / "board.toml")
+        authored_hashes = _file_hashes(authored_root)
+        build_workspace = case_root / "workspace-build"
+        native = case_root / "native" / "task138-region-board.brd"
+        native.parent.mkdir(parents=True)
+        self._init_workspace("int1-004-build", build_workspace)
+        self._assert_cli_ok(
+            "int1-004-build-task138-board",
+            [
+                "build",
+                str(authored_manifest),
+                "--output",
+                str(native),
+                "--workspace",
+                str(build_workspace),
+                "--timeout",
+                str(CLI_TIMEOUT),
+                "--json",
+            ],
+        )
+        self.assertTrue(native.is_file())
+        original_native_sha256 = _sha256(native)
+        self.assertEqual(_file_hashes(authored_root), authored_hashes)
+
+        workspaces: dict[str, Path] = {}
+        outputs: dict[str, Path] = {}
+        cli_results: dict[str, dict[str, object]] = {}
+        reports: dict[str, dict[str, object]] = {}
+        for mode in ("normal", "debug"):
+            for repetition in (1, 2):
+                key = f"{mode}-{repetition}"
+                workspace = case_root / f"workspace-{key}"
+                output = case_root / f"source-{key}"
+                self._init_workspace(f"int1-004-{key}", workspace)
+                command = [
+                    "extract",
+                    str(native),
+                    "--mode",
+                    mode,
+                    "--output",
+                    str(output),
+                    "--workspace",
+                    str(workspace),
+                    "--timeout",
+                    str(CLI_TIMEOUT),
+                    "--json",
+                ]
+                payload = json.loads(self._assert_cli_ok(f"int1-004-extract-{key}", command))
+                self.assertTrue((output / "board.toml").is_file())
+                self.assertEqual(_sha256(native), original_native_sha256)
+                report_path = Path(str(payload["report_path"]))
+                self.assertTrue(report_path.is_file())
+                report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+                self.assertEqual(report["mode"], mode)
+                self.assertEqual(report["operation_status"], "COMPLETED")
+                self.assertTrue(report["canonical_source_published"])
+                self.assertTrue(report["input_unchanged"])
+                if mode == "normal":
+                    stages = {row["name"]: row for row in report["stages"]}
+                    self.assertEqual(stages["generation_1_materialize"]["status"], "NOT_RUN")
+                    self.assertEqual(
+                        stages["generation_1_materialize"]["reason"],
+                        "normal_mode_skips_debug_proof",
+                    )
+                else:
+                    stages = {row["name"]: row for row in report["stages"]}
+                    for stage in (
+                        "generation_1_source_write",
+                        "generation_1_materialize",
+                        "generation_1_reopen",
+                        "generation_1_semantic_compare",
+                        "generation_2_source_generation",
+                        "generation_2_materialize",
+                        "generation_2_reopen",
+                        "generation_2_semantic_compare",
+                    ):
+                        with self.subTest(repetition=repetition, stage=stage):
+                            self.assertEqual(stages[stage]["status"], "PASS")
+                    proof = Path(report["proof_directory"])
+                    for relative in (
+                        "generation-1-source/board.toml",
+                        "generation-1/materialize/result.brd",
+                        "generation-1/reopen/independent/observation.sexp",
+                        "generation-2-source/board.toml",
+                        "generation-2/materialize/result.brd",
+                        "generation-2/reopen/independent/observation.sexp",
+                    ):
+                        with self.subTest(repetition=repetition, artifact=relative):
+                            self.assertTrue((proof / relative).is_file(), relative)
+                    report["proof_file_hashes"] = _file_hashes(proof)
+                workspaces[key] = workspace
+                outputs[key] = output
+                cli_results[key] = payload
+                reports[key] = report
+
+        self.assertEqual(_sha256(native), original_native_sha256)
+        source_hashes = {key: _file_hashes(output) for key, output in outputs.items()}
+        self.assertEqual(source_hashes["normal-1"], source_hashes["normal-2"])
+        self.assertEqual(source_hashes["debug-1"], source_hashes["debug-2"])
+        for key in ("normal-1", "normal-2"):
+            self.assertEqual(source_hashes[key], source_hashes["debug-1"])
+
+        comparisons: dict[str, dict[str, object]] = {}
+        for name, first, second in (
+            ("normal-debug-first", "normal-1", "debug-1"),
+            ("normal-debug-repeat", "normal-2", "debug-2"),
+            ("normal-repeat", "normal-1", "normal-2"),
+            ("debug-repeat", "debug-1", "debug-2"),
+        ):
+            comparison = json.loads(
+                self._assert_cli_ok(
+                    f"int1-004-diff-{name}",
+                    [
+                        "diff",
+                        str(outputs[first] / "board.toml"),
+                        str(outputs[second] / "board.toml"),
+                        "--json",
+                    ],
+                )
+            )
+            self.assertTrue(comparison["equivalent"], comparison)
+            comparisons[name] = comparison
+
+        base = board_source.load(outputs["normal-1"] / "board.toml").value
+        selected_cset = base.constraints.csets[0]
+        changed_cset = replace(
+            selected_cset,
+            rules=tuple(
+                replace(rule, value=Decimal("0.25")) if rule.name == "width_min" else rule
+                for rule in selected_cset.rules
+            ),
+        )
+        mutated_board = replace(
+            base,
+            constraints=replace(base.constraints, csets=(changed_cset,)),
+        )
+        mutation_root = case_root / "intentional-semantic-mutation"
+        mutation_root.mkdir()
+        mutated_manifest = board_source.write_source(mutated_board, mutation_root / "board.toml")
+        mutation_result = self._run_cli(
+            "int1-004-diff-intentional-mutation",
+            [
+                "diff",
+                str(outputs["normal-1"] / "board.toml"),
+                str(mutated_manifest),
+                "--json",
+            ],
+        )
+        self.assertEqual(
+            mutation_result.returncode, 2, mutation_result.stdout + mutation_result.stderr
+        )
+        mutation_comparison = json.loads(mutation_result.stdout)
+        self.assertFalse(mutation_comparison["equivalent"], mutation_comparison)
+
+        self._save_evidence(
+            {
+                "criterion": "INT1-004",
+                "profile": (
+                    "Allegro 25.1 S010; Task138 rectangular Region / Region-Class Physical slice"
+                ),
+                "native_input": str(native),
+                "native_input_sha256_before_after": [
+                    original_native_sha256,
+                    _sha256(native),
+                ],
+                "authored_source_hashes": authored_hashes,
+                "workspaces": {key: str(path) for key, path in workspaces.items()},
+                "outputs": {key: str(path) for key, path in outputs.items()},
+                "output_source_hashes": source_hashes,
+                "operation_reports": {
+                    key: {
+                        "path": str(cli_results[key]["report_path"]),
+                        "sha256": _sha256(Path(str(cli_results[key]["report_path"]))),
+                        "operation_status": reports[key]["operation_status"],
+                        "mode": reports[key]["mode"],
+                        "stages": reports[key]["stages"],
+                        "proof_file_hashes": reports[key].get("proof_file_hashes", {}),
+                    }
+                    for key in cli_results
+                },
+                "semantic_comparisons": comparisons,
+                "intentional_mutation": {
+                    "changed_fact": "Region Physical width_min from 0.20 to 0.25 mm",
+                    "exit_code": mutation_result.returncode,
+                    "comparison": mutation_comparison,
+                },
+                "artifact_tier": "not applicable to Board; no retention tier selected",
+                "original_unchanged_between_runs": True,
+            }
+        )

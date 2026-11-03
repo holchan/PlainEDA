@@ -773,7 +773,7 @@ class ApplicationTests(unittest.TestCase):
             self.assertIsInstance(requests[0], ExtractRequest)
             self.assertEqual((requests[0].unit, requests[0].accuracy), ("in", 3))
 
-    def test_extraction_mode_is_footprint_only_and_defaults_to_normal(self):
+    def test_extraction_modes_are_domain_gated_and_default_to_normal(self):
         with temporary_directory() as root:
             requests = []
 
@@ -823,12 +823,6 @@ class ApplicationTests(unittest.TestCase):
                 invalid_tier.exception.diagnostic.code, "EXTRACTION_ARTIFACT_TIER_INVALID"
             )
 
-            parser = command_interface().root
-            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                parser.parse_args(
-                    ["board", "extract", "input.brd", "--output", "out", "--mode", "debug"]
-                )
-
             board = Registry(
                 (
                     Descriptor(
@@ -838,15 +832,53 @@ class ApplicationTests(unittest.TestCase):
                         fake_load,
                         extract=extract,
                         native_inputs=(".brd",),
+                        debug_extraction=True,
                     ),
                 )
             )
+            with patch("plaineda.application.registry", return_value=board):
+                status, _ = invoke(
+                    ["extract", "input.brd", "--output", str(root / "board"), "--mode", "debug"]
+                )
+            self.assertEqual(status, 0)
+            self.assertEqual(requests[-1].mode, "debug")
+
             with self.assertRaises(PlainEDAError) as unsupported:
-                board.extract(
+                Registry(
+                    (
+                        Descriptor(
+                            "board-unenabled-test",
+                            "board",
+                            (SourceType("test/1"),),
+                            fake_load,
+                            extract=extract,
+                            native_inputs=(".brd",),
+                        ),
+                    )
+                ).extract(
                     ExtractRequest(Path("input.brd"), Path("out"), mode="debug"),
                     Context(EMPTY_RESOLVER),
                 )
             self.assertEqual(unsupported.exception.diagnostic.code, "EXTRACTION_MODE_UNSUPPORTED")
+            with self.assertRaises(PlainEDAError) as unsupported_domain:
+                Registry(
+                    (
+                        Descriptor(
+                            "symbol-test",
+                            "symbol",
+                            (SourceType("test/1"),),
+                            fake_load,
+                            extract=extract,
+                            native_inputs=(".olb",),
+                        ),
+                    )
+                ).extract(
+                    ExtractRequest(Path("input.olb"), Path("out"), mode="debug"),
+                    Context(EMPTY_RESOLVER),
+                )
+            self.assertEqual(
+                unsupported_domain.exception.diagnostic.code, "EXTRACTION_MODE_UNSUPPORTED"
+            )
             with self.assertRaises(PlainEDAError) as unsupported_tier:
                 board.extract(
                     ExtractRequest(Path("input.brd"), Path("out"), artifact_tier="full"),
