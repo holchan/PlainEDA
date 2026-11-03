@@ -745,6 +745,20 @@ class ExecutionStateTests(unittest.TestCase):
             valid_wps={"V1/WP-08", "V1/WP-16", "V1/WP-17"},
         )
 
+    def test_capability_evidence_gate_paths_are_narrowly_nonbehavioral(self):
+        expected = {
+            "tools/implementation_evidence.py",
+            "tests/tooling/test_implementation_evidence.py",
+            "tools/repo.py",
+            "tests/tooling/test_repository.py",
+        }
+        self.assertTrue(
+            expected <= execution_state.ACCEPTANCE_NON_BEHAVIORAL_PATHS
+        )
+        self.assertFalse(
+            any(path.startswith("src/") for path in expected)
+        )
+
     def test_valid_state_separates_task_done_from_product_acceptance(self):
         self.assertEqual(self.validate(state_fixture()), [])
 

@@ -12,6 +12,7 @@ import sys
 import tomllib
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,9 @@ PAGES = ROOT / "docs/modules/ROOT/pages"
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.documentation import manual_path, serve_manual  # noqa: E402
+
+if TYPE_CHECKING:
+    from implementation_evidence import AuditResult
 
 
 def run(args: list[str], cwd: Path = ROOT) -> None:
@@ -133,7 +137,8 @@ def check() -> None:
     from generate_reference import generate
 
     errors: list[str] = []
-    errors.extend(check_catalog())
+    catalog_errors, capability_report = _catalog_validation()
+    errors.extend(catalog_errors)
     from check_requirements import check as check_requirement_tests
 
     errors.extend(check_requirement_tests())
@@ -182,12 +187,19 @@ def check() -> None:
         for error in errors:
             print(error, file=sys.stderr)
         raise SystemExit(1)
-    print(f"PASS: {len(pages)} pages, local references, registry generation, and example schemas.")
+    for gap in capability_report.gaps:
+        print(f"GAP: {gap}")
+    print(
+        f"PASS: {len(pages)} pages, local references, registry generation, and example schemas; "
+        f"capability evidence {len(capability_report.complete)}/"
+        f"{len(capability_report.promoted)} promoted records complete, "
+        f"{len(capability_report.gaps)} gaps reported."
+    )
 
 
-def check_catalog(root: Path = ROOT) -> list[str]:
-    """Every declared implementation location must name a real repository resource."""
-    from implementation_evidence import check as check_evidence
+def _catalog_validation(root: Path = ROOT) -> tuple[list[str], AuditResult]:
+    """Validate catalog paths and evidence while retaining reportable proof gaps."""
+    from implementation_evidence import audit
 
     catalog = tomllib.loads(
         (root / "tools/catalog/implementation.toml").read_text(encoding="utf-8")
@@ -206,8 +218,21 @@ def check_catalog(root: Path = ROOT) -> list[str]:
             continue
         if not location.exists():
             errors.append(f"Missing implementation location for {identity}: {area['path']}")
-    errors.extend(check_evidence(catalog.get("verification", []), identities))
+    capability_report = audit(catalog.get("verification", []), identities, root)
+    errors.extend(capability_report.errors)
+    return errors, capability_report
+
+
+def check_catalog(root: Path = ROOT) -> list[str]:
+    """Every declared implementation location must name a real repository resource."""
+    errors, _ = _catalog_validation(root)
     return errors
+
+
+def capability_evidence_report(root: Path = ROOT) -> AuditResult:
+    """Return exact missing proof bindings for promoted catalog records."""
+    _, report = _catalog_validation(root)
+    return report
 
 
 def build_docs() -> None:

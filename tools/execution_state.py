@@ -100,6 +100,10 @@ ACCEPTANCE_NON_BEHAVIORAL_PATHS = frozenset(
     {
         "tools/execution_state.py",
         "tests/tooling/test_execution_state.py",
+        "tools/implementation_evidence.py",
+        "tests/tooling/test_implementation_evidence.py",
+        "tools/repo.py",
+        "tests/tooling/test_repository.py",
         "tools/catalog/implementation.toml",
         "docs/modules/ROOT/pages/developer/implementation-status.adoc",
     }
