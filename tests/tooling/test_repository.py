@@ -46,6 +46,17 @@ class RepositoryTests(unittest.TestCase):
             (root / "src/missing.py").write_text("", encoding="utf-8")
             self.assertEqual(repo.check_catalog(root), [])
 
+    def test_promoted_capability_evidence_gaps_are_reported_without_status_mutation(self):
+        catalog = ROOT / "tools/catalog/implementation.toml"
+        original = catalog.read_bytes()
+        report = repo.capability_evidence_report()
+        self.assertEqual(report.errors, ())
+        self.assertEqual(len(report.promoted), 28)
+        self.assertEqual(report.complete, ())
+        self.assertEqual(len(report.gaps), 28)
+        self.assertTrue(all("missing" in gap for gap in report.gaps))
+        self.assertEqual(catalog.read_bytes(), original)
+
     def test_catalog_rejects_escaping_locations_and_duplicate_areas(self):
         with temporary_directory() as root:
             catalog = root / "tools/catalog/implementation.toml"
