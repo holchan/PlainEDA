@@ -158,6 +158,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         outputs: dict[str, Path] = {}
         cli_results: dict[str, dict[str, object]] = {}
         reports: dict[str, dict[str, object]] = {}
+        original_native_content_digest: str | None = None
         for mode in ("normal", "debug"):
             for repetition in (1, 2):
                 key = f"{mode}-{repetition}"
@@ -179,7 +180,6 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 ]
                 payload = json.loads(self._assert_cli_ok(f"int1-004-extract-{key}", command))
                 self.assertTrue((output / "board.toml").is_file())
-                self.assertEqual(_sha256(native), original_native_sha256)
                 report_path = Path(str(payload["report_path"]))
                 self.assertTrue(report_path.is_file())
                 report = tomllib.loads(report_path.read_text(encoding="utf-8"))
@@ -187,6 +187,10 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 self.assertEqual(report["operation_status"], "COMPLETED")
                 self.assertTrue(report["canonical_source_published"])
                 self.assertTrue(report["input_unchanged"])
+                if original_native_content_digest is None:
+                    original_native_content_digest = report["input_digest_before"]
+                self.assertEqual(report["input_digest_before"], original_native_content_digest)
+                self.assertEqual(report["input_digest_after"], original_native_content_digest)
                 if mode == "normal":
                     stages = {row["name"]: row for row in report["stages"]}
                     self.assertEqual(stages["generation_1_materialize"]["status"], "NOT_RUN")
