@@ -50,10 +50,12 @@ ACCEPTANCE_DECISION_IDS = {
 }
 ADDITIONAL_ACCEPTANCE_DECISION_IDS = {"REL1-013"}
 REL1_018_ACCEPTANCE_DECISION_IDS = {"REL1-018"}
+INT1_002_ACCEPTANCE_DECISION_IDS = {"INT1-002"}
 ADJUDICABLE_ACCEPTANCE_IDS = (
     ACCEPTANCE_DECISION_IDS
     | ADDITIONAL_ACCEPTANCE_DECISION_IDS
     | REL1_018_ACCEPTANCE_DECISION_IDS
+    | INT1_002_ACCEPTANCE_DECISION_IDS
 )
 ACCEPTANCE_DECISION_STATUSES = {"PASS"}
 ACCEPTANCE_APPROVAL_MARKER = "AUTORIZAÇÃO — Adjudicação normativa dos seis critérios V1"
@@ -62,10 +64,13 @@ REL1_013_APPROVAL_MARKER = "## AUTORIZAÇÃO A — Adjudicar REL1-013"
 REL1_013_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-REL1-013-2026-11-02"
 REL1_018_APPROVAL_MARKER = "### 1. AUTORIZAÇÃO — Adjudicação normativa de REL1-018"
 REL1_018_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-REL1-018-PASS-2026-11-02"
+INT1_002_APPROVAL_MARKER = "## AUTORIZAÇÃO ESPECÍFICA — Extensão do adjudicador para INT1-002"
+INT1_002_APPROVAL_EVIDENCE_ID = "EVID-USER-AUTH-INT1-002-ADJUDICATOR-2026-11-02"
 ACCEPTANCE_APPROVAL_IDS_BY_SCOPE = {
     frozenset(ACCEPTANCE_DECISION_IDS): ACCEPTANCE_APPROVAL_EVIDENCE_ID,
     frozenset(ADDITIONAL_ACCEPTANCE_DECISION_IDS): REL1_013_APPROVAL_EVIDENCE_ID,
     frozenset(REL1_018_ACCEPTANCE_DECISION_IDS): REL1_018_APPROVAL_EVIDENCE_ID,
+    frozenset(INT1_002_ACCEPTANCE_DECISION_IDS): INT1_002_APPROVAL_EVIDENCE_ID,
 }
 APPLICABILITY_REVALIDATION_CRITERIA = frozenset(
     {"REL1-011", "REL1-012", "REL1-013", "REL1-014"}
@@ -1067,6 +1072,25 @@ def _parse_approved_ids(text: str) -> set[str]:
         found = set(re.findall(r"\b(?:TX1|REL1)-\d{3}\b", authorized_section))
         if found != REL1_018_ACCEPTANCE_DECISION_IDS:
             raise ValueError("The REL1-018 approval section has an unexpected criterion scope.")
+        return found
+
+    if INT1_002_APPROVAL_MARKER in text:
+        authorized_section = text.split(INT1_002_APPROVAL_MARKER, 1)[1]
+        authorized_section = authorized_section.split("### 2. Extensão mínima", 1)[0]
+        required_phrases = (
+            "Esta aprovação é específica desse acceptance ID e da evidência da Task138.",
+            "Não autoriza liberar outros critérios, remover verificações normativas ou "
+            "registrar PASS automaticamente.",
+            "APROVO a alteração mínima da fronteira de IDs permitidos no adjudicador existente "
+            "para possibilitar a adjudicação individual de `INT1-002`.",
+            "Se todas as condições estiverem satisfeitas, autorizo registrar PASS individual "
+            "para `INT1-002`, limitado ao perfil demonstrado.",
+        )
+        if any(phrase not in authorized_section for phrase in required_phrases):
+            raise ValueError("The INT1-002 approval does not authorize its exact bounded scope.")
+        found = set(re.findall(r"\b(?:TX1|REL1|INT1)-\d{3}\b", authorized_section))
+        if found != INT1_002_ACCEPTANCE_DECISION_IDS:
+            raise ValueError("The INT1-002 approval section has an unexpected criterion scope.")
         return found
 
     raise ValueError("The approval evidence is not a recognized criterion-specific authorization.")
