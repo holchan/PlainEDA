@@ -105,8 +105,27 @@ class DRAPropertyDictionaryRebuildProbeTests(unittest.TestCase):
 
     def test_discovered_name_without_native_definition_is_refused(self):
         observed = observation(())
-        with self.assertRaisesRegex(PlainEDAError, "native definitions differ"):
+        with self.assertRaisesRegex(PlainEDAError, "could not be queried natively"):
             definitions_from_observation(observed, ("PEDA_UNUSED",))
+
+    def test_unrelated_native_dictionary_rows_are_not_added_to_source(self):
+        observed = observation(
+            (
+                record(),
+                record(
+                    "PACKAGE_HEIGHT_MAX",
+                    data_type="REAL",
+                    objects=("designs",),
+                    hidden=False,
+                    units="mm",
+                    use_count=1,
+                ),
+            ),
+            visible=("PACKAGE_HEIGHT_MAX",),
+        )
+        definitions = definitions_from_observation(observed, ("PEDA_UNUSED",))
+        self.assertEqual(tuple(item.definition.name for item in definitions), ("PEDA_UNUSED",))
+        self.assertEqual(len(source_document(definitions).require("definitions")), 1)
 
     def test_unknown_native_attribute_is_not_dropped_into_toml(self):
         observed = observation((record(extra=(("futureField", "opaque"),)),))
