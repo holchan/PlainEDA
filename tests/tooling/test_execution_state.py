@@ -235,6 +235,12 @@ def acceptance_fixture(
             "scoped relation oracle",
         ),
         ("TX1-002", "WP-10", "Fixture criterion left untouched", "fixture oracle"),
+        (
+            "INT1-002",
+            "WP-16,WP-17",
+            "BRD mínima source-only build relocável com constraints suportadas",
+            "Windows fixture",
+        ),
     ]
     with matrix_path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
@@ -415,6 +421,25 @@ def acceptance_payload(
         },
         "evidence": evidence,
     }
+
+
+def int1_002_approval_text(*, mention_other_id_after_scope: bool = True) -> str:
+    trailing = "INT1-005 is outside this authorization.\n" if mention_other_id_after_scope else ""
+    return (
+        "## AUTORIZAÇÃO ESPECÍFICA — Extensão do adjudicador para INT1-002\n"
+        "Esta aprovação é específica desse acceptance ID e da evidência da Task138.\n"
+        "Não autoriza liberar outros critérios, remover verificações normativas ou "
+        "registrar PASS automaticamente.\n"
+        "APROVO a alteração mínima da fronteira de IDs permitidos no adjudicador existente "
+        "para possibilitar a adjudicação individual de `INT1-002`.\n"
+        "Se todas as condições estiverem satisfeitas, autorizo registrar PASS individual "
+        "para `INT1-002`, limitado ao perfil demonstrado.\n"
+        "### 2. Extensão mínima\n"
+        "A extensão fica limitada ao critério autorizado.\n"
+        + trailing
+    )
+
+
 def run_state_command(
     arguments: list[str], environment: dict[str, str] | None = None
 ) -> tuple[int, dict]:
@@ -1210,6 +1235,244 @@ class ExecutionStateTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "unexpected criterion scope"):
                 execution_state._parse_approved_ids(unauthorized)
+
+    def test_int1_002_authorization_is_exact_and_excludes_other_ids(self):
+        approval = int1_002_approval_text()
+        self.assertEqual(
+            execution_state._parse_approved_ids(approval),
+            {"INT1-002"},
+        )
+        self.assertEqual(
+            execution_state._approval_evidence_id({"INT1-002"}),
+            execution_state.INT1_002_APPROVAL_EVIDENCE_ID,
+        )
+
+        in_scope_extra_id = approval.replace(
+            "limitado ao perfil demonstrado.",
+            "limitado ao perfil demonstrado. INT1-005",
+            1,
+        )
+        with self.assertRaisesRegex(ValueError, "unexpected criterion scope"):
+            execution_state._parse_approved_ids(in_scope_extra_id)
+        with self.assertRaisesRegex(ValueError, "exact authorized criterion set"):
+            execution_state._approval_evidence_id({"INT1-002", "INT1-005"})
+
+    def test_int1_002_official_adjudication_preserves_previous_decisions_and_guards(self):
+        with temporary_directory() as root:
+            state_path, original, prior_approval, matrix, applicable_path, evidence = (
+                acceptance_fixture(root)
+            )
+            approval = root / "int1-002-authorization.txt"
+            approval.write_text(int1_002_approval_text(), encoding="utf-8")
+            head = "a" * 40
+            fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+            ):
+                prior_payload = acceptance_payload(
+                    original, matrix, applicable_path, evidence, criterion_id="TX1-001"
+                )
+                adjudicate_acceptance(
+                    state_path,
+                    prior_payload,
+                    expected_state_sha256=sha256_file(state_path),
+                    approval_file=prior_approval,
+                )
+
+                before = json.loads(state_path.read_text(encoding="utf-8"))
+                before_hash = sha256_file(state_path)
+                prior_event = json.loads(json.dumps(before["acceptance_decisions"][0]))
+                original_history = before["acceptance_snapshot"][
+                    "historical_status_counts"
+                ].copy()
+                matrix_hash = sha256_file(matrix)
+                payload = acceptance_payload(
+                    before, matrix, applicable_path, evidence, criterion_id="INT1-002"
+                )
+                decision_file = root / "int1-002-decision.json"
+                decision_file.write_text(
+                    json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+                )
+                with patch("sys.stdout", new_callable=io.StringIO) as output:
+                    code = execution_state.main(
+                        [
+                            "adjudicate",
+                            "--state",
+                            str(state_path),
+                            "--decision-file",
+                            str(decision_file),
+                            "--expected-state-sha256",
+                            before_hash,
+                            "--approval-file",
+                            str(approval),
+                        ]
+                    )
+                self.assertEqual(code, 0, output.getvalue())
+                saved = json.loads(state_path.read_text(encoding="utf-8"))
+                self.assertEqual(
+                    [item["criterion_id"] for item in saved["acceptance_decisions"]],
+                    ["TX1-001", "INT1-002"],
+                )
+                self.assertEqual(saved["acceptance_decisions"][0], prior_event)
+                self.assertEqual(saved["acceptance_decisions"][1]["verdict"], "PASS")
+                self.assertEqual(
+                    saved["acceptance_decisions"][1]["approval_evidence_id"],
+                    execution_state.INT1_002_APPROVAL_EVIDENCE_ID,
+                )
+                auth_record = saved["evidence"][execution_state.INT1_002_APPROVAL_EVIDENCE_ID]
+                self.assertEqual(auth_record["authorized_criteria"], ["INT1-002"])
+                self.assertEqual(auth_record["authorized_verdicts"], ["PASS"])
+                self.assertEqual(
+                    saved["acceptance_snapshot"]["historical_status_counts"], original_history
+                )
+                self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
+                self.assertEqual(saved["acceptance_snapshot"]["current_revision_qualified"], 2)
+                self.assertEqual(sha256_file(matrix), matrix_hash)
+
+                unchanged_hash = sha256_file(state_path)
+                replay = adjudicate_acceptance(
+                    state_path,
+                    payload,
+                    expected_state_sha256=before_hash,
+                    approval_file=approval,
+                )
+                self.assertTrue(replay["idempotent_replay"])
+                self.assertEqual(sha256_file(state_path), unchanged_hash)
+
+                forbidden_payload = dict(payload)
+                forbidden_payload["criterion_id"] = "INT1-005"
+                with self.assertRaisesRegex(
+                    ValueError, "does not permit a different acceptance ID"
+                ):
+                    adjudicate_acceptance(
+                        state_path,
+                        forbidden_payload,
+                        expected_state_sha256=unchanged_hash,
+                        approval_file=approval,
+                    )
+
+    def test_int1_002_rejects_incomplete_or_untrusted_evidence_and_revision(self):
+        with temporary_directory() as root:
+            state_path, original, _, matrix, applicable_path, evidence = acceptance_fixture(root)
+            approval = root / "int1-002-authorization.txt"
+            approval.write_text(int1_002_approval_text(), encoding="utf-8")
+            head = "a" * 40
+            fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+            base_payload = acceptance_payload(
+                original, matrix, applicable_path, evidence, criterion_id="INT1-002"
+            )
+            before_hash = sha256_file(state_path)
+
+            def reject(
+                payload: dict,
+                pattern: str,
+                *,
+                clean: bool = True,
+                authorization_path: Path | None = None,
+            ) -> None:
+                with (
+                    patch.object(execution_state, "ROOT", root),
+                    patch.object(execution_state, "product_head", return_value=head),
+                    patch.object(
+                        execution_state, "product_worktree_clean", return_value=clean
+                    ),
+                    patch.object(
+                        execution_state, "revision_fingerprints", return_value=fingerprints
+                    ),
+                    self.assertRaisesRegex(ValueError, pattern),
+                ):
+                    adjudicate_acceptance(
+                        state_path,
+                        payload,
+                        expected_state_sha256=before_hash,
+                        approval_file=authorization_path or approval,
+                    )
+                self.assertEqual(sha256_file(state_path), before_hash)
+
+            missing = json.loads(json.dumps(base_payload))
+            missing["evidence"][0]["evidence_id"] = "EVIDENCE-ABSENT"
+            reject(missing, "not registered")
+
+            tampered = json.loads(json.dumps(base_payload))
+            positive_id = tampered["evidence"][0]["evidence_id"]
+            positive_path = Path(original["evidence"][positive_id]["path"])
+            positive_bytes = positive_path.read_bytes()
+            positive_path.write_bytes(b"tampered evidence\n")
+            try:
+                reject(tampered, "hash mismatch")
+            finally:
+                positive_path.write_bytes(positive_bytes)
+
+            incompatible = json.loads(json.dumps(base_payload))
+            incompatible["product_revision_id"] = "older-product-revision"
+            reject(incompatible, "incompatible with the current checkout")
+            reject(base_payload, "must be clean", clean=False)
+
+            wrong_authorization = root / "rel1-018-authorization.txt"
+            wrong_authorization.write_text(
+                "### 1. AUTORIZAÇÃO — Adjudicação normativa de REL1-018\n"
+                "Autorizo a avaliação formal de `REL1-018`, utilizando o mecanismo individual.\n"
+                "Se o oráculo completo estiver demonstrado, autorizo expressamente registrar "
+                "PASS individual para REL1-018 dentro do perfil comprovado.\n",
+                encoding="utf-8",
+            )
+            reject(
+                base_payload,
+                "does not cover this criterion",
+                authorization_path=wrong_authorization,
+            )
+
+            incomplete = json.loads(json.dumps(base_payload))
+            incomplete["oracle_results"].pop("negative")
+            reject(incomplete, "Positive and applicable negative oracle results")
+            self.assertFalse((state_path.parent / "vault").exists())
+
+    def test_int1_002_concurrent_distinct_writers_reject_the_stale_transition(self):
+        with temporary_directory() as root:
+            state_path, original, _, matrix, applicable_path, evidence = acceptance_fixture(root)
+            approval = root / "int1-002-authorization.txt"
+            approval.write_text(int1_002_approval_text(), encoding="utf-8")
+            payload_a = acceptance_payload(
+                original, matrix, applicable_path, evidence, criterion_id="INT1-002"
+            )
+            payload_b = json.loads(json.dumps(payload_a))
+            payload_b["reason"] = "A competing writer supplied a different adjudication record."
+            expected_hash = sha256_file(state_path)
+            head = "a" * 40
+            fingerprints = {"revision": "revision-fixture", "environment_details": {}}
+
+            def submit(payload: dict) -> dict | str:
+                try:
+                    return adjudicate_acceptance(
+                        state_path,
+                        payload,
+                        expected_state_sha256=expected_hash,
+                        approval_file=approval,
+                    )
+                except ValueError as exc:
+                    return str(exc)
+
+            with (
+                patch.object(execution_state, "ROOT", root),
+                patch.object(execution_state, "product_head", return_value=head),
+                patch.object(execution_state, "product_worktree_clean", return_value=True),
+                patch.object(execution_state, "revision_fingerprints", return_value=fingerprints),
+                ThreadPoolExecutor(max_workers=2) as executor,
+            ):
+                outcomes = list(executor.map(submit, [payload_a, payload_b]))
+
+            successes = [item for item in outcomes if isinstance(item, dict)]
+            failures = [item for item in outcomes if isinstance(item, str)]
+            self.assertEqual(len(successes), 1, outcomes)
+            self.assertEqual(len(failures), 1, outcomes)
+            self.assertIn("Concurrent OPS state change detected", failures[0])
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(saved["acceptance_decisions"]), 1)
+            self.assertEqual(saved["acceptance_decisions"][0]["criterion_id"], "INT1-002")
+            self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
 
     def test_acceptance_remains_current_on_descendant_only_for_unchanged_reviewed_behavior(self):
         with temporary_directory() as root:
