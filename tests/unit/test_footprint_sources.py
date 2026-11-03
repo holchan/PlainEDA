@@ -4,7 +4,8 @@ import hashlib
 import shutil
 import sys
 import unittest
-from dataclasses import replace
+from copy import deepcopy
+from dataclasses import fields, is_dataclass, replace
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -18,9 +19,14 @@ from plaineda.core.document import sequence, table
 from plaineda.core.recovery import Journal
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
-from plaineda.footprint.artwork import Artwork, Entity, Kind, Line, Point
+from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Line, Point
 from plaineda.footprint.artwork import Path as Curve
-from plaineda.footprint.contacts import Padstack, Pin
+from plaineda.footprint.constraints import Assignment as ConstraintAssignment
+from plaineda.footprint.constraints import Constraints as FootprintConstraints
+from plaineda.footprint.constraints import Definition as ConstraintDefinition
+from plaineda.footprint.constraints import Value as ConstraintValue
+from plaineda.footprint.contacts import Padstack, PadstackRef, Pin
+from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.package import Asset, read
 from plaineda.footprint.parameters import Settings, TextBlock
 from plaineda.footprint.properties import Assignment, Definition
@@ -30,6 +36,7 @@ from plaineda.footprint.technology import Technology
 from plaineda.footprint.text import Text
 from plaineda.native.allegro import inspection
 from plaineda.native.allegro.observation import Observation
+from plaineda.native.allegro.source_comparator import artwork as compare_artwork
 from plaineda.native.allegro.source_comparator import verify as verify_sources
 from tests.support import temporary_directory
 
@@ -245,6 +252,266 @@ class SourceSetTests(unittest.TestCase):
         ):
             with self.subTest(actual=actual), self.assertRaises(PlainEDAError):
                 verify_sources(self.sources, actual)
+
+    @staticmethod
+    def _snapshot(value):
+        """Include dataclass fields excluded from generated equality methods."""
+        if is_dataclass(value) and not isinstance(value, type):
+            return (
+                type(value),
+                tuple(
+                    (field.name, SourceSetTests._snapshot(getattr(value, field.name)))
+                    for field in fields(value)
+                ),
+            )
+        if isinstance(value, dict):
+            return tuple(
+                sorted(
+                    (SourceSetTests._snapshot(key), SourceSetTests._snapshot(item))
+                    for key, item in value.items()
+                )
+            )
+        if isinstance(value, (tuple, list)):
+            return tuple(SourceSetTests._snapshot(item) for item in value)
+        if isinstance(value, (set, frozenset)):
+            return frozenset(SourceSetTests._snapshot(item) for item in value)
+        return deepcopy(value)
+
+    @staticmethod
+    def _diagnostic(error):
+        detail = error.diagnostic
+        return (
+            detail.code,
+            detail.message,
+            detail.location,
+            detail.remedy,
+            detail.report_path,
+        )
+
+    def _assert_repeatable_rejection(self, expected, observed):
+        before = self._snapshot(observed)
+        diagnostics = []
+        for _ in range(2):
+            with self.assertRaises(PlainEDAError) as caught:
+                verify_sources(expected, observed)
+            diagnostics.append(self._diagnostic(caught.exception))
+            self.assertEqual(self._snapshot(observed), before)
+        self.assertEqual(diagnostics[0], diagnostics[1])
+
+    def _owned_artwork(self, *, reader_ids=False, swap_void_owners=False):
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+
+        def outline(left):
+            bottom_left = Point(D(left), D(0))
+            bottom_right = Point(D(left + 4), D(0))
+            top_right = Point(D(left + 4), D(4))
+            top_left = Point(D(left), D(4))
+            return Curve(
+                (
+                    Line(bottom_left, bottom_right),
+                    Line(bottom_right, top_right),
+                    Line(top_right, top_left),
+                    Line(top_left, bottom_left),
+                ),
+                closed=True,
+            )
+
+        owner_a = "entity:owner-a"
+        owner_b = "entity:owner-b"
+        if reader_ids:
+            mapped_a, mapped_b = "entity:reader-a", "entity:reader-b"
+            void_a, void_b = "entity:reader-void-a", "entity:reader-void-b"
+        else:
+            mapped_a, mapped_b = owner_a, owner_b
+            void_a, void_b = "entity:void-a", "entity:void-b"
+        parent_a, parent_b = (mapped_b, mapped_a) if swap_void_owners else (mapped_a, mapped_b)
+        return Artwork(
+            layer,
+            self.sources.units,
+            (
+                Entity(EntityId(mapped_a), Kind.SHAPE, layer, outline(0), filled=True),
+                Entity(EntityId(mapped_b), Kind.SHAPE, layer, outline(10), filled=True),
+                Entity(
+                    EntityId(void_a),
+                    Kind.VOID,
+                    layer,
+                    Circle(Point(D(1), D(1)), D("0.5")),
+                    parent=parent_a,
+                ),
+                Entity(
+                    EntityId(void_b),
+                    Kind.VOID,
+                    layer,
+                    Circle(Point(D(11), D(1)), D("0.5")),
+                    parent=parent_b,
+                ),
+            ),
+            layer,
+        )
+
+    def test_source_comparison_is_repeatable_and_preserves_every_reader_field(self):
+        altered_ids = tuple(
+            replace(item, id=EntityId(f"padstack:reader-{index}"))
+            for index, item in enumerate(self.sources.padstacks)
+        )
+        observed = replace(self.sources, padstacks=altered_ids)
+        before = self._snapshot(observed)
+
+        first = verify_sources(self.sources, observed)
+        second = verify_sources(self.sources, observed)
+
+        self.assertEqual(first, second)
+        self.assertEqual(self._snapshot(observed), before)
+
+    def test_reopened_owner_graph_uses_relationships_not_reader_identifiers(self):
+        expected = replace(self.sources, artworks=(self._owned_artwork(),))
+        observed = replace(self.sources, artworks=(self._owned_artwork(reader_ids=True),))
+        before = self._snapshot(observed)
+
+        first = verify_sources(expected, observed)
+        second = verify_sources(expected, observed)
+
+        self.assertEqual(first, second)
+        self.assertEqual(self._snapshot(observed), before)
+
+    def test_source_comparison_rejections_preserve_reader_fields_and_diagnostics(self):
+        artwork = self.sources.artworks[0]
+        entity = artwork.entities[0]
+        changed_geometry = replace(
+            artwork,
+            entities=(
+                replace(
+                    entity,
+                    geometry=Curve((Line(Point(D(0), D(0)), Point(D(2), D(1))),)),
+                ),
+            ),
+        )
+        missing_reference = replace(self.sources.pins[0], padstack=PadstackRef("NOT_DECLARED"))
+        other_padstack = next(
+            item.name
+            for item in self.sources.padstacks
+            if item.name != self.sources.pins[0].padstack.value
+        )
+        valid_but_wrong_reference = replace(
+            self.sources.pins[0], padstack=PadstackRef(other_padstack)
+        )
+        constraint = ConstraintDefinition(
+            EntityId("constraint:observed"),
+            "PHYSICAL",
+            "READER_ONLY",
+            (ConstraintValue("gap", D("0.2")),),
+        )
+        changed_constraints = FootprintConstraints(
+            (constraint,), (ConstraintAssignment("pin:1", constraint.id),)
+        )
+        owned_expected = replace(self.sources, artworks=(self._owned_artwork(),))
+        owned_swapped = replace(
+            self.sources,
+            artworks=(self._owned_artwork(reader_ids=True, swap_void_owners=True),),
+        )
+        duplicate_reduced = replace(
+            owned_expected,
+            artworks=(
+                replace(
+                    owned_expected.artworks[0],
+                    entities=owned_expected.artworks[0].entities[:2],
+                ),
+            ),
+        )
+        cases = (
+            ("missing-pin-membership", self.sources, replace(self.sources, pins=())),
+            ("missing-artwork", self.sources, replace(self.sources, artworks=())),
+            ("geometry", self.sources, replace(self.sources, artworks=(changed_geometry,))),
+            (
+                "dangling-reference",
+                self.sources,
+                replace(self.sources, pins=(missing_reference, *self.sources.pins[1:])),
+            ),
+            (
+                "wrong-live-reference",
+                self.sources,
+                replace(
+                    self.sources,
+                    pins=(valid_but_wrong_reference, *self.sources.pins[1:]),
+                ),
+            ),
+            (
+                "constraint-state",
+                self.sources,
+                replace(self.sources, constraints=changed_constraints),
+            ),
+            (
+                "owner-parent-relation",
+                owned_expected,
+                owned_swapped,
+            ),
+            ("repeated-object-cardinality", owned_expected, duplicate_reduced),
+            (
+                "unexpected-observed-field",
+                self.sources,
+                replace(
+                    self.sources,
+                    design=self.sources.design.with_field("reader_only", "observed"),
+                ),
+            ),
+        )
+        for name, expected, observed in cases:
+            with self.subTest(case=name):
+                self._assert_repeatable_rejection(expected, observed)
+
+    def test_missing_artwork_master_and_step_observations_are_not_filled_from_expected(self):
+        expected_artwork = self.sources
+        missing_artwork = replace(expected_artwork, artworks=())
+        self._assert_repeatable_rejection(expected_artwork, missing_artwork)
+
+        layer = "ETCH/TOP"
+        outline = Curve(
+            (
+                Line(Point(D(0), D(0)), Point(D(2), D(0))),
+                Line(Point(D(2), D(0)), Point(D(2), D(2))),
+                Line(Point(D(2), D(2)), Point(D(0), D(2))),
+                Line(Point(D(0), D(2)), Point(D(0), D(0))),
+            ),
+            closed=True,
+        )
+        master_artwork = Artwork(
+            "artwork:master-test",
+            self.sources.units,
+            (Entity(EntityId("entity:master-test"), Kind.SHAPE, layer, outline, filled=True),),
+        )
+        expected_master = replace(
+            self.sources, masters=(PadMaster("MasterTest", "SHAPE", master_artwork),)
+        )
+        missing_master = replace(expected_master, masters=())
+        self._assert_repeatable_rejection(expected_master, missing_master)
+
+        expected_step = replace(
+            self.sources,
+            step=Step((Model(EntityId("model:primary"), "model.step", "primary"),)),
+        )
+        missing_step = replace(expected_step, step=Step())
+        self._assert_repeatable_rejection(expected_step, missing_step)
+
+    def test_owner_mapping_output_does_not_mutate_reader_artwork(self):
+        source = self.sources.artworks[0]
+        observed = replace(
+            source,
+            entities=tuple(
+                replace(item, id=EntityId(f"entity:reader-{index}"))
+                for index, item in enumerate(source.entities)
+            ),
+        )
+        before = self._snapshot(observed)
+        first_mapping = []
+        second_mapping = []
+
+        self.assertEqual(compare_artwork(source, observed, matched_owners=first_mapping), ())
+        self.assertEqual(compare_artwork(source, observed, matched_owners=second_mapping), ())
+
+        self.assertEqual(self._snapshot(observed), before)
+        self.assertEqual(first_mapping, second_mapping)
+        self.assertEqual(len(first_mapping), len(source.entities))
+        self.assertTrue(all(expected is not actual for expected, actual in first_mapping))
 
 
 if __name__ == "__main__":
