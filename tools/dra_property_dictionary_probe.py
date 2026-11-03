@@ -1,4 +1,4 @@
-"""Research-only reader for one observed Allegro 25.1 S010 DRA dictionary layout.
+"""Research-only reader for one observed Allegro 25.1 S010 DRA section layout.
 
 This module is intentionally outside the PlainEDA runtime. A complete result means
 that one *candidate section* was traversed; it does not certify that the section
@@ -19,7 +19,14 @@ from typing import Literal
 
 Status = Literal["RECOGNIZED_COMPLETE", "RECOGNIZED_UNCERTAIN", "UNRECOGNIZED", "MALFORMED"]
 
-_HEADER = bytes.fromhex("00001500030000000200000003000000")
+_OBSERVED_HEADERS = frozenset(
+    {
+        bytes.fromhex("00001500030000000200000003000000"),
+        # Allegro 25.1 S010's source-built output uses this envelope while retaining
+        # the same independently observed property-name section layout.
+        bytes.fromhex("00011600030000000200000003000000"),
+    }
+)
 _TRAILER = b"allegro 25.1 S010 - 11/23/2025\x00\x00"
 _SECTION_TAG = b"\x19\x00\x00\x00"
 _SECTION_HEADER_SIZE = 20
@@ -76,7 +83,7 @@ def parse_bytes(data: bytes) -> Result:
     """Walk a single structurally recognized candidate, never infer an empty dictionary."""
     if len(data) > _MAX_FILE_BYTES:
         return _result("UNRECOGNIZED", data, "File exceeds the research size limit.")
-    if len(data) < 48 or data[:16] != _HEADER:
+    if len(data) < 48 or bytes(data[:16]) not in _OBSERVED_HEADERS:
         return _result("UNRECOGNIZED", data, "Unrecognized DRA header.")
     declared_file_size = struct.unpack_from("<Q", data, 32)[0]
     if declared_file_size != len(data):

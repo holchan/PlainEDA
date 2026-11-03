@@ -77,8 +77,10 @@ def definitions_from_observation(
     """Require every structurally discovered name to be natively queryable and representable.
 
     ``discovered_names`` must come from the separate binary reader. Visible user names are checked
-    against that set so an extra visible definition cannot be silently omitted from this fixture.
-    Unrecognized native fields fail closed rather than being dropped from TOML by inference.
+    against that set so an extra visible user definition cannot be silently omitted. The native
+    observer may also return unrelated Allegro/predefined dictionary entries; only the binary-
+    discovered user-entry rows are converted. Unrecognized fields on those selected rows fail
+    closed rather than being dropped from TOML by inference.
     """
     if not discovered_names or len({name.casefold() for name in discovered_names}) != len(
         discovered_names
@@ -125,6 +127,19 @@ def definitions_from_observation(
                 "Native property definition is duplicated.",
                 name,
             )
+        native[key] = fields
+
+    missing_native = set(expected) - set(native)
+    if missing_native:
+        raise PlainEDAError(
+            "NATIVE_PROPERTY_DISCOVERY_MISMATCH",
+            "One or more binary-discovered definitions could not be queried natively.",
+            f"missing={sorted(missing_native)}",
+        )
+
+    selected = {key: native[key] for key in expected}
+    for key, fields in selected.items():
+        name = expected[key]
         field_names = {field for field, _ in fields.entries}
         if frozenset(field_names) != _NATIVE_FIELDS:
             unknown = sorted(field_names - _NATIVE_FIELDS)
@@ -135,21 +150,11 @@ def definitions_from_observation(
                 "Native dictionary fields cannot be represented without loss.",
                 f"{name}: {detail}",
             )
-        native[key] = fields
-
-    if set(native) != set(expected):
-        missing = sorted(set(expected) - set(native))
-        extra = sorted(set(native) - set(expected))
-        raise PlainEDAError(
-            "NATIVE_PROPERTY_DISCOVERY_MISMATCH",
-            "The queried native definitions differ from the structurally discovered name set.",
-            f"missing={missing}, extra={extra}",
-        )
 
     visible_names = {name.casefold() for name in visible_names_raw}
     result: list[ObservedDefinition] = []
     for key, original_name in expected.items():
-        fields = native[key]
+        fields = selected[key]
         name = _required_text(fields.get("name"), "name", original_name)
         if name != original_name:
             raise PlainEDAError(

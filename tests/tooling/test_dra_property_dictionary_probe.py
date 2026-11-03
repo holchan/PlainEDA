@@ -14,6 +14,7 @@ from dra_property_dictionary_probe import analyze_corpus, parse_bytes, parse_fil
 from tests.support import temporary_directory  # noqa: E402
 
 HEADER = bytes.fromhex("00001500030000000200000003000000")
+SOURCE_BUILT_HEADER = bytes.fromhex("00011600030000000200000003000000")
 TRAILER = b"allegro 25.1 S010 - 11/23/2025\x00\x00"
 
 
@@ -46,6 +47,14 @@ class DRAPropertyDictionaryProbeTests(unittest.TestCase):
         result = parse_bytes(make_dra(None))
         self.assertEqual(result.status, "RECOGNIZED_UNCERTAIN")
         self.assertEqual(result.names, ())
+
+    def test_observed_source_built_envelope_variant_uses_same_bounded_section_reader(self):
+        data = make_dra(("PEDA_UNUSED", "PEDA_OTHER"))
+        data[:16] = SOURCE_BUILT_HEADER
+        result = parse_bytes(data)
+        self.assertEqual(result.status, "RECOGNIZED_COMPLETE")
+        self.assertEqual(result.names, ("PEDA_UNUSED", "PEDA_OTHER"))
+        self.assertIn("whole-dictionary completeness remains unproved", result.reason)
 
     def test_multiple_structurally_matching_sections_are_ambiguous(self):
         self.assertEqual(
