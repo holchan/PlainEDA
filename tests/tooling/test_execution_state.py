@@ -424,7 +424,9 @@ def acceptance_payload(
 
 
 def int1_002_approval_text(*, mention_other_id_after_scope: bool = True) -> str:
-    trailing = "INT1-005 is outside this authorization.\n" if mention_other_id_after_scope else ""
+    trailing = (
+        "INT1-005 is outside this authorization.\n" if mention_other_id_after_scope else ""
+    )
     return (
         "## AUTORIZAÇÃO ESPECÍFICA — Extensão do adjudicador para INT1-002\n"
         "Esta aprovação é específica desse acceptance ID e da evidência da Task138.\n"
@@ -432,10 +434,14 @@ def int1_002_approval_text(*, mention_other_id_after_scope: bool = True) -> str:
         "registrar PASS automaticamente.\n"
         "APROVO a alteração mínima da fronteira de IDs permitidos no adjudicador existente "
         "para possibilitar a adjudicação individual de `INT1-002`.\n"
-        "Se todas as condições estiverem satisfeitas, autorizo registrar PASS individual "
-        "para `INT1-002`, limitado ao perfil demonstrado.\n"
         "### 2. Extensão mínima\n"
         "A extensão fica limitada ao critério autorizado.\n"
+        "### 3. Testes de segurança\n"
+        "Execute as verificações isoladas sem CAD.\n"
+        "### 4. Adjudicação de INT1-002\n"
+        "Se todas as condições estiverem satisfeitas, autorizo registrar PASS individual "
+        "para `INT1-002`, limitado ao perfil demonstrado.\n"
+        "### 5. Preserve a Task139\n"
         + trailing
     )
 
@@ -1254,6 +1260,15 @@ class ExecutionStateTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "unexpected criterion scope"):
             execution_state._parse_approved_ids(in_scope_extra_id)
+
+        without_conditional_pass = approval.replace(
+            "Se todas as condições estiverem satisfeitas, autorizo registrar PASS individual "
+            "para `INT1-002`, limitado ao perfil demonstrado.\n",
+            "A decisão permanece NOT_RUN.\n",
+        )
+        with self.assertRaisesRegex(ValueError, "exact bounded scope"):
+            execution_state._parse_approved_ids(without_conditional_pass)
+
         with self.assertRaisesRegex(ValueError, "exact authorized criterion set"):
             execution_state._approval_evidence_id({"INT1-002", "INT1-005"})
 
