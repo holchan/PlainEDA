@@ -5,18 +5,21 @@ from __future__ import annotations
 import os
 import shutil
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from plaineda.board import constraints as board_constraints
+from plaineda.board.capabilities import Feature
 from plaineda.board.comparison import compare
 from plaineda.board.model import Board
 from plaineda.board.ports import BoardBuildPlan, BoardObservation, BoardPort
 from plaineda.board.source import load, required_features, write_source
 from plaineda.board.unit_conversion import ConvertedBoard, convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, dumps, freeze
-from plaineda.core.source_graph import SourceGraph
+from plaineda.core.document import Table, dumps, freeze, table
+from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.core.values import Units, resolve_extraction_units
 
@@ -32,23 +35,65 @@ _CONVERSION_PROOF_STAGES = (
     "generation_2_semantic_compare",
     "source_publication",
 )
+_BOARD_DEBUG_PROFILE = "allegro-25.1-s010-board-simple-9"
+_BOARD_DEBUG_FEATURES = frozenset(
+    {
+        Feature.BLANK,
+        Feature.LOGICAL,
+        Feature.CONSTRAINT_CSETS,
+        Feature.NET_CLASSES,
+        Feature.REGIONS,
+    }
+)
+_BOARD_DEBUG_STAGES = (
+    "native_observation",
+    "native_audit",
+    "debug_profile_preflight",
+    "unit_resolution_and_conversion",
+    "canonical_source_serialization",
+    "canonical_source_validation",
+    "generation_1_source_write",
+    "generation_1_materialize",
+    "generation_1_reopen",
+    "generation_1_semantic_compare",
+    "generation_2_source_generation",
+    "generation_2_materialize",
+    "generation_2_reopen",
+    "generation_2_semantic_compare",
+    "input_integrity",
+    "canonical_source_publication",
+)
 
 
 def _run_stage[T](
     name: str,
     operation: Callable[[], T],
     stages: list[dict[str, str]],
+    report: _BoardExtractionReport | None = None,
 ) -> T:
+    if report is not None:
+        report.begin(name)
     try:
         result = operation()
     except PlainEDAError as error:
         status = "BLOCKED" if error.diagnostic.code in _INTERRUPTION_CODES else "FAIL"
         stages.append({"name": name, "status": status, "error_code": error.diagnostic.code})
+        if report is not None:
+            report.fail_stage(name, status, error_code=error.diagnostic.code)
+        raise
+    except KeyboardInterrupt:
+        stages.append({"name": name, "status": "BLOCKED", "error_type": "KeyboardInterrupt"})
+        if report is not None:
+            report.fail_stage(name, "BLOCKED", error_type="KeyboardInterrupt")
         raise
     except Exception as error:
         stages.append({"name": name, "status": "FAIL", "error_type": type(error).__name__})
+        if report is not None:
+            report.fail_stage(name, "FAIL", error_type=type(error).__name__)
         raise
     stages.append({"name": name, "status": "PASS"})
+    if report is not None:
+        report.complete(name)
     return result
 
 
@@ -63,6 +108,165 @@ def _write_report(path: Path, document: Table) -> None:
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+class _BoardExtractionReport:
+    """Durably distinguish completed debug proofs from skipped or failed stages."""
+
+    def __init__(
+        self,
+        path: Path,
+        native: Path,
+        destination: Path,
+        digest: str,
+        mode: Literal["normal", "debug"],
+    ):
+        self.path = path.absolute()
+        self.stages = [
+            {
+                "name": name,
+                "status": "NOT_RUN",
+                **(
+                    {
+                        "reason": (
+                            "normal_mode_skips_debug_profile_gate"
+                            if name == "debug_profile_preflight"
+                            else "normal_mode_skips_debug_proof"
+                        )
+                    }
+                    if mode == "normal"
+                    and name
+                    in {
+                        "debug_profile_preflight",
+                        "generation_1_source_write",
+                        "generation_1_materialize",
+                        "generation_1_reopen",
+                        "generation_1_semantic_compare",
+                        "generation_2_source_generation",
+                        "generation_2_materialize",
+                        "generation_2_reopen",
+                        "generation_2_semantic_compare",
+                    }
+                    else {}
+                ),
+            }
+            for name in _BOARD_DEBUG_STAGES
+        ]
+        self.fields: dict[str, object] = {
+            "schema": "plaineda/board-extraction-report/1",
+            "report_path": str(self.path),
+            "source": str(native.resolve()),
+            "destination": str(destination.absolute()),
+            "mode": mode,
+            **({"profile_required": _BOARD_DEBUG_PROFILE} if mode == "debug" else {}),
+            "operation_status": "IN_PROGRESS",
+            "publication_status": "NOT_ATTEMPTED",
+            "canonical_source_published": False,
+            "input_digest_before": digest,
+            "input_digest_after": "",
+            "input_unchanged": False,
+            "stages": self.stages,
+        }
+
+    def write(self) -> None:
+        _write_report(self.path, table(freeze(self.fields)))
+
+    def value(self, key: str, value: object) -> None:
+        self.fields[key] = value
+        self.write()
+
+    def begin(self, name: str) -> None:
+        row = next(row for row in self.stages if row["name"] == name)
+        row["status"] = "RUNNING"
+        row.pop("reason", None)
+        self.fields["stages"] = self.stages
+        self.write()
+
+    def complete(self, name: str) -> None:
+        row = next(row for row in self.stages if row["name"] == name)
+        row["status"] = "PASS"
+        row.pop("error_code", None)
+        self.fields["stages"] = self.stages
+        self.write()
+
+    def fail_stage(
+        self, name: str, status: str, *, error_code: str = "", error_type: str = ""
+    ) -> None:
+        row = next(row for row in self.stages if row["name"] == name)
+        row["status"] = status
+        row.pop("reason", None)
+        if error_code:
+            row["error_code"] = error_code
+        if error_type:
+            row["error_type"] = error_type
+        self.fields["failed_stage"] = name
+        self.fields["stages"] = self.stages
+        self.write()
+
+    def fail_operation(
+        self,
+        error: BaseException,
+        *,
+        input_after: str,
+        destination_before: str,
+        destination_after: str,
+    ) -> None:
+        if self.fields.get("operation_status") == "COMPLETED":
+            return
+        diagnostic = error.diagnostic if isinstance(error, PlainEDAError) else None
+        blocked = isinstance(error, KeyboardInterrupt) or (
+            diagnostic is not None and diagnostic.code in _INTERRUPTION_CODES
+        )
+        current = next((row for row in self.stages if row["status"] == "RUNNING"), None)
+        if current is not None:
+            self.fail_stage(
+                str(current["name"]),
+                "BLOCKED" if blocked else "FAIL",
+                error_code=diagnostic.code if diagnostic is not None else "",
+                error_type="" if diagnostic is not None else type(error).__name__,
+            )
+        self.fields.update(
+            {
+                "operation_status": "INCONCLUSIVE" if blocked else "FAILED",
+                "error_code": diagnostic.code if diagnostic is not None else type(error).__name__,
+                "error_message": diagnostic.message if diagnostic is not None else str(error),
+                "error_location": diagnostic.location if diagnostic is not None else "",
+                "error_remedy": diagnostic.remedy if diagnostic is not None else "",
+                "input_digest_after": input_after,
+                "input_unchanged": input_after == self.fields.get("input_digest_before"),
+                "canonical_source_published": False,
+                "publication_status": (
+                    "PREVIOUS_GENERATION_PRESERVED"
+                    if destination_before != "unavailable"
+                    and destination_after == destination_before
+                    and destination_before != "absent"
+                    else "NOT_PUBLISHED"
+                    if destination_before != "unavailable"
+                    and destination_after == destination_before
+                    else "RECOVERY_REQUIRED"
+                ),
+                "stages": self.stages,
+            }
+        )
+        for row in self.stages:
+            if row["status"] == "NOT_RUN":
+                row["reason"] = "operation_stopped_before_stage"
+        self.write()
+
+    def finish(self, *, input_after: str, destination: Path, source_digest: str) -> None:
+        self.fields.update(
+            {
+                "operation_status": "COMPLETED",
+                "publication_status": "PUBLISHED",
+                "canonical_source_published": True,
+                "input_digest_after": input_after,
+                "input_unchanged": input_after == self.fields.get("input_digest_before"),
+                "canonical_source_digest": source_digest,
+                "destination": str(destination.resolve()),
+                "stages": self.stages,
+            }
+        )
+        self.write()
 
 
 def _complete_unrun_conversion_stages(stages: list[dict[str, str]]) -> None:
@@ -125,6 +329,88 @@ def audit(observed: BoardObservation, port: BoardPort) -> None:
     port.profile.require(required_features(observed.board))
 
 
+def _require_task138_debug_scope(board: Board, port: BoardPort) -> None:
+    """Keep Board debug inside the exact native profile and Region slice already proved."""
+    features = frozenset(required_features(board))
+    regions = board.constraints.regions
+    reasons: list[str] = []
+    if port.profile.name != _BOARD_DEBUG_PROFILE:
+        reasons.append(f"profile={port.profile.name}")
+    if not features <= _BOARD_DEBUG_FEATURES or Feature.REGIONS not in features:
+        reasons.append("required_features=" + ",".join(sorted(str(item) for item in features)))
+    if board.units.name != "mm" or board.units.accuracy != 4:
+        reasons.append(f"units={board.units.name}/{board.units.accuracy}")
+    if len(regions) != 1:
+        reasons.append(f"region_count={len(regions)}")
+    else:
+        region = regions[0]
+        if not board_constraints.characterized_region_rectangle(region.boundary):
+            reasons.append("region_geometry=outside_characterized_rectangle")
+        if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
+            reasons.append("region_layers=outside_characterized_layer")
+        if len(region.class_rules) != 1 or region.class_rules[0].domain.value != "physical":
+            reasons.append("region_class_rules=outside_single_physical_relation")
+        else:
+            relation = region.class_rules[0]
+            classes = board.constraints.net_classes
+            csets = board.constraints.csets
+            nets = board.logical.nets
+            if (
+                len(classes) != 1
+                or classes[0].name != relation.class_name
+                or classes[0].domain.value != "physical"
+                or classes[0].cset
+            ):
+                reasons.append("net_class=outside_single_direct_physical_class")
+            if (
+                len(csets) != 1
+                or csets[0].name != relation.cset
+                or csets[0].family != "physical"
+                or len(csets[0].rules) != 1
+                or csets[0].rules[0].name != "width_min"
+                or csets[0].rules[0].value != Decimal("0.20")
+                or csets[0].layers
+                or csets[0].locked
+            ):
+                reasons.append("region_cset=outside_task138_physical_width_min")
+            if (
+                len(nets) != 1
+                or nets[0].classes.physical != relation.class_name
+                or nets[0].classes.spacing
+                or nets[0].classes.electrical
+                or nets[0].csets.physical
+                or nets[0].csets.spacing
+                or nets[0].csets.same_net
+                or nets[0].properties
+                or nets[0].pins
+                or board.logical.diff_pairs
+                or board.logical.net_groups
+                or board.logical.pin_pairs
+                or board.logical.match_groups
+                or board.logical.schedules
+                or board.logical.buses
+                or board.logical.xnets
+            ):
+                reasons.append("logical_state=outside_task138_single_direct_net_membership")
+    if board.constraints.sets or board.constraints.assignments or board.constraints.overrides:
+        reasons.append("legacy_constraint_owners=unsupported")
+    if (
+        board.constraints.modes
+        or board.constraints.class_tables
+        or board.constraints.class_pairs
+        or board.constraints.design_values
+    ):
+        reasons.append("additional_constraint_owners=unsupported")
+    if reasons:
+        raise PlainEDAError(
+            "BOARD_DEBUG_PROFILE_UNSUPPORTED",
+            "Board debug is limited to the native profile and Region slice proved by Task138.",
+            "; ".join(reasons),
+            "Use normal extraction for other Boards; do not widen debug until the profile is "
+            "characterized.",
+        )
+
+
 def build(
     artifact: Path,
     destination: Path,
@@ -179,6 +465,55 @@ def build(
     return destination
 
 
+def _observe_snapshot(
+    native: Path, snapshot: Path, isolated: Path, port: BoardPort
+) -> BoardObservation:
+    shutil.copyfile(native, snapshot)
+    return port.inspect_native(snapshot, isolated / "observation")
+
+
+def _resolve_and_convert(
+    board: Board,
+    *,
+    unit: str | None,
+    accuracy: int | None,
+    project_unit: str | None,
+    project_accuracy: int | None,
+) -> tuple[Units, ConvertedBoard]:
+    target = resolve_extraction_units(
+        board.units,
+        unit=unit,
+        accuracy=accuracy,
+        project_unit=project_unit,
+        project_accuracy=project_accuracy,
+    )
+    return target, convert_board_units(board, target)
+
+
+def _write_candidate(board: Board, staging: Path) -> Path:
+    staging.mkdir()
+    return write_source(board, staging / "board.toml")
+
+
+def _load_and_compare_source(path: Path, expected: Board) -> Resolved[Board]:
+    restored = load(path)
+    changes = compare(expected, restored.value)
+    if changes:
+        raise PlainEDAError(
+            "BOARD_CANONICAL_ROUNDTRIP_MISMATCH",
+            "Board source serialization changed state.",
+            changes[0].path,
+        )
+    return restored
+
+
+def _verify_unchanged_input(native: Path, expected: str) -> str:
+    observed = content_digest(native)
+    if observed != expected:
+        raise PlainEDAError("INPUT_CHANGED", "Native source changed during Board extraction.")
+    return observed
+
+
 def extract(
     native: Path,
     destination: Path,
@@ -192,16 +527,26 @@ def extract(
     project_unit: str | None = None,
     project_accuracy: int | None = None,
     report_output: Path | None = None,
+    mode: Literal["normal", "debug"] = "normal",
+    operation_report_output: Path | None = None,
 ) -> Path:
     native = native.resolve()
     if native.suffix.lower() != ".brd" or not native.is_file():
         raise PlainEDAError("BOARD_NATIVE_TYPE", "Select an existing .brd file.", str(native))
     input_digest_before = content_digest(native)
+    if operation_report_output is None:
+        operation_report_output = state / "extraction-reports" / f"{uuid4()}.toml"
+    operation_report = _BoardExtractionReport(
+        operation_report_output, native, destination, input_digest_before, mode
+    )
+    operation_report.write()
     converted: ConvertedBoard | None = None
     observed_units: Units | None = None
     target_units: Units | None = None
     stage_results: list[dict[str, str]] = []
+    destination_digest_before = "unavailable"
     try:
+        destination_digest_before = content_digest(destination)
         with Publication(
             destination,
             state,
@@ -212,51 +557,88 @@ def extract(
             isolated = publication.directory / "observe"
             isolated.mkdir()
             snapshot = isolated / "source.brd"
-            shutil.copyfile(native, snapshot)
-            observed = port.inspect_native(snapshot, isolated / "observation")
-            audit(observed, port)
-            observed_units = observed.board.units
-            target_units = resolve_extraction_units(
-                observed_units,
-                unit=unit,
-                accuracy=accuracy,
-                project_unit=project_unit,
-                project_accuracy=project_accuracy,
+            observed = _run_stage(
+                "native_observation",
+                lambda: _observe_snapshot(native, snapshot, isolated, port),
+                stage_results,
+                operation_report,
             )
-            converted = convert_board_units(observed.board, target_units)
+            _run_stage(
+                "native_audit", lambda: audit(observed, port), stage_results, operation_report
+            )
+            if mode == "debug":
+                _run_stage(
+                    "debug_profile_preflight",
+                    lambda: _require_task138_debug_scope(observed.board, port),
+                    stage_results,
+                    operation_report,
+                )
+            observed_units = observed.board.units
+            target_units, converted = _run_stage(
+                "unit_resolution_and_conversion",
+                lambda: _resolve_and_convert(
+                    observed.board,
+                    unit=unit,
+                    accuracy=accuracy,
+                    project_unit=project_unit,
+                    project_accuracy=project_accuracy,
+                ),
+                stage_results,
+                operation_report,
+            )
             board = converted.board
-            publication.staged.mkdir()
-            root = write_source(board, publication.staged / "board.toml")
-            restored = load(root)
-            if compare(board, restored.value):
-                raise PlainEDAError(
-                    "BOARD_CANONICAL_ROUNDTRIP_MISMATCH",
-                    "Board source serialization changed state.",
-                )
+            root = _run_stage(
+                "canonical_source_serialization",
+                lambda: _write_candidate(board, publication.staged),
+                stage_results,
+                operation_report,
+            )
+            restored = _run_stage(
+                "canonical_source_validation",
+                lambda: _load_and_compare_source(root, board),
+                stage_results,
+                operation_report,
+            )
+            operation_report.value(
+                "canonical_source_staging_digest", content_digest(publication.staged)
+            )
 
-            if target_units != observed_units:
-                stage_results.extend(
-                    (
-                        {"name": "native_observation", "status": "PASS"},
-                        {"name": "native_audit", "status": "PASS"},
-                        {"name": "unit_resolution_and_conversion", "status": "PASS"},
-                        {"name": "canonical_source_roundtrip", "status": "PASS"},
-                    )
-                )
-                _verify_conversion_generations(
+            if target_units != observed_units or mode == "debug":
+                proof = publication.directory / "proof"
+                operation_report.value("proof_directory", str(proof.resolve()))
+                _verify_source_generations(
                     restored.value,
                     restored.semantic_digest,
                     port,
-                    publication.directory / "proof",
+                    proof,
                     stage_results,
+                    operation_report,
+                    unit_conversion=target_units != observed_units,
                 )
             if report_output is not None:
                 _write_report(
                     report_output, converted.report_document(observed_units, target_units)
                 )
-            publication.commit(lambda candidate: load(candidate / "board.toml"))
-    except PlainEDAError as error:
-        if (
+            final_input_digest = _run_stage(
+                "input_integrity",
+                lambda: _verify_unchanged_input(native, input_digest_before),
+                stage_results,
+                operation_report,
+            )
+            operation_report.begin("canonical_source_publication")
+            _run_stage(
+                "source_publication",
+                lambda: publication.commit(lambda candidate: load(candidate / "board.toml")),
+                stage_results,
+            )
+            operation_report.complete("canonical_source_publication")
+            operation_report.finish(
+                input_after=final_input_digest,
+                destination=destination,
+                source_digest=content_digest(destination),
+            )
+    except BaseException as error:
+        if isinstance(error, PlainEDAError) and (
             report_output is not None
             and converted is not None
             and observed_units is not None
@@ -277,36 +659,78 @@ def extract(
                     input_digest_before,
                     input_digest_after,
                 )
+                report = report.with_field("operation_report_path", str(operation_report.path))
                 _write_report(report_output, report)
             except OSError as report_error:
                 diagnostic = error.diagnostic
-                raise PlainEDAError(
+                error = PlainEDAError(
                     diagnostic.code,
                     diagnostic.message,
                     diagnostic.location,
                     f"{diagnostic.remedy} The conversion report could not be written: "
                     f"{report_error}",
+                )
+            else:
+                diagnostic = error.diagnostic
+                error = PlainEDAError(
+                    diagnostic.code,
+                    diagnostic.message,
+                    diagnostic.location,
+                    diagnostic.remedy,
+                    str(report_output),
+                )
+        try:
+            input_digest_after = content_digest(native)
+        except (OSError, PlainEDAError):
+            input_digest_after = "unavailable"
+        try:
+            destination_digest_after = content_digest(destination)
+        except (OSError, PlainEDAError):
+            destination_digest_after = "unavailable"
+        try:
+            operation_report.fail_operation(
+                error,
+                input_after=input_digest_after,
+                destination_before=destination_digest_before,
+                destination_after=destination_digest_after,
+            )
+        except (OSError, PlainEDAError) as report_error:
+            if isinstance(error, PlainEDAError):
+                diagnostic = error.diagnostic
+                raise PlainEDAError(
+                    diagnostic.code,
+                    diagnostic.message,
+                    diagnostic.location,
+                    f"{diagnostic.remedy} The Board operation report could not be written: "
+                    f"{report_error}",
                 ) from error
+            raise
+        if isinstance(error, PlainEDAError):
             diagnostic = error.diagnostic
+            report_path = diagnostic.report_path or str(operation_report.path)
             raise PlainEDAError(
                 diagnostic.code,
                 diagnostic.message,
                 diagnostic.location,
                 diagnostic.remedy,
-                str(report_output),
+                report_path,
             ) from error
-        raise
+            error.__dict__["report_path"] = str(operation_report.path)
+            raise
     return destination / "board.toml"
 
 
-def _verify_conversion_generations(
+def _verify_source_generations(
     board: Board,
     source_digest: str,
     port: BoardPort,
     proof: Path,
     stages: list[dict[str, str]],
+    report: _BoardExtractionReport | None = None,
+    *,
+    unit_conversion: bool = False,
 ) -> None:
-    """Prove converted Board source can rebuild twice without the observed original."""
+    """Prove canonical Board source can rebuild twice without the observed original."""
     from plaineda.board.source import load as load_source
     from plaineda.board.source import write_source as write_board_source
 
@@ -321,14 +745,24 @@ def _verify_conversion_generations(
         materialization.mkdir()
         native = _run_stage(
             f"generation_{generation}_materialize",
-            lambda: port.materialize(plan, materialization),
+            lambda: _materialize_owned(plan, port, materialization),
             stages,
+            report,
         )
+        if report is not None:
+            report.value(f"generation_{generation}_native_path", str(native.resolve()))
+            report.value(f"generation_{generation}_native_digest", content_digest(native))
         reopened = _run_stage(
             f"generation_{generation}_reopen",
             lambda: port.observe_reopened(native, directory / "reopen"),
             stages,
+            report,
         )
+        if report is not None:
+            report.value(
+                f"generation_{generation}_reopen_path",
+                str((directory / "reopen").resolve()),
+            )
 
         def verify_reopened() -> BoardObservation:
             audit(reopened, port)
@@ -336,24 +770,63 @@ def _verify_conversion_generations(
                 value, reopened.board, technology_defaults=reopened.technology_defaults
             )
             if changes:
+                mismatch_code = (
+                    "BOARD_UNIT_CONVERSION_REOPEN_MISMATCH"
+                    if unit_conversion
+                    else "BOARD_SOURCE_REOPEN_MISMATCH"
+                )
+                mismatch_message = (
+                    "Converted Board source differs from its independent native reopen."
+                    if unit_conversion
+                    else "Board source differs from its independent native reopen."
+                )
                 raise PlainEDAError(
-                    "BOARD_UNIT_CONVERSION_REOPEN_MISMATCH",
-                    "Converted Board source differs from its independent native reopen.",
+                    mismatch_code,
+                    mismatch_message,
                     changes[0].path,
-                    "Review the retained conversion proof before publishing the source.",
+                    (
+                        "Review the retained conversion proof before publishing the source."
+                        if unit_conversion
+                        else "Review the retained source-only proof before publishing the source."
+                    ),
                 )
             return reopened
 
-        return _run_stage(f"generation_{generation}_semantic_compare", verify_reopened, stages)
+        return _run_stage(
+            f"generation_{generation}_semantic_compare", verify_reopened, stages, report
+        )
 
     first_source = proof / "generation-1-source"
-    first_source.mkdir()
-    first_root = _run_stage(
+
+    def generate_first_source():
+        first_source.mkdir()
+        first_root = write_board_source(board, first_source / "board.toml")
+        first = load_source(first_root)
+        if compare(board, first.value) or first.semantic_digest != source_digest:
+            raise PlainEDAError(
+                (
+                    "BOARD_UNIT_CONVERSION_SOURCE_MISMATCH"
+                    if unit_conversion
+                    else "BOARD_SOURCE_GENERATION_MISMATCH"
+                ),
+                (
+                    "Source-only generation one changed the converted Board state."
+                    if unit_conversion
+                    else "Source-only generation one changed the canonical Board state."
+                ),
+            )
+        return first
+
+    first_loaded = _run_stage(
         "generation_1_source_write",
-        lambda: write_board_source(board, first_source / "board.toml"),
+        generate_first_source,
         stages,
+        report,
     )
-    first = build_and_observe(load_source(first_root).value, source_digest, 1)
+    if report is not None:
+        report.value("generation_1_source_path", str(first_source.resolve()))
+        report.value("generation_1_source_digest", content_digest(first_source))
+    first = build_and_observe(first_loaded.value, first_loaded.semantic_digest, 1)
 
     def generate_second_source():
         second_source = proof / "generation-2-source"
@@ -361,10 +834,35 @@ def _verify_conversion_generations(
         second = load_source(second_root)
         if compare(first.board, second.value):
             raise PlainEDAError(
-                "BOARD_UNIT_CONVERSION_SOURCE_MISMATCH",
-                "Source-only generation two changed the converted Board state.",
+                (
+                    "BOARD_UNIT_CONVERSION_SOURCE_MISMATCH"
+                    if unit_conversion
+                    else "BOARD_SOURCE_GENERATION_MISMATCH"
+                ),
+                (
+                    "Source-only generation two changed the converted Board state."
+                    if unit_conversion
+                    else "Source-only generation two changed the Board state."
+                ),
             )
         return second
 
-    second = _run_stage("generation_2_source_generation", generate_second_source, stages)
+    second = _run_stage("generation_2_source_generation", generate_second_source, stages, report)
+    if report is not None:
+        report.value("generation_2_source_path", str((proof / "generation-2-source").resolve()))
+        report.value(
+            "generation_2_source_digest",
+            content_digest(proof / "generation-2-source"),
+        )
     build_and_observe(second.value, second.semantic_digest, 2)
+
+
+def _materialize_owned(plan: BoardBuildPlan, port: BoardPort, staging: Path) -> Path:
+    native = port.materialize(plan, staging).resolve()
+    if not native.is_relative_to(staging.resolve()) or not native.is_file():
+        raise PlainEDAError(
+            "BOARD_NATIVE_CANDIDATE_MISSING",
+            "The adapter must produce an owned native candidate inside proof staging.",
+            str(native),
+        )
+    return native

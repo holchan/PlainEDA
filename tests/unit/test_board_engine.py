@@ -3,6 +3,7 @@
 import unittest
 from dataclasses import replace
 from decimal import Decimal
+from pathlib import Path
 
 from plaineda.board import engine, source
 from plaineda.board import model as m
@@ -11,7 +12,10 @@ from plaineda.board.ports import BoardObservation, UnknownPersistent
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, sequence, table
 from plaineda.core.document import load as load_document
+from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
+from plaineda.native.allegro.board.port import PROFILE as TASK138_PROFILE
+from tests.native.test_board_regions import _region_board
 from tests.support import temporary_directory
 
 
@@ -25,10 +29,13 @@ class FakePort:
         self.calls: list[str] = []
         self.unknowns = ()
         self.mutate = lambda: None
+        self.materialize_error: PlainEDAError | None = None
         self.observed_profile = "fake"
 
     def materialize(self, plan, staging):
         self.calls.append("materialize")
+        if self.materialize_error is not None:
+            raise self.materialize_error
         self.mutate()
         path = staging / "result.brd"
         path.write_bytes(b"fake-native-success")
@@ -41,6 +48,8 @@ class FakePort:
 
     def observe_reopened(self, native, staging):
         self.calls.append("reopen")
+        staging.mkdir(parents=True, exist_ok=True)
+        (staging / "observation.sexp").write_text("observed", encoding="utf-8")
         return BoardObservation(
             self.board if self.reopened_board is None else self.reopened_board,
             self.observed_profile,
@@ -53,6 +62,17 @@ class BoardEngineTests(unittest.TestCase):
         artifact = root / "board.toml"
         artifact.write_text(dumps(source.blank()), encoding="utf-8")
         return artifact, FakePort(source.load(artifact).value)
+
+    def prepare_task138_native(self, root):
+        authored = root / "authored"
+        authored.mkdir()
+        artifact = source.write_source(_region_board(), authored / "board.toml")
+        port = FakePort(source.load(artifact).value)
+        port.profile = TASK138_PROFILE
+        port.observed_profile = TASK138_PROFILE.name
+        native = root / "input.brd"
+        native.write_bytes(b"task138-native-input")
+        return native, port
 
     def test_build_requires_independent_reopen(self):
         with temporary_directory() as root:
@@ -122,12 +142,145 @@ class BoardEngineTests(unittest.TestCase):
             extracted = engine.extract(native, root / "extracted", root / "state", port)
             self.assertNotEqual(port.inspected, native)
             self.assertEqual(native.read_bytes(), b"native-input")
+            self.assertEqual(port.calls, ["inspect"])
+            normal_report = next((root / "state" / "extraction-reports").glob("*.toml"))
+            normal_status = load_document(normal_report)
+            normal_stages = {
+                table(item).require("name"): table(item)
+                for item in sequence(normal_status.require("stages"))
+            }
+            self.assertEqual(normal_status.require("mode"), "normal")
+            self.assertEqual(normal_status.require("operation_status"), "COMPLETED")
+            self.assertEqual(normal_stages["generation_1_materialize"].require("status"), "NOT_RUN")
+            self.assertEqual(
+                normal_stages["generation_1_materialize"].require("reason"),
+                "normal_mode_skips_debug_proof",
+            )
             native.unlink()
             port.calls.clear()
             engine.build(extracted, root / "first.brd", root / "state", port)
             again = engine.extract(root / "first.brd", root / "second", root / "state", port)
             engine.build(again, root / "second.brd", root / "state", port)
             self.assertEqual(extracted.read_bytes(), again.read_bytes())
+
+    def test_debug_runs_two_source_only_generations_and_records_their_observations(self):
+        with temporary_directory() as root:
+            native, port = self.prepare_task138_native(root)
+            report = root / "state" / "extraction-reports" / "debug.toml"
+            input_digest = content_digest(native)
+
+            output = engine.extract(
+                native,
+                root / "extracted",
+                root / "state",
+                port,
+                mode="debug",
+                operation_report_output=report,
+            )
+
+            self.assertTrue(output.is_file())
+            self.assertEqual(
+                port.calls, ["inspect", "materialize", "reopen", "materialize", "reopen"]
+            )
+            self.assertEqual(content_digest(native), input_digest)
+            recorded = load_document(report)
+            self.assertEqual(recorded.require("operation_status"), "COMPLETED")
+            self.assertTrue(recorded.require("canonical_source_published"))
+            self.assertEqual(recorded.require("input_digest_before"), input_digest)
+            self.assertEqual(recorded.require("input_digest_after"), input_digest)
+            stages = {
+                table(item).require("name"): table(item)
+                for item in sequence(recorded.require("stages"))
+            }
+            for name in (
+                "generation_1_source_write",
+                "generation_1_materialize",
+                "generation_1_reopen",
+                "generation_1_semantic_compare",
+                "generation_2_source_generation",
+                "generation_2_materialize",
+                "generation_2_reopen",
+                "generation_2_semantic_compare",
+                "canonical_source_publication",
+            ):
+                with self.subTest(stage=name):
+                    self.assertEqual(stages[name].require("status"), "PASS")
+            proof = Path(recorded.require("proof_directory"))
+            self.assertTrue((proof / "generation-1-source" / "board.toml").is_file())
+            self.assertTrue((proof / "generation-1" / "materialize" / "result.brd").is_file())
+            self.assertTrue((proof / "generation-1" / "reopen").is_dir())
+            self.assertTrue((proof / "generation-2-source" / "board.toml").is_file())
+            self.assertTrue((proof / "generation-2" / "materialize" / "result.brd").is_file())
+            self.assertTrue((proof / "generation-2" / "reopen").is_dir())
+
+    def test_debug_timeout_preserves_original_and_previous_publication_with_not_run_stages(self):
+        with temporary_directory() as root:
+            native, port = self.prepare_task138_native(root)
+            port.materialize_error = PlainEDAError("NATIVE_TIMEOUT", "native operation timed out")
+            destination = root / "existing"
+            destination.mkdir()
+            (destination / "previous.toml").write_text("previous", encoding="utf-8")
+            previous_digest = content_digest(destination)
+            input_digest = content_digest(native)
+            report = root / "state" / "extraction-reports" / "debug.toml"
+
+            with self.assertRaises(PlainEDAError) as caught:
+                engine.extract(
+                    native,
+                    destination,
+                    root / "state",
+                    port,
+                    replace=True,
+                    mode="debug",
+                    operation_report_output=report,
+                )
+
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_TIMEOUT")
+            self.assertEqual(caught.exception.diagnostic.report_path, str(report))
+            self.assertEqual(content_digest(native), input_digest)
+            self.assertEqual(content_digest(destination), previous_digest)
+            recorded = load_document(report)
+            self.assertEqual(recorded.require("operation_status"), "INCONCLUSIVE")
+            self.assertFalse(recorded.require("canonical_source_published"))
+            self.assertEqual(
+                recorded.require("publication_status"), "PREVIOUS_GENERATION_PRESERVED"
+            )
+            stages = {
+                table(item).require("name"): table(item)
+                for item in sequence(recorded.require("stages"))
+            }
+            self.assertEqual(stages["generation_1_materialize"].require("status"), "BLOCKED")
+            self.assertEqual(stages["generation_1_reopen"].require("status"), "NOT_RUN")
+            self.assertEqual(stages["canonical_source_publication"].require("status"), "NOT_RUN")
+
+    def test_debug_refuses_a_board_outside_the_task138_profile_before_publication(self):
+        with temporary_directory() as root:
+            _, port = self.prepare(root)
+            native = root / "input.brd"
+            native.write_bytes(b"native-input")
+            output = root / "extracted"
+            report = root / "state" / "extraction-reports" / "debug.toml"
+
+            with self.assertRaises(PlainEDAError) as caught:
+                engine.extract(
+                    native,
+                    output,
+                    root / "state",
+                    port,
+                    mode="debug",
+                    operation_report_output=report,
+                )
+
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_DEBUG_PROFILE_UNSUPPORTED")
+            self.assertFalse(output.exists())
+            self.assertEqual(port.calls, ["inspect"])
+            recorded = load_document(report)
+            self.assertEqual(recorded.require("canonical_source_published"), False)
+            stages = {
+                table(item).require("name"): table(item)
+                for item in sequence(recorded.require("stages"))
+            }
+            self.assertEqual(stages["generation_1_source_write"].require("status"), "NOT_RUN")
 
     def test_unit_conversion_reopen_uses_postconversion_board_for_validation(self):
         with temporary_directory() as root:

@@ -533,7 +533,8 @@ options:
   --timeout TIMEOUT
   --product PRODUCT     Select the licensed native product where supported
   --mode {normal,debug}
-                        Select Footprint extraction stages (default: normal)
+                        Select extraction stages supported by the native
+                        profile (default: normal)
   --artifacts {minimal,diagnostics,full}
                         Select retained extraction evidence (default: minimal
                         for normal, diagnostics for debug)

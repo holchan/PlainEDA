@@ -226,6 +226,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         or project_accuracy is not None
         else None
     )
+    operation_report = context.state(destination) / "extraction-reports" / f"{uuid4()}.toml"
     path = engine.extract(
         request.native,
         destination,
@@ -238,8 +239,11 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         project_unit=project_unit,
         project_accuracy=project_accuracy,
         report_output=report_output,
+        mode=request.mode,
+        operation_report_output=operation_report,
     )
     result = {"path": str(path.resolve()), "verified": True}
+    result["report_path"] = str(operation_report.resolve())
     if report_output is not None:
         result["unit_conversion_report"] = str(report_output.resolve())
     return Result(path, table(freeze(result)))
@@ -305,5 +309,6 @@ def descriptors() -> tuple[Descriptor, ...]:
             native_outputs=(".brd",),
             manifests=("board.toml",),
             build_controls=frozenset({"product"}),
+            debug_extraction=True,
         ),
     )

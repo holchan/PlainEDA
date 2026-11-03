@@ -277,6 +277,7 @@ class Descriptor:
     summary: Summarizer | None = None
     provenance: Explainer | None = None
     reference: ReferenceProvider | None = None
+    debug_extraction: bool = False
 
     @property
     def operations(self) -> tuple[str, ...]:
@@ -540,19 +541,17 @@ class Registry:
                 "Artifact retention tiers are currently supported only for Footprint extraction.",
                 descriptor.domain,
             )
-        if request.mode == "debug" and descriptor.domain != "footprint":
+        if request.mode == "debug" and not (
+            descriptor.domain == "footprint" or descriptor.debug_extraction
+        ):
             raise PlainEDAError(
                 "EXTRACTION_MODE_UNSUPPORTED",
-                "Debug extraction is currently supported only for Footprint DRA files.",
+                "Debug extraction is not supported by this native domain.",
                 descriptor.domain,
             )
         if (
-            request.unit is not None
-            or request.accuracy is not None
-            or context.project is not None
-        ) and (
-            descriptor.domain not in {"footprint", "board"}
-        ):
+            request.unit is not None or request.accuracy is not None or context.project is not None
+        ) and (descriptor.domain not in {"footprint", "board"}):
             raise PlainEDAError(
                 "EXTRACTION_UNIT_UNSUPPORTED",
                 "Project unit preferences and unit/accuracy overrides are supported for "
