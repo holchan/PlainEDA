@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
+import sys
 import tomllib
 import unittest
 from dataclasses import replace
@@ -14,21 +16,37 @@ from uuid import uuid4
 
 from plaineda.board import source as board_source
 from tests.native.test_board_regions import _region_board
-from tests.native.test_board_relocation import (
-    CLI_TIMEOUT,
-    ROOT,
-    NativeBoardRelocationTests,
-    _file_hashes,
-    _sha256,
-)
+
+ROOT = Path(__file__).resolve().parents[2]
+CLI_TIMEOUT = 180
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _file_hashes(root: Path) -> dict[str, str]:
+    hashes: dict[str, str] = {}
+    for directory, names, files in os.walk(root, followlinks=False):
+        parent = Path(directory)
+        for name in tuple(names):
+            candidate = parent / name
+            if candidate.is_symlink() or candidate.is_junction():
+                raise AssertionError(f"Source package contains a link: {candidate}")
+        for name in files:
+            candidate = parent / name
+            if candidate.is_symlink() or candidate.is_junction():
+                raise AssertionError(f"Source package contains a link: {candidate}")
+            hashes[candidate.relative_to(root).as_posix()] = _sha256(candidate)
+    return hashes
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardExtractionDebugTests(unittest.TestCase):
-    _run_cli = NativeBoardRelocationTests._run_cli
-    _assert_cli_ok = NativeBoardRelocationTests._assert_cli_ok
-    _init_workspace = NativeBoardRelocationTests._init_workspace
-
     def setUp(self) -> None:
         configured = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
         base = (
@@ -40,6 +58,58 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self.logs = self.root / "cli-logs"
         self.logs.mkdir()
         self.commands: list[dict[str, object]] = []
+
+    def _run_cli(self, name: str, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+        command = [sys.executable, "-m", "plaineda", *arguments]
+        environment = os.environ.copy()
+        source_paths = [str(ROOT / "src"), str(ROOT)]
+        current_pythonpath = environment.get("PYTHONPATH")
+        if current_pythonpath:
+            source_paths.append(current_pythonpath)
+        environment["PYTHONPATH"] = os.pathsep.join(source_paths)
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=CLI_TIMEOUT * 2,
+            check=False,
+        )
+        stdout = result.stdout.encode("utf-8")
+        stderr = result.stderr.encode("utf-8")
+        stdout_path = self.logs / f"{name}.stdout.txt"
+        stderr_path = self.logs / f"{name}.stderr.txt"
+        stdout_path.write_bytes(stdout)
+        stderr_path.write_bytes(stderr)
+        self.commands.append(
+            {
+                "name": name,
+                "argv": command,
+                "cwd": str(ROOT),
+                "returncode": result.returncode,
+                "stdout_sha256": hashlib.sha256(stdout).hexdigest(),
+                "stderr_sha256": hashlib.sha256(stderr).hexdigest(),
+                "stdout_path": stdout_path.relative_to(self.root).as_posix(),
+                "stderr_path": stderr_path.relative_to(self.root).as_posix(),
+            }
+        )
+        return result
+
+    def _assert_cli_ok(self, name: str, arguments: list[str]) -> str:
+        result = self._run_cli(name, arguments)
+        self.assertEqual(
+            result.returncode,
+            0,
+            f"CLI command failed: {arguments}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+        )
+        return result.stdout
+
+    def _init_workspace(self, name: str, path: Path) -> None:
+        self._assert_cli_ok(f"{name}-workspace-init", ["init", str(path), "--json"])
+        self.assertTrue((path / "plaineda.toml").is_file())
 
     def _save_evidence(self, payload: dict[str, object]) -> None:
         head = subprocess.run(
