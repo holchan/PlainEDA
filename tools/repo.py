@@ -132,12 +132,40 @@ def snapshot(output: Path, root: Path | None = None) -> int:
     return len(payload)
 
 
-def check() -> None:
-    """Validate documentation, generated references, and complete examples."""
+def check(
+    *, verify_control_evidence: bool = False, require_capability_evidence: bool = False
+) -> None:
+    """Validate Product; optionally verify Control-linked proofs in an explicit engineering run."""
     from generate_reference import generate
 
     errors: list[str] = []
-    catalog_errors, capability_report = _catalog_validation()
+    control_state: Path | None = None
+    if require_capability_evidence and not verify_control_evidence:
+        raise RuntimeError(
+            "--require-capability-evidence requires --verify-control-evidence and an external "
+            "PLAINEDA_OPS_STATE binding."
+        )
+    if verify_control_evidence:
+        from execution_state import resolve_state_path
+
+        control_state, source = resolve_state_path(None)
+        if source != "control":
+            raise RuntimeError(
+                "Control evidence verification requires PLAINEDA_OPS_STATE; legacy .plaineda "
+                "fallback is not permitted."
+            )
+        from execution_state import _load_and_validate_state
+
+        state, ops_report = _load_and_validate_state(control_state, verify_evidence_hashes=True)
+        if state is None or ops_report.get("queue") != "VALID":
+            raise RuntimeError(
+                f"External Control OPS is not valid at {control_state}: "
+                + "; ".join(ops_report.get("errors", []))
+            )
+        if ops_report.get("checkpoint") != "CURRENT":
+            raise RuntimeError(f"External Control checkpoint is not CURRENT at {control_state}.")
+        print(f"Control evidence context: {control_state} (state_source=control)")
+    catalog_errors, capability_report = _catalog_validation(control_state=control_state)
     errors.extend(catalog_errors)
     from check_requirements import check as check_requirement_tests
 
@@ -183,21 +211,35 @@ def check() -> None:
         errors.append(
             "Install the check tools: python -m pip install -r tools/requirements-dev.txt"
         )
+    for failed_capability in capability_report.failed:
+        print(f"FAIL: capability evidence {failed_capability}", file=sys.stderr)
     if errors:
         for error in errors:
             print(error, file=sys.stderr)
         raise SystemExit(1)
     for gap in capability_report.gaps:
         print(f"GAP: {gap}")
+    if require_capability_evidence and capability_report.gaps:
+        print(
+            "FAIL: capability evidence gate has "
+            f"{len(capability_report.gaps)} gap(s); INT1-006 is not complete.",
+            file=sys.stderr,
+        )
+        raise RuntimeError(
+            "Capability evidence gate failed: "
+            f"{len(capability_report.gaps)} promoted capability gap(s); INT1-006 is not complete."
+        )
     print(
         f"PASS: {len(pages)} pages, local references, registry generation, and example schemas; "
-        f"capability evidence {len(capability_report.complete)}/"
-        f"{len(capability_report.promoted)} promoted records complete, "
-        f"{len(capability_report.gaps)} gaps reported."
+        f"capability evidence PASS {len(capability_report.complete)}, "
+        f"GAP {len(capability_report.gaps)}, FAIL {len(capability_report.failed)} "
+        f"of {len(capability_report.promoted)} promoted records."
     )
 
 
-def _catalog_validation(root: Path = ROOT) -> tuple[list[str], AuditResult]:
+def _catalog_validation(
+    root: Path = ROOT, *, control_state: Path | None = None
+) -> tuple[list[str], AuditResult]:
     """Validate catalog paths and evidence while retaining reportable proof gaps."""
     from implementation_evidence import audit
 
@@ -218,7 +260,9 @@ def _catalog_validation(root: Path = ROOT) -> tuple[list[str], AuditResult]:
             continue
         if not location.exists():
             errors.append(f"Missing implementation location for {identity}: {area['path']}")
-    capability_report = audit(catalog.get("verification", []), identities, root)
+    capability_report = audit(
+        catalog.get("verification", []), identities, root, control_state=control_state
+    )
     errors.extend(capability_report.errors)
     return errors, capability_report
 
@@ -229,9 +273,11 @@ def check_catalog(root: Path = ROOT) -> list[str]:
     return errors
 
 
-def capability_evidence_report(root: Path = ROOT) -> AuditResult:
-    """Return exact missing proof bindings for promoted catalog records."""
-    _, report = _catalog_validation(root)
+def capability_evidence_report(
+    root: Path = ROOT, *, control_state: Path | None = None
+) -> AuditResult:
+    """Return exact proof gaps, optionally against one explicit external Control state."""
+    _, report = _catalog_validation(root, control_state=control_state)
     return report
 
 
@@ -347,7 +393,22 @@ def main() -> int:
         return 2
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check", help="Check the repository and example schemas")
+    check_command = sub.add_parser("check", help="Check the repository and example schemas")
+    check_command.add_argument(
+        "--verify-control-evidence",
+        action="store_true",
+        help=(
+            "Use the explicitly bound external PLAINEDA_OPS_STATE to verify Control/Vault "
+            "proof links"
+        ),
+    )
+    check_command.add_argument(
+        "--require-capability-evidence",
+        action="store_true",
+        help=(
+            "Fail if any promoted capability still has a proof gap (requires Control verification)"
+        ),
+    )
     sub.add_parser("test", help="Run all non-native unit tests in normal and optimized Python")
     sub.add_parser("docs", help="Regenerate reference and build the Antora manual")
     sub.add_parser("generate", help="Regenerate reference pages from registries")
@@ -360,7 +421,10 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "check":
-            check()
+            check(
+                verify_control_evidence=args.verify_control_evidence,
+                require_capability_evidence=args.require_capability_evidence,
+            )
         elif args.command == "test":
             run([sys.executable, str(ROOT / "tools/run_unit_tests.py")])
         elif args.command == "docs":
