@@ -57,6 +57,17 @@ class RepositoryTests(unittest.TestCase):
         self.assertTrue(all("missing" in gap for gap in report.gaps))
         self.assertEqual(catalog.read_bytes(), original)
 
+    def test_strict_capability_gate_requires_explicit_external_control_context(self):
+        with self.assertRaisesRegex(RuntimeError, "requires --verify-control-evidence"):
+            repo.check(require_capability_evidence=True)
+
+    def test_control_evidence_mode_refuses_implicit_legacy_fallback(self):
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            self.assertRaisesRegex(RuntimeError, "legacy .plaineda fallback is not permitted"),
+        ):
+            repo.check(verify_control_evidence=True)
+
     def test_catalog_rejects_escaping_locations_and_duplicate_areas(self):
         with temporary_directory() as root:
             catalog = root / "tools/catalog/implementation.toml"

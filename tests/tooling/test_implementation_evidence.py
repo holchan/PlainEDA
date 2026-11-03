@@ -1,13 +1,17 @@
 """A broad capability status cannot replace explicit source and native evidence roles."""
 
 import hashlib
+import json
 import sys
 import unittest
+import zipfile
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+import implementation_evidence
 from generate_reference import rendered_outputs
 from implementation_evidence import DIMENSIONS, PROOF_ROLES, audit, check
 
@@ -24,7 +28,8 @@ class ImplementationEvidenceTests(unittest.TestCase):
             "    def test_positive(self): pass\n"
             "    def test_negative(self): pass\n"
             "    def test_reopen(self): pass\n"
-            "    def test_regression(self): pass\n",
+            "    def test_regression(self): pass\n"
+            "    def test_wrong_role(self): pass\n",
             encoding="utf-8",
         )
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -32,12 +37,12 @@ class ImplementationEvidenceTests(unittest.TestCase):
             role: f"tests.native.test_gate_demo.GateCases.test_{role}"
             for role in ("positive", "negative", "reopen", "regression")
         }
-        profile = "Allegro 25.1 S010"
+        profile = "Allegro 25.1-2025 S010"
         row = {
             "id": identity,
             "area": "board",
             "scope": "One exact profile and native owner slice",
-            "tests": list(test_ids.values()),
+            "tests": [*test_ids.values(), "tests.native.test_gate_demo.GateCases.test_wrong_role"],
             **dict.fromkeys(DIMENSIONS, "verified"),
             "profile": profile,
             "proofs": {
@@ -53,6 +58,7 @@ class ImplementationEvidenceTests(unittest.TestCase):
                             "test_id": test_ids[role],
                             "test_file": relative,
                             "sha256": digest,
+                            "control_evidence_id": "EVID-CONTROL-ROLE-REVIEW",
                         }
                     ]
                     for role in PROOF_ROLES
@@ -60,6 +66,192 @@ class ImplementationEvidenceTests(unittest.TestCase):
             },
         }
         return row
+
+    def _control_context(self, root: Path, row: dict) -> tuple[Path, bytes, str]:
+        """Build an isolated OPS/Vault fixture with real file hashes and role attestations."""
+        product_file = root / "tests/native/test_gate_demo.py"
+        product_head = "pilot-product-head"
+        native_code_revision = "a" * 40
+        digest = hashlib.sha256(product_file.read_bytes()).hexdigest()
+        profile = row["profile"]
+        control = root / "engineering" / "control"
+        records = control / "records"
+        records.mkdir(parents=True, exist_ok=True)
+        profile_member = "native/profile/runtime.sexp"
+        profile_bytes = (
+            f'("plaineda/allegro-runtime/1" "{profile.removeprefix("Allegro ")}")'.encode()
+        )
+        bundle_tmp = root / "proofs.zip"
+        test_member = "product/tests/native/test_gate_demo.py"
+        with zipfile.ZipFile(bundle_tmp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(test_member, product_file.read_bytes())
+            archive.writestr(profile_member, profile_bytes)
+        bundle_hash = hashlib.sha256(bundle_tmp.read_bytes()).hexdigest()
+        bundle_path = control / "vault" / "sha256" / bundle_hash[:2] / f"{bundle_hash}.blob"
+        bundle_path.parent.mkdir(parents=True)
+        bundle_path.write_bytes(bundle_tmp.read_bytes())
+        native_revision = "native-product-head"
+        test_run = records / "native-test.log"
+        test_run.write_text("4 passed in 1.0s\n", encoding="utf-8")
+        negative_run = records / "negative-test.log"
+        negative_run.write_text(
+            row["proofs"]["negative"][0]["test_id"] + "\nRan 1 test in 0.01s\n\nOK\n",
+            encoding="utf-8",
+        )
+        native_report_path = records / "native-report.json"
+        native_report_path.write_text(
+            json.dumps(
+                {
+                    "task": "OPS-TASK-0142",
+                    "product_head": native_revision,
+                    "native_release": "25.1",
+                    "limits": ["Allegro 25.1 S010 only"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        product_revision_path = records / "product-revision.json"
+        product_revision_path.write_text(
+            json.dumps(
+                {
+                    "product_head": native_revision,
+                    "native_test_code_revision": native_code_revision,
+                    "native_characterization_baseline": native_revision,
+                }
+            ),
+            encoding="utf-8",
+        )
+        manifest_path = records / "bundle-manifest.json"
+        manifest_path.write_text(
+            json.dumps(
+                {
+                    "schema": "plaineda/task-evidence-bundle/1",
+                    "work_id": "OPS-TASK-0142",
+                    "product_revision": native_revision,
+                    "native_code_revision": native_code_revision,
+                    "bundle_sha256": bundle_hash,
+                    "files": [
+                        {"path": test_member, "sha256": digest},
+                        {
+                            "path": profile_member,
+                            "sha256": hashlib.sha256(profile_bytes).hexdigest(),
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        ids = {
+            "bundle_evidence_id": "EVID-NATIVE-BUNDLE",
+            "manifest_evidence_id": "EVID-BUNDLE-MANIFEST",
+            "product_revision_evidence_id": "EVID-PRODUCT-REVISION",
+            "native_report_evidence_id": "EVID-NATIVE-CHARACTERIZATION",
+            "native_test_evidence_id": "EVID-NATIVE-TEST-RUN",
+        }
+        evidence_paths = {
+            ids["bundle_evidence_id"]: ("NATIVE_VERIFICATION_BUNDLE", bundle_path, native_revision),
+            ids["manifest_evidence_id"]: (
+                "VERIFICATION_ARTIFACT_MANIFEST",
+                manifest_path,
+                native_revision,
+            ),
+            ids["product_revision_evidence_id"]: (
+                "PRODUCT_REVISION_MANIFEST",
+                product_revision_path,
+                native_revision,
+            ),
+            ids["native_report_evidence_id"]: (
+                "NATIVE_CHARACTERIZATION",
+                native_report_path,
+                native_revision,
+            ),
+            ids["native_test_evidence_id"]: (
+                "NATIVE_PUBLIC_BUILD_EXTRACT_GEN2_RESULT",
+                test_run,
+                native_code_revision,
+            ),
+            "EVID-NEGATIVE-TEST-RUN": ("FOCUSED_UNIT_TEST_RUN", negative_run, product_head),
+        }
+        artifacts = {
+            **ids,
+            "test_member": test_member,
+            "profile_member": profile_member,
+        }
+        proof_rows = {}
+        for role in PROOF_ROLES:
+            proof = row["proofs"][role][0]
+            proof_rows[role] = {
+                "test_id": proof["test_id"],
+                "test_file": proof["test_file"],
+                "sha256": proof["sha256"],
+                "evidence_context": "source_preflight" if role == "negative" else "native",
+                "reviewed_behavior": (
+                    f"Reviewed {role} behavior in the exact test body and its assertions."
+                ),
+                "evidence_ids": ["EVID-NEGATIVE-TEST-RUN"]
+                if role == "negative"
+                else list(ids.values()),
+                **({} if role == "negative" else {"artifacts": artifacts}),
+            }
+        review = {
+            "schema": "plaineda/capability-role-review/1",
+            "work_id": "OPS-TASK-0142",
+            "product_revision": product_head,
+            "native_code_revision": native_code_revision,
+            "capability": row["id"],
+            "area": row["area"],
+            "profile": profile,
+            "applicability_paths": [{"path": "tests/native/test_gate_demo.py", "sha256": digest}],
+            "proofs": proof_rows,
+        }
+        review_path = records / "capability-role-review.json"
+        review_path.write_text(json.dumps(review, sort_keys=True), encoding="utf-8")
+        review_id = "EVID-CONTROL-ROLE-REVIEW"
+        evidence = {}
+        for evidence_id, (kind, path, revision) in evidence_paths.items():
+            evidence[evidence_id] = {
+                "kind": kind,
+                "path": str(path),
+                "revision_id": revision,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "supports_work_ids": ["OPS-TASK-0142"],
+            }
+        evidence[review_id] = {
+            "kind": "CAPABILITY_ROLE_REVIEW",
+            "path": str(review_path),
+            "revision_id": product_head,
+            "sha256": hashlib.sha256(review_path.read_bytes()).hexdigest(),
+            "supports_work_ids": ["OPS-TASK-0142"],
+        }
+        state_path = control / "ops-execution-state.json"
+        state_path.write_text(
+            json.dumps(
+                {
+                    "schema": "plaineda/ops-execution-state/1",
+                    "tasks": [{"work_id": "OPS-TASK-0142", "state": "ACTIVE"}],
+                    "evidence": evidence,
+                },
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
+        return state_path, state_path.read_bytes(), product_head
+
+    def _audit_with_control(self, row: dict, root: Path, control_state: Path, product_head: str):
+        source = (root / "tests/native/test_gate_demo.py").read_bytes()
+
+        def fake_git_show(args, **kwargs):
+            self.assertIn("show", args)
+            return type("Completed", (), {"stdout": source, "stderr": b"", "returncode": 0})()
+
+        with patch.object(implementation_evidence.subprocess, "run", side_effect=fake_git_show):
+            return audit(
+                [row],
+                {"board"},
+                root,
+                control_state=control_state,
+                product_revision=product_head,
+            )
 
     def test_closed_dimensions_reject_missing_unknown_and_duplicate_records(self):
         valid = {
@@ -91,7 +283,8 @@ class ImplementationEvidenceTests(unittest.TestCase):
     def test_complete_promoted_evidence_is_bound_to_profile_area_and_test_hashes(self):
         with temporary_directory() as root:
             row = self._promoted_row(root)
-            result = audit([row], {"board"}, root)
+            control_state, _, product_head = self._control_context(root, row)
+            result = self._audit_with_control(row, root, control_state, product_head)
             self.assertEqual(result.errors, ())
             self.assertEqual(result.gaps, ())
             self.assertEqual(result.promoted, ("board-demo",))
@@ -104,7 +297,9 @@ class ImplementationEvidenceTests(unittest.TestCase):
                     row = self._promoted_row(root)
                     row["proofs"].pop(role)
                     if role == "negative":
-                        row["tests"].append("tests.native.test_gate_demo.GateCases.test_reject_unknown")
+                        row["tests"].append(
+                            "tests.native.test_gate_demo.GateCases.test_reject_unknown"
+                        )
                     result = audit([row], {"board"}, root)
                     self.assertEqual(result.errors, ())
                     self.assertTrue(any(f"missing {role}" in gap for gap in result.gaps))
@@ -139,9 +334,7 @@ class ImplementationEvidenceTests(unittest.TestCase):
             self.assertTrue(any("hash mismatch" in error for error in result.errors))
 
             missing_file = self._promoted_row(root)
-            missing_file["proofs"]["positive"][0]["test_file"] = (
-                "tests/native/missing.py"
-            )
+            missing_file["proofs"]["positive"][0]["test_file"] = "tests/native/missing.py"
             result = audit([missing_file], {"board"}, root)
             self.assertTrue(any("missing or escapes" in error for error in result.errors))
 
@@ -180,9 +373,7 @@ class ImplementationEvidenceTests(unittest.TestCase):
     def test_one_test_cannot_claim_both_positive_and_negative_roles(self):
         with temporary_directory() as root:
             row = self._promoted_row(root)
-            row["proofs"]["negative"][0]["test_id"] = row["proofs"]["positive"][0][
-                "test_id"
-            ]
+            row["proofs"]["negative"][0]["test_id"] = row["proofs"]["positive"][0]["test_id"]
             result = audit([row], {"board"}, root)
             self.assertTrue(any("cannot stand in for both" in error for error in result.errors))
             self.assertEqual(result.complete, ())
@@ -215,11 +406,66 @@ class ImplementationEvidenceTests(unittest.TestCase):
     def test_audit_is_repeatable_and_does_not_mutate_registry_rows(self):
         with temporary_directory() as root:
             row = self._promoted_row(root)
+            control_state, control_before, product_head = self._control_context(root, row)
             before = deepcopy(row)
-            first = audit([row], {"board"}, root)
-            second = audit([row], {"board"}, root)
+            first = self._audit_with_control(row, root, control_state, product_head)
+            second = self._audit_with_control(row, root, control_state, product_head)
             self.assertEqual(first, second)
             self.assertEqual(row, before)
+            self.assertEqual(control_state.read_bytes(), control_before)
+
+    def test_external_review_rejects_a_valid_reference_under_the_wrong_role(self):
+        with temporary_directory() as root:
+            row = self._promoted_row(root)
+            control_state, _, product_head = self._control_context(root, row)
+            wrong = row["proofs"]["negative"][0]
+            wrong["test_id"] = "tests.native.test_gate_demo.GateCases.test_wrong_role"
+            result = self._audit_with_control(row, root, control_state, product_head)
+            self.assertTrue(any("negative Product reference" in error for error in result.errors))
+            self.assertEqual(result.complete, ())
+
+    def test_external_review_reports_absence_as_gap_and_tampering_as_failure(self):
+        with temporary_directory() as root:
+            row = self._promoted_row(root)
+            control_state, _, product_head = self._control_context(root, row)
+            no_context = audit([row], {"board"}, root)
+            self.assertTrue(
+                any("explicit Control state not supplied" in gap for gap in no_context.gaps)
+            )
+            evidence = json.loads(control_state.read_text(encoding="utf-8"))["evidence"]
+            bundle = Path(evidence["EVID-NATIVE-BUNDLE"]["path"])
+            bundle.write_bytes(bundle.read_bytes() + b"tamper")
+            tampered = self._audit_with_control(row, root, control_state, product_head)
+            self.assertTrue(any("hash mismatch" in error for error in tampered.errors))
+            self.assertEqual(tampered.complete, ())
+
+    def test_external_review_rejects_incompatible_profile_and_dangling_id(self):
+        with temporary_directory() as root:
+            row = self._promoted_row(root)
+            control_state, _, product_head = self._control_context(root, row)
+            control = json.loads(control_state.read_text(encoding="utf-8"))
+            record = control["evidence"]["EVID-CONTROL-ROLE-REVIEW"]
+            review_path = Path(record["path"])
+            review = json.loads(review_path.read_text(encoding="utf-8"))
+            review["profile"] = "Allegro 24.1"
+            review_path.write_text(json.dumps(review, sort_keys=True), encoding="utf-8")
+            record["sha256"] = hashlib.sha256(review_path.read_bytes()).hexdigest()
+            control_state.write_text(json.dumps(control, sort_keys=True), encoding="utf-8")
+            incompatible = self._audit_with_control(row, root, control_state, product_head)
+            self.assertTrue(any("review profile" in error for error in incompatible.errors))
+            self.assertEqual(incompatible.complete, ())
+
+        with temporary_directory() as root:
+            row = self._promoted_row(root)
+            control_state, _, product_head = self._control_context(root, row)
+            control = json.loads(control_state.read_text(encoding="utf-8"))
+            control["evidence"].pop("EVID-CONTROL-ROLE-REVIEW")
+            control_state.write_text(json.dumps(control, sort_keys=True), encoding="utf-8")
+            dangling = self._audit_with_control(row, root, control_state, product_head)
+            self.assertTrue(
+                any("dangling Control evidence ID" in error for error in dangling.errors)
+            )
+            self.assertEqual(dangling.complete, ())
 
     def test_generated_inventory_keeps_characterization_and_corpus_gaps_visible(self):
         page = rendered_outputs()["../developer/implementation-status.adoc"]
