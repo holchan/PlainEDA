@@ -79,30 +79,33 @@
             "then": {
               "required": [
                 "name",
-                "id"
-              ]
+                "role"
+              ],
+              "not": {
+                "required": [
+                  "layer"
+                ]
+              }
             },
             "else": {
               "not": {
                 "required": [
                   "name"
                 ]
-              }
-            }
-          },
-          {
-            "oneOf": [
-              {
-                "required": [
-                  "id"
-                ]
               },
-              {
-                "required": [
-                  "layer"
-                ]
-              }
-            ]
+              "oneOf": [
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "layer"
+                  ]
+                }
+              ]
+            }
           }
         ]
       }

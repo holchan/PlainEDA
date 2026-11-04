@@ -141,9 +141,12 @@ class GeometryEditSession:
                     str(path),
                     "Reload before saving; your Max edits remain in the scene.",
                 )
-        current = (
-            (resolver or self.resolver).source_graph().resolve(self.source, artwork_from_data).value
-        )
+        graph = (resolver or self.resolver).source_graph()
+        identity = self.baseline.id if self.context.get("role") in {"SHAPE", "FLASH"} else None
+        current = graph.resolve(
+            self.source,
+            lambda document: artwork_from_data(document, identity=identity),
+        ).value
         if self.context.get("role") == "ARTWORK" and self.baseline.layer:
             leaves = artwork_io.by_layer((current,))
             if len(leaves) == 1:
@@ -206,7 +209,7 @@ def _helpers(package: Footprint, artwork: Artwork) -> tuple[Table, ...]:
     padstacks = padstack_registry(
         tuple(Padstack.read(section.document) for section in package.padstacks)
     )
-    masters = {master.id: master for master in package.masters}
+    masters = {(master.kind, master.name.casefold()): master for master in package.masters}
     for pin in (*Pin.read_all(package.section("pins")), *Via.read_all(package.section("pins"))):
         is_pin = isinstance(pin, Pin)
         recipe = padstacks[pin.padstack.value]
@@ -261,7 +264,7 @@ def _helpers(package: Footprint, artwork: Artwork) -> tuple[Table, ...]:
         for index, pad in enumerate(recipe.pads):
             if pad.category != "REGULAR" or not isinstance(pad.detail, NamedFigure):
                 continue
-            master = masters[pad.detail.master]
+            master = masters[(pad.shape, pad.detail.master.casefold())]
 
             def placed(value: Point, offset: Point = pad.offset) -> Point:
                 x, y = center(value.x + offset.x, value.y + offset.y)
@@ -379,6 +382,7 @@ def open_session(
     layers = set(DEFAULT_LAYERS) | {entity.layer for entity in artwork.entities}
     nets: set[str] = {entity.net for entity in artwork.entities if entity.net}
     role, name, label, artifact = "ARTWORK", "", source.stem, ""
+    source_key = artwork.id
     helpers: tuple[Table, ...] = ()
     if owner is not None:
         owner = resolver.select(owner, graph)
@@ -386,17 +390,28 @@ def open_session(
         owned = dict(
             next(section for section in package.sections if section.name == "artwork").resources
         )
+        selected_master = next(
+            (
+                item
+                for item in package.masters
+                if owned.get(item.source_key, Path()).resolve() == source
+            ),
+            None,
+        )
         selected = next((art for path, art in package.artworks if path.resolve() == source), None)
-        if selected is not None:
+        if selected_master is not None:
+            artwork = selected_master.artwork
+        elif selected is not None:
             artwork = selected
-        if owned.get(artwork.id, Path()).resolve() != source:
+        source_key = selected_master.source_key if selected_master is not None else artwork.id
+        if owned.get(source_key, Path()).resolve() != source:
             raise PlainEDAError(
                 "ARTWORK_OWNER_MISMATCH", "This owner does not declare the selected artwork."
             )
         inputs.update(package.inputs)
         helpers = _helpers(package, artwork)
         artifact, label = package.id.value, package.name
-        master = next((item for item in package.masters if item.artwork.id == artwork.id), None)
+        master = selected_master
         if master is not None:
             role, name, label = master.kind, master.name, master.name
             layers = {"ETCH/TOP"}
@@ -425,7 +440,7 @@ def open_session(
         freeze(
             {
                 "schema": "plaineda/artwork-context/1",
-                "document": artwork.id,
+                "document": source_key,
                 "label": label,
                 "role": role,
                 "name": name,
@@ -506,13 +521,18 @@ def read_session(path: Path) -> GeometryEditSession:
     )
 
 
+def _decode_session_artwork(session: GeometryEditSession, document: Table) -> Artwork:
+    identity = session.baseline.id if session.context.get("role") in {"SHAPE", "FLASH"} else None
+    return artwork_from_data(document, identity=identity)
+
+
 def _updated_source(
     session: GeometryEditSession, candidate: Artwork, raw: Table | None = None
 ) -> Table:
     """Replace the selected geometry scope, retaining its explicit source relationship."""
     raw = load(session.source) if raw is None else raw
     candidate = replace(candidate, layer=session.baseline.layer)
-    preserve_id = session.context.get("role") != "ARTWORK" or not session.baseline.layer
+    preserve_id = session.context.get("role") == "ARTWORK" and not session.baseline.layer
     if raw.get("compose") is None and raw.get("ref") is None:
         if raw.get("inline") is not None:
             return Table(
@@ -641,16 +661,24 @@ def _local_inherited_save(
         else:
             initial = relationship_source
     operations = sequence(initial.get("compose", ()))
+    role = text(session.context.require("role"))
+    name = text(session.context.get("name", ""))
+    master_edit = role in {"SHAPE", "FLASH"}
     selected_row = (
         next(
             table(row)
             for row in sequence(section.document.require("documents"))
-            if table(row).get("id", table(row).get("layer")) == session.baseline.id
+            if (
+                table(row).get("role") == role
+                and table(row).get("name") == name
+                if master_edit
+                else table(row).get("id", table(row).get("layer")) == session.baseline.id
+            )
         )
         .without("ref")
         .with_field("file", local.name)
     )
-    if session.context.get("role") == "ARTWORK":
+    if role == "ARTWORK":
         selected_row = selected_row.without("id").with_field("layer", session.baseline.layer)
     # Snapshot the selected collection with explicit locators. Unchanged shared
     # canvases remain Ref; ownership never follows the directory of this new index.
@@ -659,8 +687,14 @@ def _local_inherited_save(
     rows_list: list[Table] = []
     for raw_row in sequence(section.document.require("documents")):
         row = table(raw_row)
-        key = text(row.get("id", row.get("layer")))
-        if key == session.baseline.id:
+        key = (
+            text(row.get("id", row.get("layer")))
+            if not master_edit
+            else text(row.require("name"))
+        )
+        if (master_edit and row.get("role") == role and key == name) or (
+            not master_edit and key == session.baseline.id
+        ):
             rows_list.append(selected_row)
             continue
         path = resources[key]
@@ -683,7 +717,7 @@ def _local_inherited_save(
         document=section.document.with_field("documents", rows),
         path=index,
         resources=tuple(
-            (identity, local if identity == session.baseline.id else path)
+            (identity, local if identity == session.context.get("document") else path)
             for identity, path in section.resources
         ),
     )
@@ -712,7 +746,9 @@ def _local_inherited_save(
         index_publication.staged.write_text(dumps(index_document), encoding="utf-8", newline="\n")
         owner_publication.staged.write_text(dumps(manifest), encoding="utf-8", newline="\n")
         observed = resolver.source_graph().resolve_table(relationship(canvas), owner=local)
-        if digest(semantic_data(artwork_from_data(observed))) != digest(semantic_data(candidate)):
+        if digest(semantic_data(_decode_session_artwork(session, observed))) != digest(
+            semantic_data(candidate)
+        ):
             raise PlainEDAError("MAX_SAVE_MISMATCH", "The local delta changes unrelated geometry.")
 
         def validate_committed() -> None:
@@ -788,10 +824,17 @@ def save(
             if package.snapshot is None:
                 raise PlainEDAError("MISSING_SNAPSHOT", "The editing owner has no source snapshot.")
             art_section = next(item for item in package.sections if item.name == "artwork")
+            master_edit = session.context.get("role") in {"SHAPE", "FLASH"}
+            selected_name = text(session.context.get("name", ""))
             declared = next(
                 table(row)
                 for row in sequence(art_section.document.require("documents"))
-                if table(row).get("id", table(row).get("layer")) == candidate.id
+                if (
+                    table(row).get("role") == session.context.get("role")
+                    and table(row).get("name") == selected_name
+                    if master_edit
+                    else table(row).get("id", table(row).get("layer")) == candidate.id
+                )
             )
             owned = package.snapshot.owned_sources(
                 package.manifest_path or package.root / "footprint.toml"
@@ -822,7 +865,7 @@ def save(
                 relationship(load(staged)),
                 owner=session.source,
             )
-            if digest(semantic_data(artwork_from_data(observed))) != expected:
+            if digest(semantic_data(_decode_session_artwork(session, observed))) != expected:
                 raise PlainEDAError("MAX_SAVE_MISMATCH", "The local edit changes unrelated state.")
             if expected_owner is not None:
                 graph = resolver.source_graph(locations=((staged, session.source),))

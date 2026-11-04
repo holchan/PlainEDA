@@ -62,7 +62,8 @@ class ArtworkLayerKeyTests(unittest.TestCase):
         self.assertIsNone(load(leaf).get("id"))
         self.assertEqual(artwork.id, self.layer)
         self.assertEqual(
-            {master.id.value for master in first.masters}, {"master:shape", "master:flash"}
+            {master.id.value for master in first.masters},
+            {"master:shape:pdm_shape", "master:flash:pdm_flash"},
         )
         second = Sources.resolved(first).write(self.root / "second", self.root / "state")
 

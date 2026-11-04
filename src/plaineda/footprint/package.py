@@ -474,27 +474,35 @@ def validate_state(footprint: Footprint) -> None:
         if low >= high:
             raise PlainEDAError("INVALID_EXTENTS", "Design extents must have positive area.")
     units = footprint.units
-    masters = {master.id: master for master in footprint.masters}
-    if len(masters) != len(footprint.masters) or len(
-        {master.name.casefold() for master in footprint.masters}
-    ) != len(footprint.masters):
-        raise PlainEDAError("DUPLICATE_MASTER", "Pad master identities and names must be unique.")
+    masters = {(master.kind, master.name.casefold()): master for master in footprint.masters}
+    if len(masters) != len(footprint.masters):
+        raise PlainEDAError(
+            "DUPLICATE_MASTER", "Pad master names must be unique within their native role."
+        )
+    master_targets = {master.source_key for master in footprint.masters}
     for section in footprint.padstacks:
         for pad in Padstack.read(section.document).pads:
             if isinstance(pad.detail, NamedFigure):
-                master = masters.get(pad.detail.master)
-                if master is None or master.kind != pad.shape:
+                master = masters.get((pad.shape, pad.detail.master.casefold()))
+                if master is None:
                     raise PlainEDAError(
                         "PAD_MASTER_NOT_FOUND",
-                        "Pad master is missing or has another kind.",
-                        pad.detail.master.value,
+                        "Pad master name is missing or has another native role.",
+                        pad.detail.master,
                     )
     for section in footprint.sections:
         for key, value in section.document.entries:
             if isinstance(value, tuple) and all(isinstance(row, Table) for row in value):
                 typed_cset_names = section.name == "constraints" and key == "csets"
+                typed_master_names = section.name == "artwork" and key == "documents"
                 # Constraints.read above already enforces (family, casefolded name).
-                _unique(value, f"{section.name}.{key}", check_names=not typed_cset_names)
+                # Pad master names are unique within SHAPE/FLASH, matching the
+                # native symdef type-scoped name and pad figureName reference.
+                _unique(
+                    value,
+                    f"{section.name}.{key}",
+                    check_names=not (typed_cset_names or typed_master_names),
+                )
     recipes = tuple(Padstack.read(section.document) for section in footprint.padstacks)
     padstacks = padstack_registry(
         recipes, documents=tuple(section.document for section in footprint.padstacks)
@@ -525,8 +533,7 @@ def validate_state(footprint: Footprint) -> None:
             )
         entity_ids.add(identity)
 
-    for master in footprint.masters:
-        claim(master.id.value)
+    entity_ids.update(master_targets)
     technology = Technology.read(footprint.section("technology"))
     all_layers, eligible_layers = constraint_layer_context(technology)
     constraints = Constraints.read(
@@ -856,6 +863,7 @@ def _read(
     artwork_section = next(section for section in sections if section.name == "artwork")
     artwork_rows: list[Table] = []
     artwork_resources: list[tuple[str, Path]] = []
+    legacy_master_ids: dict[str, tuple[str, str]] = {}
     ordinary_layers: set[str] = set()
     for raw in sequence(artwork_section.document.get("documents")):
         item = table(raw)
@@ -866,12 +874,24 @@ def _read(
             )
         from plaineda.footprint.artwork import artwork_from_data
 
-        artwork = artwork_from_data(graph.resolve_table(path))
-        if item.get("id") is not None and artwork.id != item.get("id"):
-            raise PlainEDAError(
-                "ARTWORK_ID_MISMATCH", "Artwork identity differs from its manifest entry."
-            )
+        raw_artwork = graph.resolve_table(path)
         role = text(item.get("role", "ARTWORK"))
+        name = text(item.get("name", ""))
+        if (
+            item.get("id") is not None
+            and raw_artwork.get("id") is not None
+            and raw_artwork.get("id") != item.get("id")
+        ):
+            raise PlainEDAError(
+                "ARTWORK_ID_MISMATCH", "Legacy Artwork identity differs from its manifest entry."
+            )
+        artwork = (
+            artwork_from_data(raw_artwork)
+            if role == "ARTWORK"
+            else artwork_from_data(
+                raw_artwork, identity=f"master:{role.casefold()}:{name.casefold()}"
+            )
+        )
         if role == "ARTWORK":
             from plaineda.footprint.artwork_io import by_layer
 
@@ -898,7 +918,26 @@ def _read(
         else:
             if item.get("layer") is not None:
                 raise PlainEDAError("INVALID_MASTER_KIND", "A pad master selects its own key.")
-            masters.append(PadMaster(text(item.require("name")), role, artwork))
+            if role not in {"SHAPE", "FLASH"} or not name:
+                raise PlainEDAError(
+                    "INVALID_MASTER_KIND", "A named master needs a SHAPE/FLASH role and name."
+                )
+            master = PadMaster(name, role, artwork)
+            if item.get("id") is not None:
+                old_id = text(item.require("id"))
+                previous = legacy_master_ids.get(old_id)
+                if previous is not None and previous != (master.name, master.kind):
+                    raise PlainEDAError(
+                        "DUPLICATE_MASTER_ID", "A legacy master ID selects multiple masters."
+                    )
+                legacy_master_ids[old_id] = (master.name, master.kind)
+            masters.append(master)
+            item = (
+                item.without("id")
+                .without("layer")
+                .with_field("name", master.name)
+                .with_field("role", master.kind)
+            )
         artwork_rows.append(item)
         artwork_resources.append((resource_key(item), path))
         inputs[path] = graph.observe(path)
@@ -909,6 +948,65 @@ def _read(
         tuple(artwork_resources),
         artwork_section.origins,
     )
+
+    def migrate_master_references(document: Table, *, assignments: bool = False) -> Table:
+        if assignments:
+            rows = sequence(document.get("assignments", ()))
+            if not rows or not any(
+                legacy_master_ids.get(text(table(raw).require("target"))) is not None
+                for raw in rows
+            ):
+                return document
+            return document.with_field(
+                "assignments",
+                tuple(
+                    row.with_field(
+                        "target",
+                        next(
+                            (
+                                master.source_key
+                                for master in masters
+                                if legacy_master_ids.get(text(row.require("target")))
+                                == (master.name, master.kind)
+                            ),
+                            text(row.require("target")),
+                        ),
+                    )
+                    for raw in rows
+                    for row in (table(raw),)
+                ),
+            )
+        pads = sequence(document.get("pads", ()))
+        changed: list[Table] = []
+        for raw in pads:
+            row = table(raw)
+            shape = text(row.require("shape"))
+            reference = text(row.get("master", ""))
+            legacy = legacy_master_ids.get(reference)
+            if legacy is not None:
+                if legacy[1] != shape:
+                    raise PlainEDAError(
+                        "PAD_MASTER_KIND_MISMATCH",
+                        "A legacy master reference selects another native role.",
+                        reference,
+                    )
+                row = row.with_field("master", legacy[0])
+            changed.append(row)
+        return document.with_field("pads", tuple(changed)) if pads else document
+
+    padstacks = [
+        replace(section, document=migrate_master_references(section.document))
+        for section in padstacks
+    ]
+    sections = [
+        replace(
+            section,
+            document=migrate_master_references(section.document, assignments=True),
+        )
+        if section.name in {"properties", "constraints"}
+        else section
+        for section in sections
+    ]
     step_section = next(section for section in sections if section.name == "step")
     for raw in sequence(step_section.document.get("models")):
         item = table(raw)

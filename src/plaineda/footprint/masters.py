@@ -59,7 +59,13 @@ class PadMaster:
 
     @property
     def id(self) -> EntityId:
-        return EntityId(self.artwork.id)
+        """Transient execution key derived from the native master name."""
+        return EntityId(f"master:{self.kind.casefold()}:{self.name.casefold()}")
+
+    @property
+    def source_key(self) -> str:
+        """Natural owner reference used by Footprint sources and assignments."""
+        return f"padmasters[name={self.name},role={self.kind}]"
 
     def __post_init__(self) -> None:
         if not self.name or any(c in self.name for c in '\\/:*?"<>|'):
@@ -88,7 +94,6 @@ class PadMaster:
         return table(
             freeze(
                 {
-                    "id": self.artwork.id,
                     "file": filename,
                     "role": self.kind,
                     "name": self.name,

@@ -556,7 +556,11 @@ def _open_projection(raw, path):
     context = envelope.get("context")
     ordinary = context is None or context["role"] == "ARTWORK"
     unit = document.get("units", document.get("unit"))
-    source_key = document.get("id", document.get("layer"))
+    source_key = (
+        context.get("document")
+        if context is not None and context.get("role") in {"SHAPE", "FLASH"}
+        else document.get("id", document.get("layer"))
+    )
     if not isinstance(unit, str) or not isinstance(source_key, str) or not source_key:
         raise RuntimeError("Artwork source does not declare a document key and canonical units.")
     fields = {"id": source_key, "unit": unit, "accuracy": document["accuracy"]}

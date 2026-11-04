@@ -4,6 +4,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import canonical_json
 from plaineda.core.values import Units
 from plaineda.footprint.artwork import Entity
 from plaineda.footprint.artwork_io import by_layer
@@ -15,10 +16,11 @@ from plaineda.footprint.text import FontStyle, Text
 from plaineda.native.allegro import (
     artwork_reader,
     automatic_keepouts,
+    contact_reader,
     contacts,
     fontstyles,
     master_reader,
-    metadata,
+    presentation_reader,
     properties,
     source_comparator,
     text,
@@ -116,19 +118,51 @@ def verify(
     curve_tolerance: Decimal | None = None,
 ) -> tuple[Normalization, ...]:
     view, identified = definition_view(observed)
+    package = next(
+        item
+        for item in objects_related(
+            observed.object(observed.root).attributes.get("symdefs"), observed
+        )
+        if item.attributes.get("type") == "PACKAGE"
+    )
     pins = Pin.read_all(footprint.section("pins"))
     texts = Text.read_all(footprint.section("text"))
-    entities = tuple(item for _, art in footprint.artworks for item in art.entities)
     property_rows = property_assignments(footprint)
     constraints_state = constraint_state(footprint)
     keyed_targets = {item.target for item in (*property_rows, *constraints_state.assignments)}
     keyed_text_ids = frozenset(item.id.value for item in texts if item.id.value in keyed_targets)
+    definitions_by_id = {item.id: item for item in constraints_state.definitions}
+
+    def target_signature(identity: str) -> str:
+        property_facts = tuple(
+            sorted(
+                (item.property.casefold(), item.value)
+                for item in property_rows
+                if item.target == identity
+            )
+        )
+        constraint_facts = tuple(
+            sorted(
+                (definition.family, definition.name)
+                for assignment in constraints_state.assignments
+                if assignment.target == identity
+                and (definition := definitions_by_id.get(assignment.definition)) is not None
+            )
+        )
+        return canonical_json((property_facts, constraint_facts))
+
     artwork_key_ids = artwork_ids(
         footprint, property_rows, constraints_state.assignments, curve_tolerance
     )
     master_entities = tuple(
         item for master in footprint.masters for item in master.artwork.entities
     )
+    master_targets = {
+        master.id.value
+        for master in footprint.masters
+        if master.source_key
+        in {item.target for item in (*property_rows, *constraints_state.assignments)}
+    }
     master_key_ids = occurrence_ids(
         master_entities,
         footprint.units,
@@ -141,13 +175,16 @@ def verify(
         view,
         footprint.units,
         footprint.id,
-        identities=metadata.Catalog.from_footprint(footprint).masters,
     )
     master_locator_by_id = dict(actual_masters.locators)
-    actual_master_by_name = {item.name.casefold(): item for item in actual_masters.values}
+    actual_master_by_name = {
+        (item.kind, item.name.casefold()): item for item in actual_masters.values
+    }
     master_frames = dict(actual_masters.frames)
     for source_master in footprint.masters:
-        actual_master = actual_master_by_name.get(source_master.name.casefold())
+        actual_master = actual_master_by_name.get(
+            (source_master.kind, source_master.name.casefold())
+        )
         if actual_master is None:
             raise PlainEDAError(
                 "NATIVE_MASTER_SET_MISMATCH",
@@ -160,6 +197,7 @@ def verify(
             actual_master.artwork,
             master_frames.get(source_master.id),
             matched_owners=master_matches,
+            scope_keyed=True,
         )
         for source_entity, actual_entity in master_matches:
             identity = source_entity.id.value
@@ -181,25 +219,120 @@ def verify(
                 )
             identified[identity] = view.object(locator)
 
-    derived = automatic_keepouts.verify(observed, footprint.units)
-    package = next(
-        item
-        for item in objects_related(
-            observed.object(observed.root).attributes.get("symdefs"), observed
+    if pins or texts:
+        native_recipes = contact_reader.read(
+            view, footprint.units, footprint.id, masters=actual_masters.values
         )
-        if item.attributes.get("type") == "PACKAGE"
+        presentation_view = view
+        if pins or texts:
+            # A PACKAGE pin is contained by the library definition. The
+            # standalone DRA reader correctly rejects that relationship, so
+            # validate it against the selected PACKAGE owner before removing
+            # the container-only fields from the presentation comparison.
+            package_owner = Foreign(package.locator)
+            package_pins = objects_related(
+                view.object(view.root).attributes.get("pins"), view
+            )
+            if any(item.attributes.get("parent") != package_owner for item in package_pins):
+                raise PlainEDAError(
+                    "NATIVE_COMPILED_PIN_OWNER_MISMATCH",
+                    "A loaded library pin is not owned by the selected PACKAGE.",
+                )
+            package_texts = objects_related(
+                view.object(view.root).attributes.get("text"), view
+            )
+            if any(item.attributes.get("parent") != package_owner for item in package_texts):
+                raise PlainEDAError(
+                    "NATIVE_COMPILED_TEXT_OWNER_MISMATCH",
+                    "A loaded library text is not owned by the selected PACKAGE.",
+                )
+            contextual_by_locator = {
+                item.locator: {"parent", "fixedByTestPoint", "use"}
+                for item in package_pins
+            }
+            contextual_by_locator.update(
+                {item.locator: {"parent"} for item in package_texts}
+            )
+            normalized_objects: list[NativeObject] = []
+            for item in view.objects:
+                contextual_fields = contextual_by_locator.get(item.locator)
+                if contextual_fields is None:
+                    normalized_objects.append(item)
+                    continue
+                if item.locator in {pin.locator for pin in package_pins}:
+                    legacy_fixed = item.attributes.get("fixedByTestPoint")
+                    use = item.attributes.get("use")
+                    if legacy_fixed is not None and not isinstance(legacy_fixed, bool):
+                        raise PlainEDAError(
+                            "NATIVE_COMPILED_PIN_STATE_UNSUPPORTED",
+                            "The obsolete fixedByTestPoint field is not boolean.",
+                            item.locator,
+                        )
+                    if use not in (None, ""):
+                        raise PlainEDAError(
+                            "NATIVE_COMPILED_PIN_STATE_UNSUPPORTED",
+                            "A loaded library pin has an unmodeled use value.",
+                            item.locator,
+                        )
+                normalized_objects.append(
+                    replace(
+                        item,
+                        attributes=Fields(
+                            tuple(
+                                (name, None if name in contextual_fields else value)
+                                for name, value in item.attributes.entries
+                            )
+                        ),
+                    )
+                )
+            presentation_view = replace(view, objects=tuple(normalized_objects))
+        native_presentation = presentation_reader.read(
+            presentation_view, footprint.units, footprint.id, native_recipes
+        )
+        pin_target_signatures = {pin.id.value: target_signature(pin.id.value) for pin in pins}
+        for identity, locator in presentation_reader.match_pin_owners(
+            pins, native_presentation, pin_target_signatures
+        ):
+            existing = identified.get(identity.value)
+            if existing is not None and existing.locator != locator:
+                raise PlainEDAError(
+                    "NATIVE_ID_COLLISION",
+                    "A public pin selector resolves to multiple compiled owners.",
+                    identity.value,
+                )
+            identified[identity.value] = view.object(locator)
+
+        text_target_signatures = {item.id.value: target_signature(item.id.value) for item in texts}
+        for identity, locator in presentation_reader.match_text_owners(
+            texts,
+            native_presentation,
+            TextBlock.read_all(footprint.section("parameters")),
+            text_target_signatures,
+        ):
+            if identity.value in keyed_text_ids:
+                identified[identity.value] = view.object(locator)
+
+    derived = automatic_keepouts.verify(observed, footprint.units)
+    source_artworks = tuple(
+        art for art in by_layer(tuple(art for _, art in footprint.artworks)) if art.entities
+    )
+    source_layers = {art.layer for art in source_artworks}
+    generated_bound_candidates = frozenset(
+        item.locator
+        for item in objects_related(package.attributes.get("children"), observed)
+        if "PACKAGE GEOMETRY/PLACE_BOUND_TOP" not in source_layers
+        and item.attributes.get("layer") == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+        and not entity_identity(item)
+        and item.locator not in derived.members
     )
     artwork_snapshot = artwork_reader.read(
         view,
         footprint.units,
         footprint.id,
         owner=view.object(package.locator),
-        derived_members=derived.members,
+        derived_members=derived.members | generated_bound_candidates,
     )
     artwork_locator_by_id = dict(artwork_snapshot.locators)
-    source_artworks = tuple(
-        art for art in by_layer(tuple(art for _, art in footprint.artworks)) if art.entities
-    )
     observed_artworks = by_layer(artwork_snapshot.documents)
     source_by_layer = {art.layer: art for art in source_artworks}
     observed_by_layer = {art.layer: art for art in observed_artworks}
@@ -234,6 +367,7 @@ def verify(
         | set(keyed_text_ids)
         | set(artwork_key_ids)
         | set(master_key_ids)
+        | master_targets
     ):
         raise PlainEDAError("NATIVE_COMPILED_ENTITY_SET_MISMATCH", "Compiled identities differ.")
     declared = tuple(Padstack.read(section.document) for section in footprint.padstacks)
@@ -244,7 +378,8 @@ def verify(
         footprint.masters, actual_masters.values, actual_masters.frames
     )
     for identity, locator in actual_masters.locators:
-        identified[identity.value] = view.object(locator)
+        if identity.value in master_targets | master_key_ids:
+            identified[identity.value] = view.object(locator)
     contact_normalizations = contacts.verify(
         recipes, pins, footprint.units, view, identified, footprint.masters
     )
@@ -274,8 +409,11 @@ def verify(
         *contact_normalizations,
     )
     normalizations += derived.normalizations
+    master_target_ids = {master.source_key: master.id.value for master in footprint.masters}
     assignments = tuple(
-        item for item in property_assignments(footprint) if item.target in identified
+        replace(item, target=target)
+        for item in property_assignments(footprint)
+        if (target := master_target_ids.get(item.target, item.target)) in identified
     )
     names = {item.property.casefold() for item in assignments}
     definitions = tuple(
@@ -310,11 +448,47 @@ def verify(
     )
     if not unowned:
         return normalizations
-    original_entities = tuple(
-        item
-        for item in original.objects
-        if entity_identity(item) in {entity.id.value for entity in (*pins, *entities)}
-    )
+    original_entities: list[NativeObject] = []
+    if pins:
+        original_masters = master_reader.read(original, footprint.units, footprint.id)
+        original_recipes = contact_reader.read(
+            original, footprint.units, footprint.id, masters=original_masters.values
+        )
+        original_presentation = presentation_reader.read(
+            original, footprint.units, footprint.id, original_recipes
+        )
+        for _, locator in presentation_reader.match_pin_owners(
+            pins,
+            original_presentation,
+            {pin.id.value: target_signature(pin.id.value) for pin in pins},
+        ):
+            original_entities.append(original.object(locator))
+    if source_artworks:
+        original_artwork = artwork_reader.read(original, footprint.units, footprint.id)
+        original_by_layer = by_layer(original_artwork.documents)
+        original_layers = {art.layer: art for art in original_by_layer}
+        if set(original_layers) != source_layers:
+            raise PlainEDAError(
+                "NATIVE_COMPILED_DERIVED_BOUNDS",
+                "Cannot match source artwork to the reopened Footprint for placement bounds.",
+            )
+        original_locators = dict(original_artwork.locators)
+        for source_artwork in source_artworks:
+            matches: list[tuple[Entity, Entity]] = []
+            source_comparator.artwork(
+                source_artwork,
+                original_layers[source_artwork.layer],
+                matched_owners=matches,
+            )
+            for _, actual_entity in matches:
+                locator = original_locators.get(actual_entity.id)
+                if locator is None:
+                    raise PlainEDAError(
+                        "NATIVE_COMPILED_DERIVED_BOUNDS",
+                        "A reopened source artwork owner has no native locator.",
+                        actual_entity.id.value,
+                    )
+                original_entities.append(original.object(locator))
     bounds = tuple(item.attributes.get("bBox") for item in original_entities)
     if not bounds or any(not isinstance(value, tuple) or len(value) != 2 for value in bounds):
         raise PlainEDAError(

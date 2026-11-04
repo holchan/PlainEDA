@@ -838,7 +838,7 @@ def _stage_footprint(
         if selected.artwork != next(
             item.artwork for item in candidate.masters if item.name == name
         ):
-            _write_artwork(path, selected.artwork, owned, staged_root, name, preserve_id=True)
+            _write_artwork(path, selected.artwork, owned, staged_root, name)
 
     if manifest_document != candidate.manifest:
         staged_manifest.write_text(dumps(manifest_document), encoding="utf-8", newline="\n")

@@ -178,15 +178,20 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
             )
         return owners[0].value if owners else target
 
+    master_targets = {master.source_key: master.id.value for master in footprint.masters}
+
+    def bind_native_target(target: str) -> str:
+        return master_targets.get(target, bind_contact_target(target))
+
     assignments = tuple(
-        replace(item, target=bind_contact_target(item.target))
+        replace(item, target=bind_native_target(item.target))
         for item in property_assignments(footprint)
     )
     raw_constraint_state = _constraint_state(footprint)
     constraint_state = replace(
         raw_constraint_state,
         assignments=tuple(
-            replace(item, target=bind_contact_target(item.target))
+            replace(item, target=bind_native_target(item.target))
             for item in raw_constraint_state.assignments
         ),
     )
@@ -253,7 +258,8 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
     for master in footprint.masters:
         lines.append(
             f"(setq pedaMaster (car (setof item (axlDBGetDesign)->symdefs "
-            f"equal(upperCase(item->name) upperCase({string(master.name)})))))"
+            f"and(equal(upperCase(item->name) upperCase({string(master.name)})) "
+            f"equal(upperCase(item->type) {string(master.kind)})))))"
         )
         lines.append('(unless pedaMaster (error "MASTER_OWNER_MISSING"))')
         lines.append(f"(setarray pedaEntities {string(master.id.value)} pedaMaster)")
@@ -421,16 +427,21 @@ def verify(
             )
         return owners[0].value if owners else target
 
+    master_target_ids = {master.source_key: master.id.value for master in footprint.masters}
+
+    def bind_native_target(target: str) -> str:
+        return master_target_ids.get(target, bind_contact_target(target))
+
     raw_constraint_state = _constraint_state(footprint)
     constraint_state = replace(
         raw_constraint_state,
         assignments=tuple(
-            replace(item, target=bind_contact_target(item.target))
+            replace(item, target=bind_native_target(item.target))
             for item in raw_constraint_state.assignments
         ),
     )
     property_rows = tuple(
-        replace(item, target=bind_contact_target(item.target))
+        replace(item, target=bind_native_target(item.target))
         for item in property_assignments(footprint)
     )
     keyed_targets = {item.target for item in (*property_rows, *constraint_state.assignments)}
@@ -569,9 +580,59 @@ def verify(
                 net.name,
             )
         identified[net.id.value] = matches[0]
+    expected_master_owners = {
+        master.id.value
+        for master in footprint.masters
+        if master.id.value in keyed_targets
+    }
+    expected_master_members = {
+        entity.id.value for master in footprint.masters for entity in master.artwork.entities
+    }
+    observed_masters_by_key = {
+        (master.kind, master.name.casefold()): master for master in observed_masters.values
+    }
+    # The master reader exposes typed EntityId keys, while this verification
+    # table is indexed by serialized identity strings like ``identified``.
+    # Normalize once here so matching observed owners does not depend on a
+    # Python wrapper type or fall back to any source/native private ID.
+    master_locators = {
+        identity.value: locator for identity, locator in observed_masters.locators
+    }
+    for source_master in footprint.masters:
+        key = (source_master.kind, source_master.name.casefold())
+        observed_master = observed_masters_by_key[key]
+        owner_matches: list[tuple[Entity, Entity]] = []
+        source_comparator.artwork(
+            source_master.artwork,
+            observed_master.artwork,
+            dict(observed_masters.frames).get(source_master.id),
+            matched_owners=owner_matches,
+            scope_keyed=True,
+        )
+        if source_master.id.value in expected_master_owners:
+            locator = master_locators.get(observed_master.id.value)
+            if locator is None:
+                raise PlainEDAError(
+                    "NATIVE_ARTWORK_OWNER_MISSING",
+                    "A reopened Pad Master has no native owner locator.",
+                    source_master.source_key,
+                )
+            identified[source_master.id.value] = observation.object(locator)
+        for source_entity, observed_entity in owner_matches:
+            if source_entity.id.value not in expected_master_members:
+                continue
+            locator = master_locators.get(observed_entity.id.value)
+            if locator is None:
+                raise PlainEDAError(
+                    "NATIVE_ARTWORK_OWNER_MISSING",
+                    "A reopened Pad Master member has no native owner locator.",
+                    source_entity.id.value,
+                )
+            identified[source_entity.id.value] = observation.object(locator)
     if set(identified) != (
         set(artwork_key_ids)
-        | {entity.id.value for master in footprint.masters for entity in master.artwork.entities}
+        | expected_master_members
+        | expected_master_owners
         | {pin.id.value for pin in pins}
         | {via.id.value for via in placed_vias}
         | keyed_text_ids
@@ -585,8 +646,6 @@ def verify(
         raise PlainEDAError(
             "NATIVE_ENTITY_SET_MISMATCH", "Reopened output changed the entity identities."
         )
-    for identity, locator in observed_masters.locators:
-        identified[identity.value] = observation.object(locator)
     verified_electrical = native_electrical.verify(
         electrical_state,
         observation,

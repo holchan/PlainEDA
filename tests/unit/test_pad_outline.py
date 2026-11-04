@@ -35,7 +35,7 @@ class EffectivePadOutlineTests(unittest.TestCase):
         stack = NativeObject("stack", Fields((("pads", (Foreign("pad"),)),)), None)
         owner = NativeObject(
             "master",
-            Fields((("name", "PDM_SHAPE"),)),
+            Fields((("name", "PDM_SHAPE"), ("type", "SHAPE"))),
             (("SHAPE_X_OFF", "1.25 MILLIMETERS"), ("SHAPE_Y_OFF", "-0.75 MILLIMETERS")),
         )
         pad = NativeObject(

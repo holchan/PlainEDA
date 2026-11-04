@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, sequence, table, text
 from plaineda.core.refactor import Index, rows
 from plaineda.core.resolution import Resolver
@@ -115,10 +116,36 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
                     prefix=reference_prefixes.get(reference, ""),
                 )
     artwork_documents = rows(value.section("artwork"), "documents")
-    for art_path, _ in (
-        *value.artworks,
-        *((master_path(value, master.id.value), master.artwork) for master in value.masters),
-    ):
+    for master in value.masters:
+        relationship = next(
+            (
+                row
+                for row in artwork_documents
+                if row.get("role") == master.kind and row.get("name") == master.name
+            ),
+            None,
+        )
+        if relationship is None:
+            raise PlainEDAError(
+                "PAD_MASTER_SOURCE_MISSING", "A master has no natural source declaration."
+            )
+        key = index.key(relationship, "name", "pad-master", scope)
+        ids[master.source_key] = key
+        for domain in ("properties", "constraints"):
+            for assignment in rows(value.section(domain), "assignments"):
+                if assignment.get("target") == master.source_key:
+                    index.use(
+                        key,
+                        assignment,
+                        "target",
+                        prefix="padmasters[name=",
+                        suffix=f",role={master.kind}]",
+                    )
+        for section in value.padstacks:
+            for pad in rows(section.document, "pads"):
+                if pad.get("shape") == master.kind and pad.get("master") == master.name:
+                    index.use(key, pad, "master")
+    for art_path, _ in value.artworks:
         document = index.graph.resolve_table(art_path)
         field = "layer" if document.get("id") is None else "id"
         art_key = claim(document, "artwork", field)
@@ -147,11 +174,7 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
         if target != "design" and key is not None:
             index.use(key, row, "target", prefix=reference_prefixes.get(target, ""))
         index.use(ids[text(row.require("set"))], row, "set")
-    # Named pad geometry selects the artwork ID, not the staging SSM/FSM basename.
-    for section in value.padstacks:
-        for pad in rows(section.document, "pads"):
-            if pad.get("master") is not None:
-                index.use(ids[text(pad.require("master"))], pad, "master")
+    # Named pad geometry references its native master name directly.
     preparation = table(value.section("parameters").get("test_preparation", Table()))
     probes = table(preparation.get("probes", Table()))
     for field in ("padstack", "via"):
@@ -198,10 +221,7 @@ def _layers(index: Index, value: Footprint, scope: str) -> None:
             key, prefix = target
             index.use(key, document, field, prefix=prefix, casefold=True)
 
-    for art_path in (
-        *[path for path, _ in value.artworks],
-        *[master_path(value, master.id.value) for master in value.masters],
-    ):
+    for art_path in [path for path, _ in value.artworks]:
         document = index.graph.resolve_table(art_path)
         use(document, "layer")
         for relationship in rows(value.section("artwork"), "documents"):

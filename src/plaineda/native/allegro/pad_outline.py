@@ -89,17 +89,17 @@ def verify(
     if not pads:
         return ()
     normalized: list[Normalization] = []
-    by_name = {master.name.casefold(): master for master in masters}
+    by_name = {(master.kind, master.name.casefold()): master for master in masters}
     owners = {
-        str(item.attributes.get("name")).casefold(): item
+        (str(item.attributes.get("type")), str(item.attributes.get("name")).casefold()): item
         for item in related(root.get("symdefs"), observed)
     }
     inventory = dict(observed.inventory)
     for item in pads:
         fields = dict(item.attributes.entries)
-        name = str(fields.get("name")).casefold()
-        master, owner = by_name.get(name), owners.get(name)
-        if master is None or owner is None or master.kind != fields["figureName"]:
+        key = (str(fields.get("figureName")), str(fields.get("name")).casefold())
+        master, owner = by_name.get(key), owners.get(key)
+        if master is None or owner is None:
             raise PlainEDAError("NATIVE_PAD_MASTER_MISSING", "Effective pad master is missing.")
         paths = inventory.get("pad-outline:" + item.locator)
         if not isinstance(paths, tuple) or len(paths) != len(master.artwork.entities):

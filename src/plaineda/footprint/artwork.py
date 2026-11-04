@@ -387,7 +387,7 @@ def semantic_data(artwork: Artwork) -> Table:
     return artwork_data(artwork).with_field("entities", tuple(rows))
 
 
-def artwork_from_data(data: Table) -> Artwork:
+def artwork_from_data(data: Table, *, identity: str | None = None) -> Artwork:
     required = {"schema", "accuracy", "entities"}
     fields = {key for key, _ in data.entries}
     if (
@@ -406,7 +406,7 @@ def artwork_from_data(data: Table) -> Artwork:
     # Masters retain a document key even when their geometry is scoped to a
     # layer. Prefer that key so two masters on the same layer do not receive
     # colliding in-memory occurrence keys. Ordinary layer documents omit id.
-    scope = text(data.get("id", "")) or layer
+    scope = identity or text(data.get("id", "")) or layer
     scope_digest = sha256(scope.encode("utf-8")).hexdigest()[:16]
     occurrence = 0
 
@@ -461,7 +461,7 @@ def artwork_from_data(data: Table) -> Artwork:
             )
         )
     return Artwork(
-        text(data.get("id", layer)),
+        identity or text(data.get("id", layer)),
         Units(text(data.get("units", data.get("unit"))), accuracy),
         tuple(entities),
         layer,

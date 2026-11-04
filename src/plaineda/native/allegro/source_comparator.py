@@ -33,15 +33,20 @@ def artwork(
     frame: Point | None = None,
     *,
     matched_owners: list[tuple[Entity, Entity]] | None = None,
+    scope_keyed: bool = False,
 ) -> tuple[Normalization, ...]:
     # A layer-scoped Artwork document is identified by its native layer. Its
     # former document key may have been a generated UUID and must not become a
     # comparison key again after the source has been normalized by layer.
-    same_scope = (
-        source.layer == observed.layer
-        if source.layer or observed.layer
-        else source.id == observed.id
-    )
+    if scope_keyed:
+        # The caller already joined these documents through an observed
+        # semantic owner such as (Pad Master role, native name). The owner's
+        # entity fields still compare each geometry layer below.
+        same_scope = True
+    elif source.layer or observed.layer:
+        same_scope = source.layer == observed.layer
+    else:
+        same_scope = source.id == observed.id
     if not same_scope or source.units != observed.units or len(source.entities) != len(
         observed.entities
     ):
@@ -330,13 +335,33 @@ def masters(
 ) -> tuple[Normalization, ...]:
     if len(expected) != len(actual):
         raise PlainEDAError("NATIVE_MASTER_SET_MISMATCH", "Pad master membership differs.")
+    def key(master: PadMaster) -> tuple[str, str]:
+        return master.kind, master.name.casefold()
+
+    expected_by_key = {key(item): item for item in expected}
+    actual_by_key = {key(item): item for item in actual}
+    if len(expected_by_key) != len(expected) or len(actual_by_key) != len(actual):
+        raise PlainEDAError("NATIVE_MASTER_AMBIGUOUS", "Pad master native names are ambiguous.")
+    if set(expected_by_key) != set(actual_by_key):
+        raise PlainEDAError(
+            "NATIVE_MASTER_SET_MISMATCH", "Pad master names, roles or cardinality differ."
+        )
     normalized: list[Normalization] = []
-    for source, observed in zip(expected, actual, strict=True):
-        if (source.name, source.kind) != (observed.name, observed.kind):
+    frame_by_id = dict(frames)
+    for owner in sorted(expected_by_key):
+        source, observed = expected_by_key[owner], actual_by_key[owner]
+        if source.name != observed.name:
             raise PlainEDAError(
-                "NATIVE_MASTER_STATE_MISMATCH", "Pad master name or kind differs.", source.id.value
+                "NATIVE_MASTER_STATE_MISMATCH", "Pad master native spelling differs.", source.name
             )
-        normalized.extend(artwork(source.artwork, observed.artwork, dict(frames).get(source.id)))
+        normalized.extend(
+            artwork(
+                source.artwork,
+                observed.artwork,
+                frame_by_id.get(source.id),
+                scope_keyed=True,
+            )
+        )
     return tuple(normalized)
 
 

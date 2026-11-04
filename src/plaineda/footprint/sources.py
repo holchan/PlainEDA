@@ -87,7 +87,7 @@ def clone_document(value: Table, relocate: Relocate, visit: Visit) -> Rewritten:
         handled.add("models")
     fields = {key for key, _ in value.entries}
     if (
-        fields & {"id", "layer"}
+        (fields & {"id", "layer"} or value.get("role") in {"SHAPE", "FLASH"} and "name" in fields)
         and fields & {"file", "ref"}
         and fields <= {"id", "layer", "file", "ref", "role", "name"}
         and value.get("role", "ARTWORK") in {"ARTWORK", "SHAPE", "FLASH"}
@@ -271,8 +271,10 @@ class Sources:
             owner_references[via.id.value] = reference
             reference_counts[reference] = reference_counts.get(reference, 0) + 1
 
+        master_targets = {master.id.value: master.source_key for master in self.masters}
+
         def source_target(target: str) -> str:
-            reference = owner_references.get(target, target)
+            reference = master_targets.get(target, owner_references.get(target, target))
             if reference_counts.get(reference, 0) > 1:
                 raise PlainEDAError(
                     "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
@@ -519,7 +521,7 @@ class Sources:
         if artworks or self.masters:
             rows: list[Table] = []
             names = filenames(
-                (*((master.artwork.id, master.name) for master in self.masters),),
+                tuple((master.source_key, master.name) for master in self.masters),
                 reserved=("artwork.toml",),
             )
             layer_paths = _layer_paths(artworks)
@@ -528,8 +530,8 @@ class Sources:
                 artwork_io.write_sources(bundle / filename, artwork)
                 rows.append(table(freeze({"layer": artwork.layer, "file": filename})))
             for master in self.masters:
-                filename = "artwork/masters/" + names[master.artwork.id]
-                artwork_io.write_sources(bundle / filename, master.artwork, preserve_id=True)
+                filename = "artwork/masters/" + names[master.source_key]
+                artwork_io.write_sources(bundle / filename, master.artwork)
                 rows.append(master.document(filename))
             document = blank("artwork").without("source").with_field("documents", tuple(rows))
             (bundle / "artwork.toml").write_text(dumps(document), encoding="utf-8", newline="\n")

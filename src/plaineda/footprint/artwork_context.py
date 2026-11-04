@@ -59,12 +59,19 @@ def context(
         selected = next((art for path, art in package.artworks if path.resolve() == location), None)
         if selected is not None:
             artwork = selected
-        if artwork.id in owners and owners[artwork.id].resolve() == location:
+        master = next(
+            (
+                item
+                for item in package.masters
+                if owners.get(item.source_key, Path()).resolve() == location
+            ),
+            None,
+        )
+        if master is not None:
+            artwork = master.artwork
             artifact = package.id.value
-            master = next((item for item in package.masters if item.artwork.id == artwork.id), None)
-            if master:
-                return Context(
-                    artwork.id,
+            return Context(
+                    master.source_key,
                     master.name,
                     master.kind,
                     master.name,
@@ -75,6 +82,8 @@ def context(
                     else (Kind.SHAPE, Kind.RECTANGLE),
                     artifact,
                 )
+        elif artwork.id in owners and owners[artwork.id].resolve() == location:
+            artifact = package.id.value
             technology = Technology.read(package.section("technology"))
             layers.update(layer.name for layer in technology.layers)
             conductors = tuple(
