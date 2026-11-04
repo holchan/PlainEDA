@@ -292,9 +292,9 @@ Required
 Required
 |Use the semantic contract for field meaning.
 |`assignments[].target`
-|string +
+|declared variant +
 Required
-|`minLength=1`
+|Use the semantic contract for field meaning.
 |`assignments[].set`
 |string +
 Required
@@ -3767,9 +3767,9 @@ Optional
 Required
 |Use the semantic contract for field meaning.
 |`assignments[].target`
-|string +
+|declared variant +
 Required
-|`minLength=1`
+|Use the semantic contract for field meaning.
 |`assignments[].property`
 |string +
 Required

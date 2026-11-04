@@ -16,6 +16,7 @@ from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.text import Text
 from plaineda.native.allegro.observation import Fields, Foreign, read
 from plaineda.native.allegro.skill import ByteString
+from plaineda.native.allegro.text import plan as text_plan
 from plaineda.native.allegro.text import verify
 
 
@@ -54,6 +55,16 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
                 verify(self.expected, (self.block,), self.units, self.observation(count))
             self.assertEqual(failure.exception.diagnostic.code, "NATIVE_TEXT_SET_MISMATCH")
 
+    def test_ten_identical_texts_are_not_nine(self):
+        expected = tuple(
+            replace(self.first, id=EntityId(f"source:{index}"), index=index)
+            for index in range(10)
+        )
+        verify(expected, (self.block,), self.units, self.observation(10))
+        with self.assertRaises(PlainEDAError) as failure:
+            verify(expected, (self.block,), self.units, self.observation(9))
+        self.assertEqual(failure.exception.diagnostic.code, "NATIVE_TEXT_SET_MISMATCH")
+
     def test_repeated_handle_cannot_forge_two_native_occurrences(self):
         with self.assertRaises(PlainEDAError) as failure:
             verify(self.expected, (self.block,), self.units, self.observation(1, repeated=True))
@@ -69,6 +80,12 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
                 verify(
                     self.expected, (self.block,), self.units, self.observation(2, changed=changed)
                 )
+
+    def test_multiline_text_is_rejected_before_native_materialization(self):
+        authored = replace(self.first, value="line one\nline two")
+        with self.assertRaises(PlainEDAError) as failure:
+            text_plan((authored,), (self.block,), self.units)
+        self.assertEqual(failure.exception.diagnostic.code, "NATIVE_TEXT_LINE_UNAVAILABLE")
 
     def test_legacy_owner_mapping_rejects_swapped_text_presentations(self):
         second = replace(self.expected[1], value="Different")

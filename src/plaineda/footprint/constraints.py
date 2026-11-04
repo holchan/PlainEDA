@@ -21,6 +21,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Scalar, Table, freeze, load, sequence, table, text
 from plaineda.core.values import EntityId
 from plaineda.footprint.schema import validate
+from plaineda.footprint.text import source_target, target_document
 
 LEGACY_SCHEMA = "plaineda/footprint-constraints/1"
 CONSTRAINTS_SCHEMA = "plaineda/constraints/1"
@@ -80,7 +81,9 @@ class Assignment:
     definition: EntityId
 
     def document(self) -> Table:
-        return table(freeze({"target": self.target, "set": self.definition.value}))
+        return table(
+            freeze({"target": target_document(self.target), "set": self.definition.value})
+        )
 
 
 @dataclass(frozen=True)
@@ -293,7 +296,7 @@ class Constraints:
                 )
             )
         assignments = tuple(
-            Assignment(text(row.require("target")), EntityId(text(row.require("set"))))
+            Assignment(source_target(row.require("target")), EntityId(text(row.require("set"))))
             for raw in sequence(document.require("assignments"))
             if (row := table(raw))
         )

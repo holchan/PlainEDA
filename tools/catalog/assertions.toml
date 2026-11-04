@@ -20,9 +20,9 @@ reason = "The function first requires supported(boundary), which proves every ar
 file = "src/plaineda/footprint/constraints.py"
 scope = "Constraints.read"
 kind = "A"
-sha256 = "a1d5fd6cdbeddeabb04ae0653114d1438e8711276e158c01861babc1b30f601e"
+sha256 = "467609660ee0fa8c237aa8db7cc0dc51e24e336ea8063ee7f4066a82f4429dcd"
 expressions = ["isinstance(locked, bool)"]
-reason = "validate(document) applies the constraints schema before reading each locked Boolean; the fallback is the Boolean False."
+reason = "validate(document) applies the constraints schema before reading each locked Boolean; the fallback is the Boolean False. Structured Text assignment decoding is independent of the locked-field narrowing."
 
 [[scopes]]
 file = "src/plaineda/footprint/contacts.py"

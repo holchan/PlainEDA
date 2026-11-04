@@ -124,8 +124,41 @@
         "additionalProperties": false,
         "properties": {
           "target": {
-            "type": "string",
-            "minLength": 1
+            "oneOf": [
+              {"type": "string", "minLength": 1},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["text"],
+                "properties": {
+                  "text": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "value": {"type": "string"},
+                      "encoding": {"enum": ["utf-8", "escaped-bytes"]},
+                      "x": {"type": "number"},
+                      "y": {"type": "number"},
+                      "rotation": {"type": "number"},
+                      "mirrored": {"type": "boolean"},
+                      "layer": {"type": "string", "minLength": 1},
+                      "justify": {"enum": ["LEFT", "CENTER", "RIGHT"]},
+                      "text_block": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 128
+                      },
+                      "font_style": {"type": "string", "minLength": 1}
+                    },
+                    "required": ["value", "x", "y", "rotation", "mirrored", "layer"],
+                    "oneOf": [
+                      {"required": ["text_block"], "not": {"required": ["font_style"]}},
+                      {"required": ["font_style"], "not": {"required": ["text_block"]}}
+                    ]
+                  }
+                }
+              }
+            ]
           },
           "set": {
             "type": "string",

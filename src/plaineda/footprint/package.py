@@ -60,7 +60,15 @@ from plaineda.footprint.properties import (
 from plaineda.footprint.schema import validate
 from plaineda.footprint.step import Step
 from plaineda.footprint.technology import Technology
-from plaineda.footprint.text import FontStyle, Text, validate_font_style_references
+from plaineda.footprint.text import (
+    FontStyle,
+    Text,
+    TextReference,
+    matching_text_ids,
+    source_target,
+    target_document,
+    validate_font_style_references,
+)
 
 DOMAINS = (
     "design",
@@ -342,8 +350,18 @@ class Footprint:
         recipes = tuple(Padstack.read(section.document) for section in self.padstacks)
         contact_pins = Pin.read_all(self.section("pins"))
         contact_vias = Via.read_all(self.section("pins"))
+        block_numbers = {
+            item.id: item.index + 1
+            for item in TextBlock.read_all(self.section("parameters"))
+        }
+        text_references = {
+            item.id.value: TextReference.for_text(item, block_numbers)
+            for item in Text.read_all(self.section("text"))
+        }
 
-        def contact_reference(target: str) -> str:
+        def contact_reference(target: Value) -> Value:
+            if not isinstance(target, str):
+                return target
             matches = contact_reference_matches(target, contact_pins, contact_vias, recipes)
             if len(matches) > 1:
                 raise PlainEDAError(
@@ -362,11 +380,20 @@ class Footprint:
                 return via_source_reference(via, recipes)
             return target
 
+        def semantic_target(target: Value) -> Value:
+            selected = source_target(target)
+            reference = text_references.get(selected)
+            if reference is not None:
+                return reference.document()
+            if selected.startswith("text-selector:"):
+                return target_document(selected)
+            return contact_reference(selected)
+
         properties = properties.with_field(
             "assignments",
             tuple(
                 table(raw).with_field(
-                    "target", contact_reference(text(table(raw).require("target")))
+                    "target", semantic_target(table(raw).require("target"))
                 )
                 for raw in sequence(properties.get("assignments", ()))
             ),
@@ -376,7 +403,7 @@ class Footprint:
             "assignments",
             tuple(
                 table(raw).with_field(
-                    "target", contact_reference(text(table(raw).require("target")))
+                    "target", semantic_target(table(raw).require("target"))
                 )
                 for raw in sequence(constraints.get("assignments", ()))
             ),
@@ -450,6 +477,7 @@ def _unique(
 def validate_state(footprint: Footprint) -> None:
     texts = Text.read_all(footprint.section("text"))
     font_styles = FontStyle.read_all(footprint.section("text"))
+    text_blocks = TextBlock.read_all(footprint.section("parameters"))
     validate_font_style_references(texts, font_styles)
     Definition.read_all(footprint.section("properties"))
     Assignment.read_all(footprint.section("properties"))
@@ -461,7 +489,6 @@ def validate_state(footprint: Footprint) -> None:
     Library.read(footprint.section("materials"))
     step = Step.read(footprint.section("step"))
     electrical = Electrical.read(footprint.section("electrical"))
-    TextBlock.read_all(footprint.section("parameters"))
     Settings.read(footprint.section("parameters"))
     pins = Pin.read_all(footprint.section("pins"))
     vias = Via.read_all(footprint.section("pins"))
@@ -618,6 +645,7 @@ def validate_state(footprint: Footprint) -> None:
         else:
             text_block_ids.add(text(block.require("id")))
             text_block_numbers.add(integer(block.require("index")) + 1)
+    block_numbers = {item.id: item.index + 1 for item in text_blocks}
     font_style_names = {style.name for style in font_styles}
     for row in sequence(footprint.section("text").get("texts")):
         entity = table(row)
@@ -697,9 +725,10 @@ def validate_state(footprint: Footprint) -> None:
             padstack_targets(technology.targets(footprint.section("properties")), recipes)
         ),
     )
-    for row in sequence(footprint.section("properties").get("assignments")):
-        assignment = table(row)
-        target = text(assignment.get("target"))
+    for assignment in Assignment.read_all(footprint.section("properties")):
+        target = assignment.target
+        if matching_text_ids(target, texts, block_numbers):
+            continue
         matches = contact_reference_matches(target, pins, vias, recipes)
         if len(matches) > 1:
             raise PlainEDAError(
@@ -712,6 +741,8 @@ def validate_state(footprint: Footprint) -> None:
                 "PROPERTY_TARGET_NOT_FOUND", "Property target does not exist.", target
             )
     for assignment in constraints.assignments:
+        if matching_text_ids(assignment.target, texts, block_numbers):
+            continue
         matches = contact_reference_matches(assignment.target, pins, vias, recipes)
         if len(matches) > 1:
             raise PlainEDAError(
@@ -953,25 +984,25 @@ def _read(
         if assignments:
             rows = sequence(document.get("assignments", ()))
             if not rows or not any(
-                legacy_master_ids.get(text(table(raw).require("target"))) is not None
+                isinstance((target := table(raw).require("target")), str)
+                and legacy_master_ids.get(target) is not None
                 for raw in rows
             ):
                 return document
             return document.with_field(
                 "assignments",
                 tuple(
-                    row.with_field(
-                        "target",
-                        next(
-                            (
-                                master.source_key
-                                for master in masters
-                                if legacy_master_ids.get(text(row.require("target")))
-                                == (master.name, master.kind)
-                            ),
-                            text(row.require("target")),
+                    row.with_field("target", mapped)
+                    if isinstance((target := row.require("target")), str)
+                    and (mapped := next(
+                        (
+                            master.source_key
+                            for master in masters
+                            if legacy_master_ids.get(target) == (master.name, master.kind)
                         ),
-                    )
+                        target,
+                    )) != target
+                    else row
                     for raw in rows
                     for row in (table(raw),)
                 ),

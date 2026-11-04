@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
+NATIVE_ROOT = Path(os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", ROOT / ".plaineda/native-tests"))
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
@@ -33,7 +34,7 @@ from plaineda.native.allegro.runtime import Runtime
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeViaPersistenceTests(unittest.TestCase):
     def test_native_reopen_verifies_sparse_vias_and_hidden_dictionary_refuses_extraction(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root = NATIVE_ROOT / str(uuid4())
         print(f"Via public extraction evidence: {root}", flush=True)
         recipe = Padstack(
             EntityId("padstack:via"),

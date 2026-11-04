@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+from collections import Counter
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
@@ -150,9 +151,14 @@ class PresentationReaderTests(unittest.TestCase):
         observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
         live = self.decode(observation)
         self.assertEqual(
-            [item.value for item in live.texts], ['Value "A"', "Path \\ library", "PlainEDA 2D"]
+            Counter(item.value for item in live.texts),
+            Counter(['Value "A"', "Path \\ library", "PlainEDA 2D"]),
         )
-        self.assertEqual([item.justify for item in live.texts], ["LEFT", "CENTER", "RIGHT"])
+        justify = {item.value: item.justify for item in live.texts}
+        self.assertEqual(
+            justify,
+            {'Value "A"': "LEFT", "Path \\ library": "CENTER", "PlainEDA 2D": "RIGHT"},
+        )
         self.assertEqual(live.pins, ())
         self.assertEqual(len(live.blocks), 21)
         self.assertEqual(live.blocks[-1].id.value, "textblock:notes")
@@ -180,6 +186,29 @@ class PresentationReaderTests(unittest.TestCase):
         self.assertEqual(
             tuple(item.document() for item in block_roundtrip),
             tuple(item.document() for item in live.blocks),
+        )
+
+    def test_multiline_native_text_is_rejected_instead_of_silently_recombined(self):
+        observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
+        native_text = next(
+            item for item in observation.objects if item.attributes.get("objType") == "text"
+        )
+        fields = dict(native_text.attributes.entries)
+        fields["text"] = "first line\nsecond line"
+        changed = replace(
+            native_text, attributes=Fields(tuple(sorted(fields.items())))
+        )
+        observation = replace(
+            observation,
+            objects=tuple(
+                changed if item.locator == native_text.locator else item
+                for item in observation.objects
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as failure:
+            self.decode(observation)
+        self.assertEqual(
+            failure.exception.diagnostic.code, "NATIVE_TEXT_LINE_UNAVAILABLE"
         )
 
     def test_missing_private_block_catalog_uses_stable_native_number_keys(self):
@@ -228,8 +257,8 @@ class PresentationReaderTests(unittest.TestCase):
             objects=tuple(changed if item == first else item for item in observation.objects),
         )
         live = self.decode(edited)
-        self.assertEqual(live.texts[0].value, "Edited note")
-        self.assertEqual((live.texts[0].position.x, live.texts[0].position.y), (D(-3), D(2)))
+        edited_text = next(item for item in live.texts if item.value == "Edited note")
+        self.assertEqual((edited_text.position.x, edited_text.position.y), (D(-3), D(2)))
 
     def test_unmodeled_relations_styles_and_unknown_fields_are_not_discarded(self):
         observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")

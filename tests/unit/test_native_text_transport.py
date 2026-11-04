@@ -19,8 +19,10 @@ from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.text import Text
 from plaineda.native.allegro.contacts import related
+from plaineda.native.allegro.identity_requirements import constraint_state
 from plaineda.native.allegro.metadata import Catalog
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
+from plaineda.native.allegro.property_owners import assignments as property_assignments
 from plaineda.native.allegro.text import plan, verify
 from tests.fixtures.pad_masters import sources
 from tests.support import temporary_directory
@@ -55,7 +57,7 @@ class NativeTextTransportTests(unittest.TestCase):
         self.assertNotIn("PLAINEDA_ENTITY_ID", keyed)
         self.assertIn('(setarray pedaEntities "text:owner" pedaObject)', keyed)
 
-    def test_catalog_keeps_only_text_ids_referenced_by_properties_or_constraints(self):
+    def test_catalog_never_persists_text_occurrence_ids(self):
         base = replace(
             sources(self.units),
             masters=(),
@@ -76,7 +78,7 @@ class NativeTextTransportTests(unittest.TestCase):
                 assignments=(Assignment(self.owner.id.value, "REVIEW", "visible"),),
             )
             property_package = property_source.write(root / "property", root / "state")
-            self.assertEqual(Catalog.from_footprint(property_package).texts, (self.owner.id,))
+            self.assertEqual(Catalog.from_footprint(property_package).texts, ())
 
             constraint = ConstraintDefinition(
                 EntityId("constraint:physical"), "Physical", "PHYSICAL"
@@ -89,7 +91,51 @@ class NativeTextTransportTests(unittest.TestCase):
                 ),
             )
             constraint_package = constraint_source.write(root / "constraint", root / "state")
-            self.assertEqual(Catalog.from_footprint(constraint_package).texts, (self.owner.id,))
+            self.assertEqual(Catalog.from_footprint(constraint_package).texts, ())
+
+    def test_structured_text_selectors_expand_only_to_ephemeral_owner_handles(self):
+        duplicate = replace(self.owner, id=EntityId("text:duplicate"), index=1)
+        constraint = ConstraintDefinition(
+            EntityId("constraint:physical"), "Physical", "PHYSICAL"
+        )
+        source = replace(
+            sources(self.units),
+            masters=(),
+            padstacks=(),
+            artworks=(),
+            texts=(self.owner, duplicate),
+            text_blocks=(self.block,),
+            definitions=(Definition("REVIEW", "STRING", ("texts",), False, "", None, None),),
+            assignments=(
+                Assignment(self.owner.id.value, "REVIEW", "same"),
+                Assignment(duplicate.id.value, "REVIEW", "same"),
+            ),
+            constraints=Constraints(
+                (constraint,),
+                (
+                    ConstraintAssignment(self.owner.id.value, constraint.id),
+                    ConstraintAssignment(duplicate.id.value, constraint.id),
+                ),
+            ),
+        )
+        with temporary_directory() as root:
+            package = source.write(root / "shared-text-owner", root / "state")
+            property_rows = property_assignments(package)
+            constraint_rows = constraint_state(package).assignments
+            self.assertEqual(len(property_rows), 2)
+            self.assertEqual(len({item.target for item in property_rows}), 2)
+            self.assertTrue(all(item.target.startswith("text:runtime:") for item in property_rows))
+            self.assertEqual(len(constraint_rows), 2)
+            self.assertEqual(len({item.target for item in constraint_rows}), 2)
+            self.assertTrue(
+                all(item.target.startswith("text:runtime:") for item in constraint_rows)
+            )
+            self.assertTrue(
+                all(
+                    row.get("id") is None and row.get("index") is None
+                    for row in package.section("text").require("texts")
+                )
+            )
 
     def test_verifier_binds_only_explicitly_keyed_text_owners(self):
         native = tuple(
