@@ -562,32 +562,6 @@ curve = "cubic"
 
 See xref:footprint/geometry-source.adoc[the semantic contract].
 
-== pin.id
-
-Stable pin entity identity.
-
-Owner: `pins.toml`. Type: `identifier`. State: `field-specific`.
-
-[source,toml]
-----
-id = "pin:1"
-----
-
-See xref:footprint/pins-text.adoc[the semantic contract].
-
-== pin.index
-
-Explicit semantic order.
-
-Owner: `pins.toml`. Type: `integer`. State: `field-specific`.
-
-[source,toml]
-----
-index = 0
-----
-
-See xref:footprint/pins-text.adoc[the semantic contract].
-
 == pin.number
 
 Preserve textual identity such as 01.

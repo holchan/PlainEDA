@@ -193,17 +193,16 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
         )
     if (
         len(sources.pins) != 2
-        or tuple(pin.number for pin in sources.pins) != ("1", "2")
+        or {pin.number for pin in sources.pins} != {"1", "2"}
         or any(
             pin.kind != "NUMBERED"
-            or pin.index != index
             or pin.name
             or pin.rotation
             or pin.mirrored
             or pin.empty_text
             or pin.presentation
             != PinText(1, Point(Decimal(0), Decimal(0)), Decimal(0), False, "LEFT")
-            for index, pin in enumerate(sources.pins)
+            for pin in sources.pins
         )
     ):
         raise refuse(

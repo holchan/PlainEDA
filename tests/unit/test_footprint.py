@@ -280,6 +280,7 @@ class FootprintTests(unittest.TestCase):
         plan = self.replacement(original)
         self.assertEqual(content_digest(self.package), before)
         self.assertEqual(len(plan.changes), 1)
+        self.assertIn("pins[number=1].padstack", plan.changes[0].path)
         updated = apply_replacement(plan, self.state)
         pins = sequence(updated.section("pins").get("pins"))
         self.assertEqual(
@@ -287,6 +288,22 @@ class FootprintTests(unittest.TestCase):
         )
         self.assertEqual(load(self.section_path("pins")).get("schema"), "plaineda/composition/1")
         self.assertEqual(original.section("design"), updated.section("design"))
+
+    def test_padstack_replacement_selects_mechanical_pins_by_complete_facts(self):
+        source = ROOT / "docs/examples/footprint/contacts-basics"
+        shutil.copytree(source, self.package)
+        original = read(self.package)
+        plan = replace_padstack(original, "SMD_1_0x1_2", previous="SMD_CIRCLE")
+        self.assertEqual(len(plan.changes), 2)
+        self.assertTrue(any("facts=" in change.path for change in plan.changes))
+        updated = apply_replacement(plan, self.state)
+        self.assertTrue(
+            all(
+                table(row).require("padstack") == "SMD_1_0x1_2"
+                for row in sequence(updated.section("pins").require("pins"))
+                if table(row).get("number") in {"2", None}
+            )
+        )
 
     def test_padstack_apply_refuses_a_read_only_workspace_mount_without_publication(self):
         with temporary_directory() as root:
@@ -471,7 +488,7 @@ class FootprintTests(unittest.TestCase):
         self.example()
         plan = self.replacement(read(self.package))
         updated = apply_replacement(plan, self.state)
-        path = "pins." + plan.changes[0].path
+        path = "pins.pins[number=1].padstack"
         stream = io.StringIO()
         with contextlib.redirect_stdout(stream):
             status = main(["why", str(updated.manifest_path), path, "--json"])

@@ -109,33 +109,41 @@ class PresentationReaderTests(unittest.TestCase):
         self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn('(setarray pedaEntities "text:first" pedaObject)', program)
 
-    def test_physical_contacts_preserve_number_ownership_and_authored_order(self):
+    def test_physical_contacts_preserve_number_ownership_without_synthetic_order(self):
         observation = read(ROOT / "tests/fixtures/native/pin-presentation.sexp")
         live = self.decode(observation)
         self.assertEqual(
-            [pin.id.value for pin in live.pins], ["pin:1", "pin:2", "pin:mechanical", "pin:equal"]
+            {pin.id.value: pin.number for pin in live.pins},
+            {
+                "pin:runtime:native:pin-54": "",
+                "pin:number:1": "1",
+                "pin:number:2": "2",
+                "pin:number:3": "3",
+            },
         )
-        self.assertEqual([pin.number for pin in live.pins], ["1", "2", "", "3"])
+        self.assertTrue(all(pin.index is None for pin in live.pins))
         recipe_names = {recipe.name for recipe in contact_reader.read(
             observation, self.units, self.artifact
         ).padstacks}
         self.assertTrue(all(pin.padstack.value in recipe_names for pin in live.pins))
         self.assertFalse(any(pin.padstack.value.startswith("padstack:") for pin in live.pins))
-        self.assertEqual(live.pins[0].rotation, D(270))
-        self.assertTrue(live.pins[0].presentation.mirrored)
-        self.assertEqual(live.pins[0].presentation.block, 21)
-        self.assertEqual(live.pins[0].presentation.offset.y, D(1))
+        first_numbered = next(pin for pin in live.pins if pin.number == "1")
+        self.assertEqual(first_numbered.rotation, D(270))
+        self.assertTrue(first_numbered.presentation.mirrored)
+        self.assertEqual(first_numbered.presentation.block, 21)
+        self.assertEqual(first_numbered.presentation.offset.y, D(1))
         self.assertEqual(live.texts, ())
-        self.assertEqual(
-            Pin.read_all(
-                Table(
-                    (
-                        ("pins", tuple(pin.document() for pin in live.pins)),
-                        ("schema", "plaineda/footprint-pins/1"),
-                    )
+        roundtrip = Pin.read_all(
+            Table(
+                (
+                    ("pins", tuple(pin.document() for pin in live.pins)),
+                    ("schema", "plaineda/footprint-pins/1"),
                 )
-            ),
-            live.pins,
+            )
+        )
+        self.assertEqual(
+            tuple(pin.document() for pin in roundtrip),
+            tuple(pin.document() for pin in live.pins),
         )
 
     def test_standalone_text_and_unused_blocks_have_readable_shared_sources(self):

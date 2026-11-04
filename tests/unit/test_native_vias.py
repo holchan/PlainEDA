@@ -156,16 +156,17 @@ class NativeViaTests(unittest.TestCase):
             ),
         )
 
-    def test_sparse_authored_index_and_live_named_membership_have_distinct_owners(self):
+    def test_source_via_matches_live_owner_without_persisted_index(self):
         actual = vias.verify(
             (self.value,), self.observed, UNITS, EntityId("footprint:via"), self.recipes
         )
-        self.assertEqual(actual.values, (self.value,))
+        self.assertEqual(actual.values[0].document(), self.value.document())
+        self.assertIsNone(actual.values[0].index)
         net = electrical.verify(
             Electrical((self.net,)),
             self.observed,
             actual.locators,
-            ((self.value.net, self.value.id),),
+            ((self.value.net, actual.values[0].id),),
         )
         self.assertEqual(net.state.relations, ())
         changed = self.changed("via", xy=(D(6), D(4)))
@@ -175,6 +176,16 @@ class NativeViaTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError):
             vias.verify((self.value,), changed, UNITS, EntityId("footprint:via"), self.recipes)
+
+    def test_owner_matching_preserves_ten_vs_nine_duplicate_vias(self):
+        values = tuple(replace(self.value, id=EntityId(f"via:{index}")) for index in range(10))
+        nine = tuple(replace(self.value, id=EntityId(f"native:{index}")) for index in range(9))
+        decoded = vias.Decoded(
+            nine,
+            tuple((item.id, f"locator:{index}") for index, item in enumerate(nine)),
+        )
+        with self.assertRaises(PlainEDAError):
+            vias.match_owners(values, decoded, tuple(self.recipes.padstacks))
 
     def test_unknown_state_and_nonreciprocal_or_missing_members_never_become_derived(self):
         for observed in (

@@ -332,7 +332,6 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
     recipe_names = {recipe.id: recipe.name for recipe in recipes.padstacks}
     pins: list[Pin] = []
     locators: list[tuple[EntityId, str]] = []
-    pin_seeds: dict[str, int] = {}
     for item in native_pins:
         fields = item.attributes
         _known(
@@ -454,22 +453,17 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
                 text_mirrored,
                 justify,
             )
-        seed = (
-            number
-            if not mechanical
-            else f"{recipe.value}/{position.x}/{position.y}/{rotation}/{mirrored}"
-        )
-        ordinal = pin_seeds.get(seed, 0)
-        pin_seeds[seed] = ordinal + 1
+        # Number is the native key for a numbered pin. A mechanical pin has no
+        # native name; the observed locator is only an in-process owner handle.
         identity = (
-            EntityId(entity_identity(item))
-            if entity_identity(item)
-            else _identity(artifact, "pin", f"{seed}/{ordinal}")
+            EntityId(f"pin:number:{number}")
+            if not mechanical
+            else EntityId(f"pin:runtime:{item.locator}")
         )
         pins.append(
             Pin(
                 identity,
-                0,
+                None,
                 "MECHANICAL" if mechanical else "NUMBERED",
                 number,
                 "",
@@ -482,11 +476,7 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
             )
         )
         locators.append((identity, item.locator))
-    pin_order = (
-        {identity: index for index, identity in enumerate(frame.catalog.pins)} if frame else {}
-    )
-    pins.sort(key=lambda item: (pin_order.get(item.id, len(pin_order)), item.number, item.id.value))
-    pins = [replace(pin, index=index) for index, pin in enumerate(pins)]
+    pins.sort(key=lambda item: canonical_json(item.document()))
     texts: list[Text] = []
     text_seeds: dict[str, int] = {}
     inventory = dict(observed.inventory).get("text_style_owners")

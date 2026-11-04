@@ -28,17 +28,17 @@ reason = "validate(document) applies the constraints schema before reading each 
 file = "src/plaineda/footprint/contacts.py"
 scope = "Pin.read_all"
 kind = "A"
-sha256 = "337a6396037885d0cb118265ec59243611ac8d90c7b4ace6904210906621f00b"
-expressions = ["isinstance(block, int | Decimal) and isinstance(index, int | Decimal)", "isinstance(mirrored, bool) and isinstance(text_mirrored, bool)"]
-reason = "validate(document) proves integer text_block/index and Boolean mirrored fields; omitted presentation defaults are typed constants."
+sha256 = "17f1e24dfb41436f84f5b4b118ac223f941a4f3076d285840fbcbd3b9a2c48d5"
+expressions = ["isinstance(block, int | Decimal)", "raw_index is None or isinstance(raw_index, int | Decimal)", "isinstance(mirrored, bool) and isinstance(text_mirrored, bool)"]
+reason = "validate(document) proves text_block, optional legacy index, and Boolean presentation fields have their declared types; absent presentation defaults are typed constants."
 
 [[scopes]]
 file = "src/plaineda/footprint/contacts.py"
 scope = "Via.read_all"
 kind = "A"
-sha256 = "2ffcddf414f62b7a08f4f37a973c3902229c73036f05ae0e60da4eaad53dbf00"
-expressions = ["isinstance(index, int | Decimal)"]
-reason = "validate(document) proves each via index is an exact schema integer before decoding it."
+sha256 = "9ec9d34caf4395291dec2550d6b63feceb5063fb064890b87ee57838071968d7"
+expressions = ["raw_index is None or isinstance(raw_index, int | Decimal)"]
+reason = "validate(document) proves an optional legacy via index is an exact schema integer before decoding it; new source writers omit this transport field."
 
 [[scopes]]
 file = "src/plaineda/footprint/display.py"
@@ -340,9 +340,9 @@ reason = "The branch/net types each have an immediately preceding explicit check
 file = "src/plaineda/native/allegro/vias.py"
 scope = "read"
 kind = "A"
-sha256 = "af1b2284368203e996d41a6fe99842ea996b60543be05fa9dee5783e9e8f647d"
+sha256 = "295574c2950ba70dca09e7c306cb9e0ce867639b8a3e3e960de529724e25852f"
 expressions = ["isinstance(reference, Foreign)"]
-reason = "An explicit check rejects a non-None non-Foreign net reference immediately before the non-None branch."
+reason = "An explicit check rejects a non-None non-Foreign net reference immediately before the non-None branch; this assertion narrows the already validated value for relation decoding."
 
 [[scopes]]
 file = "src/plaineda/native/capture/flat.py"

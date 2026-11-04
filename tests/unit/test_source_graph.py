@@ -5,9 +5,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from plaineda.core.composition import field_path, lookup
+from plaineda.core.composition import Composition, Edit, EditKind, field_path, lookup, resolve
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import dumps, freeze, load, table
+from plaineda.core.document import Table, dumps, freeze, load, table
 from plaineda.core.resolution import Provider, Reference, Resolver
 from plaineda.core.source_documents import resolve_document
 from plaineda.core.source_graph import DeclaredSource, Ref, SourceGraph, source
@@ -388,6 +388,51 @@ class SourceGraphTests(unittest.TestCase):
             path.write_text(dumps(document), encoding="utf-8")
             with self.assertRaises(PlainEDAError):
                 SourceGraph().resolve_table(Ref(str(path), identity="wrong"))
+
+    def test_composition_edits_one_row_selected_by_native_key(self):
+        original = table(
+            freeze(
+                {
+                    "pins": [
+                        {"kind": "NUMBERED", "number": "1", "padstack": "A"},
+                        {"kind": "NUMBERED", "number": "2", "padstack": "A"},
+                    ]
+                }
+            )
+        )
+        resolved = resolve(
+            Composition((Edit(EditKind.SET, ("pins[number=1]", "padstack"), "B"),)),
+            Table(),
+            lambda _: Table(),
+            initial=original,
+        )
+        self.assertEqual(lookup(resolved.document, ("pins[number=1]", "padstack")), "B")
+        self.assertEqual(lookup(resolved.document, ("pins[number=2]", "padstack")), "A")
+
+    def test_composition_rejects_ambiguous_or_changed_native_key_selectors(self):
+        original = table(
+            freeze(
+                {
+                    "pins": [
+                        {"kind": "NUMBERED", "number": "1", "padstack": "A"},
+                        {"kind": "NUMBERED", "number": "1", "padstack": "A"},
+                    ]
+                }
+            )
+        )
+        ambiguous = Composition(
+            (Edit(EditKind.SET, ("pins[number=1]", "padstack"), "B"),)
+        )
+        with self.assertRaisesRegex(PlainEDAError, "exactly one"):
+            resolve(ambiguous, Table(), lambda _: Table(), initial=original)
+        changed_key = Composition((Edit(EditKind.SET, ("pins[number=1]", "number"), "3"),))
+        with self.assertRaisesRegex(PlainEDAError, "cannot change the native key"):
+            resolve(
+                changed_key,
+                Table(),
+                lambda _: Table(),
+                initial=table(freeze({"pins": [{"number": "1", "padstack": "A"}]})),
+            )
 
 
 if __name__ == "__main__":

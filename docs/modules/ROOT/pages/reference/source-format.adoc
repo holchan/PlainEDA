@@ -3560,11 +3560,11 @@ Required
 |Use the semantic contract for field meaning.
 |`pins[].id`
 |string +
-Required
+Optional
 |`minLength=1`
 |`pins[].index`
 |integer +
-Required
+Optional
 |`minimum=0`
 |`pins[].kind`
 |declared variant +
@@ -3632,11 +3632,11 @@ Optional
 |Use the semantic contract for field meaning.
 |`vias[].id`
 |string +
-Required
+Optional
 |`minLength=1`
 |`vias[].index`
 |integer +
-Required
+Optional
 |`minimum=0`
 |`vias[].padstack`
 |string +
@@ -3695,8 +3695,6 @@ Repository path: `docs/examples/footprint/smd-pair/footprint.sources/pins.toml`.
 schema = "plaineda/footprint-pins/1"
 
 [[pins]]
-id = "pin:1"
-index = 0
 kind = "NUMBERED"
 mirrored = false
 number = "1"
@@ -3706,8 +3704,6 @@ x = -0.95
 y = 0
 
 [[pins]]
-id = "pin:2"
-index = 1
 kind = "NUMBERED"
 mirrored = false
 number = "2"
@@ -3797,7 +3793,7 @@ schema = "plaineda/footprint-properties/1"
 
 [[assignments]]
 property = "PIN_NOTE"
-target = "pin:1"
+target = "pin:number:1"
 value = "First terminal; canonical-format example."
 
 [[definitions]]

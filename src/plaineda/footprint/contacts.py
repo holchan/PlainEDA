@@ -8,7 +8,7 @@ from decimal import Decimal, localcontext
 from hashlib import sha256
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, freeze, sequence, table, text
+from plaineda.core.document import Table, canonical_json, freeze, sequence, table, text
 from plaineda.core.values import (
     EntityId,
     LengthConversion,
@@ -513,7 +513,7 @@ class PinText:
 @dataclass(frozen=True)
 class Pin:
     id: EntityId
-    index: int
+    index: int | None
     kind: str
     number: str
     name: str
@@ -534,8 +534,6 @@ class Pin:
         result = table(
             freeze(
                 {
-                    "id": self.id.value,
-                    "index": self.index,
                     "kind": self.kind,
                     "padstack": self.padstack.value,
                     "x": self.position.x,
@@ -589,22 +587,32 @@ class Pin:
             row = table(value)
             presentation = table(row.get("presentation", Table()))
             block = presentation.get("text_block", 1)
-            index = row.require("index")
-            assert isinstance(block, int | Decimal) and isinstance(index, int | Decimal)
+            raw_index = row.get("index")
+            assert isinstance(block, int | Decimal)
+            assert raw_index is None or isinstance(raw_index, int | Decimal)
             mirrored = row.require("mirrored")
             text_mirrored = presentation.get("mirrored", False)
             assert isinstance(mirrored, bool) and isinstance(text_mirrored, bool)
             kind = text(row.require("kind"))
+            number = text(row.get("number", ""))
+            legacy_id = row.get("id")
+            identity = (
+                EntityId(text(legacy_id))
+                if legacy_id is not None
+                else EntityId(f"pin:number:{number}")
+                if kind == "NUMBERED"
+                else EntityId(f"pin:runtime:{id(value):x}")
+            )
             if kind == "MECHANICAL" and any(
                 row.get(field) is not None for field in ("number", "name")
             ):
                 raise PlainEDAError("MECHANICAL_PIN_TEXT", "A mechanical pin has no number text.")
             result.append(
                 cls(
-                    EntityId(text(row.require("id"))),
-                    int(index),
+                    identity,
+                    int(raw_index) if raw_index is not None else None,
                     kind,
-                    text(row.get("number", "")),
+                    number,
                     text(row.get("name", "")),
                     PadstackRef(text(row.require("padstack"))),
                     Point(scalar(row, "x"), scalar(row, "y")),
@@ -621,7 +629,7 @@ class Pin:
                     frozenset(key for key, _ in presentation.entries),
                 )
             )
-        return tuple(sorted(result, key=lambda pin: pin.index))
+        return tuple(result)
 
 
 @dataclass(frozen=True)
@@ -629,7 +637,7 @@ class Via:
     """A placed padstack without a logical pin number or pin-text presentation."""
 
     id: EntityId
-    index: int
+    index: int | None
     padstack: EntityId | PadstackRef
     position: Point
     rotation: Decimal = Decimal(0)
@@ -638,7 +646,7 @@ class Via:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "padstack", PadstackRef(self.padstack.value))
-        if type(self.index) is not int or self.index < 0:
+        if self.index is not None and (type(self.index) is not int or self.index < 0):
             raise PlainEDAError("INVALID_VIA_INDEX", "Use a nonnegative integer via index.")
         if self.mirror not in {"NONE", "BOTH", "GEOMETRY", "LAYERS"}:
             raise PlainEDAError("INVALID_VIA_MIRROR", "Unknown via mirror mode.")
@@ -651,8 +659,6 @@ class Via:
 
     def document(self) -> Table:
         values: dict[str, object] = {
-            "id": self.id.value,
-            "index": self.index,
             "padstack": self.padstack.value,
             "x": self.position.x,
             "y": self.position.y,
@@ -671,12 +677,15 @@ class Via:
         result: list[Via] = []
         for raw in sequence(document.get("vias", ())):
             row = table(raw)
-            index = row.require("index")
-            assert isinstance(index, int | Decimal)
+            raw_index = row.get("index")
+            assert raw_index is None or isinstance(raw_index, int | Decimal)
+            raw_identity = row.get("id")
             result.append(
                 cls(
-                    EntityId(text(row.require("id"))),
-                    int(index),
+                    EntityId(text(raw_identity))
+                    if raw_identity is not None
+                    else EntityId(f"via:runtime:{id(raw):x}"),
+                    int(raw_index) if raw_index is not None else None,
                     PadstackRef(text(row.require("padstack"))),
                     Point(scalar(row, "x"), scalar(row, "y")),
                     scalar(row, "rotation"),
@@ -684,11 +693,44 @@ class Via:
                     text(row.get("net", "")),
                 )
             )
-        if len({via.id for via in result}) != len(result) or len(
-            {via.index for via in result}
-        ) != len(result):
-            raise PlainEDAError("DUPLICATE_VIA", "Via identities and indices must be unique.")
-        return tuple(sorted(result, key=lambda via: via.index))
+        return tuple(result)
+
+
+def pin_source_reference(pin: Pin) -> str:
+    """Return a source selector made only from native Pin facts.
+
+    Numbered Pins have a real native key. Mechanical Pins have no native name,
+    so their full observable facts form a selector which callers must resolve
+    uniquely before using it as an owner reference.
+    """
+    if pin.kind == "NUMBERED":
+        return f"pin:number:{pin.number}"
+    return "pin:facts:" + canonical_json(pin.document())
+
+
+def via_source_reference(via: Via, recipes: tuple[Padstack, ...] = ()) -> str:
+    """Return a complete factual Via selector, never a persistent occurrence ID."""
+    recipe = padstack_registry(recipes).get(via.padstack.value) if recipes else None
+    name = recipe.name if recipe is not None else via.padstack.value
+    facts = via.document().with_field("padstack", name)
+    return "via:facts:" + canonical_json(facts)
+
+
+def contact_reference_matches(
+    target: str,
+    pins: tuple[Pin, ...],
+    vias: tuple[Via, ...],
+    recipes: tuple[Padstack, ...] = (),
+) -> tuple[EntityId, ...]:
+    """Resolve a source selector or legacy alias to execution-local owner handles."""
+    matches: list[EntityId] = []
+    for pin in pins:
+        if target in {pin.id.value, pin_source_reference(pin)}:
+            matches.append(pin.id)
+    for via in vias:
+        if target in {via.id.value, via_source_reference(via, recipes)}:
+            matches.append(via.id)
+    return tuple(matches)
 
 
 def convert_contact_units(
@@ -835,7 +877,7 @@ def convert_contact_units(
         owner = (
             f"pin[number={pin.number}]"
             if pin.kind == "NUMBERED"
-            else f"pin[index={pin.index}]"
+            else pin_source_reference(pin)
         )
         converted_pins.append(
             replace(
@@ -850,7 +892,7 @@ def convert_contact_units(
 
     converted_vias: list[Via] = []
     for via in vias:
-        owner = f"via[index={via.index}]"
+        owner = via_source_reference(via, padstacks)
         converted_vias.append(replace(via, position=point(owner, "position", via.position)))
 
     unused = set(selected_policies) - used_policies

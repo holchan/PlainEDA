@@ -41,9 +41,12 @@ from plaineda.footprint.contacts import (
     Padstack,
     Pin,
     Via,
+    contact_reference_matches,
     padstack_references,
     padstack_registry,
     padstack_targets,
+    pin_source_reference,
+    via_source_reference,
 )
 from plaineda.footprint.electrical import Electrical
 from plaineda.footprint.masters import PadMaster
@@ -276,11 +279,20 @@ class Footprint:
         # Compare effective typed values: explicitly writing a default must not
         # turn an unchanged pin presentation into a semantic edit.
         pins = blank("pins").with_field(
-            "pins", tuple(pin.document() for pin in Pin.read_all(self.section("pins")))
+            "pins",
+            tuple(
+                sorted(
+                    (pin.document() for pin in Pin.read_all(self.section("pins"))),
+                    key=canonical_json,
+                )
+            ),
         )
         vias = Via.read_all(self.section("pins"))
         if vias:
-            pins = pins.with_field("vias", tuple(via.document() for via in vias))
+            pins = pins.with_field(
+                "vias",
+                tuple(sorted((via.document() for via in vias), key=canonical_json)),
+            )
         fields = [
             (key, pins.without("schema", "source") if key == "pins" else value)
             for key, value in fields
@@ -327,18 +339,75 @@ class Footprint:
             definition.document() for definition in Definition.read_all(self.section("properties"))
         )
         properties = technology_model.targets(properties.with_field("definitions", definitions))
+        recipes = tuple(Padstack.read(section.document) for section in self.padstacks)
+        contact_pins = Pin.read_all(self.section("pins"))
+        contact_vias = Via.read_all(self.section("pins"))
+
+        def contact_reference(target: str) -> str:
+            matches = contact_reference_matches(target, contact_pins, contact_vias, recipes)
+            if len(matches) > 1:
+                raise PlainEDAError(
+                    "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
+                    "A contact reference has more than one observable source owner.",
+                    target,
+                )
+            if not matches:
+                return target
+            identity = matches[0]
+            pin = next((item for item in contact_pins if item.id == identity), None)
+            if pin is not None:
+                return pin_source_reference(pin)
+            via = next((item for item in contact_vias if item.id == identity), None)
+            if via is not None:
+                return via_source_reference(via, recipes)
+            return target
+
+        properties = properties.with_field(
+            "assignments",
+            tuple(
+                table(raw).with_field(
+                    "target", contact_reference(text(table(raw).require("target")))
+                )
+                for raw in sequence(properties.get("assignments", ()))
+            ),
+        )
+        constraints = technology_model.targets(self.section("constraints"))
+        constraints = constraints.with_field(
+            "assignments",
+            tuple(
+                table(raw).with_field(
+                    "target", contact_reference(text(table(raw).require("target")))
+                )
+                for raw in sequence(constraints.get("assignments", ()))
+            ),
+        )
+        electrical = self.section("electrical")
+        electrical = electrical.with_field(
+            "relations",
+            tuple(
+                table(raw).with_field(
+                    "members",
+                    tuple(
+                        contact_reference(text(member))
+                        for member in sequence(table(raw).require("members"))
+                    ),
+                )
+                for raw in sequence(electrical.get("relations", ()))
+            ),
+        )
         fields = [
             (
                 key,
                 properties
                 if key == "properties"
-                else technology_model.targets(table(value))
+                else constraints
                 if key == "constraints"
+                else electrical
+                if key == "electrical"
                 else value,
             )
             for key, value in fields
         ]
-        recipes = tuple(Padstack.read(section.document) for section in self.padstacks)
         return Table(
             tuple(
                 sorted(
@@ -394,7 +463,7 @@ def validate_state(footprint: Footprint) -> None:
     electrical = Electrical.read(footprint.section("electrical"))
     TextBlock.read_all(footprint.section("parameters"))
     Settings.read(footprint.section("parameters"))
-    Pin.read_all(footprint.section("pins"))
+    pins = Pin.read_all(footprint.section("pins"))
     vias = Via.read_all(footprint.section("pins"))
     for section in footprint.padstacks:
         Padstack.read(section.document)
@@ -514,7 +583,8 @@ def validate_state(footprint: Footprint) -> None:
 
     for row in sequence(footprint.section("pins").get("pins")):
         pin = table(row)
-        claim(text(pin.get("id")))
+        if pin.get("id") is not None:
+            claim(text(pin.require("id")))
         reference = text(pin.get("padstack"))
         if reference not in padstacks:
             raise PlainEDAError(
@@ -568,8 +638,9 @@ def validate_state(footprint: Footprint) -> None:
                 text(entity.get("id")),
             )
     nets = {table(row).get("name") for row in sequence(footprint.section("electrical").get("nets"))}
-    for via in vias:
-        claim(via.id.value)
+    for raw, via in zip(sequence(footprint.section("pins").get("vias", ())), vias, strict=True):
+        if table(raw).get("id") is not None:
+            claim(via.id.value)
         if via.padstack.value not in padstacks:
             raise PlainEDAError(
                 "VIA_PADSTACK_NOT_FOUND", "Via uses a missing padstack.", via.id.value
@@ -596,10 +667,18 @@ def validate_state(footprint: Footprint) -> None:
                 raise PlainEDAError(
                     "NET_NOT_FOUND", f"Artwork uses undeclared net {entity.net!r}.", entity.id.value
                 )
-    pins = {pin.id for pin in Pin.read_all(footprint.section("pins"))}
+    pin_ids = {pin.id for pin in pins}
     for relation in electrical.relations:
         for member in relation.members:
-            if member not in pins:
+            matches = contact_reference_matches(member.value, pins, vias, recipes)
+            if len(matches) > 1:
+                raise PlainEDAError(
+                    "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
+                    "An electrical member resolves to more than one native owner.",
+                    member.value,
+                )
+            pin_matches = tuple(identity for identity in matches if identity in pin_ids)
+            if member not in pin_ids and not pin_matches:
                 raise PlainEDAError(
                     "RELATION_TARGET_NOT_FOUND",
                     "Net membership selects a missing pin.",
@@ -614,12 +693,26 @@ def validate_state(footprint: Footprint) -> None:
     for row in sequence(footprint.section("properties").get("assignments")):
         assignment = table(row)
         target = text(assignment.get("target"))
-        if target != "design" and target not in entity_ids:
+        matches = contact_reference_matches(target, pins, vias, recipes)
+        if len(matches) > 1:
+            raise PlainEDAError(
+                "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
+                "A Pin/Via reference resolves to more than one native owner.",
+                target,
+            )
+        if target != "design" and target not in entity_ids and not matches:
             raise PlainEDAError(
                 "PROPERTY_TARGET_NOT_FOUND", "Property target does not exist.", target
             )
     for assignment in constraints.assignments:
-        if assignment.target != "design" and assignment.target not in entity_ids:
+        matches = contact_reference_matches(assignment.target, pins, vias, recipes)
+        if len(matches) > 1:
+            raise PlainEDAError(
+                "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
+                "A Pin/Via reference resolves to more than one native owner.",
+                assignment.target,
+            )
+        if assignment.target != "design" and assignment.target not in entity_ids and not matches:
             raise PlainEDAError(
                 "CONSTRAINT_TARGET_NOT_FOUND",
                 "Constraint target does not exist.",

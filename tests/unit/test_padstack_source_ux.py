@@ -201,8 +201,10 @@ class PadstackSourceUXTests(unittest.TestCase):
         with temporary_directory() as root:
             value = sources("pin")
             package = value.write(root / "package", root / "state")
-            self.assertEqual(package.section("pins").require("pins")[0].require("id"), "pin")
-            self.assertEqual(package.section("pins").require("pins")[0].require("padstack"), "pin")
+            pin = package.section("pins").require("pins")[0]
+            self.assertIsNone(pin.get("id"))
+            self.assertIsNone(pin.get("index"))
+            self.assertEqual(pin.require("padstack"), "pin")
             before = content_digest(package.root)
             with self.assertRaises(PlainEDAError):
                 replace(

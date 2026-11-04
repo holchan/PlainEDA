@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, digest, sequence, table, text
+from plaineda.core.document import Table, Value, canonical_json, digest, sequence, table, text
 
 
 class EditKind(Enum):
@@ -141,7 +141,11 @@ def lookup(document: Table, path: tuple[str, ...]) -> Value | None:
                 row
                 for row in item
                 if isinstance(row, Table)
-                and row.get(key if explicit else "id") == (selected if explicit else identity)
+                and (
+                    canonical_json(row.without("id", "index")) == selected
+                    if explicit and key == "facts"
+                    else row.get(key if explicit else "id") == (selected if explicit else identity)
+                )
             )
             if len(matches) > 1:
                 raise PlainEDAError(
@@ -201,11 +205,48 @@ def apply(
         name, identity = _part(first)
         if identity:
             if "=" in identity:
-                raise PlainEDAError(
-                    "COMPOSITION_SELECTOR_UNSUPPORTED",
-                    "Natural-key and structural-index selectors are read-only field queries.",
-                    first,
-                    "Edit the declared source or replace the explicitly selected collection.",
+                key, _, selected = identity.partition("=")
+                if key == "index":
+                    raise PlainEDAError(
+                        "COMPOSITION_SELECTOR_UNSUPPORTED",
+                        "Structural-index selectors are read-only field queries.",
+                        first,
+                        "Edit the declared source or replace the explicitly selected collection.",
+                    )
+                entities = sequence(current.get(name), name)
+                matches = [
+                    index
+                    for index, row in enumerate(entities)
+                    if isinstance(row, Table)
+                    and (
+                        canonical_json(row.without("id", "index")) == selected
+                        if key == "facts"
+                        else row.get(key) == selected
+                    )
+                ]
+                if len(matches) != 1 or not rest:
+                    raise PlainEDAError(
+                        "EDIT_TARGET_NOT_FOUND" if not matches else "EDIT_TARGET_AMBIGUOUS",
+                        "Select exactly one existing row by a native key before editing a field.",
+                        first,
+                    )
+                index = matches[0]
+                updated = change(table(entities[index]), tuple(rest))
+                if key != "facts" and table(updated).get(key) != selected:
+                    raise PlainEDAError(
+                        "COMPOSITION_SELECTOR_KEY_CHANGE",
+                        "A field edit cannot change the native key used to select its row.",
+                        first,
+                        "Use the semantic refactor command to rename this key and its references.",
+                    )
+                return changed(
+                    current,
+                    current.with_field(
+                        name,
+                        (*entities[:index], table(updated), *entities[index + 1 :]),
+                    ),
+                    name,
+                    False,
                 )
             entities = sequence(current.get(name), name)
             matches = [

@@ -1,8 +1,14 @@
 schema = "plaineda/footprint-pins/1"
 
 [[pins]]
-id = "pin:1"
-index = 0
+kind = "MECHANICAL"
+mirrored = false
+padstack = "SMD_CIRCLE"
+rotation = 0
+x = 3
+y = 3
+
+[[pins]]
 kind = "NUMBERED"
 mirrored = false
 number = "1"
@@ -20,8 +26,6 @@ rotation = 90
 text_block = 2
 
 [[pins]]
-id = "pin:2"
-index = 1
 kind = "NUMBERED"
 mirrored = false
 number = "2"
@@ -29,13 +33,3 @@ padstack = "SMD_CIRCLE"
 rotation = 45
 x = 0.95
 y = 0
-
-[[pins]]
-id = "pin:mechanical"
-index = 2
-kind = "MECHANICAL"
-mirrored = false
-padstack = "SMD_CIRCLE"
-rotation = 0
-x = 3
-y = 3
