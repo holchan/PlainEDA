@@ -699,7 +699,7 @@ def _task155_applicability_fixture(root: Path) -> dict:
         "contra o Product HEAD atual.\n"
         "Para cada decisão suficientemente sustentada, autorizo registrar um evento "
         "`APPLICABLE`.\n"
-        "Não registre novo `PASS` para um critério que já possui decisão histórica PASS.\n"
+        "Não registre novo PASS para um critério que já possui decisão histórica PASS.\n"
         "Não reescreva os eventos originais.\n"
     )
     authorization_bytes = authorization_text.encode("utf-8")

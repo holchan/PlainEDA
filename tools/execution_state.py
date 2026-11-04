@@ -130,7 +130,7 @@ APPLICABILITY_REVALIDATION_AUTHORIZATIONS: dict[str, dict[str, Any]] = {
             "contra o Product HEAD atual",
             "Para cada decisão suficientemente sustentada, autorizo registrar um evento "
             "`APPLICABLE`",
-            "Não registre novo `PASS` para um critério que já possui decisão histórica PASS.",
+            "Não registre novo PASS para um critério que já possui decisão histórica PASS.",
             "Não reescreva os eventos originais.",
         ),
         "scope_marker": None,
