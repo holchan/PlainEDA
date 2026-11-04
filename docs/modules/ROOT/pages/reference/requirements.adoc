@@ -783,10 +783,10 @@ available +
 `tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_layer_keys_native_move_and_source_isolated_second_generation`
 |`PLN-FOOT-PIN-IDENTITY-001`
 |Footprint Pin.id remains a referenced source key distinct from native order, logical number and separate name; key renames update typed references, and indexed native rebuilds preserve pin identity. xref:developer/semantic-keys.adoc[Specification] +
-Unit tests cover electrical membership, property and constraint targets during key rename; they keep index, number and name independent. The Allegro gate independently observes and rebuilds one numbered and one unlabeled mechanical contact across two source-isolated generations, changes the numbered pin's value and swaps indices, and preserves a pin property target. Duplicate native number behavior and nonempty logical Pin.name remain unproved. A separate S010 probe shows axlDBAssignNet's success return does not persist standalone DRA pin membership.
+Unit tests cover legacy Pin id/index input, idless canonical output, and property, constraint and electrical reference updates when the native Pin number changes. The Allegro gate builds and independently reopens an id/index-free source containing a numbered Pin, an unlabeled mechanical Pin and a Via; it verifies contact facts and Pin/Via property ownership, then rebuilds a second generation from the emitted TOMLs. Duplicate native number behavior and nonempty logical Pin.name remain unproved. A separate S010 probe shows axlDBAssignNet's success return does not persist standalone DRA pin membership.
 |`footprint-pin-identity-audit` +
 available +
-`tests.unit.test_refactor.RefactorTests.test_footprint_pin_key_updates_typed_references_not_order_or_native_labels` +
+`tests.unit.test_refactor.RefactorTests.test_footprint_pin_number_updates_typed_references_without_source_ids` +
 `tests.native.test_indexed_pin_properties.IndexedPinPropertyPersistenceTests.test_global_pin_clearance_thermal_pattern_and_width_survive_two_generations`
 |`PLN-FOOT-RELATION-IDENTITY-001`
 |Source refactor updates an electrical Relation.id and its property/constraint targets without changing its declared net or pin membership; independent native relation identity remains gated. xref:developer/semantic-keys.adoc[Specification] +

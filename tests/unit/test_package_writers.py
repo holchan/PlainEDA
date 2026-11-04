@@ -106,7 +106,11 @@ class PackageWriterTests(unittest.TestCase):
         from plaineda.footprint.package import read
 
         value = read(EXAMPLES / "footprint/contacts-basics")
-        raw = table(sequence(value.section("pins").require("pins"))[0]).without("presentation")
+        raw = next(
+            table(row)
+            for row in sequence(value.section("pins").require("pins"))
+            if table(row).get("kind") == "NUMBERED"
+        ).without("presentation")
         document = blank("pins").with_field("pins", (raw,))
         pin = Pin.read_all(document)[0]
         self.assertIsNone(pin.source_document().get("presentation"))

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from pathlib import Path as FilePath
 
@@ -18,7 +18,13 @@ from plaineda.footprint.artwork import (
 )
 from plaineda.footprint.artwork_io import by_layer
 from plaineda.footprint.constraints import Constraints
-from plaineda.footprint.contacts import PadContext, Padstack, Pin, Via
+from plaineda.footprint.contacts import (
+    PadContext,
+    Padstack,
+    Pin,
+    Via,
+    contact_reference_matches,
+)
 from plaineda.footprint.electrical import Electrical
 from plaineda.footprint.materials import Library as MaterialLibrary
 from plaineda.footprint.package import Footprint, blank, constraint_layer_context
@@ -159,8 +165,31 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
     blocks = TextBlock.read_all(footprint.section("parameters"))
     styles = FontStyle.read_all(footprint.section("text"))
     definitions = Definition.read_all(footprint.section("properties"))
-    assignments = property_assignments(footprint)
-    constraint_state = _constraint_state(footprint)
+    pins = Pin.read_all(footprint.section("pins"))
+    padstack_recipes = tuple(Padstack.read(section.document) for section in footprint.padstacks)
+
+    def bind_contact_target(target: str) -> str:
+        owners = contact_reference_matches(target, pins, placed_vias, padstack_recipes)
+        if len(owners) > 1:
+            raise PlainEDAError(
+                "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
+                "A Pin/Via selector resolves to more than one native owner.",
+                target,
+            )
+        return owners[0].value if owners else target
+
+    assignments = tuple(
+        replace(item, target=bind_contact_target(item.target))
+        for item in property_assignments(footprint)
+    )
+    raw_constraint_state = _constraint_state(footprint)
+    constraint_state = replace(
+        raw_constraint_state,
+        assignments=tuple(
+            replace(item, target=bind_contact_target(item.target))
+            for item in raw_constraint_state.assignments
+        ),
+    )
     texts = Text.read_all(footprint.section("text"))
     keyed_targets = {item.target for item in (*assignments, *constraint_state.assignments)}
     keyed_text_ids = frozenset(item.id.value for item in texts if item.id.value in keyed_targets)
@@ -179,7 +208,6 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
             eligible_layers=eligible_constraint_layers,
         )
     )
-    pins = Pin.read_all(footprint.section("pins"))
     available_blocks = {block.index + 1 for block in blocks} | set(range(1, 17))
     for pin in pins:
         if (
@@ -198,7 +226,7 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
     )
     lines.extend(
         contacts.plan(
-            tuple(Padstack.read(section.document) for section in footprint.padstacks),
+            padstack_recipes,
             pins,
             units,
             pad_context,
@@ -209,7 +237,7 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
     lines.extend(
         vias.plan(
             placed_vias,
-            tuple(Padstack.read(section.document) for section in footprint.padstacks),
+            padstack_recipes,
             units,
             constraint_state.assignments,
         )
@@ -381,8 +409,30 @@ def verify(
     pins = Pin.read_all(footprint.section("pins"))
     placed_vias = Via.read_all(footprint.section("pins"))
     texts = Text.read_all(footprint.section("text"))
-    constraint_state = _constraint_state(footprint)
-    property_rows = property_assignments(footprint)
+    padstack_recipes = tuple(Padstack.read(section.document) for section in footprint.padstacks)
+
+    def bind_contact_target(target: str) -> str:
+        owners = contact_reference_matches(target, pins, placed_vias, padstack_recipes)
+        if len(owners) > 1:
+            raise PlainEDAError(
+                "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
+                "A Pin/Via selector resolves to more than one native owner.",
+                target,
+            )
+        return owners[0].value if owners else target
+
+    raw_constraint_state = _constraint_state(footprint)
+    constraint_state = replace(
+        raw_constraint_state,
+        assignments=tuple(
+            replace(item, target=bind_contact_target(item.target))
+            for item in raw_constraint_state.assignments
+        ),
+    )
+    property_rows = tuple(
+        replace(item, target=bind_contact_target(item.target))
+        for item in property_assignments(footprint)
+    )
     keyed_targets = {item.target for item in (*property_rows, *constraint_state.assignments)}
     keyed_text_ids = frozenset(item.id.value for item in texts if item.id.value in keyed_targets)
     artwork_key_ids = artwork_ids(
@@ -499,7 +549,7 @@ def verify(
         for identity, locator in vias.match_owners(
             placed_vias,
             native_vias,
-            tuple(Padstack.read(section.document) for section in footprint.padstacks),
+            padstack_recipes,
             via_target_signatures,
         ):
             identified[identity.value] = observation.object(locator)

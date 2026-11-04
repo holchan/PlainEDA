@@ -4,7 +4,7 @@
 
 // Generated from authoritative code or registries by tools/generate_reference.py.
 
-The catalog contains 333 known field concepts.
+The catalog contains 331 known field concepts.
 It records semantic ownership and field meaning. Native execution coverage is maintained separately in xref:developer/support.adoc[Implementation support].
 Use xref:reference/full-footprint.adoc[the expanded lookup] for copyable examples and alternatives.
 
@@ -253,14 +253,6 @@ optional
 [cols="2,2,4",options="header"]
 |===
 |Field |Type / state |Meaning
-|`pin.id`
-|identifier +
-field-specific
-|Stable pin entity identity. xref:footprint/pins-text.adoc[Contract]
-|`pin.index`
-|integer +
-field-specific
-|Explicit semantic order. xref:footprint/pins-text.adoc[Contract]
 |`pin.number`
 |string +
 field-specific

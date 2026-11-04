@@ -18,7 +18,15 @@ from plaineda.core.values import EntityId, Units
 from plaineda.footprint import artwork_io
 from plaineda.footprint.artwork import Artwork, Entity
 from plaineda.footprint.constraints import Constraints
-from plaineda.footprint.contacts import Padstack, Pin, Via, padstack_references, padstack_targets
+from plaineda.footprint.contacts import (
+    Padstack,
+    Pin,
+    Via,
+    padstack_references,
+    padstack_targets,
+    pin_source_reference,
+    via_source_reference,
+)
 from plaineda.footprint.electrical import Electrical
 from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.materials import Library
@@ -251,6 +259,29 @@ class Sources:
         )
 
     def documents(self) -> tuple[tuple[str, Table], ...]:
+        padstacks = tuple(self.padstacks)
+        owner_references: dict[str, str] = {}
+        reference_counts: dict[str, int] = {}
+        for pin in self.pins:
+            reference = pin_source_reference(pin)
+            owner_references[pin.id.value] = reference
+            reference_counts[reference] = reference_counts.get(reference, 0) + 1
+        for via in self.vias:
+            reference = via_source_reference(via, padstacks)
+            owner_references[via.id.value] = reference
+            reference_counts[reference] = reference_counts.get(reference, 0) + 1
+
+        def source_target(target: str) -> str:
+            reference = owner_references.get(target, target)
+            if reference_counts.get(reference, 0) > 1:
+                raise PlainEDAError(
+                    "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
+                    "A legacy Pin/Via owner reference cannot be represented uniquely in source.",
+                    reference,
+                    "Give the owner a real native name/number or preserve the source unchanged.",
+                )
+            return reference
+
         block_numbers = {block.id: block.index + 1 for block in self.text_blocks}
         text_targets = {
             assignment.target
@@ -270,10 +301,24 @@ class Sources:
         contacts = (
             blank("pins")
             .without("source")
-            .with_field("pins", tuple(item.source_document() for item in self.pins))
+            .with_field(
+                "pins",
+                tuple(
+                    item.source_document()
+                    for item in sorted(self.pins, key=pin_source_reference)
+                ),
+            )
         )
         if self.vias:
-            contacts = contacts.with_field("vias", tuple(item.document() for item in self.vias))
+            contacts = contacts.with_field(
+                "vias",
+                tuple(
+                    item.document()
+                    for item in sorted(
+                        self.vias, key=lambda value: via_source_reference(value, padstacks)
+                    )
+                ),
+            )
         text_document = (
             blank("text")
             .without("source")
@@ -290,8 +335,33 @@ class Sources:
             ("pins", contacts),
             ("text", text_document),
             ("parameters", self.settings.document(self.text_blocks)),
-            ("constraints", self.technology.targets(self.constraints.document())),
-            ("electrical", self.electrical.document()),
+            (
+                "constraints",
+                self.technology.targets(
+                    updated(
+                        self.constraints,
+                        assignments=tuple(
+                            updated(item, target=source_target(item.target))
+                            for item in self.constraints.assignments
+                        ),
+                    ).document()
+                ),
+            ),
+            (
+                "electrical",
+                updated(
+                    self.electrical,
+                    relations=tuple(
+                        updated(
+                            item,
+                            members=tuple(
+                                EntityId(source_target(member.value)) for member in item.members
+                            ),
+                        )
+                        for item in self.electrical.relations
+                    ),
+                ).document(),
+            ),
             ("step", self.step.document()),
             (
                 "properties",
@@ -299,7 +369,13 @@ class Sources:
                     blank("properties")
                     .without("source")
                     .with_field("definitions", tuple(item.document() for item in self.definitions))
-                    .with_field("assignments", tuple(item.document() for item in self.assignments))
+                    .with_field(
+                        "assignments",
+                        tuple(
+                            updated(item, target=source_target(item.target)).document()
+                            for item in self.assignments
+                        ),
+                    )
                 ),
             ),
         )

@@ -2,7 +2,6 @@
 
 from collections import Counter
 from dataclasses import dataclass, replace
-from uuid import NAMESPACE_URL, uuid5
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json
@@ -10,12 +9,11 @@ from plaineda.core.values import EntityId, Units, decimal_text
 from plaineda.footprint.artwork import Geometry, Point
 from plaineda.footprint.constraints import Assignment as ConstraintAssignment
 from plaineda.footprint.contacts import Padstack, PadstackRef, Via, padstack_registry
-from plaineda.native.allegro import metadata, unassigned_connections
+from plaineda.native.allegro import unassigned_connections
 from plaineda.native.allegro.contact_reader import Recipes
 from plaineda.native.allegro.contacts import angle, native_point, numeric, point, related
 from plaineda.native.allegro.geometry_comparator import Normalization
 from plaineda.native.allegro.geometry_comparator import verify as compare_geometry
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.observation import Foreign, NativeObject, NativeValue, Observation
 from plaineda.native.allegro.pad_outline import read as read_outline
 from plaineda.native.allegro.skill import string
@@ -298,13 +296,10 @@ def _pads(item: NativeObject, definition: NativeObject, observed: Observation) -
 
 
 def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recipes) -> Decoded:
-    frame = metadata.read(observed)
-    order = dict(frame.catalog.vias) if frame else {}
     by_id = {recipe.id: recipe for recipe in recipes.padstacks}
     recipe_ids = {locator: identity for identity, locator in recipes.locators}
     values: list[Via] = []
     locators: list[tuple[EntityId, str]] = []
-    seeds: dict[str, int] = {}
     for item in observed.objects:
         fields = dict(item.attributes.entries)
         if fields.get("objType") != "via":
@@ -388,36 +383,18 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
         _bounds(item, units)
         _views(item, observed, units)
         provisional = Via(
-            EntityId("via:provisional"),
-            0,
+            EntityId(f"via:runtime:{item.locator}"),
+            None,
             identity,
             native_point(fields.get("xy"), units),
             angle(numeric(fields.get("rotation"), Units("mm", 4))),
             mirror,
             net_name,
         )
-        seed = canonical_json(provisional.document().without("id", "index"))
-        ordinal = seeds.get(seed, 0)
-        seeds[seed] = ordinal + 1
-        via_id = EntityId(
-            entity_identity(item)
-            or "via:" + str(uuid5(NAMESPACE_URL, f"{artifact.value}/via/{seed}/{ordinal}"))
-        )
-        values.append(replace(provisional, id=via_id))
-        locators.append((via_id, item.locator))
-    if len({identity for identity, _ in locators}) != len(locators):
-        raise PlainEDAError("DUPLICATE_NATIVE_IDENTITY", "Vias share a stable identity.")
-    by_identity = {identity: index for index, identity in order.items()}
-    next_index = max(order, default=-1) + 1
-    values.sort(key=lambda value: (by_identity.get(value.id, next_index), value.id.value))
-    indexed: list[Via] = []
-    for value in values:
-        index = by_identity.get(value.id)
-        if index is None:
-            index, next_index = next_index, next_index + 1
-        indexed.append(replace(value, index=index))
+        values.append(provisional)
+        locators.append((provisional.id, item.locator))
     return Decoded(
-        tuple(indexed),
+        tuple(values),
         tuple(locators),
     )
 

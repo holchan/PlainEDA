@@ -14,7 +14,7 @@ from plaineda.cli import main
 from plaineda.commands.refactor import prepare
 from plaineda.commands.refactor import run as run_refactor
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, dumps, freeze, load, table
+from plaineda.core.document import Table, dumps, freeze, load, sequence, table
 from plaineda.core.geometry import Circle, Point
 from plaineda.core.library import Entry
 from plaineda.core.library import Index as LibraryIndex
@@ -352,15 +352,15 @@ class RefactorTests(unittest.TestCase):
             self.assertEqual([pin.number for pin in new_pins], [pin.number for pin in old_pins])
             self.assertTrue(any(pin.padstack.value == "SMD_ROUND" for pin in new_pins))
 
-    def test_footprint_pin_key_updates_typed_references_not_order_or_native_labels(self):
+    def test_footprint_pin_number_updates_typed_references_without_source_ids(self):
         from tests.fixtures.pad_masters import sources as pad_master_sources
 
         with temporary_directory() as root:
             base = pad_master_sources(Units("mm", 4))
             recipe = base.padstacks[0]
             numbered = FootprintPin(
-                EntityId("pin:sense"),
-                0,
+                EntityId("pin:number:A1"),
+                None,
                 "NUMBERED",
                 "A1",
                 "SENSE",
@@ -371,8 +371,8 @@ class RefactorTests(unittest.TestCase):
                 PinText(1, ZERO, Decimal(0), False, "CENTER"),
             )
             mechanical = FootprintPin(
-                EntityId("pin:mount"),
-                1,
+                EntityId("pin:runtime:mechanical"),
+                None,
                 "MECHANICAL",
                 "",
                 "",
@@ -399,48 +399,25 @@ class RefactorTests(unittest.TestCase):
             )
             package = authored.write(root / "original", root / "original-state")
 
-            apply(package.root / "footprint.toml", "pin", "pin:sense", "pin:data", root)
+            source_rows = sequence(package.section("pins").require("pins"))
+            self.assertTrue(
+                all(
+                    not {"id", "index"}.intersection(dict(table(row).entries))
+                    for row in source_rows
+                )
+            )
+            apply(package.root / "footprint.toml", "pin-number", "A1", "B7", root)
             renamed = FootprintSources.resolved(read(package.root))
-            renamed_pins = {pin.id.value: pin for pin in renamed.pins}
-            signal = renamed_pins["pin:data"]
-            mount = renamed_pins["pin:mount"]
-            self.assertEqual((signal.index, signal.number, signal.name), (0, "A1", "SENSE"))
-            self.assertEqual((mount.index, mount.number, mount.name), (1, "", ""))
-            self.assertEqual(renamed.electrical.relations[0].members, (EntityId("pin:data"),))
-            self.assertEqual(renamed.assignments[0].target, "pin:data")
-            self.assertEqual(renamed.constraints.assignments[0].target, "pin:data")
-
-            renumbered = replace(
-                renamed,
-                pins=tuple(
-                    replace(pin, number="B7") if pin.id == EntityId("pin:data") else pin
-                    for pin in renamed.pins
-                ),
-            )
-            numbered_package = renumbered.write(root / "renumbered", root / "renumbered-state")
-            numbered_source = FootprintSources.resolved(read(numbered_package.root))
-            numbered_pin = next(
-                pin for pin in numbered_source.pins if pin.id == EntityId("pin:data")
-            )
-            self.assertEqual((numbered_pin.index, numbered_pin.number), (0, "B7"))
-
-            reordered = replace(
-                numbered_source,
-                pins=tuple(
-                    replace(pin, index=1 - pin.index) for pin in numbered_source.pins
-                ),
-            )
-            reordered_package = reordered.write(root / "reordered", root / "reordered-state")
-            reordered_source = FootprintSources.resolved(read(reordered_package.root))
-            reordered_pins = {pin.id.value: pin for pin in reordered_source.pins}
+            signal = next(pin for pin in renamed.pins if pin.number == "B7")
+            mount = next(pin for pin in renamed.pins if pin.kind == "MECHANICAL")
             self.assertEqual(
-                (reordered_pins["pin:data"].index, reordered_pins["pin:data"].number),
-                (1, "B7"),
+                (signal.id, signal.number, signal.name),
+                (EntityId("pin:number:B7"), "B7", "SENSE"),
             )
-            self.assertEqual(
-                (reordered_pins["pin:mount"].index, reordered_pins["pin:mount"].number),
-                (0, ""),
-            )
+            self.assertEqual((mount.number, mount.name, mount.index), ("", "", None))
+            self.assertEqual(renamed.electrical.relations[0].members, (EntityId("pin:number:B7"),))
+            self.assertEqual(renamed.assignments[0].target, "pin:number:B7")
+            self.assertEqual(renamed.constraints.assignments[0].target, "pin:number:B7")
 
     def test_artwork_writes_owned_properties_without_entity_keys(self):
         from tests.fixtures.pad_masters import sources as pad_master_sources
@@ -549,9 +526,17 @@ class RefactorTests(unittest.TestCase):
             self.assertEqual(changed.electrical.nets, (net,))
             self.assertEqual(
                 changed.electrical.relations,
-                (replace(relation, id=EntityId("relation:signal")),),
+                (
+                    replace(
+                        relation,
+                        id=EntityId("relation:signal"),
+                        members=(EntityId("pin:number:A1"),),
+                    ),
+                ),
             )
-            self.assertEqual(changed.electrical.relations[0].members, (pin.id,))
+            self.assertEqual(
+                changed.electrical.relations[0].members, (EntityId("pin:number:A1"),)
+            )
             self.assertEqual(changed.assignments[0].target, "relation:signal")
             self.assertEqual(changed.constraints.assignments[0].target, "relation:signal")
 

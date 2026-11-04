@@ -25,7 +25,7 @@ from plaineda.footprint.constraints import Assignment as ConstraintAssignment
 from plaineda.footprint.constraints import Constraints as FootprintConstraints
 from plaineda.footprint.constraints import Definition as ConstraintDefinition
 from plaineda.footprint.constraints import Value as ConstraintValue
-from plaineda.footprint.contacts import Padstack, PadstackRef, Pin
+from plaineda.footprint.contacts import Padstack, PadstackRef, Pin, pin_source_reference
 from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.package import Asset, read
 from plaineda.footprint.parameters import Settings, TextBlock
@@ -81,6 +81,13 @@ class SourceSetTests(unittest.TestCase):
         self.assertEqual(output.id, self.footprint.id)
         self.assertEqual(output.name, self.footprint.name)
         self.assertEqual(output.semantic_state, self.footprint.semantic_state)
+        contact_rows = sequence(output.section("pins").require("pins"))
+        self.assertTrue(contact_rows)
+        self.assertTrue(
+            all(not {"id", "index"}.intersection(dict(table(row).entries)) for row in contact_rows)
+        )
+        for row in sequence(output.section("pins").get("vias", ())):
+            self.assertFalse({"id", "index"}.intersection(dict(table(row).entries)))
         self.assertTrue(all(path.is_relative_to(output.root) for path, _ in output.inputs))
         self.assertEqual({path.suffix for path, _ in output.inputs if path.is_file()}, {".toml"})
         # Repeated serialization is semantically stable, including document IDs.
@@ -89,6 +96,33 @@ class SourceSetTests(unittest.TestCase):
         self.assertEqual(
             tuple(art.id for _, art in output.artworks), tuple(art.id for _, art in second.artworks)
         )
+
+    def test_duplicate_mechanical_pins_remain_a_multiset_without_occurrence_ids(self):
+        mechanical = next(pin for pin in self.sources.pins if pin.kind == "MECHANICAL")
+        duplicate = replace(mechanical, id=EntityId("pin:legacy-duplicate"), index=99)
+        source = replace(self.sources, pins=(*self.sources.pins, duplicate))
+        output = source.write(self.root / "duplicates", self.root / "state")
+        rows = tuple(table(row) for row in sequence(output.section("pins").require("pins")))
+        matching = tuple(row for row in rows if row.get("kind") == "MECHANICAL")
+        self.assertEqual(len(matching), 2)
+        self.assertTrue(
+            all(not {"id", "index"}.intersection(dict(row.entries)) for row in matching)
+        )
+        self.assertEqual(len(output.semantic_state.require("pins").require("pins")), len(rows))
+
+    def test_identical_mechanical_pin_owner_reference_is_refused(self):
+        mechanical = next(pin for pin in self.sources.pins if pin.kind == "MECHANICAL")
+        duplicate = replace(mechanical, id=EntityId("pin:duplicate"))
+        definition = Definition("MECHANICAL_TAG", "STRING", ("pins",), False, "", None, None)
+        ambiguous = replace(
+            self.sources,
+            pins=(*self.sources.pins, duplicate),
+            definitions=(definition,),
+            assignments=(Assignment(mechanical.id.value, "MECHANICAL_TAG", "selected"),),
+        )
+        self.assertIn("pin:facts:", pin_source_reference(mechanical))
+        with self.assertRaisesRegex(PlainEDAError, "uniquely"):
+            ambiguous.documents()
 
     def test_extracted_source_history_is_independent_from_transaction_artifact_retention(self):
         for keep in (False, True):

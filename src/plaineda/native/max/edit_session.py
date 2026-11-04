@@ -209,7 +209,15 @@ def _helpers(package: Footprint, artwork: Artwork) -> tuple[Table, ...]:
     masters = {master.id: master for master in package.masters}
     for pin in (*Pin.read_all(package.section("pins")), *Via.read_all(package.section("pins"))):
         is_pin = isinstance(pin, Pin)
-        label = f"Pin {pin.number or pin.id.value}" if is_pin else f"Via {pin.index + 1}"
+        recipe = padstacks[pin.padstack.value]
+        if is_pin:
+            label = f"Pin {pin.number}" if pin.number else f"Mechanical pin at {pin.position}"
+        else:
+            label = (
+                f"Via {recipe.name} at "
+                f"({package.units.convert(pin.position.x, artwork.units)}, "
+                f"{package.units.convert(pin.position.y, artwork.units)})"
+            )
         mirrored = pin.mirrored if is_pin else pin.mirror in {"BOTH", "GEOMETRY"}
         helpers.append(
             table(
@@ -224,7 +232,6 @@ def _helpers(package: Footprint, artwork: Artwork) -> tuple[Table, ...]:
                 )
             )
         )
-        recipe = padstacks[pin.padstack.value]
         quadrant = (pin.rotation % 360) / 90
         if quadrant == int(quadrant):
             cosine, sine = (

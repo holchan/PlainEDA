@@ -6,6 +6,7 @@ from plaineda.core.document import Table, sequence, table, text
 from plaineda.core.refactor import Index, rows
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_graph import source
+from plaineda.footprint.contacts import Pin
 from plaineda.footprint.package import Footprint, read
 
 
@@ -17,6 +18,7 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
             index.project(section.document, section.path)
     index.key(value.manifest, "id", "footprint", "footprint")
     ids: dict[str, int] = {}
+    reference_prefixes: dict[str, str] = {}
 
     def claim(document: Table, kind: str, field: str = "id") -> int:
         key = index.key(document, field, kind, scope)
@@ -48,10 +50,19 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
         selector = text(selected.get("id", selected.require("name")))
         index.links(padstacks[selector], relationship, context)
     pins = value.section("pins")
-    for collection, kind in (("pins", "pin"), ("vias", "via")):
-        for row in rows(pins, collection):
-            claim(row, kind)
-            index.use(padstacks[text(row.require("padstack"))], row, "padstack")
+    for row, pin in zip(rows(pins, "pins"), Pin.read_all(pins), strict=True):
+        if row.get("id") is not None:
+            claim(row, "pin")
+        if pin.kind == "NUMBERED":
+            key = index.key(row, "number", "pin-number", scope)
+            selector = f"pin:number:{pin.number}"
+            ids[selector] = key
+            reference_prefixes[selector] = "pin:number:"
+        index.use(padstacks[text(row.require("padstack"))], row, "padstack")
+    for row in rows(pins, "vias"):
+        if row.get("id") is not None:
+            claim(row, "via")
+        index.use(padstacks[text(row.require("padstack"))], row, "padstack")
     for row in rows(value.section("parameters"), "text_blocks"):
         if row.get("id") is not None:
             claim(row, "text-block")
@@ -93,7 +104,16 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
         claim(row, "relation")
         index.use(ids[text(row.require("net"))], row, "net")
         for ordinal, member in enumerate(sequence(row.require("members"))):
-            index.use(ids[text(member)], row, "members", offset=ordinal)
+            reference = text(member)
+            key = ids.get(reference)
+            if key is not None:
+                index.use(
+                    key,
+                    row,
+                    "members",
+                    offset=ordinal,
+                    prefix=reference_prefixes.get(reference, ""),
+                )
     artwork_documents = rows(value.section("artwork"), "documents")
     for art_path, _ in (
         *value.artworks,
@@ -115,15 +135,17 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
             index.use(net_names[text(row.require("net"))], row, "net")
     for row in rows(properties, "assignments"):
         target = text(row.require("target"))
-        if target != "design" and target in ids:
-            index.use(ids[target], row, "target")
+        key = ids.get(target)
+        if target != "design" and key is not None:
+            index.use(key, row, "target", prefix=reference_prefixes.get(target, ""))
         index.use(
             property_keys[text(row.require("property")).casefold()], row, "property", casefold=True
         )
     for row in rows(constraints, "assignments"):
         target = text(row.require("target"))
-        if target != "design" and target in ids:
-            index.use(ids[target], row, "target")
+        key = ids.get(target)
+        if target != "design" and key is not None:
+            index.use(key, row, "target", prefix=reference_prefixes.get(target, ""))
         index.use(ids[text(row.require("set"))], row, "set")
     # Named pad geometry selects the artwork ID, not the staging SSM/FSM basename.
     for section in value.padstacks:

@@ -15,6 +15,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import (
     Table,
     Value,
+    canonical_json,
     dumps,
     freeze,
     load,
@@ -26,7 +27,7 @@ from plaineda.core.resolution import EMPTY_RESOLVER, Resolver
 from plaineda.core.source_clone import clone
 from plaineda.core.transactions import Publication, content_digest, copy_package
 from plaineda.core.values import EntityId, Units
-from plaineda.footprint.contacts import Padstack, padstack_registry
+from plaineda.footprint.contacts import Padstack, Pin, padstack_registry
 from plaineda.footprint.package import Footprint, blank, read, resource
 from plaineda.footprint.schema import validate
 
@@ -171,7 +172,9 @@ def replace_padstack(
     rows: list[Value] = []
     changes: list[Change] = []
     matched_patterns: set[str] = set()
-    for raw in sequence(document.get("pins")):
+    for raw, typed_pin in zip(
+        sequence(document.get("pins")), Pin.read_all(document), strict=True
+    ):
         pin = table(raw)
         pin_number = text(pin.get("number", ""))
         matches = tuple(
@@ -182,8 +185,13 @@ def replace_padstack(
             previous is None or aliases[text(pin.require("padstack"))].name == previous
         )
         if selected and aliases[text(pin.require("padstack"))].name != replacement:
+            selector = (
+                f"number={typed_pin.number}"
+                if typed_pin.kind == "NUMBERED"
+                else f"facts={canonical_json(pin.without('id', 'index'))}"
+            )
             changes.append(
-                Change(f"pins[{pin.get('id')}].padstack", pin.get("padstack"), replacement)
+                Change(f"pins[{selector}].padstack", pin.get("padstack"), replacement)
             )
             pin = pin.with_field("padstack", replacement)
         rows.append(pin)

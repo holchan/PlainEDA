@@ -4,8 +4,10 @@
 
 == Pins
 
-Pins are semantic entities with explicit source keys independent from native DBIDs.
-A pin can include number/name semantics, location, rotation, padstack reference, pin type/state supported by the active capability profile, and presentation relationships.
+Numbered Pins use their native pin number as the natural source reference. New `pins.toml` rows do not carry a per-occurrence `id` or a synthetic `index`.
+Mechanical Pins have no number, so canonical source records their observable facts as occurrences in a multiset. A property or constraint can select such a Pin only when those facts identify one owner; indistinguishable owners are refused as ambiguous.
+
+A Pin can include number/name semantics, location, rotation, padstack reference, pin type/state supported by the active capability profile, and presentation relationships. Legacy `id` and `index` fields are accepted for migration, but canonical writers omit them and rewrite a uniquely recoverable owner reference to the native-number or factual selector.
 
 Numbered and non-numbered/mechanical pins are not forced into one display assumption.
 
@@ -44,27 +46,24 @@ Text-block definitions remain shared state owned by `parameters.toml`.
 
 == Vias
 
-A via is a placed padstack with its own identity and optional net.
+A via is a placed padstack occurrence with an optional net. It has no persisted occurrence ID or authored index.
 It has no logical pin number or pin-text presentation.
 Keep vias in the `vias` collection of `pins.toml`:
 
 [source,toml]
 ----
 [[vias]]
-id = "via:stitch-1"
-index = 0
 padstack = "STITCH"
 x = 1.5
 y = 2
 net = "GND"
 ----
 
-The padstack and net must be declared in the Footprint.
+The padstack and net must be declared in the Footprint. If a property or constraint selects a Via, the target is a factual selector over its padstack, position, rotation, mirror and net. It must resolve to exactly one Via; identical occurrences remain distinct in multiplicity and cannot be selected individually.
 Omit `net` for a standalone via. Its assignment belongs to the via; a logical pin-membership relation does not duplicate it.
 
 Optional `rotation` defaults to zero. `mirror` selects `NONE`, `BOTH`, `GEOMETRY` or `LAYERS`, subject to the native profile's capabilities.
 Placement uses the drawing's unit and accuracy.
-Indices preserve authored order and may be sparse.
 Max shows via positions and pad geometry as read-only context around the editable artwork.
 
 The Allegro PACKAGE route supports `THROUGH`, `THROUGH_VIA` and `THROUGH_PIN` recipes with `NONE`, `BOTH` and `GEOMETRY` mirroring.

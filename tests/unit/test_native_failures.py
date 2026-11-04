@@ -50,9 +50,10 @@ class NativeFailureTests(unittest.TestCase):
         path = next(section.path for section in read(directory).sections if section.name == "pins")
         document = load(path)
         pins = sequence(document.require("pins"))
-        first = table(pins[0])
+        first = next(table(row) for row in pins if table(row).get("kind") == "NUMBERED")
+        remaining = tuple(row for row in pins if table(row) is not first)
         first = first.with_field("name", first.require("number"))
-        path.write_text(dumps(document.with_field("pins", (first, *pins[1:]))), encoding="utf-8")
+        path.write_text(dumps(document.with_field("pins", (first, *remaining))), encoding="utf-8")
         source = read(directory)
         before = content_digest(directory)
         destination = self.root / "edited.dra"
@@ -61,7 +62,7 @@ class NativeFailureTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             build(source, destination, self.root / "state", native, replace=True)
         self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
-        self.assertEqual(caught.exception.diagnostic.location, "pin:1.name")
+        self.assertEqual(caught.exception.diagnostic.location, "pin:number:1.name")
         self.assertEqual(content_digest(directory), before)
         self.assertEqual(destination.read_bytes(), b"previous native work")
         native.run.assert_not_called()

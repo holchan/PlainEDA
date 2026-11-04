@@ -286,7 +286,11 @@ class Catalog:
             ),
             layer_state.presence(display),
             layer_state.palette_presence(display),
-            tuple((via.index, via.id) for via in Via.read_all(footprint.section("pins"))),
+            tuple(
+                (via.index, via.id)
+                for via in Via.read_all(footprint.section("pins"))
+                if via.index is not None
+            ),
         )
 
     @classmethod

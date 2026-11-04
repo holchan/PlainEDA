@@ -413,26 +413,6 @@ type = "typed-geometry"
 
 [[fields]]
 choices = []
-description = "Stable pin entity identity."
-doc = "footprint/pins-text.adoc"
-example = "\"pin:1\""
-id = "pin.id"
-owner = "pins.toml"
-states = "field-specific"
-type = "identifier"
-
-[[fields]]
-choices = []
-description = "Explicit semantic order."
-doc = "footprint/pins-text.adoc"
-example = "0"
-id = "pin.index"
-owner = "pins.toml"
-states = "field-specific"
-type = "integer"
-
-[[fields]]
-choices = []
 description = "Preserve textual identity such as 01."
 doc = "footprint/pins-text.adoc"
 example = "\"1\""

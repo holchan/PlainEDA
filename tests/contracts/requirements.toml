@@ -845,8 +845,8 @@ text = "Footprint Pin.id remains a referenced source key distinct from native or
 doc = "developer/semantic-keys.adoc"
 gate = "footprint-pin-identity-audit"
 implementation_test = "available"
-tests = ["tests.unit.test_refactor.RefactorTests.test_footprint_pin_key_updates_typed_references_not_order_or_native_labels", "tests.native.test_indexed_pin_properties.IndexedPinPropertyPersistenceTests.test_global_pin_clearance_thermal_pattern_and_width_survive_two_generations"]
-applicability = "Unit tests cover electrical membership, property and constraint targets during key rename; they keep index, number and name independent. The Allegro gate independently observes and rebuilds one numbered and one unlabeled mechanical contact across two source-isolated generations, changes the numbered pin's value and swaps indices, and preserves a pin property target. Duplicate native number behavior and nonempty logical Pin.name remain unproved. A separate S010 probe shows axlDBAssignNet's success return does not persist standalone DRA pin membership."
+tests = ["tests.unit.test_refactor.RefactorTests.test_footprint_pin_number_updates_typed_references_without_source_ids", "tests.native.test_indexed_pin_properties.IndexedPinPropertyPersistenceTests.test_global_pin_clearance_thermal_pattern_and_width_survive_two_generations"]
+applicability = "Unit tests cover legacy Pin id/index input, idless canonical output, and property, constraint and electrical reference updates when the native Pin number changes. The Allegro gate builds and independently reopens an id/index-free source containing a numbered Pin, an unlabeled mechanical Pin and a Via; it verifies contact facts and Pin/Via property ownership, then rebuilds a second generation from the emitted TOMLs. Duplicate native number behavior and nonempty logical Pin.name remain unproved. A separate S010 probe shows axlDBAssignNet's success return does not persist standalone DRA pin membership."
 
 [[requirements]]
 id = "PLN-FOOT-RELATION-IDENTITY-001"

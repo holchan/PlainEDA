@@ -78,7 +78,7 @@ class ProvenanceTests(unittest.TestCase):
         with temporary_directory() as root:
             for relative, field in (
                 ("schematic/two-channels", "pages[top].name"),
-                ("footprint/contacts-basics", "pins.pins[pin:1].padstack"),
+                ("footprint/contacts-basics", "pins.pins[number=1].padstack"),
             ):
                 destination = root / Path(relative).name
                 shutil.copytree(ROOT / "docs/examples" / relative, destination)
@@ -88,8 +88,12 @@ class ProvenanceTests(unittest.TestCase):
                     from plaineda.core.document import sequence, table
                     from plaineda.footprint.package import read
 
-                    pin = table(sequence(read(manifest).section("pins").require("pins"))[0])
-                    field = f"pins.pins[{pin.require('id')}].padstack"
+                    pin = next(
+                        table(row)
+                        for row in sequence(read(manifest).section("pins").require("pins"))
+                        if table(row).get("kind") == "NUMBERED"
+                    )
+                    field = f"pins.pins[number={pin.require('number')}].padstack"
                 status, result = invoke("why", str(manifest), field)
                 self.assertEqual(status, 0, result)
                 self.assertEqual(result["origins"][0]["category"], "owned-file")
