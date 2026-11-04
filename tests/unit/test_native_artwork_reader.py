@@ -1,4 +1,4 @@
-"""Read actual artwork, preserve multiplicity and identities, and refuse unmodeled state."""
+"""Read actual artwork, preserve multiplicity without occurrence IDs, and refuse unmodeled state."""
 
 import sys
 import unittest
@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.values import EntityId, Units
+from plaineda.footprint import artwork_io
 from plaineda.footprint.artwork import Artwork, Entity, Kind, Line, Path, Point
 from plaineda.native.allegro import (
     artwork_reader,
@@ -115,7 +116,7 @@ class NativeArtworkReaderTests(unittest.TestCase):
                 artwork_reader.read(self.observation(self.line(end=end)), self.units, self.artifact)
             self.assertEqual(caught.exception.diagnostic.code, "NATIVE_VALUE_OFF_GRID")
 
-    def test_initial_ids_are_handle_independent_and_identical_entities_keep_multiplicity(self):
+    def test_native_observations_have_no_occurrence_ids_and_keep_multiplicity(self):
         a, b = self.line("A"), self.line("B", end=2)
         first = artwork_reader.read(
             self.observation(a, b, self.line("C")), self.units, self.artifact
@@ -125,9 +126,13 @@ class NativeArtworkReaderTests(unittest.TestCase):
             self.units,
             self.artifact,
         )
-        self.assertEqual(first.documents, second.documents)
+        self.assertEqual(
+            artwork_io.source_data(first.documents[0]),
+            artwork_io.source_data(second.documents[0]),
+        )
+        self.assertEqual(source_comparator.artwork(first.documents[0], second.documents[0]), ())
         self.assertEqual(len(first.documents[0].entities), 3)
-        self.assertEqual(len(set(entity.id for entity in first.documents[0].entities)), 3)
+        self.assertTrue(all(entity.id is None for entity in first.documents[0].entities))
         self.assertEqual(first.members, frozenset(("A", "B", "C")))
 
     def test_native_readback_matches_without_private_ids_and_keeps_duplicates(self):

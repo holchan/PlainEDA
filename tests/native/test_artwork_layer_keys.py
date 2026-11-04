@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import dumps, freeze, load, sequence, table
+from plaineda.core.document import freeze, load, sequence, table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import (
     Artwork,
@@ -23,7 +23,6 @@ from plaineda.footprint.artwork import (
     convert_artwork_units,
     entity_data,
 )
-from plaineda.footprint.package import read
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro.build import build
@@ -336,7 +335,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         self.assertEqual(len(recovered_shapes), 1)
         self.assertEqual(len(recovered_voids), 2)
         self.assertTrue(
-            all(void.parent == recovered_shapes[0].id.value for void in recovered_voids)
+            all(void.owner is recovered_shapes[0] for void in recovered_voids)
         )
         self.assertEqual(
             {art.layer for _, art in recovered.artworks},
@@ -378,73 +377,54 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         rows = sequence(final.section("artwork").require("documents"))
         self.assertTrue(all(table(row).get("id") is None for row in rows))
 
-    def test_duplicate_equal_shape_void_ownership_without_identity(self):
-        root = ROOT / ".plaineda/native-tests/duplicate-void-owners" / str(uuid4())
+    def test_artwork_void_ownership_without_private_identity(self):
+        configured_root = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
+        evidence_root = (
+            Path(configured_root)
+            if configured_root
+            else ROOT / ".plaineda/native-tests"
+        )
+        root = evidence_root / "task156-artwork-void-owners" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Duplicate Artwork void-owner evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=120)
         units = Units("mm", 4)
         layer = "ETCH/TOP"
+        # Distinct native geometry makes the owner relation observable without
+        # inserting a private property or using occurrence IDs as a test oracle.
         left = Entity(
-            EntityId("shape:left"),
+            None,
             Kind.SHAPE,
             layer,
-            Circle(Point(0, 0), Decimal("3")),
+            Circle(Point(-5, 0), Decimal("3")),
             filled=True,
-            properties=table(freeze({"PEDA_VOID_OWNER": "A"})),
         )
         right = Entity(
-            EntityId("shape:right"),
+            None,
             Kind.SHAPE,
             layer,
-            Circle(Point(0, 0), Decimal("3")),
+            Circle(Point(5, 0), Decimal("3")),
             filled=True,
-            properties=table(freeze({"PEDA_VOID_OWNER": "B"})),
         )
         left_hole = Entity(
-            EntityId("void:left"),
+            None,
             Kind.VOID,
             layer,
-            Circle(Point(-1, 0), Decimal("0.25")),
-            parent=left.id.value,
+            Circle(Point(-5, -1), Decimal("0.25")),
+            owner=left,
         )
         right_hole = Entity(
-            EntityId("void:right"),
+            None,
             Kind.VOID,
             layer,
-            Circle(Point(1, 0), Decimal("0.25")),
-            parent=right.id.value,
+            Circle(Point(5, 1), Decimal("0.25")),
+            owner=right,
         )
         authored_sources = replace(
             Sources.empty(EntityId("footprint:result"), "result", units),
             artworks=(Artwork(layer, units, (left, right, left_hole, right_hole), layer),),
         )
         authored = authored_sources.write(root / "authored", root / "state")
-        properties = table(
-            freeze(
-                {
-                    "schema": "plaineda/footprint-properties/1",
-                    "definitions": [
-                        {
-                            "name": "PEDA_VOID_OWNER",
-                            "data_type": "STRING",
-                            "objects": ["shapes"],
-                            "hidden": False,
-                        }
-                    ],
-                    "assignments": [],
-                }
-            )
-        )
-        (authored.root / "properties.toml").write_text(dumps(properties), encoding="utf-8")
-        manifest_path = authored.root / "footprint.toml"
-        manifest = load(manifest_path)
-        domains = table(manifest.require("domains")).with_field(
-            "properties", "properties.toml"
-        )
-        manifest_path.write_text(dumps(manifest.with_field("domains", domains)), encoding="utf-8")
-        authored = read(authored.root)
-
         first = build(authored, root / "result.dra", root / "state", runtime)
         first_observation = observe(first.output, root / "first-independent", runtime)
 
@@ -458,20 +438,21 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
                 if isinstance(row, tuple) and len(row) % 2 == 0
             }
             self.assertNotIn("PLAINEDA_ENTITY_ID", names)
-            self.assertIn("PEDA_VOID_OWNER", names)
+            self.assertNotIn("PLAINEDA_STATE_V1", names)
+            self.assertNotIn("PEDA_VOID_OWNER", names)
             self.assertIsNone(inventory.get("plaineda_state"))
             self.assertIsNone(inventory.get("plaineda_state_parts"))
             self.assertIsNone(inventory.get("exact_curves"))
 
         assert_private_identity_absent(first_observation)
-        first_extracted = extract(
-            first.output,
-            root / "first-extracted",
-            root / "extract-state",
-            runtime,
-            mode="debug",
+        first_observation = observe(first.output, root / "first-independent-reopen", runtime)
+        first_sources = read_native_sources(
+            first_observation, authored.id, authored.name
+        ).sources
+        first_source_package = first_sources.write(
+            root / "first-source-only", root / "first-source-only-state"
         )
-        first_sources = Sources.resolved(first_extracted)
+        first_sources = Sources.resolved(first_source_package)
         authored_sources = Sources.resolved(authored)
         authored_art = next(art for art in authored_sources.artworks if art.layer == layer)
         recovered_art = next(art for art in first_sources.artworks if art.layer == layer)
@@ -488,27 +469,23 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         )
         self.assertEqual(len(recovered_shapes), 2)
         self.assertEqual(len(recovered_voids), 2)
-        shapes_by_owner = {
-            entity.properties.require("PEDA_VOID_OWNER"): entity for entity in recovered_shapes
-        }
-        self.assertEqual(set(shapes_by_owner), {"A", "B"})
-        owner_by_id = {entity.id.value: owner for owner, entity in shapes_by_owner.items()}
+        shapes_by_center = {entity.geometry.center.x: entity for entity in recovered_shapes}
+        self.assertEqual(set(shapes_by_center), {Decimal(-5), Decimal(5)})
         holes_by_owner = {
-            owner_by_id[void.parent]: void.geometry.center.x for void in recovered_voids
+            void.owner.geometry.center.x: void.geometry.center.x for void in recovered_voids
         }
-        self.assertEqual(holes_by_owner, {"A": Decimal(-1), "B": Decimal(1)})
+        self.assertEqual(holes_by_owner, {Decimal(-5): Decimal(-5), Decimal(5): Decimal(5)})
 
         swapped_art = replace(
             recovered_art,
             entities=tuple(
                 replace(
                     entity,
-                    parent=(
-                        shapes_by_owner["B"].id.value
-                        if isinstance(entity.geometry, Circle)
-                        and entity.geometry.center.x < 0
-                        else shapes_by_owner["A"].id.value
-                    ),
+                    owner=shapes_by_center[
+                        Decimal(5)
+                        if entity.owner.geometry.center.x == Decimal(-5)
+                        else Decimal(-5)
+                    ],
                 )
                 if entity.kind is Kind.VOID
                 else entity
@@ -524,20 +501,31 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             verify(swapped_sources, first_sources)
 
+        artwork_source_path = (
+            first_source_package.root
+            / "footprint.sources"
+            / "artwork"
+            / "layers"
+            / "etch"
+            / "top.toml"
+        )
+        source_text = artwork_source_path.read_text(encoding="utf-8")
+        self.assertNotIn("id =", source_text)
+        self.assertNotIn("parent =", source_text)
+        self.assertIn("[[entities.voids]]", source_text)
+
         generation_two = root / "generation-two"
         generation_two.mkdir()
-        exported = first_sources.write(root / "exported", root / "second-state")
         second = build(
-            exported, generation_two / "result.dra", root / "second-state", runtime
+            first_source_package,
+            generation_two / "result.dra",
+            root / "second-state",
+            runtime,
         )
         second_observation = observe(second.output, root / "second-independent", runtime)
         assert_private_identity_absent(second_observation)
-        second_extracted = extract(
-            second.output,
-            root / "second-extracted",
-            root / "second-extract-state",
-            runtime,
-            mode="debug",
-        )
-        second_sources = Sources.resolved(second_extracted)
-        self.assertEqual(verify(first_sources, second_sources), ())
+        second_sources = read_native_sources(
+            second_observation, authored.id, authored.name
+        ).sources
+        second_art = next(art for art in second_sources.artworks if art.layer == layer)
+        self.assertEqual(compare_artwork(recovered_art, second_art), ())

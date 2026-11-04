@@ -63,6 +63,7 @@ from plaineda.native.allegro import electrical as native_electrical
 from plaineda.native.allegro import observation as native_observation
 from plaineda.native.allegro import technology as native_technology
 from plaineda.native.allegro.artwork_plan import point, unsupported
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.artwork_verifier import verify as verify_artwork
 from plaineda.native.allegro.assets import Resource
 from plaineda.native.allegro.contacts import native_point
@@ -279,7 +280,7 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
         lines.append('(unless pedaMaster (error "MASTER_OWNER_MISSING"))')
         lines.append(f"(setarray pedaEntities {string(master.id.value)} pedaMaster)")
     master_entities = {
-        entity.id.value for master in footprint.masters for entity in master.artwork.entities
+        artwork_handle(entity) for master in footprint.masters for entity in master.artwork.entities
     }
     lines.extend(
         properties.assignments_plan(
@@ -397,7 +398,6 @@ def verify(
         native_point(point, units) for point in bounds
     ) != tuple(Point(*point) for point in expected):
         raise PlainEDAError("NATIVE_EXTENTS_MISMATCH", "Reopened output changed design extents.")
-    entities = tuple(entity for _, artwork in footprint.artworks for entity in artwork.entities)
     frame = metadata.read(observation)
     if frame is not None:
         raise PlainEDAError(
@@ -455,10 +455,23 @@ def verify(
             for item in raw_constraint_state.assignments
         ),
     )
-    property_rows = tuple(
+    all_property_rows = tuple(
         replace(item, target=bind_native_target(item.target))
         for item in property_assignments(footprint)
     )
+    artwork_handles = {
+        artwork_handle(entity)
+        for art in footprint.artworks
+        for entity in art[1].entities
+    } | {
+        artwork_handle(entity)
+        for master in footprint.masters
+        for entity in master.artwork.entities
+    }
+    # Artwork-local property values are part of the typed occurrence itself.
+    # The semantic artwork comparator verifies them without pairing identical
+    # duplicates to arbitrary native objects.
+    property_rows = tuple(item for item in all_property_rows if item.target not in artwork_handles)
     keyed_targets = {item.target for item in (*property_rows, *constraint_state.assignments)}
     keyed_text_ids = frozenset(item.id.value for item in texts if item.id.value in keyed_targets)
     artwork_key_ids = artwork_ids(
@@ -487,10 +500,10 @@ def verify(
             matched_owners=artwork_matches,
         )
         for source_entity, observed_entity in artwork_matches:
-            identity = source_entity.id.value
+            identity = artwork_handle(source_entity)
             if identity not in artwork_key_ids:
                 continue
-            locator = observed_locators.get(observed_entity.id)
+            locator = observed_locators.get(EntityId(artwork_handle(observed_entity)))
             if locator is None:
                 raise PlainEDAError(
                     "NATIVE_ARTWORK_OWNER_MISSING",
@@ -600,9 +613,7 @@ def verify(
         for master in footprint.masters
         if master.id.value in keyed_targets
     }
-    expected_master_members = {
-        entity.id.value for master in footprint.masters for entity in master.artwork.entities
-    }
+    master_key_ids: frozenset[str] = frozenset()
     observed_masters_by_key = {
         (master.kind, master.name.casefold()): master for master in observed_masters.values
     }
@@ -634,19 +645,20 @@ def verify(
                 )
             identified[source_master.id.value] = observation.object(locator)
         for source_entity, observed_entity in owner_matches:
-            if source_entity.id.value not in expected_master_members:
+            identity = artwork_handle(source_entity)
+            if identity not in master_key_ids:
                 continue
-            locator = master_locators.get(observed_entity.id.value)
+            locator = master_locators.get(artwork_handle(observed_entity))
             if locator is None:
                 raise PlainEDAError(
                     "NATIVE_ARTWORK_OWNER_MISSING",
                     "A reopened Pad Master member has no native owner locator.",
-                    source_entity.id.value,
+                    identity,
                 )
-            identified[source_entity.id.value] = observation.object(locator)
+            identified[identity] = observation.object(locator)
     if set(identified) != (
         set(artwork_key_ids)
-        | expected_master_members
+        | set(master_key_ids)
         | expected_master_owners
         | {pin.id.value for pin in pins}
         | {via.id.value for via in placed_vias}
@@ -664,8 +676,18 @@ def verify(
     verified_electrical = native_electrical.verify(
         electrical_state,
         observation,
-        tuple((EntityId(identity), item.locator) for identity, item in identified.items()),
-        tuple((entity.net, entity.id) for entity in entities if entity.net)
+        tuple(
+            {
+                **{EntityId(identity): item.locator for identity, item in identified.items()},
+                **dict(artwork_snapshot.locators),
+            }.items()
+        ),
+        tuple(
+            (entity.net, EntityId(artwork_handle(entity)))
+            for art in artwork_snapshot.documents
+            for entity in art.entities
+            if entity.net
+        )
         + tuple((via.net, via.id) for via in placed_vias if via.net),
     )
     for identity, locator in constraints.verify(

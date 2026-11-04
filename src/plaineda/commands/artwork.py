@@ -206,12 +206,15 @@ def run(
                     resolver=resolver,
                     expected_baseline=args.baseline,
                 )
-                bindings = tuple(
-                    Table((("handle", table(row).require("handle")), ("id", entity.id.value)))
-                    for row, entity in zip(
-                        sequence(witness.require("nodes")), candidate.entities, strict=True
-                    )
-                )
+                binding_rows: list[Table] = []
+                for row, entity in zip(
+                    sequence(witness.require("nodes")), candidate.entities, strict=True
+                ):
+                    fields = {"handle": table(row).require("handle")}
+                    if entity.id is not None:
+                        fields["id"] = entity.id.value
+                    binding_rows.append(Table(tuple(sorted(fields.items()))))
+                bindings = tuple(binding_rows)
                 print(
                     canonical_json(refreshed.envelope(args.file).with_field("bindings", bindings))
                 )

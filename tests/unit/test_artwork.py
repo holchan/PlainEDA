@@ -27,6 +27,7 @@ from plaineda.footprint.artwork import (
     artwork_from_data,
     compile_curve,
     convert_artwork_units,
+    entity_data,
 )
 from tests.support import temporary_directory
 
@@ -278,9 +279,13 @@ class ArtworkTests(unittest.TestCase):
             "artwork:test", Units("mm", 4), (first, second, replace(orphan, parent="shape:first"))
         )
         rows = artwork_data(authored).get("entities")
-        ownerless_row = table(rows[2]).without("parent")
+        ownerless_row = entity_data(orphan).without("parent")
         with self.assertRaises(PlainEDAError) as source_failure:
-            artwork_from_data(artwork_data(authored).with_field("entities", (ownerless_row,)))
+            artwork_from_data(
+                artwork_data(authored).with_field(
+                    "entities", (rows[0], rows[1], ownerless_row)
+                )
+            )
         self.assertEqual(source_failure.exception.diagnostic.code, "INVALID_VOID_PARENT")
 
     def test_void_source_is_nested_and_migrates_legacy_parent_ids(self):
@@ -309,7 +314,12 @@ class ArtworkTests(unittest.TestCase):
             Circle(point(2, 2), Decimal("0.25")),
             parent=shape.id.value,
         )
-        legacy = Artwork(layer, Units("mm", 4), (shape, hole), layer)
+        second_hole = replace(
+            hole,
+            id=EntityId("entity:private-void-2"),
+            geometry=Circle(point(1, 1), Decimal("0.125")),
+        )
+        legacy = Artwork(layer, Units("mm", 4), (shape, hole, second_hole), layer)
         artwork_io.write(self.path, artwork_from_data(artwork_data(legacy)))
 
         written = self.path.read_text(encoding="utf-8")
@@ -319,7 +329,16 @@ class ArtworkTests(unittest.TestCase):
         self.assertNotIn('id = "entity:', written)
         restored = artwork_io.read(self.path)
         self.assertEqual(artwork_io.source_data(restored), artwork_io.source_data(legacy))
-        self.assertEqual(sum(entity.kind is Kind.VOID for entity in restored.entities), 1)
+        self.assertTrue(all(entity.id is None for entity in restored.entities))
+        self.assertEqual(sum(entity.kind is Kind.VOID for entity in restored.entities), 2)
+        restored_shape = next(entity for entity in restored.entities if entity.kind is Kind.SHAPE)
+        self.assertTrue(
+            all(
+                entity.owner is restored_shape
+                for entity in restored.entities
+                if entity.kind is Kind.VOID
+            )
+        )
 
     def test_circle_void_source_converges_with_the_reader_and_model(self):
         layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"

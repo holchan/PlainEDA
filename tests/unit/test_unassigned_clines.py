@@ -16,6 +16,7 @@ from plaineda.footprint import artwork_io
 from plaineda.footprint.artwork import Artwork, Entity, Kind, Line, Path, Point
 from plaineda.footprint.electrical import Electrical, Net
 from plaineda.native.allegro import artwork_plan, artwork_reader, artwork_verifier
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from tests.fixtures.pad_masters import sources
 from tests.support import temporary_directory
@@ -111,7 +112,9 @@ class UnassignedClineTests(unittest.TestCase):
             artwork_plan.plan(((FilePath("artwork.toml"), self.artwork),), self.units)
         )
         self.assertNotIn("PLAINEDA_ENTITY_ID", program)
-        self.assertIn('(setarray pedaEntities "entity:unassigned" pedaObject)', program)
+        self.assertIn(
+            f'(setarray pedaEntities "{artwork_handle(self.entity)}" pedaObject)', program
+        )
         named = replace(self.artwork, entities=(replace(self.entity, net="GND"),))
         program = "\n".join(artwork_plan.plan(((FilePath("artwork.toml"), named),), self.units))
         self.assertIn('"ETCH/TOP" "GND" nil))', program)

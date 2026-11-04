@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, dumps
+from plaineda.core.document import Table, canonical_json, dumps
 from plaineda.core.geometry import geometry_source_data
 from plaineda.core.source_graph import SourceGraph
 from plaineda.footprint.artwork import (
@@ -57,24 +57,24 @@ def source_data(artwork: Artwork, *, scoped: bool = True, preserve_id: bool = Fa
             geometry = geometry.without("closed")
         return row.with_field("geometry", geometry)
 
-    children: dict[str, list[Entity]] = {}
-    roots: list[Entity] = []
-    for entity in artwork.entities:
-        if entity.parent:
-            children.setdefault(entity.parent, []).append(entity)
-        else:
-            roots.append(entity)
     entities: list[Table] = []
-    for entity in roots:
+    for entity in artwork.entities:
+        if entity.owner is not None:
+            continue
         row = occurrence(entity)
-        owned_voids = children.get(entity.id.value, [])
+        owned_voids = [child for child in artwork.entities if child.owner is entity]
         if owned_voids:
             if entity.kind not in {Kind.SHAPE, Kind.RECTANGLE, Kind.CIRCLE}:
                 raise PlainEDAError(
                     "INVALID_VOID_PARENT", "Only a closed shape can own artwork voids."
                 )
-            row = row.with_field("voids", tuple(occurrence(void) for void in owned_voids))
+            void_rows = [occurrence(void) for void in owned_voids]
+            void_rows.sort(key=canonical_json)
+            row = row.with_field("voids", tuple(void_rows))
         entities.append(row)
+    # Canonicalize by authored facts only. Equal occurrences remain repeated
+    # rows and acquire no occurrence rank or persistent identity.
+    entities.sort(key=canonical_json)
     document = document.with_field("entities", tuple(entities))
     if layer:
         document = document.with_field("layer", layer)

@@ -73,7 +73,7 @@ class PadMaster:
         CanonicalPath(self.name + ".ssm")
         if self.kind not in {"SHAPE", "FLASH"}:
             raise PlainEDAError("INVALID_MASTER_KIND", "A pad master is SHAPE or FLASH.")
-        roots = [entity for entity in self.artwork.entities if not entity.parent]
+        roots = [entity for entity in self.artwork.entities if entity.owner is None]
         if not roots or (self.kind == "SHAPE" and len(roots) != 1):
             raise PlainEDAError("INVALID_MASTER_GEOMETRY", "A SHAPE owns exactly one boundary.")
         for entity in self.artwork.entities:
@@ -87,7 +87,7 @@ class PadMaster:
                 raise PlainEDAError(
                     "INVALID_MASTER_GEOMETRY",
                     "Pad masters contain filled ETCH/TOP boundaries and FLASH-owned voids.",
-                    entity.id.value,
+                    entity.id.value if entity.id is not None else entity.layer,
                 )
 
     def document(self, filename: str) -> Table:

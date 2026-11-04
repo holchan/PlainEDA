@@ -4,7 +4,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from plaineda.core.values import Units
-from plaineda.footprint.artwork import Entity, Kind
+from plaineda.footprint.artwork import Entity
 from plaineda.footprint.constraints import Constraints
 from plaineda.footprint.contacts import Padstack, padstack_targets
 from plaineda.footprint.package import Footprint, constraint_layer_context
@@ -12,7 +12,7 @@ from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Assignment
 from plaineda.footprint.technology import Technology
 from plaineda.footprint.text import Text, resolve_text_target_ids
-from plaineda.native.allegro import curves
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.constraints import Assignment as ConstraintAssignment
 
 
@@ -50,40 +50,17 @@ def occurrence_ids(
     curve_tolerance: Decimal | None = None,
 ) -> frozenset[str]:
     """Return source keys whose native owners are needed by another verifier."""
-    entity_ids = {entity.id.value for entity in entities}
-    required = set(targets & entity_ids)
-
-    # These IDs are source-side aliases. Reopen verification resolves their
-    # owners from observed layer, geometry, and containment facts.
-    required.update(entity.id.value for entity in entities if entity.net)
-
-    # Keep intrinsic properties on their owner, even when it is geometrically
-    # duplicated with another occurrence.
-    for entity in entities:
-        if entity.properties.entries:
-            required.add(entity.id.value)
-
-    required.update(curve_witness_ids(entities, units, curve_tolerance))
-    # Native containment is enough for an otherwise unowned shape/void pair.
-    # If another relationship needs either endpoint keyed, keep both so the
-    # direct owner verifier can still check the exact native edge.
-    for entity in entities:
-        if entity.kind is Kind.VOID and (
-            entity.id.value in required or entity.parent in required
-        ):
-            required.update((entity.id.value, entity.parent))
-    return frozenset(required)
+    # Artwork fields, nets and void ownership are verified as a semantic
+    # multiset by source_comparator. A source-only per-occurrence key is not
+    # needed, and would make indistinguishable duplicates depend on pairing.
+    return frozenset(targets & {artwork_handle(entity) for entity in entities})
 
 
 def curve_witness_ids(
     entities: tuple[Entity, ...], units: Units, curve_tolerance: Decimal | None = None
 ) -> frozenset[str]:
     """Return source aliases needed to match exact curve projections after reopen."""
-    return frozenset(
-        entity.id.value
-        for entity in entities
-        if curves.requires_carrier(entity, units, curve_tolerance)
-    )
+    return frozenset()
 
 
 def artwork_ids(

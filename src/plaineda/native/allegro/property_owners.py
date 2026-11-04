@@ -10,6 +10,7 @@ from plaineda.footprint.properties import Assignment
 from plaineda.footprint.technology import Technology
 from plaineda.footprint.text import Text, resolve_text_target_ids
 from plaineda.native.allegro import parameter_properties
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 
 
 def assignments(footprint: Footprint) -> tuple[Assignment, ...]:
@@ -34,7 +35,7 @@ def assignments(footprint: Footprint) -> tuple[Assignment, ...]:
         *(art for _, art in footprint.artworks),
         *(master.artwork for master in footprint.masters),
     )
-    artwork_ids = {entity.id.value for art in artworks for entity in art.entities}
+    artwork_ids = {artwork_handle(entity) for art in artworks for entity in art.entities}
     if any(item.target in artwork_ids for item in result):
         raise PlainEDAError(
             "ARTWORK_PROPERTY_OWNER", "Artwork assignments belong in the canonical artwork entity."
@@ -60,7 +61,7 @@ def assignments(footprint: Footprint) -> tuple[Assignment, ...]:
                     raise PlainEDAError(
                         "PROPERTY_NAME_CONFLICT", "Owned metadata cannot be assigned here."
                     )
-                result.append(Assignment(entity.id.value, name, value))
+                result.append(Assignment(artwork_handle(entity), name, value))
     texts = Text.read_all(footprint.section("text"))
     block_numbers = {
         block.id: block.index + 1

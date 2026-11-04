@@ -6,10 +6,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from enum import Enum
-from hashlib import sha256
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, canonical_json, sequence, table, text
+from plaineda.core.document import Table, Value, canonical_json, sequence, table, text
 from plaineda.core.geometry import (
     Arc as Arc,
 )
@@ -71,7 +70,9 @@ class Kind(Enum):
 
 @dataclass(frozen=True)
 class Entity:
-    id: EntityId
+    # Legacy source hints only. Canonical entities have no occurrence ID or
+    # parent string; native ownership is represented by the direct reference.
+    id: EntityId | None
     kind: Kind
     layer: str
     geometry: Geometry
@@ -81,6 +82,7 @@ class Entity:
     parent: str = ""
     properties: Table = Table()
     segment_widths: tuple[Decimal, ...] = ()
+    owner: Entity | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if (
@@ -135,9 +137,13 @@ class Entity:
             )
         if self.kind is Kind.CLINE and not self.layer.startswith("ETCH/"):
             raise PlainEDAError("INVALID_CLINE", "A cline requires a conductive ETCH layer.")
-        if (self.kind is Kind.VOID) != bool(self.parent):
+        if self.owner is not None and self.parent:
             raise PlainEDAError(
-                "INVALID_VOID_PARENT", "Only a void requires an explicit parent shape."
+                "INVALID_VOID_PARENT", "A void cannot carry both a direct and legacy owner."
+            )
+        if (self.kind is Kind.VOID) != bool(self.parent or self.owner is not None):
+            raise PlainEDAError(
+                "INVALID_VOID_PARENT", "Only a void requires an explicit shape owner."
             )
 
 
@@ -160,10 +166,13 @@ class Artwork:
             raise PlainEDAError(
                 "ARTWORK_LAYER_MISMATCH", "A layer source owns exactly its declared layer."
             )
-        identities = [entity.id.value for entity in self.entities]
+        identities = [entity.id.value for entity in self.entities if entity.id is not None]
         if len(identities) != len(set(identities)):
-            raise PlainEDAError("DUPLICATE_ID", "Artwork contains duplicated entity identities.")
-        by_id = {entity.id.value: entity for entity in self.entities}
+            raise PlainEDAError("DUPLICATE_ID", "Legacy Artwork source IDs are duplicated.")
+        by_id = {
+            entity.id.value: entity for entity in self.entities if entity.id is not None
+        }
+        normalized: list[Entity] = []
         for entity in self.entities:
             if entity.parent:
                 parent = by_id.get(entity.parent)
@@ -175,8 +184,38 @@ class Artwork:
                     raise PlainEDAError(
                         "INVALID_VOID_PARENT",
                         "A void references a missing or incompatible shape.",
-                        entity.id.value,
+                        entity.id.value if entity.id is not None else entity.layer,
                     )
+                entity = replace(entity, parent="", owner=parent)
+            normalized.append(entity)
+        members = tuple(normalized)
+        for entity in members:
+            if entity.owner is not None and (
+                entity.kind is not Kind.VOID
+                or not any(entity.owner is candidate for candidate in members)
+                or entity.owner.kind not in {Kind.SHAPE, Kind.RECTANGLE, Kind.CIRCLE}
+                or entity.owner.layer != entity.layer
+            ):
+                raise PlainEDAError(
+                    "INVALID_VOID_PARENT",
+                    "A void must reference one compatible shape in the same Artwork.",
+                    entity.layer,
+                )
+        object.__setattr__(self, "entities", members)
+
+    def with_entities(self, entities: tuple[Entity, ...]) -> Artwork:
+        """Replace members while preserving in-memory owner edges by object reference."""
+        replacements = {
+            id(source): target
+            for source, target in zip(self.entities, entities, strict=True)
+        }
+        rewired = tuple(
+            replace(entity, owner=replacements[id(source.owner)])
+            if source.owner is not None and id(source.owner) in replacements
+            else entity
+            for source, entity in zip(self.entities, entities, strict=True)
+        )
+        return replace(self, entities=rewired)
 
 
 def convert_artwork_units(
@@ -199,8 +238,9 @@ def convert_artwork_units(
     reports: list[LengthConversion] = []
     owner = f"artwork[{artwork.id}]"
 
-    def length(entity: Entity, field_path: str, value: Decimal) -> Decimal:
-        key = (artwork.id, entity.id.value, field_path)
+    def length(entity: Entity, occurrence: int, field_path: str, value: Decimal) -> Decimal:
+        entity_key = entity.id.value if entity.id is not None else f"entities[{occurrence}]"
+        key = (artwork.id, entity_key, field_path)
         policy = selected_policies.get(key)
         if key in selected_policies:
             used_policies.add(key)
@@ -209,45 +249,49 @@ def convert_artwork_units(
             artwork.units,
             target,
             owner=owner,
-            field=f"entities[id={entity.id.value}].{field_path}",
+            field=f"entities[{entity_key}].{field_path}",
             quantization=policy or default_quantization,
         )
         reports.append(result)
         return result.emitted
 
-    def point(entity: Entity, path: str, value: Point) -> Point:
+    def point(entity: Entity, occurrence: int, path: str, value: Point) -> Point:
         return Point(
-            length(entity, f"{path}.x", value.x),
-            length(entity, f"{path}.y", value.y),
+            length(entity, occurrence, f"{path}.x", value.x),
+            length(entity, occurrence, f"{path}.y", value.y),
         )
 
     converted_entities: list[Entity] = []
-    for entity in artwork.entities:
+    for occurrence, entity in enumerate(artwork.entities):
         geometry = entity.geometry
         if isinstance(geometry, Circle):
             converted_geometry: Geometry = Circle(
-                point(entity, "geometry.center", geometry.center),
-                length(entity, "geometry.radius", geometry.radius),
+                point(entity, occurrence, "geometry.center", geometry.center),
+                length(entity, occurrence, "geometry.radius", geometry.radius),
             )
         else:
             segments: list[Segment] = []
             for index, segment in enumerate(geometry.segments):
                 prefix = f"geometry.segments[{index}]"
                 fields = {
-                    "start": point(entity, f"{prefix}.start", segment.start),
-                    "end": point(entity, f"{prefix}.end", segment.end),
+                    "start": point(entity, occurrence, f"{prefix}.start", segment.start),
+                    "end": point(entity, occurrence, f"{prefix}.end", segment.end),
                 }
                 if isinstance(segment, Arc):
-                    fields["center"] = point(entity, f"{prefix}.center", segment.center)
+                    fields["center"] = point(entity, occurrence, f"{prefix}.center", segment.center)
                 elif isinstance(segment, Cubic):
-                    fields["control1"] = point(entity, f"{prefix}.control1", segment.control1)
-                    fields["control2"] = point(entity, f"{prefix}.control2", segment.control2)
+                    fields["control1"] = point(
+                        entity, occurrence, f"{prefix}.control1", segment.control1
+                    )
+                    fields["control2"] = point(
+                        entity, occurrence, f"{prefix}.control2", segment.control2
+                    )
                 segments.append(replace(segment, **fields))
             converted_geometry = Path(tuple(segments), geometry.closed)
 
-        converted_width = length(entity, "width", entity.width)
+        converted_width = length(entity, occurrence, "width", entity.width)
         converted_segment_widths = tuple(
-            length(entity, f"segment_widths[{index}]", width)
+            length(entity, occurrence, f"segment_widths[{index}]", width)
             for index, width in enumerate(entity.segment_widths)
         )
         converted_entities.append(
@@ -265,30 +309,27 @@ def convert_artwork_units(
         raise PlainEDAError(
             "UNUSED_QUANTIZATION_POLICY",
             "A quantization policy does not match a dimensional field in this Artwork owner.",
-            f"artwork[{artwork_key}].entities[id={entity_key}].{field_path}",
+            f"artwork[{artwork_key}].entities[{entity_key}].{field_path}",
         )
-
-    return replace(artwork, units=target, entities=tuple(converted_entities)), tuple(reports)
+    converted_artwork = replace(artwork, units=target).with_entities(tuple(converted_entities))
+    return converted_artwork, tuple(reports)
 
 
 def entity_data(entity: Entity) -> Table:
-    result = Table(
-        tuple(
-            sorted(
-                {
-                    "id": entity.id.value,
-                    "kind": entity.kind.value,
-                    "layer": entity.layer,
-                    "geometry": geometry_data(entity.geometry),
-                    "width": entity.width,
-                    "filled": entity.filled,
-                    "net": entity.net,
-                    "parent": entity.parent,
-                    "properties": entity.properties,
-                }.items()
-            )
-        )
-    )
+    fields: dict[str, Value] = {
+        "kind": entity.kind.value,
+        "layer": entity.layer,
+        "geometry": geometry_data(entity.geometry),
+        "width": entity.width,
+        "filled": entity.filled,
+        "net": entity.net,
+        "properties": entity.properties,
+    }
+    if entity.id is not None:
+        fields["id"] = entity.id.value
+    if entity.parent:
+        fields["parent"] = entity.parent
+    result = Table(tuple(sorted(fields.items())))
     return (
         result.with_field("segment_widths", entity.segment_widths)
         if entity.segment_widths
@@ -301,6 +342,7 @@ def entity_from_data(
     *,
     identity: EntityId | None = None,
     parent: str | None = None,
+    direct_owner: Entity | None = None,
 ) -> Entity:
     allowed = {"id", "kind", "layer", "geometry", "width", "filled", "net", "parent", "properties"}
     supplied = {key for key, _ in data.entries}
@@ -309,10 +351,10 @@ def entity_from_data(
     }:
         raise PlainEDAError("INVALID_ARTWORK_ENTITY", "Unexpected or missing entity fields.")
     raw_identity = data.get("id")
-    if raw_identity is None and identity is None:
-        raise PlainEDAError("INVALID_ARTWORK_ENTITY", "An internal occurrence key is required.")
     raw_parent = data.get("parent")
-    if raw_parent is not None and parent is not None:
+    if (raw_parent is not None and parent is not None) or (
+        direct_owner is not None and (raw_parent is not None or parent is not None)
+    ):
         raise PlainEDAError("INVALID_ARTWORK_ENTITY", "A void cannot declare two owners.")
     width, filled = data.get("width", 0), data.get("filled", False)
     if (
@@ -326,8 +368,6 @@ def entity_from_data(
     except ValueError as exc:
         raise PlainEDAError("INVALID_ARTWORK_KIND", "Unknown artwork kind.") from exc
     selected_identity = EntityId(text(raw_identity)) if raw_identity is not None else identity
-    if selected_identity is None:
-        raise PlainEDAError("INVALID_ARTWORK_ENTITY", "An internal occurrence key is required.")
     return Entity(
         selected_identity,
         kind,
@@ -339,14 +379,26 @@ def entity_from_data(
         text(raw_parent) if raw_parent is not None else (parent or ""),
         table(data.get("properties", Table())),
         tuple(number(value) for value in sequence(data.get("segment_widths", ()))),
+        direct_owner,
     )
 
 
 def artwork_data(artwork: Artwork) -> Table:
+    rows: list[Table] = []
+    for entity in artwork.entities:
+        if entity.owner is not None:
+            continue
+        row = entity_data(entity)
+        voids = tuple(
+            entity_data(child) for child in artwork.entities if child.owner is entity
+        )
+        if voids:
+            row = row.with_field("voids", voids)
+        rows.append(row)
     result = Table(
         (
             ("accuracy", artwork.units.accuracy),
-            ("entities", tuple(entity_data(entity) for entity in artwork.entities)),
+            ("entities", tuple(rows)),
             ("id", artwork.id),
             ("schema", "plaineda/artwork/1"),
             ("units", artwork.units.name),
@@ -358,13 +410,7 @@ def artwork_data(artwork: Artwork) -> Table:
 
 def semantic_data(artwork: Artwork) -> Table:
     """Compare editable geometry as an occurrence multiset with nested ownership."""
-    children: dict[str, list[Entity]] = {}
-    roots: list[Entity] = []
-    for entity in artwork.entities:
-        if entity.parent:
-            children.setdefault(entity.parent, []).append(entity)
-        else:
-            roots.append(entity)
+    roots = tuple(entity for entity in artwork.entities if entity.owner is None)
 
     def semantic_occurrence(entity: Entity) -> Table:
         return entity_data(entity).without("id", "parent").with_field(
@@ -376,7 +422,11 @@ def semantic_data(artwork: Artwork) -> Table:
         row = semantic_occurrence(entity)
         voids = tuple(
             sorted(
-                (semantic_occurrence(child) for child in children.get(entity.id.value, ())),
+                (
+                    semantic_occurrence(child)
+                    for child in artwork.entities
+                    if child.owner is entity
+                ),
                 key=canonical_json,
             )
         )
@@ -403,18 +453,6 @@ def artwork_from_data(data: Table, *, identity: str | None = None) -> Artwork:
     if isinstance(accuracy, bool) or not isinstance(accuracy, int):
         raise PlainEDAError("INVALID_ACCURACY", "Accuracy requires an integer.")
     layer = text(data.get("layer", ""))
-    # Masters retain a document key even when their geometry is scoped to a
-    # layer. Prefer that key so two masters on the same layer do not receive
-    # colliding in-memory occurrence keys. Ordinary layer documents omit id.
-    scope = identity or text(data.get("id", "")) or layer
-    scope_digest = sha256(scope.encode("utf-8")).hexdigest()[:16]
-    occurrence = 0
-
-    def next_identity() -> EntityId:
-        nonlocal occurrence
-        occurrence += 1
-        return EntityId(f"entity:source:{scope_digest}:{occurrence}")
-
     entities: list[Entity] = []
     for raw in sequence(data.get("entities")):
         row = table(raw)
@@ -432,7 +470,6 @@ def artwork_from_data(data: Table, *, identity: str | None = None) -> Artwork:
                 )
             owner = entity_from_data(
                 row.without("voids"),
-                identity=None if row.get("id") is not None else next_identity(),
             )
             if owner.kind not in {Kind.SHAPE, Kind.RECTANGLE, Kind.CIRCLE}:
                 raise PlainEDAError("INVALID_VOID_PARENT", "Only a closed shape can own voids.")
@@ -450,16 +487,11 @@ def artwork_from_data(data: Table, *, identity: str | None = None) -> Artwork:
                 entities.append(
                     entity_from_data(
                         child,
-                        identity=None if child.get("id") is not None else next_identity(),
-                        parent=owner.id.value,
+                        direct_owner=owner,
                     )
                 )
             continue
-        entities.append(
-            entity_from_data(
-                row, identity=None if row.get("id") is not None else next_identity()
-            )
-        )
+        entities.append(entity_from_data(row))
     return Artwork(
         identity or text(data.get("id", layer)),
         Units(text(data.get("units", data.get("unit"))), accuracy),

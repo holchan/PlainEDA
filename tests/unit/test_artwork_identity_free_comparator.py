@@ -102,6 +102,124 @@ class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             compare(source, missing_duplicate)
 
+    def test_identity_free_direct_ownership_survives_reorder_and_detects_a_real_swap(self):
+        left = Entity(
+            None,
+            Kind.SHAPE,
+            "ETCH/TOP",
+            Circle(Point(D(0), D(0)), D(2)),
+            filled=True,
+            properties=Table((("OWNER", "LEFT"),)),
+        )
+        right = replace(left, properties=Table((("OWNER", "RIGHT"),)))
+        left_hole = Entity(
+            None,
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(D(-1), D(0)), D("0.25")),
+            owner=left,
+        )
+        right_hole = Entity(
+            None,
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(D(1), D(0)), D("0.25")),
+            owner=right,
+        )
+        source = drawing((left, right, left_hole, right_hole))
+
+        actual_left, actual_right = replace(left), replace(right)
+        actual_left_hole = replace(left_hole, owner=actual_left)
+        actual_right_hole = replace(right_hole, owner=actual_right)
+        reordered = drawing((actual_right, actual_left, actual_right_hole, actual_left_hole))
+        swapped = drawing(
+            (
+                actual_left,
+                actual_right,
+                replace(actual_left_hole, owner=actual_right),
+                replace(actual_right_hole, owner=actual_left),
+            )
+        )
+
+        self.assertEqual(compare(source, reordered), ())
+        with self.assertRaises(PlainEDAError):
+            compare(source, swapped)
+
+    def test_identical_identity_free_voids_keep_multiplicity_under_one_owner(self):
+        owner = Entity(
+            None,
+            Kind.SHAPE,
+            "ETCH/TOP",
+            Circle(Point(D(0), D(0)), D(2)),
+            filled=True,
+        )
+        void = Entity(
+            None,
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(D(0), D(0)), D("0.25")),
+            owner=owner,
+        )
+        source = drawing((owner, void, replace(void)))
+        reopened_owner = replace(owner)
+        reopened_void = replace(void, owner=reopened_owner)
+        complete = drawing((reopened_void, reopened_owner, replace(reopened_void)))
+        incomplete = drawing((reopened_owner, reopened_void))
+
+        self.assertEqual(compare(source, complete), ())
+        with self.assertRaises(PlainEDAError):
+            compare(source, incomplete)
+
+    def test_equal_shapes_with_distinct_voids_allow_only_semantically_equivalent_permutations(self):
+        left_shape = Entity(
+            None,
+            Kind.SHAPE,
+            "ETCH/TOP",
+            Circle(Point(D(0), D(0)), D(2)),
+            filled=True,
+        )
+        right_shape = replace(left_shape)
+        left_void = Entity(
+            None,
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(D(-1), D(0)), D("0.25")),
+            owner=left_shape,
+        )
+        right_void = Entity(
+            None,
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(D(1), D(0)), D("0.25")),
+            owner=right_shape,
+        )
+        source = drawing((left_shape, right_shape, left_void, right_void))
+
+        observed_left, observed_right = replace(left_shape), replace(right_shape)
+        observed = drawing(
+            (
+                observed_right,
+                observed_left,
+                replace(right_void, owner=observed_left),
+                replace(left_void, owner=observed_right),
+            )
+        )
+        both_under_one_owner = drawing(
+            (
+                observed_left,
+                observed_right,
+                replace(left_void, owner=observed_left),
+                replace(right_void, owner=observed_left),
+            )
+        )
+
+        # The two shape occurrences have no observable distinction, so assigning
+        # each distinct void bundle to the opposite occurrence is the same
+        # semantic multiset. Collapsing both children under one shape is different.
+        self.assertEqual(compare(source, observed), ())
+        with self.assertRaises(PlainEDAError):
+            compare(source, both_under_one_owner)
+
     def test_ten_identical_circles_do_not_match_nine(self):
         source = drawing(tuple(circle(f"source:{index}", "0") for index in range(10)))
         observed = drawing(tuple(circle(f"observed:{index}", "0") for index in range(9)))
@@ -319,7 +437,9 @@ class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
         result = compare(drawing((source_circle,)), drawing((persisted_circle,)))
 
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].identity, "entity:source-circle")
+        self.assertEqual(
+            result[0].identity, "CIRCLE on PACKAGE GEOMETRY/SILKSCREEN_TOP"
+        )
         self.assertEqual(result[0].source, D("5.002598725121572"))
         self.assertEqual(result[0].persisted, D("5.00259872512159"))
 

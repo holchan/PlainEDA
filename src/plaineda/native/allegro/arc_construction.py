@@ -19,7 +19,7 @@ def arcs(entity: Entity) -> tuple[Arc, ...]:
         not isinstance(entity.geometry, Path)
         or entity.kind in {Kind.CLINE, Kind.VOID}
         or entity.net
-        or entity.parent
+        or entity.owner is not None
         or entity.layer.startswith("ETCH/")
     ):
         return ()

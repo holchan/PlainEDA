@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.native.allegro import boundaries
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.source_reader import Decoded
 from tests.fixtures.pad_masters import sources
@@ -29,7 +30,9 @@ class NativeBoundaryTests(unittest.TestCase):
             value = replace(
                 sources(), artworks=(Artwork("artwork:boundary", Units("mm", 4), (entity,)),)
             )
-            decoded = Decoded(value, ((entity.id, "boundary"),), ())
+            decoded = Decoded(
+                value, ((EntityId(artwork_handle(entity)), "boundary"),), ()
+            )
             root = NativeObject("root", Fields(((field, Foreign("boundary")),)), None)
             boundary = NativeObject(
                 "boundary", Fields((("layer", layer), ("objType", "polygon"))), None
@@ -57,7 +60,10 @@ class NativeBoundaryTests(unittest.TestCase):
                 sources=replace(
                     value, artworks=(Artwork("artwork:boundary", value.units, (entity, second)),)
                 ),
-                locators=(*decoded.locators, (second.id, "boundary")),
+                locators=(
+                    *decoded.locators,
+                    (EntityId(artwork_handle(second)), "boundary"),
+                ),
             )
             self.assertFalse(boundaries.derived(observed, ambiguous, field))
 

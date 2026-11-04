@@ -147,7 +147,7 @@ def _geometry_preview(value: Value | None, observed: Observation, decoded: Decod
                     entity.kind not in {Kind.SHAPE, Kind.VOID}
                     or not isinstance(geometry, Circle)
                     or (entity.kind is Kind.SHAPE and not entity.filled)
-                    or (entity.kind is Kind.VOID and not entity.parent)
+                    or (entity.kind is Kind.VOID and entity.owner is None)
                 ):
                     return False
                 with localcontext() as context:

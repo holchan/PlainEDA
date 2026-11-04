@@ -13,6 +13,7 @@ from plaineda.footprint.package import Footprint
 from plaineda.footprint.properties import Definition
 from plaineda.native.allegro import artwork_plan, properties
 from plaineda.native.allegro.artwork_plan import point
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.assets import Resource
 from plaineda.native.allegro.property_owners import assignments
 from plaineda.native.allegro.runtime import Runtime
@@ -52,7 +53,7 @@ def plan(footprint: Footprint, master: PadMaster) -> str:
         *properties.definitions_plan(definitions),
         *artwork_program,
     ]
-    owned = {entity.id.value for entity in master.artwork.entities}
+    owned = {artwork_handle(entity) for entity in master.artwork.entities}
     lines.extend(
         properties.assignments_plan(
             tuple(item for item in property_rows if item.target in owned), definitions
