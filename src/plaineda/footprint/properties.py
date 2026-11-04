@@ -9,6 +9,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, freeze, sequence, table, text
 from plaineda.core.values import number
 from plaineda.footprint.schema import validate
+from plaineda.footprint.text import source_target, target_document
 
 type PropertyValue = str | Decimal | int | bool
 
@@ -145,7 +146,13 @@ class Assignment:
 
     def document(self) -> Table:
         return table(
-            freeze({"target": self.target, "property": self.property, "value": self.value})
+            freeze(
+                {
+                    "target": target_document(self.target),
+                    "property": self.property,
+                    "value": self.value,
+                }
+            )
         )
 
     @classmethod
@@ -156,7 +163,7 @@ class Assignment:
         for raw in sequence(document.require("assignments")):
             row = table(raw)
             target, name, value = (
-                text(row.require("target")),
+                source_target(row.require("target")),
                 text(row.require("property")),
                 row.require("value"),
             )

@@ -33,8 +33,9 @@ from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.step import Model, Step
 from plaineda.footprint.technology import Technology
-from plaineda.footprint.text import Text
+from plaineda.footprint.text import Text, TextReference
 from plaineda.native.allegro import inspection
+from plaineda.native.allegro.build import plan as native_build_plan
 from plaineda.native.allegro.observation import Observation
 from plaineda.native.allegro.source_comparator import artwork as compare_artwork
 from plaineda.native.allegro.source_comparator import verify as verify_sources
@@ -159,7 +160,7 @@ class SourceSetTests(unittest.TestCase):
                 else:
                     self.assertEqual(content_digest(replacement.previous), "absent")
 
-    def test_text_identity_is_omitted_unless_a_relationship_selects_it(self):
+    def test_text_identity_is_omitted_and_relationship_uses_complete_native_facts(self):
         block = TextBlock(
             EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
         )
@@ -184,11 +185,169 @@ class SourceSetTests(unittest.TestCase):
         )
         referenced = selected.write(self.root / "with-text-key", self.root / "state")
         row = referenced.section("text").require("texts")[0]
-        self.assertEqual(row.get("id"), item.id.value)
+        self.assertIsNone(row.get("id"))
         self.assertIsNone(row.get("index"))
+        target = table(
+            sequence(referenced.section("properties").require("assignments"))[0]
+        ).require("target")
         self.assertEqual(
-            Assignment.read_all(referenced.section("properties"))[0].target, item.id.value
+            TextReference.from_document(target).facts,
+            TextReference.for_text(item, {block.id: 1}).facts,
         )
+        assignment = Assignment.read_all(referenced.section("properties"))[0]
+        self.assertTrue(assignment.target.startswith("text-selector:"))
+        legacy_sections = tuple(
+            replace(
+                section,
+                document=(
+                    section.document.with_field("texts", (item.document(),))
+                    if section.name == "text"
+                    else section.document.with_field(
+                        "assignments", (Assignment(item.id.value, "LABEL", "REF*").document(),)
+                    )
+                    if section.name == "properties"
+                    else section.document
+                ),
+            )
+            for section in referenced.sections
+        )
+        legacy = replace(referenced, sections=legacy_sections)
+        self.assertEqual(legacy.semantic_state, referenced.semantic_state)
+
+    def test_identical_text_occurrences_share_a_relation_without_persistent_ids(self):
+        block = TextBlock(
+            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
+        )
+        texts = tuple(
+            Text(
+                EntityId(f"legacy-text-{index}"), index, "SAME", Point(D(0), D(0)), D(0),
+                False, "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+            )
+            for index in range(2)
+        )
+        source = replace(
+            self.sources,
+            texts=texts,
+            text_blocks=(block,),
+            assignments=tuple(Assignment(item.id.value, "LABEL", "SAME") for item in texts),
+        )
+        result = source.write(self.root / "duplicate-text-relations", self.root / "state")
+        self.assertEqual(len(result.section("text").require("texts")), 2)
+        self.assertTrue(
+            all(
+                row.get("id") is None and row.get("index") is None
+                for row in result.section("text").require("texts")
+            )
+        )
+        self.assertEqual(len(result.section("properties").require("assignments")), 1)
+        selected = Assignment.read_all(result.section("properties"))[0]
+        self.assertEqual(
+            len(
+                TextReference.from_key(selected.target).facts.entries
+            ),
+            8,
+        )
+
+    def test_indistinguishable_texts_with_different_relations_fail_closed(self):
+        block = TextBlock(
+            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
+        )
+        texts = tuple(
+            Text(
+                EntityId(f"legacy-text-{index}"), index, "SAME", Point(D(0), D(0)), D(0),
+                False, "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+            )
+            for index in range(2)
+        )
+        source = replace(
+            self.sources,
+            texts=texts,
+            text_blocks=(block,),
+            assignments=(Assignment(texts[0].id.value, "LABEL", "SAME"),),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            source.documents()
+        self.assertEqual(caught.exception.diagnostic.code, "AMBIGUOUS_TEXT_OWNER_REFERENCE")
+
+    def test_native_build_refuses_uncharacterized_text_property_ownership_in_preflight(self):
+        block = TextBlock(
+            EntityId("block:local-property"), 0, D("0.5"), D(1), D("0.1"), D(0), D(1)
+        )
+        text_owner = Text(
+            EntityId("text:local-property"),
+            0,
+            "LABEL",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            block.id,
+        )
+        authored = replace(
+            self.sources,
+            masters=(),
+            padstacks=(),
+            pins=(),
+            vias=(),
+            texts=(text_owner,),
+            text_blocks=(block,),
+            definitions=(
+                Definition("TEXT_LOCAL_TAG", "STRING", ("figures",), False, "", None, None),
+            ),
+            assignments=(Assignment(text_owner.id.value, "TEXT_LOCAL_TAG", "kept"),),
+        )
+        package = authored.write(self.root / "text-property", self.root / "state")
+        with self.assertRaises(PlainEDAError) as failure:
+            native_build_plan(package)
+        self.assertEqual(
+            failure.exception.diagnostic.code, "NATIVE_TEXT_RELATION_UNAVAILABLE"
+        )
+
+    def test_same_text_content_with_different_presentation_has_distinct_targets(self):
+        block = TextBlock(
+            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
+        )
+        texts = (
+            Text(
+                EntityId("text-a"), 0, "SAME", Point(D(0), D(0)), D(0), False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+            ),
+            Text(
+                EntityId("text-b"), 1, "SAME", Point(D(1), D(0)), D(0), False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+            ),
+        )
+        source = replace(
+            self.sources,
+            texts=texts,
+            text_blocks=(block,),
+            assignments=(
+                Assignment(texts[0].id.value, "LABEL", "A"),
+                Assignment(texts[1].id.value, "LABEL", "B"),
+            ),
+        )
+        result = source.write(self.root / "different-text-facts", self.root / "state")
+        assignments = Assignment.read_all(result.section("properties"))
+        self.assertEqual(len(assignments), 2)
+        self.assertNotEqual(assignments[0].target, assignments[1].target)
+
+    def test_dangling_text_selector_is_rejected(self):
+        block = TextBlock(
+            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
+        )
+        text = Text(
+            EntityId("text-one"), 0, "ONE", Point(D(0), D(0)), D(0), False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+        )
+        selector = TextReference.for_text(text, {block.id: 1}).key
+        source = replace(
+            self.sources,
+            texts=(text,),
+            text_blocks=(block,),
+            assignments=(Assignment(selector + "-missing", "LABEL", "ONE"),),
+        )
+        with self.assertRaises(PlainEDAError):
+            source.documents()
 
     def test_invalid_package_and_changed_input_preserve_the_destination(self):
         output = self.sources.write(self.root / "sources", self.root / "state")

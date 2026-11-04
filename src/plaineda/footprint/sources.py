@@ -10,13 +10,23 @@ from dataclasses import replace as updated
 from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, dumps, equal, freeze, sequence, table, text
+from plaineda.core.document import (
+    Table,
+    canonical_json,
+    dumps,
+    equal,
+    freeze,
+    sequence,
+    table,
+    text,
+)
 from plaineda.core.source_clone import Relocate, Rewritten, Visit
 from plaineda.core.source_encoding import filenames
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint import artwork_io
 from plaineda.footprint.artwork import Artwork, Entity
+from plaineda.footprint.constraints import Assignment as ConstraintAssignment
 from plaineda.footprint.constraints import Constraints
 from plaineda.footprint.contacts import (
     Padstack,
@@ -42,7 +52,13 @@ from plaineda.footprint.parameters import Settings, TextBlock
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.step import Model, Step
 from plaineda.footprint.technology import Technology
-from plaineda.footprint.text import FontStyle, Text
+from plaineda.footprint.text import (
+    TEXT_REFERENCE_PREFIX,
+    FontStyle,
+    Text,
+    TextReference,
+    matching_text_ids,
+)
 
 
 def _numbered_text(item: Text, block_numbers: dict[EntityId, int]) -> Text:
@@ -273,7 +289,7 @@ class Sources:
 
         master_targets = {master.id.value: master.source_key for master in self.masters}
 
-        def source_target(target: str) -> str:
+        def owner_source_target(target: str) -> str:
             reference = master_targets.get(target, owner_references.get(target, target))
             if reference_counts.get(reference, 0) > 1:
                 raise PlainEDAError(
@@ -285,20 +301,113 @@ class Sources:
             return reference
 
         block_numbers = {block.id: block.index + 1 for block in self.text_blocks}
-        text_targets = {
-            assignment.target
-            for assignment in (
-                *self.assignments,
-                *self.constraints.assignments,
-            )
-        }
-        text_rows = tuple(
-            (
-                item
-                if item.font_style is not None
-                else _numbered_text(item, block_numbers)
-            ).source_document(include_id=item.id.value in text_targets)
+        normalized_texts = tuple(
+            item if item.font_style is not None else _numbered_text(item, block_numbers)
             for item in self.texts
+        )
+        references = {
+            item.id.value: TextReference.for_text(item, block_numbers)
+            for item in normalized_texts
+        }
+        text_groups: dict[str, list[str]] = {}
+        for identity, reference in references.items():
+            text_groups.setdefault(reference.key, []).append(identity)
+
+        def relation_texts(target: str) -> tuple[str, ...]:
+            if target.startswith(TEXT_REFERENCE_PREFIX):
+                return matching_text_ids(target, normalized_texts, block_numbers)
+            return (target,) if target in references else ()
+
+        relation_profiles: dict[str, set[str]] = {
+            identity: set() for identity in references
+        }
+        for assignment in self.assignments:
+            relation = canonical_json((assignment.property.casefold(), assignment.value))
+            for identity in relation_texts(assignment.target):
+                relation_profiles[identity].add("property:" + relation)
+        constraint_definitions = {
+            item.id: item for item in self.constraints.definitions
+        }
+        for assignment in self.constraints.assignments:
+            definition = constraint_definitions.get(assignment.definition)
+            if definition is None:
+                raise PlainEDAError(
+                    "CONSTRAINT_REFERENCE_MISSING", "A Text constraint definition is missing."
+                )
+            relation = canonical_json((definition.family, definition.name.casefold()))
+            for identity in relation_texts(assignment.target):
+                relation_profiles[identity].add("constraint:" + relation)
+
+        for identities in text_groups.values():
+            if len({frozenset(relation_profiles[identity]) for identity in identities}) > 1:
+                raise PlainEDAError(
+                    "AMBIGUOUS_TEXT_OWNER_REFERENCE",
+                    "Indistinguishable Text occurrences have different "
+                    "property or constraint owners.",
+                    references[identities[0]].key,
+                    "Preserve the source unchanged; these native Text facts "
+                    "cannot distinguish the owners.",
+                )
+
+        def source_target(target: str) -> str:
+            if target.startswith(TEXT_REFERENCE_PREFIX):
+                relation_texts(target)
+                return target
+            if target in references:
+                return references[target].key
+            return owner_source_target(target)
+
+        def source_property_assignments() -> tuple[Assignment, ...]:
+            by_owner: dict[tuple[str, str], Assignment] = {}
+            for item in self.assignments:
+                target = source_target(item.target)
+                key = (target, item.property.casefold())
+                previous = by_owner.get(key)
+                if previous is not None and (
+                    previous.property.casefold(), previous.value
+                ) != (item.property.casefold(), item.value):
+                    raise PlainEDAError(
+                        "AMBIGUOUS_TEXT_OWNER_REFERENCE",
+                        "One source Text selector would receive conflicting native assignments.",
+                        target,
+                    )
+                if previous is None:
+                    by_owner[key] = updated(item, target=target)
+            return tuple(
+                sorted(by_owner.values(), key=lambda item: canonical_json(item.document()))
+            )
+
+        def source_constraint_assignments() -> tuple[ConstraintAssignment, ...]:
+            by_owner: dict[tuple[str, str], ConstraintAssignment] = {}
+            for item in self.constraints.assignments:
+                target = source_target(item.target)
+                definition = constraint_definitions[item.definition]
+                key = (target, definition.family.casefold())
+                previous = by_owner.get(key)
+                if previous is not None and previous.definition != item.definition:
+                    raise PlainEDAError(
+                        "AMBIGUOUS_TEXT_OWNER_REFERENCE",
+                        "One source Text selector would receive conflicting "
+                        "constraint assignments.",
+                        target,
+                    )
+                if previous is None:
+                    by_owner[key] = updated(item, target=target)
+            return tuple(
+                sorted(by_owner.values(), key=lambda item: canonical_json(item.document()))
+            )
+
+        property_assignments = source_property_assignments()
+        constraint_assignments = source_constraint_assignments()
+        text_rows = tuple(
+            document
+            for _, document in sorted(
+                (
+                    (canonical_json(document), document)
+                    for document in (item.source_document() for item in normalized_texts)
+                ),
+                key=lambda pair: pair[0],
+            )
         )
         contacts = (
             blank("pins")
@@ -342,10 +451,7 @@ class Sources:
                 self.technology.targets(
                     updated(
                         self.constraints,
-                        assignments=tuple(
-                            updated(item, target=source_target(item.target))
-                            for item in self.constraints.assignments
-                        ),
+                            assignments=constraint_assignments,
                     ).document()
                 ),
             ),
@@ -374,8 +480,7 @@ class Sources:
                     .with_field(
                         "assignments",
                         tuple(
-                            updated(item, target=source_target(item.target)).document()
-                            for item in self.assignments
+                            item.document() for item in property_assignments
                         ),
                     )
                 ),

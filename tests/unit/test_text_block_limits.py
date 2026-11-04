@@ -61,7 +61,7 @@ class TextBlockLimitTests(unittest.TestCase):
         authored = item.source_document()
         self.assertIsNone(authored.get("id"))
         self.assertIsNone(authored.get("index"))
-        self.assertEqual(item.source_document(include_id=True).get("id"), "text:one")
+        self.assertEqual(item.id, EntityId("text:one"))
 
     def test_canonical_text_without_identity_has_stable_internal_occurrences(self):
         row = {

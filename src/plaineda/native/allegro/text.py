@@ -38,6 +38,12 @@ def plan(
     lines: list[str] = []
     for item in texts:
         raw = octets(item.value, item.encoding)
+        if any(byte in raw for byte in (0, 10, 13)):
+            raise PlainEDAError(
+                "NATIVE_TEXT_LINE_UNAVAILABLE",
+                "Multiline or NUL text is not characterized for exact Allegro reconstruction.",
+                item.id.value,
+            )
         if raw and not raw.strip():
             raise PlainEDAError(
                 "NATIVE_CAPABILITY_UNAVAILABLE",

@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, canonical_json, freeze, sequence, table, text
+from plaineda.core.document import (
+    Table,
+    Value,
+    canonical_json,
+    freeze,
+    read_json,
+    sequence,
+    table,
+    text,
+)
 from plaineda.core.textbytes import content, octets
 from plaineda.core.values import (
     EntityId,
@@ -133,15 +141,15 @@ class Text:
 
     def document(self) -> Table:
         fields: dict[str, object] = {
-                    "id": self.id.value,
-                    "index": self.index,
-                    "value": self.value,
-                    "x": self.position.x,
-                    "y": self.position.y,
-                    "rotation": self.rotation,
-                    "mirrored": self.mirrored,
-                    "layer": self.layer,
-                    "justify": self.justify,
+            "id": self.id.value,
+            "index": self.index,
+            "value": self.value,
+            "x": self.position.x,
+            "y": self.position.y,
+            "rotation": self.rotation,
+            "mirrored": self.mirrored,
+            "layer": self.layer,
+            "justify": self.justify,
                 }
         if self.font_style is not None:
             fields["font_style"] = self.font_style
@@ -156,16 +164,14 @@ class Text:
         result = table(freeze(fields))
         return result if self.encoding == "utf-8" else result.with_field("encoding", self.encoding)
 
-    def source_document(self, *, include_id: bool = False) -> Table:
-        """Write authored text without native enumeration or unreferenced identity."""
-        result = self.document().without("id", "index")
-        return result.with_field("id", self.id.value) if include_id else result
+    def source_document(self) -> Table:
+        """Write native text facts, never a per-occurrence identity or enumeration index."""
+        return self.document().without("id", "index")
 
     @classmethod
     def read_all(cls, document: Table) -> tuple[Text, ...]:
         validate(document)
         result: list[Text] = []
-        occurrences: dict[str, int] = {}
         for ordinal, raw in enumerate(sequence(document.require("texts"))):
             row = table(raw)
             index = integer(row.get("index", ordinal))
@@ -216,16 +222,10 @@ class Text:
                 else:
                     block_number = None
                     block_id = EntityId(text(raw_block))
-            source_identity = row.without("id", "index")
-            fingerprint = hashlib.sha256(
-                canonical_json(source_identity).encode("utf-8")
-            ).hexdigest()[:24]
-            occurrence = occurrences.get(fingerprint, 0)
-            occurrences[fingerprint] = occurrence + 1
             identity = (
                 EntityId(text(row.require("id")))
                 if row.get("id") is not None
-                else EntityId(f"text:occurrence:{fingerprint}:{occurrence}")
+                else EntityId(f"text:runtime:{ordinal}")
             )
             result.append(
                 cls(
@@ -243,7 +243,136 @@ class Text:
                     font_style,
                 )
             )
+        if len({item.id for item in result}) != len(result):
+            raise PlainEDAError("DUPLICATE_TEXT_ID", "Legacy Text IDs must be unique.")
         return tuple(sorted(result, key=lambda item: item.index))
+
+
+TEXT_REFERENCE_PREFIX = "text-selector:"
+
+
+@dataclass(frozen=True)
+class TextReference:
+    """A source query for every Text occurrence with these complete native facts.
+
+    It describes a set of indistinguishable owners; it does not assign an
+    identity to any occurrence. Build-time expansion produces temporary aliases
+    only for the current invocation.
+    """
+
+    facts: Table
+
+    @classmethod
+    def from_document(cls, value: Value) -> TextReference:
+        target = table(value)
+        if {key for key, _ in target.entries} != {"text"}:
+            raise PlainEDAError(
+                "INVALID_TEXT_REFERENCE", "A Text target must contain one complete text selector."
+            )
+        facts = table(target.require("text"))
+        if facts.get("id") is not None or facts.get("index") is not None:
+            raise PlainEDAError(
+                "INVALID_TEXT_REFERENCE",
+                "A Text selector contains observed facts, not an id or array index.",
+            )
+        candidate = table(
+            freeze({"schema": "plaineda/footprint-text/1", "texts": (facts,)})
+        )
+        (parsed,) = Text.read_all(candidate)
+        normalized = parsed.source_document()
+        if normalized != facts:
+            raise PlainEDAError(
+                "INVALID_TEXT_REFERENCE", "A Text selector must use canonical numeric references."
+            )
+        return cls(facts)
+
+    @classmethod
+    def for_text(
+        cls, item: Text, block_numbers: Mapping[EntityId, int]
+    ) -> TextReference:
+        selected = item
+        if item.font_style is None:
+            if item.block is None:
+                raise PlainEDAError(
+                    "INVALID_TEXT_PRESENTATION", "A Text Block reference has no typed owner."
+                )
+            number = item.block_number or block_numbers.get(item.block)
+            if number is None:
+                raise PlainEDAError(
+                    "TEXT_BLOCK_NOT_FOUND",
+                    "The Text Block number is unavailable for a Text target.",
+                )
+            selected = replace(item, block_number=number)
+        return cls(selected.source_document())
+
+    def document(self) -> Table:
+        return table(freeze({"text": self.facts}))
+
+    @property
+    def key(self) -> str:
+        """Return an internal query token; source files serialize document(), not this token."""
+        return TEXT_REFERENCE_PREFIX + canonical_json(self.document())
+
+    @classmethod
+    def from_key(cls, value: str) -> TextReference:
+        if not value.startswith(TEXT_REFERENCE_PREFIX):
+            raise PlainEDAError("INVALID_TEXT_REFERENCE", "Text target token is not recognized.")
+        try:
+            reference = cls.from_document(read_json(value[len(TEXT_REFERENCE_PREFIX) :]))
+        except (TypeError, ValueError) as exc:
+            raise PlainEDAError("INVALID_TEXT_REFERENCE", "Malformed Text target token.") from exc
+        if reference.key != value:
+            raise PlainEDAError("INVALID_TEXT_REFERENCE", "Text target token is not canonical.")
+        return reference
+
+    def matches(self, item: Text, block_numbers: Mapping[EntityId, int]) -> bool:
+        return self.facts == TextReference.for_text(item, block_numbers).facts
+
+
+def source_target(value: Value) -> str:
+    """Encode structured Text selectors internally while preserving ordinary targets."""
+    if isinstance(value, Table):
+        return TextReference.from_document(value).key
+    target = text(value)
+    if target.startswith(TEXT_REFERENCE_PREFIX):
+        return TextReference.from_key(target).key
+    return target
+
+
+def target_document(value: str) -> Value:
+    """Restore an internal Text selector token to its public structured source form."""
+    if value.startswith(TEXT_REFERENCE_PREFIX):
+        return TextReference.from_key(value).document()
+    return value
+
+
+def matching_text_ids(
+    target: str,
+    texts: tuple[Text, ...],
+    block_numbers: Mapping[EntityId, int],
+) -> tuple[str, ...]:
+    """Resolve a complete Text selector to its entire indistinguishable owner set."""
+    if not target.startswith(TEXT_REFERENCE_PREFIX):
+        return ()
+    reference = TextReference.from_key(target)
+    matches = tuple(
+        item.id.value for item in texts if reference.matches(item, block_numbers)
+    )
+    if not matches:
+        raise PlainEDAError(
+            "TEXT_REFERENCE_NOT_FOUND", "A Text selector matches no source Text occurrence."
+        )
+    return matches
+
+
+def resolve_text_target_ids(
+    target: str,
+    texts: tuple[Text, ...],
+    block_numbers: Mapping[EntityId, int],
+) -> tuple[str, ...]:
+    """Return invocation-local owner handles or preserve a non-Text target."""
+    matches = matching_text_ids(target, texts, block_numbers)
+    return matches if matches else (target,)
 
 
 def validate_font_style_references(

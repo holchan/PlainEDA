@@ -5,8 +5,10 @@ from decimal import Decimal
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.footprint.contacts import Padstack, padstack_targets
 from plaineda.footprint.package import Footprint
+from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Assignment
 from plaineda.footprint.technology import Technology
+from plaineda.footprint.text import Text, resolve_text_target_ids
 from plaineda.native.allegro import parameter_properties
 
 
@@ -59,4 +61,13 @@ def assignments(footprint: Footprint) -> tuple[Assignment, ...]:
                         "PROPERTY_NAME_CONFLICT", "Owned metadata cannot be assigned here."
                     )
                 result.append(Assignment(entity.id.value, name, value))
-    return tuple(result)
+    texts = Text.read_all(footprint.section("text"))
+    block_numbers = {
+        block.id: block.index + 1
+        for block in TextBlock.read_all(footprint.section("parameters"))
+    }
+    return tuple(
+        Assignment(identity, item.property, item.value)
+        for item in result
+        for identity in resolve_text_target_ids(item.target, texts, block_numbers)
+    )

@@ -34,7 +34,6 @@ from plaineda.footprint.parameters import Settings, TextBlock
 from plaineda.footprint.properties import Definition
 from plaineda.footprint.step import Step
 from plaineda.footprint.technology import Technology
-from plaineda.footprint.text import Text
 from plaineda.native.allegro import layer_state, state_transport
 from plaineda.native.allegro.identity_requirements import artwork_ids
 from plaineda.native.allegro.observation import Observation
@@ -201,10 +200,6 @@ class Catalog:
         mode_defaults = constraints.generic_modes() | {
             ("Electrical", name): value for name, value in constraints.DEFAULT_MODES.items()
         }
-        keyed_text_ids = {
-            item.target
-            for item in (*property_rows, *state.assignments)
-        }
         return cls(
             footprint.id,
             footprint.name,
@@ -225,11 +220,7 @@ class Catalog:
                 if (recipe := Padstack.read(section.document))
             ),
             tuple(pin.id for pin in Pin.read_all(footprint.section("pins"))),
-            tuple(
-                item.id
-                for item in Text.read_all(footprint.section("text"))
-                if item.id.value in keyed_text_ids
-            ),
+            (),
             tuple(
                 (block.index, block.id)
                 for block in TextBlock.read_all(footprint.section("parameters"))

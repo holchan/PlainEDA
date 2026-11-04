@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from uuid import NAMESPACE_URL, uuid5
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json
@@ -22,7 +21,6 @@ from plaineda.native.allegro import fontstyles, metadata, unassigned_connections
 from plaineda.native.allegro.contact_reader import Recipes
 from plaineda.native.allegro.contacts import angle, native_point, numeric, related, verify
 from plaineda.native.allegro.drill_reader import flag, text
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.skill import ByteString
 from plaineda.native.allegro.text import verify as verify_text
@@ -178,10 +176,6 @@ def _block(value: object) -> int:
             "NATIVE_TEXT_STYLE_UNAVAILABLE", "Text requires a characterized numeric text block."
         )
     return int(value)
-
-
-def _identity(artifact: EntityId, kind: str, key: str) -> EntityId:
-    return EntityId(f"{kind}:" + str(uuid5(NAMESPACE_URL, f"{artifact.value}/{kind}/{key}")))
 
 
 def _text_fields(
@@ -478,7 +472,6 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
         locators.append((identity, item.locator))
     pins.sort(key=lambda item: canonical_json(item.document()))
     texts: list[Text] = []
-    text_seeds: dict[str, int] = {}
     inventory = dict(observed.inventory).get("text_style_owners")
     style_owners = (
         fontstyles.read(observed, units)
@@ -486,7 +479,7 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
         else ()
     )
     font_style_definitions = tuple(style for style, _ in style_owners)
-    for item in native_texts:
+    for ordinal, item in enumerate(native_texts):
         _absent(item.attributes, ("parent",), item.locator)
         value, xy, rotation, mirrored, layer, block, style_reference, justify = _text_fields(
             item, units, allow_empty=True
@@ -514,20 +507,12 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
             block,
             font_style,
         )
-        seed = canonical_json(provisional.document().without("id", "index"))
-        ordinal = text_seeds.get(seed, 0)
-        text_seeds[seed] = ordinal + 1
-        identity = (
-            EntityId(entity_identity(item))
-            if entity_identity(item)
-            else _identity(artifact, "text", f"{seed}/{ordinal}")
-        )
+        # The alias is an execution-local handle. It is never serialized or used
+        # to match semantic occurrences after this observation ends.
+        identity = EntityId(f"text:runtime:{ordinal}")
         texts.append(replace(provisional, id=identity))
         locators.append((identity, item.locator))
-    text_order = (
-        {identity: index for index, identity in enumerate(frame.catalog.texts)} if frame else {}
-    )
-    texts.sort(key=lambda item: (text_order.get(item.id, len(text_order)), item.id.value))
+    texts.sort(key=lambda item: canonical_json(item.source_document()))
     texts = [replace(item, index=index) for index, item in enumerate(texts)]
     if len({identity for identity, _ in locators}) != len(locators):
         raise PlainEDAError(
@@ -542,9 +527,7 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
         observed,
         identified,
         styles=font_style_definitions,
-        keyed_text_ids=(
-            frozenset(identity.value for identity in frame.catalog.texts) if frame else frozenset()
-        ),
+        keyed_text_ids=frozenset(),
     )
     verify_blocks(tuple(blocks), units, observed)
     return Presentation(

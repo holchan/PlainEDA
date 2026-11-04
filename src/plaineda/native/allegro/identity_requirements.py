@@ -1,5 +1,6 @@
 """Identify native objects whose IDs still carry an independent relationship."""
 
+from dataclasses import replace
 from decimal import Decimal
 
 from plaineda.core.values import Units
@@ -7,8 +8,10 @@ from plaineda.footprint.artwork import Entity, Kind
 from plaineda.footprint.constraints import Constraints
 from plaineda.footprint.contacts import Padstack, padstack_targets
 from plaineda.footprint.package import Footprint, constraint_layer_context
+from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Assignment
 from plaineda.footprint.technology import Technology
+from plaineda.footprint.text import Text, resolve_text_target_ids
 from plaineda.native.allegro import curves
 from plaineda.native.allegro.constraints import Assignment as ConstraintAssignment
 
@@ -17,7 +20,7 @@ def constraint_state(footprint: Footprint) -> Constraints:
     """Resolve constraint targets to the same semantic owner set used by builds."""
     technology = Technology.read(footprint.section("technology"))
     layers, eligible = constraint_layer_context(technology)
-    return Constraints.read(
+    state = Constraints.read(
         padstack_targets(
             technology.targets(footprint.section("constraints"), bind=True),
             tuple(Padstack.read(section.document) for section in footprint.padstacks),
@@ -26,6 +29,17 @@ def constraint_state(footprint: Footprint) -> Constraints:
         layers=layers,
         eligible_layers=eligible,
     )
+    texts = Text.read_all(footprint.section("text"))
+    block_numbers = {
+        block.id: block.index + 1
+        for block in TextBlock.read_all(footprint.section("parameters"))
+    }
+    assignments = tuple(
+        replace(item, target=identity)
+        for item in state.assignments
+        for identity in resolve_text_target_ids(item.target, texts, block_numbers)
+    )
+    return replace(state, assignments=assignments)
 
 
 def occurrence_ids(

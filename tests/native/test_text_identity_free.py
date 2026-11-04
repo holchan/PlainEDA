@@ -30,7 +30,13 @@ from tests.fixtures.pad_masters import sources
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeTextIdentityFreeTests(unittest.TestCase):
     def test_duplicate_text_survives_reopen_without_matching_native_ids(self):
-        root = ROOT / ".plaineda/native-tests/text-identity-free" / str(uuid4())
+        configured_root = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
+        root_base = (
+            Path(configured_root)
+            if configured_root
+            else ROOT / ".plaineda/native-tests"
+        )
+        root = root_base / "text-identity-free" / str(uuid4())
         print(f"Text identity-free evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=120)
         units = Units("mm", 4)
@@ -45,7 +51,11 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
                     for index in range(count)
                 )
                 source = replace(
-                    sources(units), masters=(), padstacks=(), texts=texts, text_blocks=(block,)
+                    sources(units),
+                    masters=(),
+                    padstacks=(),
+                    texts=texts,
+                    text_blocks=(block,),
                 )
                 state = root / f"state-{count}"
                 package = source.write(root / f"source-{count}", state)
@@ -60,6 +70,10 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
                 self.assertEqual(len(native_texts), count)
                 self.assertEqual(len({item.locator for item in native_texts}), count)
                 self.assertTrue(all(not entity_identity(item) for item in native_texts))
+                # Allegro 25.1 does not expose a Text owner in the property
+                # dictionary API; the supported native profile has no local
+                # user property attached to standalone Text objects.
+                self.assertTrue(all(item.properties is None for item in native_texts))
                 # Standalone text needs no private metadata frame when it has no relations.
                 frame = read_metadata(observed)
                 self.assertIsNone(frame)
@@ -81,6 +95,7 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
                 # The extracted source package alone must reconstruct the duplicate set.
                 extracted = read_sources(observed, package.id, package.name).sources
                 self.assertEqual(len(extracted.texts), count)
+                self.assertEqual(extracted.assignments, ())
                 source_only = extracted.write(root / f"source-only-{count}", state)
                 rows = source_only.section("text").require("texts")
                 self.assertTrue(
@@ -94,9 +109,13 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
                 second_texts = related(second_root.attributes.get("text"), second_observed)
                 self.assertEqual(len(second_texts), count)
                 self.assertTrue(all(not entity_identity(item) for item in second_texts))
+                self.assertTrue(all(item.properties is None for item in second_texts))
                 second_frame = read_metadata(second_observed)
                 self.assertIsNone(second_frame)
                 verify(extracted.texts, extracted.text_blocks, units, second_observed)
+                changed = (replace(extracted.texts[0], value="CHANGED"), *extracted.texts[1:])
+                with self.assertRaises(PlainEDAError):
+                    verify(changed, extracted.text_blocks, units, second_observed)
                 with self.assertRaises(PlainEDAError):
                     verify(extracted.texts[:-1], extracted.text_blocks, units, second_observed)
 

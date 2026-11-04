@@ -355,9 +355,9 @@ def padstack_targets(
     return document.with_field(
         "assignments",
         tuple(
-            row.with_field(
-                "target", aliases.get(text(row.require("target")), text(row.require("target")))
-            )
+            row.with_field("target", aliases.get(text(target), text(target)))
+            if isinstance((target := row.require("target")), str)
+            else row
             for raw in sequence(document.require("assignments"))
             for row in (table(raw),)
         ),
