@@ -23,6 +23,8 @@ from plaineda.footprint.text import (
     validate_font_style_references,
 )
 from plaineda.footprint.unit_conversion import convert_sources_units
+from plaineda.native.allegro.fontstyles import read as read_native_styles
+from plaineda.native.allegro.observation import Fields, NativeObject, Observation
 
 
 def style_document(*, name: str = "LABEL", **changes: object) -> Table:
@@ -59,6 +61,28 @@ def text_row(**changes: object) -> dict[str, object]:
 
 
 class FontStyleSourceTests(unittest.TestCase):
+    def test_native_empty_style_inventory_is_distinct_from_missing_inventory(self):
+        root = NativeObject("root", Fields(()), None)
+        empty = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (root,),
+            (),
+            (),
+            (("text_styles", None), ("text_style_owners", None)),
+        )
+        self.assertEqual(read_native_styles(empty, Units("mm", 4)), ())
+
+        missing = replace(empty, inventory=(("text_styles", None),))
+        with self.assertRaisesRegex(PlainEDAError, "ownership was not observed"):
+            read_native_styles(missing, Units("mm", 4))
+
+        inconsistent = replace(
+            empty, inventory=(("text_styles", ("LABEL",)), ("text_style_owners", None))
+        )
+        with self.assertRaisesRegex(PlainEDAError, "ownership was not observed"):
+            read_native_styles(inconsistent, Units("mm", 4))
+
     def test_named_style_roundtrips_natural_name_and_characteristics(self):
         document = blank("text").with_field("font_styles", (style_document(),))
 

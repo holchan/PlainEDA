@@ -2,13 +2,12 @@
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from uuid import NAMESPACE_URL, uuid5
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId, Units, number
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.masters import PadMaster
-from plaineda.native.allegro import artwork_reader, metadata
+from plaineda.native.allegro import artwork_reader
 from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.observation import NativeObject, Observation
 from plaineda.native.allegro.registered_geometry import restore
@@ -65,15 +64,10 @@ def registration(item: NativeObject, units: Units) -> Point:
 def read(
     observed: Observation,
     units: Units,
-    artifact: EntityId,
-    *,
-    identities: tuple[metadata.MasterIdentity, ...] | None = None,
+    _artifact: EntityId,
 ) -> Masters:
     native = related(observed.object(observed.root).attributes.get("symdefs"), observed)
-    frame = metadata.read(observed)
-    catalogs = identities if identities is not None else (frame.catalog.masters if frame else ())
-    catalog = {item.name.casefold(): item for item in catalogs}
-    names: set[str] = set()
+    names: set[tuple[str, str]] = set()
     values: list[PadMaster] = []
     locators: list[tuple[EntityId, str]] = []
     members: set[str] = set()
@@ -97,7 +91,11 @@ def read(
                 "NATIVE_MASTER_FIELD_UNCLASSIFIED", "Unknown master fields.", item.locator
             )
         name, kind = fields["name"], fields["type"]
-        if not isinstance(name, str) or name.casefold() in names or kind not in {"SHAPE", "FLASH"}:
+        if (
+            not isinstance(name, str)
+            or kind not in {"SHAPE", "FLASH"}
+            or (kind, name.casefold()) in names
+        ):
             raise PlainEDAError(
                 "NATIVE_MASTER_UNSUPPORTED",
                 "Invalid, duplicate or unsupported master.",
@@ -107,20 +105,11 @@ def read(
             raise PlainEDAError(
                 "NATIVE_MASTER_UNSUPPORTED", "Pad masters cannot own pin or symbol instances."
             )
-        names.add(name.casefold())
-        managed = catalog.get(name.casefold())
-        identity = (
-            EntityId(managed.artwork.key)
-            if managed
-            else EntityId(
-                "master:" + str(uuid5(NAMESPACE_URL, f"{artifact.value}/master/{name.casefold()}"))
-            )
-        )
-        snapshot = artwork_reader.read(
-            observed, units, identity, owner=item, catalog=managed.artwork if managed else None
-        )
+        names.add((str(kind), name.casefold()))
+        identity = EntityId(f"master:{str(kind).casefold()}:{name.casefold()}")
+        snapshot = artwork_reader.read(observed, units, identity, owner=item)
         offset = registration(item, units)
-        document = snapshot.documents[0]
+        document = replace(snapshot.documents[0], id=identity.value)
         document = replace(
             document,
             entities=tuple(
@@ -128,17 +117,12 @@ def read(
                 for entity in document.entities
             ),
         )
-        values.append(PadMaster(managed.name if managed else name, str(kind), document))
+        values.append(PadMaster(name, str(kind), document))
         frames.append((identity, offset))
         locators.extend(((identity, item.locator), *snapshot.locators))
         members.update(artwork_reader.descendants(item, observed))
         registrations.extend((identity, axis) for axis in ("SHAPE_X_OFF", "SHAPE_Y_OFF"))
-    if (frame or identities is not None) and set(catalog) != names:
-        raise PlainEDAError(
-            "NATIVE_MASTER_SET_MISMATCH", "Master membership differs from its identity catalog."
-        )
-    order = {item.artwork.id: index for index, item in enumerate(catalogs)}
-    values.sort(key=lambda item: (order.get(item.id, len(order)), item.name.casefold()))
+    values.sort(key=lambda item: (item.kind, item.name.casefold()))
     return Masters(
         tuple(values), tuple(locators), frozenset(members), tuple(registrations), tuple(frames)
     )

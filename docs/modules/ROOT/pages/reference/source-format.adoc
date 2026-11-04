@@ -82,36 +82,33 @@ Rule on `documents[]`:
   "then": {
     "required": [
       "name",
-      "id"
-    ]
+      "role"
+    ],
+    "not": {
+      "required": [
+        "layer"
+      ]
+    }
   },
   "else": {
     "not": {
       "required": [
         "name"
       ]
-    }
-  }
-}
-----
-
-Rule on `documents[]`:
-
-[source,json]
-----
-{
-  "oneOf": [
-    {
-      "required": [
-        "id"
-      ]
     },
-    {
-      "required": [
-        "layer"
-      ]
-    }
-  ]
+    "oneOf": [
+      {
+        "required": [
+          "id"
+        ]
+      },
+      {
+        "required": [
+          "layer"
+        ]
+      }
+    ]
+  }
 }
 ----
 

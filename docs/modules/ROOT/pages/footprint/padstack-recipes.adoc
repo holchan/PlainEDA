@@ -69,7 +69,6 @@ Its entry in `artwork.toml` supplies the role and a friendly native name:
 [source,toml]
 ----
 [[documents]]
-id = "master:outline"
 file = "outline.toml"
 role = "SHAPE"
 name = "PAD_OUTLINE"
@@ -83,7 +82,7 @@ Reference that document from the recipe:
 selector = "TOP"
 category = "REGULAR"
 shape = "SHAPE"
-master = "master:outline"
+master = "PAD_OUTLINE"
 offset_x = 0
 offset_y = 0
 ----
@@ -91,7 +90,7 @@ offset_y = 0
 A SHAPE owns one filled boundary on `ETCH/TOP`; its geometry supplies the extent.
 A FLASH can contain several filled boundaries and owned voids.
 FLASH recipe dimensions remain explicit native controls.
-Document identity, master name and recipe reference have separate roles; a rename does not require replacing the document identity.
+The native master name plus role is the owner key. The pad's `shape` supplies the role for `master`; owner assignments write both `name` and `role` explicitly. Renaming a master requires updating its artwork declaration, pad references and owner assignments together.
 
 Open the owning Footprint or declared master artwork TOML in Max to reshape or replace its outline.
 The owning manifest supplies the name, role and valid authoring choices automatically.

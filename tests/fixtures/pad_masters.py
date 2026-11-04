@@ -42,7 +42,7 @@ def sources(units: Units = DEFAULT_UNITS) -> Sources:
         "SMD",
         Drill("NONE", D(0), D(0), "", zero),
         (
-            Pad("TOP", "REGULAR", "SHAPE", D(0), D(0), offset, NamedFigure(shape.id)),
+            Pad("TOP", "REGULAR", "SHAPE", D(0), D(0), offset, NamedFigure(shape.name)),
             Pad(
                 "FILMMASKBOTTOM",
                 "MASK",
@@ -50,7 +50,7 @@ def sources(units: Units = DEFAULT_UNITS) -> Sources:
                 6 * factor,
                 6 * factor,
                 offset,
-                NamedFigure(flash.id),
+                NamedFigure(flash.name),
             ),
         ),
     )

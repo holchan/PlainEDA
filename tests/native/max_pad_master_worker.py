@@ -33,7 +33,7 @@ try:
         )
         rt.select(via_context[0])
         try:
-            plugin.adopt_selection(document="master:shape")
+            plugin.adopt_selection(document="padmasters[name=PDM_SHAPE,role=SHAPE]")
         except RuntimeError:
             pass
         else:
@@ -59,16 +59,18 @@ try:
         created = rt.Circle(radius=2.5 * plugin._scene_per_mm())
         created.position = position
         rt.select(created)
-        adopted = plugin.adopt_selection(document="master:shape")
+        adopted = plugin.adopt_selection(document="padmasters[name=PDM_SHAPE,role=SHAPE]")
         assert len(adopted) == 1
         choices = plugin.metadata_choices(adopted[0])
         assert choices["metadata"]["kind"] == "SHAPE"
         assert choices["metadata"]["filled"]
-        plugin.save_artwork(document="master:shape")
+        plugin.save_artwork(document="padmasters[name=PDM_SHAPE,role=SHAPE]")
         while rt.theHold.Holding():
             rt.theHold.Accept("Prepare owned reload")
-        plugin.reload_artwork(document="master:flash")
-        plugin.export_artwork(root / "flash-unchanged.toml", document="master:flash")
+        plugin.reload_artwork(document="padmasters[name=PDM_FLASH,role=FLASH]")
+        plugin.export_artwork(
+            root / "flash-unchanged.toml", document="padmasters[name=PDM_FLASH,role=FLASH]"
+        )
         dialog = plaineda_ui.PropertiesDialog(adopted[0])
         assert dialog.kind.count() == 2
         assert dialog.layer.count() == 1
@@ -85,8 +87,12 @@ try:
         assert rt.loadMaxFile(str(root / "pad-artwork.max"), quiet=True)
         assert {item["label"] for item in plugin.documents()} == {"PDM_SHAPE", "PDM_FLASH"}
         assert sum(node.name == "Via 8" and node.isFrozen for node in rt.objects) == 2
-        plugin.export_artwork(root / "reopened-shape.toml", document="master:shape")
-        plugin.export_artwork(root / "reopened-flash.toml", document="master:flash")
+        plugin.export_artwork(
+            root / "reopened-shape.toml", document="padmasters[name=PDM_SHAPE,role=SHAPE]"
+        )
+        plugin.export_artwork(
+            root / "reopened-flash.toml", document="padmasters[name=PDM_FLASH,role=FLASH]"
+        )
     (HERE / "result.json").write_text(json.dumps({"complete": True}), encoding="utf-8")
     (HERE / "operation.complete").write_text(
         "plaineda/max-operation-complete/1\n", encoding="utf-8"

@@ -193,12 +193,20 @@ def plan(
             figure, extra = "'" + pad.shape, ""
             native_size = point(size, units)
             if isinstance(pad.detail, NamedFigure):
-                master = next((item for item in masters if item.id == pad.detail.master), None)
+                master = next(
+                    (
+                        item
+                        for item in masters
+                        if item.kind == pad.shape
+                        and item.name.casefold() == pad.detail.master.casefold()
+                    ),
+                    None,
+                )
                 if master is None or master.kind != pad.shape:
                     raise PlainEDAError(
                         "PAD_MASTER_NOT_FOUND",
                         "Missing named pad geometry.",
-                        pad.detail.master.value,
+                        pad.detail.master,
                     )
                 figure = string(master.name) if pad.shape == "SHAPE" else "'FLASH"
                 extra = f" ?flash {string(master.name)}" if pad.shape == "FLASH" else ""
@@ -402,7 +410,9 @@ def decode_pad(
             (
                 item
                 for item in masters
-                if isinstance(name, str) and item.name.casefold() == name.casefold()
+                if isinstance(name, str)
+                and item.kind == shape
+                and item.name.casefold() == name.casefold()
             ),
             None,
         )
@@ -412,7 +422,7 @@ def decode_pad(
                 "The named pad definition is missing or differs.",
                 str(name),
             )
-        detail = NamedFigure(master.id)
+        detail = NamedFigure(master.name)
     elif shape in {"ROUNDED_RECTANGLE", "CHAMFERED_RECTANGLE"}:
         detail = CornerFigure(
             numeric(data.get("radius"), units), tuple(str(data.get("corners") or "").split("-"))

@@ -32,7 +32,7 @@ def plan(footprint: Footprint, master: PadMaster) -> str:
         raise PlainEDAError(
             "NATIVE_CAPABILITY_UNAVAILABLE",
             "Exact freeform pad masters need their verified curve carrier.",
-            master.id.value,
+            master.source_key,
         )
     extents = table(footprint.section("design").require("extents"))
     low = Point(number(extents.require("min_x")), number(extents.require("min_y")))
@@ -63,7 +63,7 @@ def plan(footprint: Footprint, master: PadMaster) -> str:
             tuple(
                 replace(item, target="design")
                 for item in property_rows
-                if item.target == master.id.value
+                if item.target == master.source_key
             ),
             definitions,
         )

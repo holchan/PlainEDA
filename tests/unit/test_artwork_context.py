@@ -32,11 +32,11 @@ class ArtworkContextTests(unittest.TestCase):
             )
             for master in authored.masters:
                 context = editing_context(
-                    resources[master.artwork.id], master.artwork, owner=package.root
+                    resources[master.source_key], master.artwork, owner=package.root
                 )
                 self.assertEqual(context.label, master.name)
                 self.assertEqual(context.role, master.kind)
-                self.assertEqual(context.data().get("document"), master.artwork.id)
+                self.assertEqual(context.data().get("document"), master.source_key)
                 self.assertEqual(context.layers, ("ETCH/TOP",))
                 self.assertEqual(context.nets, ())
                 self.assertNotIn(Kind.LINE, context.kinds)

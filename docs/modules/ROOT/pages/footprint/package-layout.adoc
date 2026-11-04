@@ -22,7 +22,7 @@ Add files when they contain useful state. Standalone section examples provide re
 
 `domains` selects section sources. A section can be an inline definition, reference or composition.
 `padstacks` is an explicit ordered array of source relationships or file locators. Neighboring files are not automatically padstacks.
-Artwork routing declares each document, its identity, optional native master role and its canonical geometry file.
+Artwork routing declares each document. Ordinary leaves use their native layer; a Pad Master uses its native name and role, plus its canonical geometry file.
 Canonical owned files live under `footprint.sources/`.
 `artwork.toml` is an explicit index of ordinary layer leaves and named pad masters; it exists only when needed.
 Ordinary geometry is grouped by its exact `CLASS/SUBCLASS`, one leaf per layer.

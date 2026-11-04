@@ -34,7 +34,13 @@ Locator = Callable[[str, Path], tuple[Source | Path, Path]]
 
 def resource_key(row: Table) -> str:
     """Select an explicit resource key; domains validate its vocabulary and uniqueness."""
-    return text(row.require("id") if row.get("id") is not None else row.require("layer"))
+    if row.get("id") is not None:
+        return text(row.require("id"))
+    if row.get("layer") is not None:
+        return text(row.require("layer"))
+    if row.get("role") in {"SHAPE", "FLASH"} and row.get("name") is not None:
+        return f"padmasters[name={text(row.require('name'))},role={text(row.require('role'))}]"
+    return text(row.require("layer"))
 
 
 def resolve_document(

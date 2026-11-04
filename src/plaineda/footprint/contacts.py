@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, localcontext
 from hashlib import sha256
+from typing import Any
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, sequence, table, text
@@ -83,7 +84,15 @@ class PolygonFigure:
 
 @dataclass(frozen=True)
 class NamedFigure:
-    master: EntityId
+    master: str
+
+    def __post_init__(self) -> None:
+        value: Any = self.master
+        if not isinstance(value, str) or not value or any(ord(char) < 32 for char in value):
+            raise PlainEDAError(
+                "INVALID_PAD_MASTER_REFERENCE", "Use a named SHAPE or FLASH master."
+            )
+        object.__setattr__(self, "master", value)
 
 
 type FigureDetail = PlainFigure | CornerFigure | DonutFigure | PolygonFigure | NamedFigure
@@ -120,7 +129,7 @@ class Pad:
         elif isinstance(self.detail, PolygonFigure):
             values["sides"] = self.detail.sides
         elif isinstance(self.detail, NamedFigure):
-            values["master"] = self.detail.master.value
+            values["master"] = self.detail.master
         return table(freeze(values))
 
     def __post_init__(self) -> None:
@@ -198,7 +207,7 @@ class Pad:
                 raise PlainEDAError("INVALID_PAD_SIDES", "A polygon needs an integer side count.")
             detail = PolygonFigure(int(sides))
         elif shape in {"SHAPE", "FLASH"}:
-            detail = NamedFigure(EntityId(text(row.require("master"))))
+            detail = NamedFigure(text(row.require("master")))
         return cls(
             text(row.require("selector")),
             text(row.require("category")),

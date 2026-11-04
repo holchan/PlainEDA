@@ -60,7 +60,18 @@ def plan(styles: tuple[FontStyle, ...], units: Units) -> list[str]:
 
 def read(observed: Observation, units: Units) -> tuple[tuple[FontStyle, str], ...]:
     """Return canonical definitions and their ephemeral, same-open DBID locators."""
-    records = dict(observed.inventory).get("text_style_owners")
+    inventory = dict(observed.inventory)
+    records = inventory.get("text_style_owners")
+    if (
+        "text_style_owners" in inventory
+        and "text_styles" in inventory
+        and records is None
+        and inventory["text_styles"] is None
+    ):
+        # Cadence returns nil for both APIs when the design contains no named
+        # Font Styles. That is an observed empty set, distinct from an omitted
+        # inventory key or an inconsistent list of names and owners.
+        return ()
     if not isinstance(records, tuple):
         raise PlainEDAError(
             "NATIVE_TEXT_STYLE_INVENTORY_UNAVAILABLE",

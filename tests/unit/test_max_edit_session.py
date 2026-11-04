@@ -522,7 +522,7 @@ class GeometryEditSessionTests(unittest.TestCase):
     def test_explicit_owner_controls_pad_master_role_and_readonly_helpers(self):
         package = master_sources().write(self.root / "package", self.state)
         section = next(section for section in package.sections if section.name == "artwork")
-        selected = dict(section.resources)["master:shape"]
+        selected = dict(section.resources)["padmasters[name=PDM_SHAPE,role=SHAPE]"]
         standalone = open_session(selected)
         self.assertEqual(standalone.context.require("role"), "ARTWORK")
         self.assertEqual(standalone.helpers, ())
@@ -542,7 +542,7 @@ class GeometryEditSessionTests(unittest.TestCase):
     def test_contextual_master_save_restores_layer_omitted_from_host_header(self):
         package = master_sources().write(self.root / "package", self.state)
         section = next(section for section in package.sections if section.name == "artwork")
-        selected = dict(section.resources)["master:shape"]
+        selected = dict(section.resources)["padmasters[name=PDM_SHAPE,role=SHAPE]"]
         session = open_session(selected, owner=package.root)
         write_session(self.transport, session)
         entity = session.baseline.entities[0]
@@ -577,7 +577,7 @@ class GeometryEditSessionTests(unittest.TestCase):
         )
         package = replace(sources, pins=(pin,)).write(self.root / "package", self.state)
         section = next(section for section in package.sections if section.name == "artwork")
-        selected = dict(section.resources)["master:shape"]
+        selected = dict(section.resources)["padmasters[name=PDM_SHAPE,role=SHAPE]"]
         before = content_digest(package.root)
         session = open_session(selected, owner=package.root)
         helpers = tuple(
