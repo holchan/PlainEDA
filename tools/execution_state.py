@@ -88,11 +88,56 @@ ACCEPTANCE_APPROVAL_IDS_BY_SCOPE = {
     frozenset(INT1_005_ACCEPTANCE_DECISION_IDS): INT1_005_APPROVAL_EVIDENCE_ID,
     frozenset(INT1_004_ACCEPTANCE_DECISION_IDS): INT1_004_APPROVAL_EVIDENCE_ID,
 }
-APPLICABILITY_REVALIDATION_CRITERIA = frozenset(
-    {"REL1-011", "REL1-012", "REL1-013", "REL1-014"}
-)
 APPLICABILITY_REVALIDATION_EVIDENCE_ID = (
     "EVID-USER-AUTH-APPLICABILITY-REVALIDATION-2026-11-02"
+)
+TASK155_APPLICABILITY_EVIDENCE_ID = (
+    "EVID-USER-AUTH-TASK155-APPLICABILITY-2026-11-04"
+)
+TASK155_APPLICABILITY_CRITERIA = frozenset(
+    {
+        "TX1-001",
+        "TX1-003",
+        "TX1-004",
+        "REL1-011",
+        "REL1-012",
+        "REL1-013",
+        "REL1-014",
+        "REL1-018",
+        "INT1-002",
+        "INT1-004",
+        "INT1-005",
+    }
+)
+APPLICABILITY_REVALIDATION_AUTHORIZATIONS: dict[str, dict[str, Any]] = {
+    APPLICABILITY_REVALIDATION_EVIDENCE_ID: {
+        "criteria": frozenset({"REL1-011", "REL1-012", "REL1-013", "REL1-014"}),
+        "supports_work_ids": ["OPS-TASK-0137"],
+        "required_phrases": (
+            "APROVO uma intervenção delimitada no mecanismo existente de aplicabilidade",
+            "A autorização desta mensagem abrange a análise e a revalidação de aplicabilidade de:",
+            "Não substitua a revisão original da decisão nem reescreva seus hashes.",
+        ),
+        "scope_marker": "### 4. Revalide especificamente as quatro decisões regionais",
+    },
+    TASK155_APPLICABILITY_EVIDENCE_ID: {
+        "criteria": TASK155_APPLICABILITY_CRITERIA,
+        "supports_work_ids": ["OPS-TASK-0155"],
+        "required_phrases": (
+            "# AUTORIZAÇÃO — Task155: reconciliação de aplicabilidade V1 após migração "
+            "de identidades",
+            "AUTORIZO uma Task delimitada de reconciliação das onze decisões V1 históricas "
+            "contra o Product HEAD atual",
+            "Para cada decisão suficientemente sustentada, autorizo registrar um evento "
+            "`APPLICABLE`",
+            "Não registre novo `PASS` para um critério que já possui decisão histórica PASS.",
+            "Não reescreva os eventos originais.",
+        ),
+        "scope_marker": None,
+    },
+}
+APPLICABILITY_REVALIDATION_CRITERIA = frozenset().union(
+    *(config["criteria"] for config in APPLICABILITY_REVALIDATION_AUTHORIZATIONS.values())
 )
 APPLICABILITY_REVIEW_RESULTS = {"APPLICABLE", "NOT_APPLICABLE"}
 APPLICABILITY_CHANGE_ASSESSMENTS = {
@@ -788,23 +833,30 @@ def _registered_evidence_snapshot(
 
 
 def _validate_applicability_authorization(
-    state: dict[str, Any], criterion_id: str, approval_file: Path | None = None
+    state: dict[str, Any],
+    criterion_id: str,
+    approval_file: Path | None = None,
+    authorization_evidence_id: str = APPLICABILITY_REVALIDATION_EVIDENCE_ID,
 ) -> tuple[dict[str, Any], Path]:
     evidence = state.get("evidence", {})
-    record = (
-        evidence.get(APPLICABILITY_REVALIDATION_EVIDENCE_ID)
-        if isinstance(evidence, dict)
-        else None
+    authorization_scope = APPLICABILITY_REVALIDATION_AUTHORIZATIONS.get(
+        authorization_evidence_id
     )
+    record = evidence.get(authorization_evidence_id) if isinstance(evidence, dict) else None
     if not isinstance(record, dict):
         raise ValueError("The approved applicability authorization is not registered in OPS.")
+    if not isinstance(authorization_scope, dict):
+        raise ValueError("The applicability authorization ID is not explicitly supported.")
     authorized = record.get("authorized_criteria")
+    authorized_criteria = authorization_scope["criteria"]
     if (
         record.get("kind") != "USER_AUTHORIZATION"
         or record.get("authorized_actions") != ["REVALIDATE_APPLICABILITY"]
         or record.get("authorized_verdicts") != []
         or not isinstance(authorized, list)
-        or set(authorized) != APPLICABILITY_REVALIDATION_CRITERIA
+        or len(authorized) != len(set(authorized))
+        or set(authorized) != authorized_criteria
+        or record.get("supports_work_ids") != authorization_scope["supports_work_ids"]
         or criterion_id not in authorized
     ):
         raise ValueError("The registered authorization does not permit this criterion or action.")
@@ -822,24 +874,19 @@ def _validate_applicability_authorization(
         text = _decode_approval_text(path.read_bytes())
     except (OSError, UnicodeError) as exc:
         raise ValueError("The registered applicability authorization cannot be read.") from exc
-    required = (
-        "APROVO uma intervenção delimitada no mecanismo existente de aplicabilidade",
-        "A autorização desta mensagem abrange a análise e a revalidação de aplicabilidade de:",
-        "Não substitua a revisão original da decisão nem reescreva seus hashes.",
-    )
+    required = authorization_scope["required_phrases"]
     if any(phrase not in text for phrase in required):
         raise ValueError(
             "The authorization source does not contain the approved revalidation scope."
         )
-    marker = "### 4. Revalide especificamente as quatro decisões regionais"
-    if marker not in text:
-        raise ValueError(
-            "The source authorization does not have a distinct four-criterion scope section."
-        )
-    scoped_section = text.split(marker, 1)[1].split("### ", 1)[0]
-    scoped = set(re.findall(r"\b(?:TX1|REL1)-\d{3}\b", scoped_section))
-    if scoped != APPLICABILITY_REVALIDATION_CRITERIA:
-        raise ValueError("The source authorization does not match the exact four-criterion scope.")
+    marker = authorization_scope.get("scope_marker")
+    if isinstance(marker, str):
+        if marker not in text:
+            raise ValueError("The source authorization has no distinct approved scope section.")
+        scoped_section = text.split(marker, 1)[1].split("### ", 1)[0]
+        scoped = set(re.findall(r"\b(?:TX1|REL1|INT1)-\d{3}\b", scoped_section))
+        if scoped != authorized_criteria:
+            raise ValueError("The source authorization does not match its exact criterion scope.")
     return record, path
 
 
@@ -1753,13 +1800,22 @@ def _validate_acceptance_applicability_reviews(
                 errors.append(f"Applicability review sequence diverges for {decision_id}.")
         latest_by_decision[decision_id] = event
 
+        authorization_evidence_id = str(
+            event.get("authorization", {}).get("evidence_id", "")
+            if isinstance(event.get("authorization"), dict)
+            else ""
+        )
         try:
-            authorization, _ = _validate_applicability_authorization(state, criterion_id)
+            authorization, _ = _validate_applicability_authorization(
+                state,
+                criterion_id,
+                authorization_evidence_id=authorization_evidence_id,
+            )
         except (OSError, ValueError) as exc:
             errors.append(f"Applicability review authorization is invalid: {exc}")
         else:
             expected_authorization = {
-                "evidence_id": APPLICABILITY_REVALIDATION_EVIDENCE_ID,
+                "evidence_id": authorization_evidence_id,
                 "sha256": authorization.get("sha256"),
                 "authorized_action": "REVALIDATE_APPLICABILITY",
                 "authorized_verdicts": [],
@@ -1947,7 +2003,7 @@ def _validate_acceptance_applicability_reviews(
             != str(review_input.get("dependency_analysis", "")).strip()
             or event.get("reviewer") != str(review_input.get("reviewer", "Codex Task137"))
             or review_input.get("authorization_evidence_id")
-            != APPLICABILITY_REVALIDATION_EVIDENCE_ID
+            != authorization_evidence_id
         ):
             errors.append(
                 "Applicability review summary or authorization differs from its source: "
@@ -2129,9 +2185,17 @@ def _make_applicability_review_event(
         raise ValueError(
             "The authorization does not permit applicability review of this criterion."
         )
-    if payload.get("authorization_evidence_id") != APPLICABILITY_REVALIDATION_EVIDENCE_ID:
-        raise ValueError("Review input does not cite the exact registered user authorization.")
-    authorization, _ = _validate_applicability_authorization(state, criterion_id)
+    authorization_evidence_id = str(payload.get("authorization_evidence_id", ""))
+    authorization_scope = APPLICABILITY_REVALIDATION_AUTHORIZATIONS.get(
+        authorization_evidence_id
+    )
+    if not isinstance(authorization_scope, dict):
+        raise ValueError("Review input does not cite an explicitly registered authorization.")
+    authorization, _ = _validate_applicability_authorization(
+        state,
+        criterion_id,
+        authorization_evidence_id=authorization_evidence_id,
+    )
     accepted = decision.get("product_revision")
     if not isinstance(accepted, dict):
         raise ValueError("Original acceptance has no Product revision binding.")
@@ -2277,7 +2341,7 @@ def _make_applicability_review_event(
         "path": str(diff_path),
         "revision_id": current_revision,
         "sha256": diff_hash,
-        "supports_work_ids": ["OPS-TASK-0137"],
+        "supports_work_ids": authorization_scope["supports_work_ids"],
         "task_completion": "SUPPORT_ONLY",
     }
     review_record_path = _control_vault_blob_path(state_path, review_hash)
@@ -2287,7 +2351,7 @@ def _make_applicability_review_event(
         "path": str(review_record_path),
         "revision_id": current_revision,
         "sha256": review_hash,
-        "supports_work_ids": ["OPS-TASK-0137"],
+        "supports_work_ids": authorization_scope["supports_work_ids"],
         "task_completion": "SUPPORT_ONLY",
     }
     registry = state.get("evidence", {})
@@ -2376,7 +2440,7 @@ def _make_applicability_review_event(
         "reused_evidence": reused_evidence,
         "evidence": evidence,
         "authorization": {
-            "evidence_id": APPLICABILITY_REVALIDATION_EVIDENCE_ID,
+            "evidence_id": authorization_evidence_id,
             "sha256": authorization["sha256"],
             "authorized_action": "REVALIDATE_APPLICABILITY",
             "authorized_verdicts": [],
@@ -2491,7 +2555,10 @@ def revalidate_acceptance_applicability(
                 "Concurrent OPS state change detected; expected state fingerprint is stale."
             )
         authorization_record, _ = _validate_applicability_authorization(
-            state, event["criterion_id"], approval_file
+            state,
+            event["criterion_id"],
+            approval_file,
+            authorization_evidence_id=event["authorization"]["evidence_id"],
         )
         if event["authorization"]["sha256"] != authorization_record["sha256"]:
             raise ValueError("The authorization changed during applicability review.")
