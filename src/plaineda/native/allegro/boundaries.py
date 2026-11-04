@@ -1,6 +1,8 @@
 """Prove native boundary indexes from uniquely owned canonical geometry."""
 
+from plaineda.core.values import EntityId
 from plaineda.footprint.artwork import Kind
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.observation import Foreign, Observation
 from plaineda.native.allegro.source_reader import Decoded
 
@@ -17,12 +19,12 @@ def owner(observed: Observation, decoded: Decoded, field: str) -> str | None:
         return None
     locators = dict(decoded.locators)
     candidates = tuple(
-        locators[entity.id]
+        locators[EntityId(artwork_handle(entity))]
         for artwork in decoded.sources.artworks
         for entity in artwork.entities
         if entity.layer == layer
         and entity.kind in {Kind.SHAPE, Kind.RECTANGLE}
-        and entity.id in locators
+        and EntityId(artwork_handle(entity)) in locators
     )
     if len(candidates) != 1:
         return None

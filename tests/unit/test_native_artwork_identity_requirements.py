@@ -18,6 +18,7 @@ from plaineda.footprint.electrical import Electrical, Net
 from plaineda.footprint.properties import Assignment
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.artwork_plan import plan
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.identity_requirements import artwork_ids, curve_witness_ids
 from tests.support import temporary_directory
 
@@ -58,10 +59,12 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
         )
         self.assertNotIn("PLAINEDA_ENTITY_ID", program)
 
-    def test_property_and_constraint_targets_keep_their_owner_ids(self):
+    def test_property_and_constraint_targets_use_ephemeral_owner_handles(self):
         artwork = Artwork(self.circle.layer, self.units, (self.circle,), self.circle.layer)
         footprint = self.footprint((artwork,))
-        entity_id = footprint.artworks[0][1].entities[0].id.value
+        entity = footprint.artworks[0][1].entities[0]
+        self.assertIsNone(entity.id)
+        entity_id = artwork_handle(entity)
         prop = Assignment(entity_id, "REVIEW", "visible")
         constraint = ConstraintAssignment(entity_id, EntityId("constraint:owner"))
 
@@ -78,7 +81,7 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
         )
         self.assertNotIn("PLAINEDA_ENTITY_ID", program)
 
-    def test_named_net_membership_uses_a_semantic_owner_alias(self):
+    def test_named_net_membership_needs_no_occurrence_identity(self):
         entity = replace(
             self.circle,
             id=EntityId("entity:gnd-shape"),
@@ -96,8 +99,9 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
         with temporary_directory() as root:
             footprint = authored.write(root / "source", root / "state")
 
-        native_target = footprint.artworks[0][1].entities[0].id.value
-        self.assertEqual(artwork_ids(footprint, (), ()), frozenset({native_target}))
+        self.assertIsNone(footprint.artworks[0][1].entities[0].id)
+        self.assertEqual(footprint.artworks[0][1].entities[0].net, "GND")
+        self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
         self.assertEqual(curve_witness_ids((entity,), self.units), frozenset())
         program = "\n".join(
             plan(
@@ -150,9 +154,9 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
         )
         artwork = Artwork("ETCH/TOP", self.units, (owner, hole), "ETCH/TOP")
         footprint = self.footprint((artwork,))
-        actual_ids = {entity.id.value for entity in footprint.artworks[0][1].entities}
+        self.assertTrue(all(entity.id is None for entity in footprint.artworks[0][1].entities))
 
-        self.assertEqual(artwork_ids(footprint, (), ()), frozenset(actual_ids))
+        self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
         self.assertEqual(curve_witness_ids((owner, hole), self.units), frozenset())
         program = "\n".join(
             plan(
@@ -189,22 +193,19 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
         )
         footprint = self.footprint((canonical,))
         actual_entities = footprint.artworks[0][1].entities
-        arc_ids = {
-            entity.id.value
-            for entity in actual_entities
-            if isinstance(entity.geometry, Path)
-            and len(entity.geometry.segments) == 1
-            and isinstance(entity.geometry.segments[0], Arc)
-        }
+        self.assertTrue(all(entity.id is None for entity in actual_entities))
         self.assertEqual(
             artwork_ids(footprint, (), ()),
-            frozenset(arc_ids),
+            frozenset(),
         )
         self.assertEqual(
             curve_witness_ids(actual_entities, self.units),
-            frozenset(arc_ids),
+            frozenset(),
         )
-        self.assertEqual(artwork_ids(footprint, (), ()), frozenset(arc_ids))
+        self.assertEqual(
+            artwork_ids(footprint, (), ()),
+            frozenset(),
+        )
         cubic_artwork = Artwork(
             self.circle.layer, self.units, (cubic_line,), self.circle.layer
         )
@@ -224,7 +225,7 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
         legacy_footprint = replace(footprint, artworks=((FilePath("legacy.toml"), legacy),))
         self.assertEqual(
             artwork_ids(legacy_footprint, (), ()),
-            frozenset(arc_ids),
+            frozenset(),
         )
 
 

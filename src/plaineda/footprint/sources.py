@@ -161,6 +161,7 @@ class Sources:
             entity.id.value
             for artwork in (*self.artworks, *(master.artwork for master in self.masters))
             for entity in artwork.entities
+            if entity.id is not None
         }
         for assignment in self.assignments:
             if assignment.target in artwork_ids:
@@ -172,7 +173,9 @@ class Sources:
                     rows = {
                         name.casefold(): (name, value) for name, value in entity.properties.entries
                     }
-                    for assignment in owners.get(entity.id.value, ()):
+                    for assignment in owners.get(
+                        entity.id.value if entity.id is not None else "", ()
+                    ):
                         key = assignment.property.casefold()
                         previous = rows.get(key)
                         if previous is not None and previous[1] != assignment.value:
@@ -184,7 +187,7 @@ class Sources:
                         rows[key] = (assignment.property, assignment.value)
                     properties = Table(tuple(sorted(rows.values())))
                     entities.append(updated(entity, properties=properties))
-                return updated(artwork, entities=tuple(entities))
+                return artwork.with_entities(tuple(entities))
 
             object.__setattr__(self, "artworks", tuple(bind(item) for item in self.artworks))
             object.__setattr__(

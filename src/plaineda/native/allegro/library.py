@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json
-from plaineda.core.values import Units
+from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Entity
 from plaineda.footprint.artwork_io import by_layer
 from plaineda.footprint.contacts import Padstack, Pin, padstack_registry
@@ -26,6 +26,7 @@ from plaineda.native.allegro import (
     text,
     textblocks,
 )
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.artwork_verifier import verify as verify_artwork
 from plaineda.native.allegro.contacts import native_point
 from plaineda.native.allegro.contacts import related as objects_related
@@ -127,7 +128,20 @@ def verify(
     )
     pins = Pin.read_all(footprint.section("pins"))
     texts = Text.read_all(footprint.section("text"))
-    property_rows = property_assignments(footprint)
+    artwork_handles = {
+        artwork_handle(entity)
+        for _, artwork in footprint.artworks
+        for entity in artwork.entities
+    } | {
+        artwork_handle(entity)
+        for master in footprint.masters
+        for entity in master.artwork.entities
+    }
+    # Artwork-local values are checked on the semantic occurrence multiset.
+    # The remaining property owners still use their established locator path.
+    property_rows = tuple(
+        item for item in property_assignments(footprint) if item.target not in artwork_handles
+    )
     constraints_state = constraint_state(footprint)
     keyed_targets = {item.target for item in (*property_rows, *constraints_state.assignments)}
     keyed_text_ids = frozenset(item.id.value for item in texts if item.id.value in keyed_targets)
@@ -200,10 +214,10 @@ def verify(
             scope_keyed=True,
         )
         for source_entity, actual_entity in master_matches:
-            identity = source_entity.id.value
+            identity = artwork_handle(source_entity)
             if identity not in master_key_ids:
                 continue
-            locator = master_locator_by_id.get(actual_entity.id)
+            locator = master_locator_by_id.get(EntityId(artwork_handle(actual_entity)))
             if locator is None:
                 raise PlainEDAError(
                     "NATIVE_ARTWORK_OWNER_MISSING",
@@ -344,10 +358,10 @@ def verify(
             source_artwork, observed_by_layer[layer], matched_owners=artwork_matches
         )
         for source_entity, actual_entity in artwork_matches:
-            identity = source_entity.id.value
+            identity = artwork_handle(source_entity)
             if identity not in artwork_key_ids:
                 continue
-            locator = artwork_locator_by_id.get(actual_entity.id)
+            locator = artwork_locator_by_id.get(EntityId(artwork_handle(actual_entity)))
             if locator is None:
                 raise PlainEDAError(
                     "NATIVE_ARTWORK_OWNER_MISSING",
@@ -480,14 +494,10 @@ def verify(
                 original_layers[source_artwork.layer],
                 matched_owners=matches,
             )
-            for _, actual_entity in matches:
-                locator = original_locators.get(actual_entity.id)
-                if locator is None:
-                    raise PlainEDAError(
-                        "NATIVE_COMPILED_DERIVED_BOUNDS",
-                        "A reopened source artwork owner has no native locator.",
-                        actual_entity.id.value,
-                    )
+            # The semantic comparator has already proved the complete multiset
+            # and ownership graph. Bounds need the set of observed owners, not
+            # an arbitrary pairing among indistinguishable occurrences.
+            for locator in original_locators.values():
                 original_entities.append(original.object(locator))
     bounds = tuple(item.attributes.get("bBox") for item in original_entities)
     if not bounds or any(not isinstance(value, tuple) or len(value) != 2 for value in bounds):

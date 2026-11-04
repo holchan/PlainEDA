@@ -54,6 +54,7 @@ from plaineda.footprint.contacts import NamedFigure, Padstack, Pin, Via, padstac
 from plaineda.footprint.package import Footprint, validate_state
 from plaineda.footprint.package import read as read_package
 from plaineda.footprint.technology import Technology
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.max.projection import project
 
 SCHEMA = "plaineda/geometry-edit-session/1"
@@ -110,12 +111,11 @@ class GeometryEditSession:
         )
 
     def envelope(self, session_file: Path) -> Table:
-        projected = replace(
-            self.baseline,
-            entities=tuple(
+        projected = self.baseline.with_entities(
+            tuple(
                 replace(entity, geometry=project(entity.geometry, self.baseline.units))
                 for entity in self.baseline.entities
-            ),
+            )
         )
         return _document(
             {
@@ -182,7 +182,7 @@ class GeometryEditSession:
                     "ELECTRICAL_FREEFORM_UNCHARACTERIZED",
                     "Electrical paths require straight or circular segments; cubic artwork "
                     "tolerance cannot establish routing invariants.",
-                    entity.id.value,
+                    entity.id.value if entity.id is not None else entity.layer,
                 )
 
 
@@ -277,11 +277,14 @@ def _helpers(package: Footprint, artwork: Artwork) -> tuple[Table, ...]:
                     geometry=geometry,
                     width=package.units.convert(entity.width, artwork.units),
                 )
+                entity_key = (
+                    entity.id.value if entity.id is not None else artwork_handle(entity)
+                )
                 helpers.append(
                     table(
                         freeze(
                             {
-                                "id": f"{pin.id.value}-master-{index}-{entity.id.value}",
+                                "id": f"{pin.id.value}-master-{index}-{entity_key}",
                                 "label": f"{label} · {pad.selector} · {master.name}",
                                 "type": "geometry",
                                 "entity": entity_data(helper_entity),

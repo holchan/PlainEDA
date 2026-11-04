@@ -110,12 +110,11 @@ def read(
         snapshot = artwork_reader.read(observed, units, identity, owner=item)
         offset = registration(item, units)
         document = replace(snapshot.documents[0], id=identity.value)
-        document = replace(
-            document,
-            entities=tuple(
+        document = document.with_entities(
+            tuple(
                 replace(entity, geometry=restore(entity.geometry, offset, units))
                 for entity in document.entities
-            ),
+            )
         )
         values.append(PadMaster(name, str(kind), document))
         frames.append((identity, offset))

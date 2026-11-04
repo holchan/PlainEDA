@@ -60,7 +60,7 @@ def lower_artwork(
 ) -> Artwork:
     """Project every entity while preserving its canonical source document."""
     entities = tuple(lower(entity, units, tolerance) for entity in artwork.entities)
-    return artwork if entities == artwork.entities else replace(artwork, entities=entities)
+    return artwork if entities == artwork.entities else artwork.with_entities(entities)
 
 
 def requires_carrier(entity: Entity, units: Units, tolerance: Decimal | None = None) -> bool:

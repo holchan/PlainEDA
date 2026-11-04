@@ -8,7 +8,8 @@ from decimal import Decimal
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units
-from plaineda.footprint.artwork import Circle, Entity, Kind, Path
+from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Path
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.circle_points import anchor
 from plaineda.native.allegro.contacts import coordinate, related
 from plaineda.native.allegro.numbers import analytic_literal, analytic_point
@@ -43,18 +44,25 @@ def plan(
     units: Units,
     path_plan: Callable[[Path, Decimal, Units], list[str]],
 ) -> list[str]:
+    entities = Artwork("native", units, entities).entities
     groups: dict[str, list[Entity]] = defaultdict(list)
-    owners = {entity.id.value: entity for entity in entities}
+    owners: dict[str, Entity] = {}
     for entity in entities:
         if entity.kind is Kind.VOID:
-            parent = owners.get(entity.parent)
-            if parent is None or parent.kind not in {Kind.SHAPE, Kind.RECTANGLE}:
+            parent = entity.owner
+            if (
+                parent is None
+                or not any(parent is candidate for candidate in entities)
+                or parent.kind not in {Kind.SHAPE, Kind.RECTANGLE}
+            ):
                 raise PlainEDAError("INVALID_VOID_PARENT", "A native void needs a shape parent.")
             if entity.layer != parent.layer or entity.net != parent.net or entity.filled:
                 raise PlainEDAError(
                     "INVALID_VOID_STATE", "A void shares its parent's layer and net, without fill."
                 )
-            groups[entity.parent].append(entity)
+            key = artwork_handle(parent)
+            owners[key] = parent
+            groups[key].append(entity)
     lines: list[str] = []
     for identity, holes in groups.items():
         parent = owners[identity]
@@ -89,7 +97,7 @@ def plan(
                 (
                     f"(setq pedaVoid ({operation}))",
                     '(unless pedaVoid (error "VOID_CREATION_FAILED"))',
-                    f"(setq pedaCreatedVoids (cons (list {string(hole.id.value)} pedaVoid) "
+                    f"(setq pedaCreatedVoids (cons (list {string(artwork_handle(hole))} pedaVoid) "
                     "pedaCreatedVoids))",
                 )
             )
@@ -118,24 +126,46 @@ def verify(
     observed: Observation,
     identified: dict[str, NativeObject],
 ) -> None:
+    entities = Artwork("native", Units("mm", 0), entities).entities
+
+    def native_owner(entity: Entity) -> NativeObject | None:
+        value = identified.get(artwork_handle(entity))
+        if value is None and entity.id is not None:
+            value = identified.get(entity.id.value)
+        return value
+
     expected: dict[str, set[str]] = defaultdict(set)
     for entity in entities:
         if entity.kind is Kind.VOID:
-            expected[entity.parent].add(identified[entity.id.value].locator)
-            if identified[entity.id.value].attributes.get("objType") != "polygon":
+            native = native_owner(entity)
+            if native is None:
                 raise PlainEDAError(
-                    "NATIVE_VOID_MISMATCH", "Void primitive changed.", entity.id.value
+                    "NATIVE_VOID_MISMATCH", "A void has no independently observed native owner."
+                )
+            parent = entity.owner
+            if parent is None:
+                raise PlainEDAError("NATIVE_VOID_MISMATCH", "A void has no semantic owner.")
+            expected[artwork_handle(parent)].add(native.locator)
+            if native.attributes.get("objType") != "polygon":
+                raise PlainEDAError(
+                    "NATIVE_VOID_MISMATCH", "Void primitive changed.", entity.layer
                 )
     for entity in entities:
         if entity.kind not in {Kind.SHAPE, Kind.RECTANGLE}:
             continue
+        key = artwork_handle(entity)
+        native = native_owner(entity)
+        if native is None:
+            raise PlainEDAError(
+                "NATIVE_VOID_MISMATCH", "A shape with voids has no observed native owner."
+            )
         actual = related(
-            dict(identified[entity.id.value].attributes.entries).get("voids"), observed
+            dict(native.attributes.entries).get("voids"), observed
         )
         if (
-            len(actual) != len(expected[entity.id.value])
-            or {item.locator for item in actual} != expected[entity.id.value]
+            len(actual) != len(expected[key])
+            or {item.locator for item in actual} != expected[key]
         ):
             raise PlainEDAError(
-                "NATIVE_VOID_MISMATCH", "Persisted shape void membership differs.", entity.id.value
+                "NATIVE_VOID_MISMATCH", "Persisted shape void membership differs.", entity.layer
             )

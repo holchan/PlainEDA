@@ -17,6 +17,7 @@ from plaineda.core.values import EntityId, Units, number
 from plaineda.footprint.artwork import Artwork, Entity
 from plaineda.footprint.properties import Assignment, Definition, PropertyValue
 from plaineda.native.allegro import metadata, parameter_properties
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.drill_reader import flag, integer, text
 from plaineda.native.allegro.identities import IDENTITY_PROPERTY, entity_identity
 from plaineda.native.allegro.observation import Fields, Observation
@@ -80,34 +81,48 @@ class Sources:
 
 def route_artwork(properties: Properties, artworks: tuple[Artwork, ...]) -> Sources:
     """Keep selectable-object assignments in canonical artwork, with one typed semantic owner."""
-    entity_ids = [entity.id.value for artwork in artworks for entity in artwork.entities]
-    if len(set(entity_ids)) != len(entity_ids):
+    entity_handles = [artwork_handle(entity) for artwork in artworks for entity in artwork.entities]
+    if len(set(entity_handles)) != len(entity_handles):
         raise PlainEDAError("NATIVE_PROPERTY_OWNER_CONFLICT", "Artwork identities are duplicated.")
-    owned = set(entity_ids)
+    owned = set(entity_handles)
+    legacy_handles = {
+        entity.id.value: artwork_handle(entity)
+        for artwork in artworks
+        for entity in artwork.entities
+        if entity.id is not None
+    }
+
+    def current_target(target: str) -> str:
+        return legacy_handles.get(target, target)
+
     assignments: dict[str, list[tuple[str, PropertyValue]]] = {identity: [] for identity in owned}
     structured: list[Assignment] = []
     for assignment in properties.assignments:
-        if assignment.target in owned:
-            assignments[assignment.target].append((assignment.property, assignment.value))
+        target = current_target(assignment.target)
+        if target in owned:
+            assignments[target].append((assignment.property, assignment.value))
         else:
             structured.append(assignment)
-    classified = {(item.target, item.property.casefold()) for item in properties.classified}
+    classified = {
+        (current_target(item.target), item.property.casefold()) for item in properties.classified
+    }
     documents: list[Artwork] = []
     for artwork in artworks:
         entities: list[Entity] = []
         for entity in artwork.entities:
-            rows = assignments[entity.id.value]
+            identity = artwork_handle(entity)
+            rows = assignments[identity]
             names = {name.casefold() for name, _ in rows}
             if any(
                 name.casefold() not in names
-                and (entity.id.value, name.casefold()) not in classified
+                and (identity, name.casefold()) not in classified
                 for name, _ in entity.properties.entries
             ):
                 raise PlainEDAError(
                     "NATIVE_PROPERTY_UNCLASSIFIED", "An artwork assignment has no owner."
                 )
             entities.append(replace(entity, properties=Table(tuple(sorted(rows)))))
-        documents.append(replace(artwork, entities=tuple(entities)))
+        documents.append(artwork.with_entities(tuple(entities)))
     return Sources(tuple(documents), replace(properties, assignments=tuple(structured)))
 
 

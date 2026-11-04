@@ -64,14 +64,17 @@ def artwork(
         try:
             if frame is None:
                 result = verify_geometry(
-                    expected.geometry, actual.geometry, source.units, expected.id.value
+                    expected.geometry,
+                    actual.geometry,
+                    source.units,
+                    f"{expected.kind.value} on {expected.layer}",
                 )
                 return (result,) if result is not None else ()
             return verify_registered(
                 expected.geometry,
                 actual.geometry,
                 source.units,
-                expected.id.value,
+                f"{expected.kind.value} on {expected.layer}",
                 (frame,),
             )
         except PlainEDAError as failure:
@@ -156,31 +159,30 @@ def artwork(
         return tuple(sorted(pairs))
 
     def ownership_multiset(value: Artwork) -> Counter[tuple[str, tuple[str, ...]]]:
-        children: dict[str, list[Entity]] = {}
-        for entity in value.entities:
-            if entity.parent:
-                children.setdefault(entity.parent, []).append(entity)
         return Counter(
             (
                 entity_signature(entity),
                 tuple(
-                    sorted(entity_signature(child) for child in children.get(entity.id.value, ()))
+                    sorted(
+                        entity_signature(child)
+                        for child in value.entities
+                        if child.owner is entity
+                    )
                 ),
             )
             for entity in value.entities
-            if not entity.parent
+            if entity.owner is None
         )
 
-    def bundles(value: Artwork) -> dict[str, tuple[Entity, tuple[Entity, ...]]]:
-        children: dict[str, list[Entity]] = {}
-        for entity in value.entities:
-            if entity.parent:
-                children.setdefault(entity.parent, []).append(entity)
-        return {
-            entity.id.value: (entity, tuple(children.get(entity.id.value, ())))
+    def bundles(value: Artwork) -> tuple[tuple[Entity, tuple[Entity, ...]], ...]:
+        return tuple(
+            (
+                entity,
+                tuple(child for child in value.entities if child.owner is entity),
+            )
             for entity in value.entities
-            if not entity.parent
-        }
+            if entity.owner is None
+        )
 
     if ownership_multiset(source) == ownership_multiset(observed):
         # This closed multiset compares authored fields and exact geometry while
@@ -203,53 +205,44 @@ def artwork(
 
             expected_groups: dict[str, list[tuple[Entity, tuple[Entity, ...]]]] = {}
             actual_groups: dict[str, list[tuple[Entity, tuple[Entity, ...]]]] = {}
-            for bundle in expected_bundles.values():
+            for bundle in expected_bundles:
                 expected_groups.setdefault(exact_bundle_signature(bundle), []).append(bundle)
-            for bundle in actual_bundles.values():
+            for bundle in actual_bundles:
                 actual_groups.setdefault(exact_bundle_signature(bundle), []).append(bundle)
             for signature in sorted(expected_groups):
-                expected_group = sorted(
-                    expected_groups[signature], key=lambda item: item[0].id.value
-                )
-                actual_group = sorted(
-                    actual_groups[signature], key=lambda item: item[0].id.value
-                )
+                expected_group = expected_groups[signature]
+                actual_group = actual_groups.get(signature, [])
                 if len(expected_group) != len(actual_group):
                     raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner count differs.")
-                for expected_bundle, actual_bundle in zip(
-                    expected_group, actual_group, strict=True
+                if len(expected_group) != 1:
+                    continue
+                expected_owner, expected_children = expected_group[0]
+                actual_owner, actual_children = actual_group[0]
+                matched_owners.append((expected_owner, actual_owner))
+                for child_signature in sorted(
+                    {entity_signature(child) for child in expected_children}
                 ):
-                    expected_owner, expected_children = expected_bundle
-                    actual_owner, actual_children = actual_bundle
-                    matched_owners.append((expected_owner, actual_owner))
+                    expected_children_group = tuple(
+                        child
+                        for child in expected_children
+                        if entity_signature(child) == child_signature
+                    )
                     child_groups: dict[str, list[Entity]] = {}
                     for child in actual_children:
                         child_groups.setdefault(entity_signature(child), []).append(child)
-                    for child_signature in sorted(
-                        {entity_signature(child) for child in expected_children}
-                    ):
-                        expected_children_group = sorted(
-                            (
-                                child
-                                for child in expected_children
-                                if entity_signature(child) == child_signature
-                            ),
-                            key=lambda item: item.id.value,
+                    actual_children_group = tuple(child_groups.get(child_signature, ()))
+                    if len(expected_children_group) != len(actual_children_group):
+                        raise PlainEDAError(
+                            "NATIVE_SOURCE_MISMATCH", "Artwork void ownership differs."
                         )
-                        actual_children_group = sorted(
-                            child_groups.get(child_signature, ()), key=lambda item: item.id.value
-                        )
-                        if len(expected_children_group) != len(actual_children_group):
-                            raise PlainEDAError(
-                                "NATIVE_SOURCE_MISMATCH", "Artwork void ownership differs."
-                            )
-                        matched_owners.extend(
-                            zip(expected_children_group, actual_children_group, strict=True)
+                    if len(expected_children_group) == 1:
+                        matched_owners.append(
+                            (expected_children_group[0], actual_children_group[0])
                         )
         return ()
 
-    expected_bundles = tuple(bundles(source).values())
-    actual_bundles = tuple(bundles(observed).values())
+    expected_bundles = bundles(source)
+    actual_bundles = bundles(observed)
 
     def bundle_signature(bundle: tuple[Entity, tuple[Entity, ...]]) -> str:
         owner, children = bundle
@@ -287,16 +280,18 @@ def artwork(
             child_match = perfect_matching(expected_group, actual_group, geometry_normalizations)
             if child_match is None:
                 return None
-            owner_pairs.extend(
-                (expected_group[left], actual_group[right])
-                for left, right, _ in child_match
-            )
+            if len(expected_group) == 1 and len(actual_group) == 1:
+                left, right, _ = child_match[0]
+                owner_pairs.append((expected_group[left], actual_group[right]))
             normalized.extend(
                 item
                 for _, _, records in child_match
                 for item in records
             )
         if owner_sink is not None:
+            # This function is called with a sink only for a unique bundle.
+            # Equivalent duplicate child occurrences remain a multiset and
+            # need no arbitrary pairing.
             owner_sink.extend(owner_pairs)
         return tuple(normalized)
 
@@ -316,14 +311,14 @@ def artwork(
         )
         if matched is None:
             raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner or geometry differs.")
-        if matched_owners is not None:
-            for left, right, _ in matched:
-                if compare_bundle(
-                    expected_groups[signature][left],
-                    actual_groups[signature][right],
-                    matched_owners,
-                ) is None:
-                    raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner mapping differs.")
+        if matched_owners is not None and len(expected_groups[signature]) == 1:
+            left, right, _ = matched[0]
+            if compare_bundle(
+                expected_groups[signature][left],
+                actual_groups[signature][right],
+                matched_owners,
+            ) is None:
+                raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner mapping differs.")
         normalized.extend(record for _, _, records in matched for record in records)
     return tuple(normalized)
 

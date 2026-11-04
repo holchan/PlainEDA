@@ -7,6 +7,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units, decimal_text
 from plaineda.footprint.artwork import Arc, Artwork, Circle, Cubic, Entity, Kind, Line, Path, Point
 from plaineda.native.allegro import arc_construction, curves, voids
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.numbers import analytic_literal, analytic_point
 from plaineda.native.allegro.skill import string
 
@@ -18,6 +19,11 @@ def unsupported(message: str, location: str = "") -> PlainEDAError:
         location,
         "Keep the canonical source; this capability needs its native implementation.",
     )
+
+
+def occurrence_description(entity: Entity) -> str:
+    """Use observable context for diagnostics without inventing occurrence identity."""
+    return f"{entity.kind.value} on {entity.layer}"
 
 
 def _coordinate(value: Decimal, units: Units) -> str:
@@ -100,13 +106,14 @@ def plan(
             if not has_cubic and curves.lower(source, units, curve_tolerance) is not source:
                 raise unsupported(
                     "Exact path semantics have no lossless writer in this Allegro profile.",
-                    source.id.value,
+                    occurrence_description(source),
                 )
             if has_cubic and isinstance(entity.geometry, Path) and any(
                 isinstance(segment, Cubic) for segment in entity.geometry.segments
             ):
                 raise unsupported(
-                    "A freeform curve did not compile to native primitives.", source.id.value
+                    "A freeform curve did not compile to native primitives.",
+                    occurrence_description(source),
                 )
         for entity in native_artwork.entities:
             if (
@@ -117,7 +124,7 @@ def plan(
             ):
                 raise unsupported(
                     "A single-arc path must use ARC semantics to match its native owner.",
-                    entity.id.value,
+                    occurrence_description(entity),
                 )
     lines: list[str] = []
     if any(arc_construction.arcs(entity) for entity in entities):
@@ -135,10 +142,12 @@ def plan(
                 raise unsupported(
                     "Only electrical paths and filled ETCH shapes can have "
                     "authored net membership.",
-                    entity.id.value,
+                    occurrence_description(entity),
                 )
             if entity.filled and entity.kind not in {Kind.SHAPE, Kind.RECTANGLE}:
-                raise unsupported("A filled primitive needs shape semantics.", entity.id.value)
+                raise unsupported(
+                    "A filled primitive needs shape semantics.", occurrence_description(entity)
+                )
             layer = string(entity.layer)
             net = string(entity.net) if entity.net else "nil"
             lines.append(f'(unless (axlLayerGet {layer}) (error "LAYER_NOT_AVAILABLE"))')
@@ -158,7 +167,8 @@ def plan(
                     )
                 elif entity.kind is not Kind.CIRCLE:
                     raise unsupported(
-                        "Circular filled shapes require the shape lifecycle.", entity.id.value
+                        "Circular filled shapes require the shape lifecycle.",
+                        occurrence_description(entity),
                     )
                 else:
                     lines.extend(voids.circle_path(geometry, entity.width, units))
@@ -176,7 +186,8 @@ def plan(
                         isinstance(segment, Line) for segment in geometry.segments
                     ):
                         raise unsupported(
-                            "RECTANGLE requires four axis-aligned straight sides.", entity.id.value
+                            "RECTANGLE requires four axis-aligned straight sides.",
+                            occurrence_description(entity),
                         )
                     xs, ys = (
                         sorted({point.x for point in points}),
@@ -192,12 +203,13 @@ def plan(
                         )
                     ):
                         raise unsupported(
-                            "RECTANGLE requires four axis-aligned straight sides.", entity.id.value
+                            "RECTANGLE requires four axis-aligned straight sides.",
+                            occurrence_description(entity),
                         )
                     if entity.width:
                         raise unsupported(
                             "Native rectangle edge width is not writable through this constructor.",
-                            entity.id.value,
+                            occurrence_description(entity),
                         )
                     bounds = (
                         f"(list {point(Point(xs[0], ys[0]), units)} "
@@ -243,7 +255,10 @@ def plan(
                 )
             )
             lines.append('(unless pedaObject (error "ENTITY_CREATION_FAILED"))')
-            lines.append(f"(setarray pedaEntities {string(entity.id.value)} pedaObject)")
+            # The handle exists only while this build plan executes. Source
+            # ownership is represented by direct model references and nested
+            # TOML; this table key is not persisted in the native design.
+            lines.append(f"(setarray pedaEntities {string(artwork_handle(entity))} pedaObject)")
     lines.extend(
         voids.plan(
             entities,

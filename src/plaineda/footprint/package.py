@@ -691,16 +691,19 @@ def validate_state(footprint: Footprint) -> None:
                 "ARTWORK_UNIT_MISMATCH", "Artwork and Footprint unit/accuracy contracts differ."
             )
         for entity in artwork.entities:
-            if entity.id.value in entity_ids:
+            if entity.id is not None and entity.id.value in entity_ids:
                 raise PlainEDAError(
                     "DUPLICATE_ID",
                     "Entity identity appears in multiple semantic owners.",
                     entity.id.value,
                 )
-            entity_ids.add(entity.id.value)
+            if entity.id is not None:
+                entity_ids.add(entity.id.value)
             if entity.net and entity.net not in nets:
                 raise PlainEDAError(
-                    "NET_NOT_FOUND", f"Artwork uses undeclared net {entity.net!r}.", entity.id.value
+                    "NET_NOT_FOUND",
+                    f"Artwork uses undeclared net {entity.net!r}.",
+                    entity.id.value if entity.id is not None else entity.layer,
                 )
     pin_ids = {pin.id for pin in pins}
     for relation in electrical.relations:

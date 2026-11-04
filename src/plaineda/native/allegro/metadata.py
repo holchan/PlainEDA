@@ -35,7 +35,6 @@ from plaineda.footprint.properties import Definition
 from plaineda.footprint.step import Step
 from plaineda.footprint.technology import Technology
 from plaineda.native.allegro import layer_state, state_transport
-from plaineda.native.allegro.identity_requirements import artwork_ids
 from plaineda.native.allegro.observation import Observation
 
 ATTACHMENT = state_transport.NAME
@@ -177,6 +176,10 @@ class Catalog:
         from plaineda.native.allegro.property_owners import assignments
 
         def member(entity: Entity) -> ArtworkMember:
+            # This catalog is a legacy read-compatibility carrier. New source
+            # occurrences have no identity and therefore add no member record.
+            if entity.id is None:
+                raise ValueError("An identity-free Artwork occurrence has no legacy member record.")
             projected = curves.lower(entity, footprint.units, curve_tolerance)
             ambiguous = (
                 entity.kind is Kind.LINE
@@ -190,9 +193,30 @@ class Catalog:
         display = Settings.read(footprint.section("parameters")).display
         property_rows = assignments(footprint)
         used = {item.property.casefold() for item in property_rows}
-        artwork_keys = artwork_ids(
-            footprint, property_rows, state.assignments, curve_tolerance
-        )
+        legacy_artwork_keys = {
+            entity.id.value
+            for art in footprint.artworks
+            for entity in art[1].entities
+            if entity.id is not None
+            and (
+                entity.net
+                or entity.properties.entries
+                or any(
+                    item.target == entity.id.value
+                    for item in (*property_rows, *state.assignments)
+                )
+                or curves.requires_carrier(entity, footprint.units, curve_tolerance)
+            )
+        }
+        for art in footprint.artworks:
+            for entity in art[1].entities:
+                if (
+                    entity.id is not None
+                    and entity.owner is not None
+                    and entity.owner.id is not None
+                    and entity.owner.id.value in legacy_artwork_keys
+                ):
+                    legacy_artwork_keys.add(entity.id.value)
         property_defaults = {
             (item.target, item.property.casefold()): item.value
             for item in property_reader.default_assignments(footprint.units)
@@ -209,7 +233,7 @@ class Catalog:
                     tuple(
                         member(entity)
                         for entity in art.entities
-                        if entity.id.value in artwork_keys
+                        if entity.id is not None and entity.id.value in legacy_artwork_keys
                     ),
                 )
                 for art in by_layer(tuple(art for _, art in footprint.artworks))
@@ -239,7 +263,11 @@ class Catalog:
                     master.name,
                     ArtworkIdentity(
                         master.id,
-                        tuple(member(entity) for entity in master.artwork.entities),
+                        tuple(
+                            member(entity)
+                            for entity in master.artwork.entities
+                            if entity.id is not None
+                        ),
                     ),
                 )
                 for master in footprint.masters

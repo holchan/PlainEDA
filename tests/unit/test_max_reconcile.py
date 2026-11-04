@@ -88,7 +88,8 @@ class MaxReconciliationTests(unittest.TestCase):
             "metadata": row["metadata"] | {"kind": "VOID", "parent": 10},
         }
         result = reconcile(self.request([void, row], header))
-        self.assertEqual(result.entities[0].parent, "circle")
+        self.assertEqual(result.entities[0].parent, "")
+        self.assertIs(result.entities[0].owner, result.entities[1])
         with self.assertRaisesRegex(PlainEDAError, "parent present"):
             reconcile(self.request([void], header))
 

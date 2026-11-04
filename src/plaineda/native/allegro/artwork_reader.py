@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
-from uuid import NAMESPACE_URL, uuid5
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, digest
+from plaineda.core.document import Table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import (
     Arc,
@@ -17,10 +15,9 @@ from plaineda.footprint.artwork import (
     Entity,
     Kind,
     Path,
-    entity_data,
-    geometry_witness_data,
 )
 from plaineda.native.allegro import curves, families, metadata
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.contacts import numeric, related
 from plaineda.native.allegro.geometry_reader import read as geometry
 from plaineda.native.allegro.identities import entity_identity
@@ -143,13 +140,12 @@ def read(
         and item.locator not in derived_members
         and (included is None or item.locator in included)
     )
-    namespace = uuid5(NAMESPACE_URL, artifact.value)
-    counters: Counter[str] = Counter()
-    identities: set[EntityId] = set()
+    native_identities: set[str] = set()
     members: set[str] = set()
-    entities: dict[str, Entity] = {}
     locators: dict[EntityId, str] = {}
-    holes: list[tuple[NativeObject, EntityId]] = []
+    entities: list[Entity] = []
+    by_native_identity: dict[str, Entity] = {}
+    holes: list[tuple[NativeObject, Entity]] = []
     dictionaries: dict[str, Fields] = {}
     records = dict(observed.inventory).get("property_definitions")
     for record in records if isinstance(records, tuple) else ():
@@ -193,11 +189,11 @@ def read(
             raise PlainEDAError("INVALID_NATIVE_NET", "Missing artwork net name.")
         return name
 
-    def decode(item: NativeObject, parent: str = "") -> Entity:
+    def decode(item: NativeObject, parent: Entity | None = None) -> Entity:
         fields = dict(item.attributes.entries)
         native_kind = fields["objType"]
         actual = native_geometry(item)
-        if parent:
+        if parent is not None:
             kind = Kind.VOID
         elif native_kind in {"shape", "polygon"}:
             kind = Kind.RECTANGLE if fields.get("isRect") is True else Kind.SHAPE
@@ -262,39 +258,30 @@ def read(
                     "Artwork needs a dedicated state decoder.",
                     unsupported,
                 )
+        native_identity = entity_identity(item)
+        if native_identity and native_identity in native_identities:
+            raise PlainEDAError(
+                "NATIVE_ID_COLLISION", "Native objects share a legacy identity.", native_identity
+            )
+        if native_identity:
+            native_identities.add(native_identity)
         value = Entity(
-            EntityId("entity:pending"),
+            EntityId(native_identity) if native_identity else None,
             kind,
             layer,
             actual,
             ordered_widths[0],
             fields.get("fill") is True if not parent else False,
             net_name(item),
-            parent,
+            "",
             assignments(item),
             ordered_widths if len(widths) > 1 else (),
+            parent,
         )
-        if native_identity:
-            identity = EntityId(native_identity)
-        else:
-            signature = digest(
-                entity_data(value)
-                .without("id")
-                .with_field("geometry", geometry_witness_data(actual))
-            )
-            ordinal = counters[signature]
-            counters[signature] += 1
-            identity = EntityId("entity:" + str(uuid5(namespace, f"artwork/{signature}/{ordinal}")))
-        if identity in identities:
-            raise PlainEDAError(
-                "NATIVE_ID_COLLISION", "Native objects share an identity.", identity.value
-            )
-        identities.add(identity)
-        actual = curves.restore(identity.value, actual, carrier)
+        actual = curves.restore(native_identity, actual, carrier)
         members.add(item.locator)
-        locators[identity] = item.locator
-        return Entity(
-            identity,
+        entity = Entity(
+            value.id,
             value.kind,
             value.layer,
             actual,
@@ -304,83 +291,87 @@ def read(
             value.parent,
             value.properties,
             value.segment_widths,
+            value.owner,
         )
+        locators[EntityId(artwork_handle(entity))] = item.locator
+        if native_identity:
+            by_native_identity[native_identity] = entity
+        return entity
 
-    # Handles affect neither initial identities nor serialization order.
-    def sort_key(item: NativeObject) -> str:
-        return digest(
-            Table(
-                (
-                    ("geometry", geometry_witness_data(native_geometry(item))),
-                    ("kind", str(item.attributes.get("objType"))),
-                    ("layer", str(item.attributes.get("layer"))),
-                    ("properties", properties(item.properties)),
-                )
-            )
-        )
-
-    for item in sorted(native_roots, key=sort_key):
+    for item in native_roots:
         entity = decode(item)
-        entities[entity.id.value] = entity
+        entities.append(entity)
         for hole in related(dict(item.attributes.entries).get("voids"), observed):
-            holes.append((hole, entity.id))
-    for item, parent in sorted(holes, key=lambda pair: (pair[1].value, sort_key(pair[0]))):
-        entity = decode(item, parent.value)
-        entities[entity.id.value] = entity
+            holes.append((hole, entity))
+    for item, parent in holes:
+        entity = decode(item, parent)
+        entities.append(entity)
     if frame is not None and not catalogs and not entities:
         return Snapshot(
-            (), tuple(sorted(locators.items(), key=lambda pair: pair[0].value)), frozenset(members)
+            (), tuple(locators.items()), frozenset(members)
         )
     document_ids = tuple(document.key for document in catalogs) or tuple(
-        sorted({entity.layer for entity in entities.values() if entity.kind is not Kind.VOID})
+        sorted({entity.layer for entity in entities if entity.owner is None})
     )
     groups: list[list[Entity]] = [[] for _ in document_ids]
-    assigned: dict[str, int] = {}
+    assigned: dict[int, int] = {}
     group_index: dict[str, int] = {layer: index for index, layer in enumerate(document_ids)}
     if catalogs:
         for index, document in enumerate(catalogs):
             for member in document.entities:
-                if member.id.value in entities:
-                    assigned[member.id.value] = index
-                    groups[index].append(entities[member.id.value])
+                entity = by_native_identity.get(member.id.value)
+                if entity is not None:
+                    key = id(entity)
+                    if key in assigned and assigned[key] != index:
+                        raise PlainEDAError(
+                            "NATIVE_ARTWORK_OWNER_CONFLICT",
+                            "A legacy identity is assigned to multiple Artwork documents.",
+                            member.id.value,
+                        )
+                    if key not in assigned:
+                        assigned[key] = index
+                        groups[index].append(entity)
     else:
-        for key, entity in entities.items():
-            if entity.kind is not Kind.VOID:
+        for entity in entities:
+            if entity.owner is None:
                 index = group_index[entity.layer]
-                assigned[key] = index
+                assigned[id(entity)] = index
                 groups[index].append(entity)
-    additions = sorted(entities.keys() - assigned.keys())
     document_layers: dict[str, set[int]] = {}
     if catalogs:
         for index, document in enumerate(catalogs):
             if "/" in document.key:
                 document_layers.setdefault(document.key, set()).add(index)
             for member in document.entities:
-                entity = entities.get(member.id.value)
+                entity = by_native_identity.get(member.id.value)
                 if entity is not None:
                     document_layers.setdefault(entity.layer, set()).add(index)
-    for key in additions:
-        if entities[key].kind is not Kind.VOID:
+    for entity in entities:
+        if id(entity) not in assigned and entity.owner is None:
             if not catalogs:
-                index = group_index[entities[key].layer]
+                index = group_index[entity.layer]
             else:
-                candidates = document_layers.get(entities[key].layer, set())
+                candidates = document_layers.get(entity.layer, set())
                 if not candidates and len(catalogs) == 1:
                     candidates = {0}
                 if len(candidates) != 1:
                     raise PlainEDAError(
                         "NATIVE_ARTWORK_LAYER_UNAVAILABLE",
                         "A native occurrence cannot be assigned to one source layer document.",
-                        entities[key].layer,
+                        entity.layer,
                     )
                 index = next(iter(candidates))
-            assigned[key] = index
-            groups[index].append(entities[key])
-    for key in additions:
-        entity = entities[key]
-        if entity.kind is Kind.VOID:
-            index = assigned[entity.parent]
-            assigned[key] = index
+            assigned[id(entity)] = index
+            groups[index].append(entity)
+    for entity in entities:
+        if entity.owner is not None:
+            index = assigned.get(id(entity.owner))
+            if index is None:
+                raise PlainEDAError(
+                    "NATIVE_ARTWORK_OWNER_UNAVAILABLE",
+                    "A native void has no assigned semantic owner document.",
+                )
+            assigned[id(entity)] = index
             groups[index].append(entity)
     documents: list[Artwork] = []
     for identity, rows in zip(document_ids, groups, strict=True):
@@ -396,6 +387,6 @@ def read(
         )
     return Snapshot(
         tuple(documents),
-        tuple(sorted(locators.items(), key=lambda pair: pair[0].value)),
+        tuple(locators.items()),
         frozenset(members),
     )
