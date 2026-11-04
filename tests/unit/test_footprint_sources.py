@@ -446,6 +446,59 @@ class SourceSetTests(unittest.TestCase):
             with self.subTest(actual=actual), self.assertRaises(PlainEDAError):
                 verify_sources(self.sources, actual)
 
+    def test_text_comparison_ignores_ephemeral_handles_and_order_but_keeps_multiplicity(self):
+        block = TextBlock(
+            EntityId("text-block:1"), 0, D("0.6"), D(1), D("0.15"), D(0), D("1.2")
+        )
+        first = Text(
+            EntityId("text:first"), 0, "DUP", Point(D(0), D(0)), D(0), False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+        )
+        second = replace(first, id=EntityId("text:second"), index=1)
+        expected = replace(
+            self.sources,
+            texts=(first, second),
+            text_blocks=(block,),
+            definitions=(),
+            assignments=(),
+        )
+        observed = replace(
+            expected,
+            texts=(
+                replace(second, id=EntityId("text:runtime:91"), index=4),
+                replace(first, id=EntityId("text:runtime:12"), index=3),
+            ),
+        )
+
+        self.assertEqual(verify_sources(expected, observed), ())
+        with self.assertRaises(PlainEDAError) as failure:
+            verify_sources(expected, replace(observed, texts=observed.texts[:1]))
+        self.assertEqual(failure.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+
+    def test_text_comparison_still_detects_presentation_changes(self):
+        block = TextBlock(
+            EntityId("text-block:1"), 0, D("0.6"), D(1), D("0.15"), D(0), D("1.2")
+        )
+        item = Text(
+            EntityId("text:source"), 0, "LABEL", Point(D(0), D(0)), D(0), False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+        )
+        expected = replace(
+            self.sources,
+            texts=(item,),
+            text_blocks=(block,),
+            definitions=(),
+            assignments=(),
+        )
+        changed = replace(
+            expected,
+            texts=(replace(item, block_number=2),),
+        )
+
+        with self.assertRaises(PlainEDAError) as failure:
+            verify_sources(expected, changed)
+        self.assertEqual(failure.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+
     @staticmethod
     def _snapshot(value):
         """Include dataclass fields excluded from generated equality methods."""

@@ -396,8 +396,23 @@ def verify(
             return PadstackRef(registry[reference].name if reference in registry else reference)
 
         parameters = next(document for key, document in value.documents() if key == "parameters")
+        # Text IDs and indices are process-local reader handles. Treat Text as
+        # a multiset of its complete authored/native facts: the shared
+        # comparison handle erases only those transient fields, while sorting
+        # by the canonical fact document removes incidental reader order and
+        # retaining every tuple entry preserves occurrence cardinality.
+        texts = tuple(
+            sorted(
+                (
+                    replace(item, id=EntityId("text:comparison"), index=0)
+                    for item in value.texts
+                ),
+                key=lambda item: canonical_json(item.source_document()),
+            )
+        )
         return replace(
             value,
+            texts=texts,
             padstacks=tuple(
                 replace(recipe, id=padstack_identity(recipe.name)) for recipe in value.padstacks
             ),
