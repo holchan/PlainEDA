@@ -540,9 +540,16 @@ def _git(root: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
-def _applicability_fixture(root: Path, *, seven_decisions: bool = False) -> dict:
+def _applicability_fixture(
+    root: Path,
+    *,
+    seven_decisions: bool = False,
+    additional_criteria: tuple[tuple[str, str, str, str], ...] = (),
+) -> dict:
     control = root / "control-fixture"
-    state_path, state, pass_approval, matrix, _, evidence = acceptance_fixture(control)
+    state_path, state, pass_approval, matrix, _, evidence = acceptance_fixture(
+        control, additional_criteria=additional_criteria
+    )
     product = root / "product-fixture"
     product.mkdir()
     reviewed = product / "port.py"
@@ -672,6 +679,78 @@ def _applicability_fixture(root: Path, *, seven_decisions: bool = False) -> dict
     }
 
 
+def _task155_applicability_fixture(root: Path) -> dict:
+    fixture = _applicability_fixture(
+        root,
+        seven_decisions=True,
+        additional_criteria=(
+            (
+                "INT1-004",
+                "WP-16,WP-17",
+                "Normal and debug extraction produce semantically equal canonical source",
+                "semantic source equality",
+            ),
+        ),
+    )
+    authorization_text = (
+        "# AUTORIZAÇÃO — Task155: reconciliação de aplicabilidade V1 após migração "
+        "de identidades\n"
+        "AUTORIZO uma Task delimitada de reconciliação das onze decisões V1 históricas "
+        "contra o Product HEAD atual.\n"
+        "Para cada decisão suficientemente sustentada, autorizo registrar um evento "
+        "`APPLICABLE`.\n"
+        "Não registre novo `PASS` para um critério que já possui decisão histórica PASS.\n"
+        "Não reescreva os eventos originais.\n"
+    )
+    authorization_bytes = authorization_text.encode("utf-8")
+    authorization_path, authorization_hash = execution_state._persist_control_blob(
+        fixture["state_path"], authorization_bytes
+    )
+    state = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+    authorization_id = execution_state.TASK155_APPLICABILITY_EVIDENCE_ID
+    state["evidence"][authorization_id] = {
+        "authorized_actions": ["REVALIDATE_APPLICABILITY"],
+        "authorized_criteria": sorted(execution_state.TASK155_APPLICABILITY_CRITERIA),
+        "authorized_verdicts": [],
+        "binding_note": "Task155 fixture authorization is limited to applicability review.",
+        "kind": "USER_AUTHORIZATION",
+        "path": str(authorization_path),
+        "revision_id": f"user-authorization:{authorization_hash}",
+        "sha256": authorization_hash,
+        "supports_work_ids": ["OPS-TASK-0155"],
+        "task_completion": "SUPPORT_ONLY",
+    }
+    state["tasks"].append(
+        {
+            "work_id": "OPS-TASK-0155",
+            "state": "READY",
+            "kind": "RECONCILIATION",
+            "priority": "P1",
+            "lane": "independent_pure",
+            "owner_groups": ["acceptance-control"],
+            "work_packages": ["V1/WP-16"],
+            "acceptance_ids": sorted(execution_state.TASK155_APPLICABILITY_CRITERIA),
+            "evidence_ids": [authorization_id],
+            "owner_oracle": "Per-decision applicability review against exact Product diffs.",
+            "exit_condition": (
+                "All eleven historical decisions have a supported applicability result."
+            ),
+            "next_action": "Review the next authorized historical decision.",
+        }
+    )
+    atomic_write_state(fixture["state_path"], state)
+    fixture["approval"] = authorization_path
+    fixture["authorization_id"] = authorization_id
+    fixture["decision"] = next(
+        item for item in state["acceptance_decisions"] if item["criterion_id"] == "TX1-001"
+    )
+    fixture["state"] = state
+    fixture["original_decisions"] = json.loads(
+        json.dumps(state["acceptance_decisions"])
+    )
+    return fixture
+
+
 def _applicability_review_input(
     fixture: dict,
     *,
@@ -749,7 +828,9 @@ def _applicability_review_input(
                 ),
             }
         ],
-        "authorization_evidence_id": execution_state.APPLICABILITY_REVALIDATION_EVIDENCE_ID,
+        "authorization_evidence_id": fixture.get(
+            "authorization_id", execution_state.APPLICABILITY_REVALIDATION_EVIDENCE_ID
+        ),
         "reviewer": "fixture reviewer",
     }
 
@@ -1935,6 +2016,61 @@ class ExecutionStateTests(unittest.TestCase):
             self.assertEqual(saved["acceptance_snapshot"]["current_revision_qualified"], 0)
             self.assertEqual(saved["acceptance_decisions"], fixture["original_decisions"])
             self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
+
+    def test_task155_authorization_revalidates_only_existing_pass_without_mutating_history(self):
+        with temporary_directory() as root:
+            fixture = _task155_applicability_fixture(root)
+            original_decisions = json.loads(json.dumps(fixture["original_decisions"]))
+            payload = _applicability_review_input(fixture)
+
+            result = _execute_applicability_review(fixture, payload)
+
+            self.assertEqual(result["result"], "APPLICABLE")
+            saved = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            self.assertEqual(saved["acceptance_decisions"], original_decisions)
+            self.assertEqual(len(saved["acceptance_decisions"]), 7)
+            self.assertEqual(len(saved["acceptance_applicability_reviews"]), 1)
+            event = saved["acceptance_applicability_reviews"][0]
+            self.assertEqual(event["criterion_id"], "TX1-001")
+            self.assertEqual(
+                event["authorization"]["evidence_id"],
+                execution_state.TASK155_APPLICABILITY_EVIDENCE_ID,
+            )
+            self.assertEqual(event["authorization"]["authorized_verdicts"], [])
+            self.assertEqual(
+                saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD"
+            )
+            self.assertEqual(
+                saved["evidence"][event["diff"]["evidence_id"]]["supports_work_ids"],
+                ["OPS-TASK-0155"],
+            )
+            self.assertEqual(
+                saved["evidence"][event["review_record"]["evidence_id"]][
+                    "supports_work_ids"
+                ],
+                ["OPS-TASK-0155"],
+            )
+
+    def test_task155_authorization_rejects_scope_expansion_and_unlisted_criterion(self):
+        with temporary_directory() as root:
+            fixture = _task155_applicability_fixture(root)
+            state = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            authorization_id = execution_state.TASK155_APPLICABILITY_EVIDENCE_ID
+
+            with self.assertRaisesRegex(ValueError, "does not permit this criterion or action"):
+                execution_state._validate_applicability_authorization(
+                    state,
+                    "TX1-002",
+                    authorization_evidence_id=authorization_id,
+                )
+
+            state["evidence"][authorization_id]["authorized_criteria"].append("TX1-002")
+            with self.assertRaisesRegex(ValueError, "does not permit this criterion or action"):
+                execution_state._validate_applicability_authorization(
+                    state,
+                    "TX1-001",
+                    authorization_evidence_id=authorization_id,
+                )
 
     def test_applicability_review_official_cli_uses_the_explicit_state_destination(self):
         with temporary_directory() as root:
