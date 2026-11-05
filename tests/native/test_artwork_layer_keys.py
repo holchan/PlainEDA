@@ -529,3 +529,19 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         ).sources
         second_art = next(art for art in second_sources.artworks if art.layer == layer)
         self.assertEqual(compare_artwork(recovered_art, second_art), ())
+        self.assertEqual(verify(first_sources, second_sources), ())
+
+        second_source_package = second_sources.write(
+            root / "second-canonical-source", root / "second-canonical-state"
+        )
+
+        def package_bytes(package):
+            return {
+                path.relative_to(package.root).as_posix(): path.read_bytes()
+                for path in package.root.rglob("*")
+                if path.is_file()
+            }
+
+        self.assertEqual(
+            package_bytes(first_source_package), package_bytes(second_source_package)
+        )
