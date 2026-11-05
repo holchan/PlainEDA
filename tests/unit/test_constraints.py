@@ -380,7 +380,7 @@ name = "POWER"
         root = NativeObject("root", Fields((("ecsets", (Foreign("ecset"),)),)), None)
         cset = NativeObject(
             "ecset",
-            Fields((("name", "HIGH"),)),
+            Fields((("name", "HIGH/VOLTAGE"),)),
             (("PLAINEDA_ENTITY_ID", "legacy-cset-uuid"),),
         )
         observed = Observation(
@@ -389,21 +389,30 @@ name = "POWER"
             (root, cset),
             (),
             (),
-            (("electrical_constraints", ((Foreign("ecset"), "HIGH", None, ()),)),),
+            (("electrical_constraints", ((Foreign("ecset"), "HIGH/VOLTAGE", None, ()),)),),
         )
 
         decoded = native_constraints.read(observed, Units("mm", 4))
 
         self.assertEqual(
             decoded.state.definitions,
-            (Definition(EntityId("constraint:HIGH"), "Electrical", "HIGH"),),
+            (
+                Definition(
+                    EntityId("constraint:HIGH/VOLTAGE"),
+                    "Electrical",
+                    "HIGH/VOLTAGE",
+                ),
+            ),
         )
 
     def test_legacy_constraint_catalog_ids_are_not_propagated_to_decoded_source(self):
         from plaineda.native.allegro import constraints as constraint_reader
 
         units = Units("mm", 4)
-        defaults = constraint_reader.default_values("Physical", "TOP", units)
+        defaults = {
+            family: constraint_reader.default_values(family, "TOP", units)
+            for family in ("Physical", "Spacing")
+        }
         modes_by_family = {}
         for (family, name), value in constraint_reader.generic_modes().items():
             modes_by_family.setdefault(family, []).append((name, value))
@@ -417,8 +426,26 @@ name = "POWER"
                 (
                     "generic_constraints",
                     (
-                        ("physical", (("POWER", None, (("TOP", tuple(defaults.items())),)),)),
-                        ("spacing", ()),
+                        (
+                            "physical",
+                            (
+                                (
+                                    "POWER/CORE",
+                                    None,
+                                    (("TOP", tuple(defaults["Physical"].items())),),
+                                ),
+                            ),
+                        ),
+                        (
+                            "spacing",
+                            (
+                                (
+                                    "POWER/CORE",
+                                    None,
+                                    (("TOP", tuple(defaults["Spacing"].items())),),
+                                ),
+                            ),
+                        ),
                         ("sameNet", ()),
                     ),
                 ),
@@ -430,7 +457,10 @@ name = "POWER"
         )
         legacy_frame = SimpleNamespace(
             catalog=SimpleNamespace(
-                constraint_sets=(("Physical", "POWER", EntityId("legacy-cset-uuid")),),
+                constraint_sets=(
+                    ("Physical", "POWER/CORE", EntityId("legacy-cset-uuid")),
+                    ("Spacing", "POWER/CORE", EntityId("legacy-spacing-cset-uuid")),
+                ),
                 constraint_values=(),
                 constraint_modes=(),
             )
@@ -441,7 +471,18 @@ name = "POWER"
 
         self.assertEqual(
             definitions,
-            (Definition(EntityId("constraint:physical:POWER"), "Physical", "POWER"),),
+            (
+                Definition(
+                    EntityId("constraint:physical:POWER/CORE"),
+                    "Physical",
+                    "POWER/CORE",
+                ),
+                Definition(
+                    EntityId("constraint:spacing:POWER/CORE"),
+                    "Spacing",
+                    "POWER/CORE",
+                ),
+            ),
         )
 
     def test_roundtrip_preserves_sparse_zero_false_and_definition_assignment_ownership(self):

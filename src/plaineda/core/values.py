@@ -246,7 +246,17 @@ class EntityId:
     value: str
 
     def __post_init__(self) -> None:
-        if len(self.value) > 256 or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*", self.value):
+        # Natural native names are used as semantic keys by typed readers
+        # (for example, ``net:<native-name>``).  Allegro permits printable
+        # punctuation in names, and its configured name limit is 255
+        # characters; the longer bound also leaves room for the repository's
+        # typed prefixes and relation suffixes without changing path types.
+        if (
+            len(self.value) > 280
+            or not self.value
+            or not re.fullmatch(r"[A-Za-z0-9_]", self.value[0])
+            or not self.value.isprintable()
+        ):
             raise PlainEDAError("INVALID_ID", f"Invalid semantic identity {self.value!r}.")
 
 
