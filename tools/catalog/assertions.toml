@@ -164,7 +164,7 @@ reason = "Each native mode row validates tuple arity, check-name type and profil
 file = "src/plaineda/native/allegro/curves.py"
 scope = "read"
 kind = "A"
-sha256 = "426b352505e854af0af68641bbc75f5a566e102332ed6d14663192027639478d"
+sha256 = "039cfc1b46d8de191023800fabd44cce185fc18d4b60d04bab94f9e9b77d42c0"
 expressions = ["isinstance(value, str)"]
 reason = "When no metadata frame exists an explicit check raises INVALID_NATIVE_CURVE_CARRIER unless value is a string. The assertion occurs only in that no-frame branch."
 
