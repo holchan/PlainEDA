@@ -25,7 +25,6 @@ from plaineda.footprint.constraints import (
 )
 from plaineda.native.allegro import metadata
 from plaineda.native.allegro.contacts import numeric, related
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.observation import Foreign, NativeValue, Observation
 from plaineda.native.allegro.skill import literal, string
 
@@ -457,10 +456,10 @@ def read_generic(
             "Generic constraint inventory is incomplete or contains an unmodeled domain.",
         )
     frame = metadata.read(observed)
-    identities = (
-        {(family, name): identity for family, name, identity in frame.catalog.constraint_sets}
+    catalog_sets: set[tuple[str, str]] = (
+        {(family, name) for family, name, _identity in frame.catalog.constraint_sets}
         if frame
-        else {}
+        else set()
     )
     presence: set[tuple[str, str, str, str]] = (
         set(frame.catalog.constraint_values) if frame else set()
@@ -559,19 +558,17 @@ def read_generic(
                     raise PlainEDAError(
                         "NATIVE_CONSTRAINT_UNCLASSIFIED", "Incomplete generic constraint key set."
                     )
-            if values or locked is True or name != "DEFAULT" or (family, name) in identities:
+            if values or locked is True or name != "DEFAULT" or (family, name) in catalog_sets:
                 definitions.append(
                     Definition(
-                        identities.get(
-                            (family, name), EntityId("constraint:" + family.lower() + ":" + name)
-                        ),
+                        EntityId("constraint:" + family.lower() + ":" + name),
                         family,
                         name,
                         tuple(values),
                         locked is True,
                     )
                 )
-    if consumed != presence or not set(identities) <= seen:
+    if consumed != presence or not catalog_sets <= seen:
         raise PlainEDAError(
             "NATIVE_CONSTRAINT_PRESENCE_MISMATCH",
             "Generic presence or identity witnesses have missing native targets.",
@@ -685,7 +682,9 @@ def read(
             raise PlainEDAError(
                 "NATIVE_CONSTRAINT_OWNER_MISMATCH", "Electrical CSet owner differs."
             )
-        identity = EntityId(entity_identity(native) or ("constraint:" + name))
+        # CSet names are the native key. Keep their old private IDs out of
+        # canonical source while preserving the legacy reader's value data.
+        identity = EntityId("constraint:" + name)
         values: list[Value] = []
         for row in raw_values if isinstance(raw_values, tuple) else ():
             if not isinstance(row, tuple) or len(row) != 2 or not isinstance(row[0], str):

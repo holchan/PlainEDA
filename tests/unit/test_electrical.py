@@ -28,12 +28,13 @@ class ElectricalTests(unittest.TestCase):
     def test_independent_net_readback_matches_name_and_native_membership(self):
         entity_id = EntityId("entity:gnd-shape")
 
-        def item(locator, **values):
-            return NativeObject(locator, Fields(tuple(sorted(values.items()))), None)
+        def item(locator, *, properties=None, **values):
+            return NativeObject(locator, Fields(tuple(sorted(values.items()))), properties)
 
         root = item("root", nets=(Foreign("net"),), objType="design")
         net = item(
             "net",
+            properties=(("PLAINEDA_ENTITY_ID", "legacy-net-uuid"),),
             branches=(Foreign("branch"),),
             isBundled=None,
             nBranches=1,

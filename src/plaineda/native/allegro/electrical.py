@@ -6,7 +6,6 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId
 from plaineda.footprint.electrical import Electrical, Net, Relation
 from plaineda.native.allegro.contacts import related
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.observation import Foreign, NativeObject, Observation
 from plaineda.native.allegro.skill import string
 
@@ -155,7 +154,10 @@ def read(observed: Observation, locators: tuple[tuple[EntityId, str], ...]) -> D
                 "A named Footprint net has unmodeled persistent state.",
                 item.locator,
             )
-        identity = EntityId(entity_identity(item) or "net:" + name)
+        # Names are the native key for named nets. A legacy private identity
+        # property is optional historical state and must not leak into a new
+        # canonical source when the net name already identifies the owner.
+        identity = EntityId("net:" + name)
         nets.append(Net(identity, name))
         native_locators.append((identity, item.locator))
         members: list[EntityId] = []
