@@ -18,6 +18,47 @@ from tests.support import temporary_directory
 
 
 class ElectricalTests(unittest.TestCase):
+    def test_natural_net_keys_accept_native_punctuation_and_maximum_name_length(self):
+        def observed_net(name):
+            root = NativeObject(
+                "root", Fields((("nets", (Foreign("net"),)),)), None
+            )
+            net = NativeObject(
+                "net",
+                Fields(
+                    tuple(
+                        sorted(
+                            {
+                                "branches": (),
+                                "isBundled": None,
+                                "nBranches": 0,
+                                "name": name,
+                                "objType": "net",
+                                "parentGroups": None,
+                                "pinpair": None,
+                                "prop": None,
+                                "ratT": None,
+                                "ratsnest": None,
+                                "ratsnestOn": True,
+                                "readOnly": True,
+                                "rpd": None,
+                                "scheduleLocked": None,
+                                "unconnected": 0,
+                                "unplaced": 0,
+                                "xnet": Foreign("net"),
+                            }.items()
+                        )
+                    )
+                ),
+                None,
+            )
+            return Observation("root", ("SYMBOL", "PACKAGE"), (root, net), (), ())
+
+        for name in ("VDD/CORE", "VDD:CORE", "N" * 255):
+            with self.subTest(name=name[:24], length=len(name)):
+                decoded = native_electrical.read(observed_net(name), ())
+                self.assertEqual(decoded.state.nets, (Net(EntityId("net:" + name), name),))
+
     def test_named_net_uses_its_name_without_persisting_an_entity_id(self):
         authored = Electrical((Net(EntityId("net:authored-alias"), "GND"),))
         program = "\n".join(native_electrical.plan(authored))
