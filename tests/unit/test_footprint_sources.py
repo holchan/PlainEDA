@@ -446,6 +446,25 @@ class SourceSetTests(unittest.TestCase):
             with self.subTest(actual=actual), self.assertRaises(PlainEDAError):
                 verify_sources(self.sources, actual)
 
+    def test_native_source_comparison_treats_empty_design_source_as_absent(self):
+        without_source = self.sources.design.without("source")
+        with_empty_source = without_source.with_field("source", "")
+        expected = replace(self.sources, design=with_empty_source)
+        observed = replace(self.sources, design=without_source)
+
+        # The package writer removes this empty no-reference sentinel. Native
+        # observations also omit it, while non-empty source relationships are
+        # meaningful and must still participate in comparison.
+        self.assertEqual(verify_sources(expected, observed), ())
+
+        linked = replace(
+            self.sources,
+            design=without_source.with_field("source", "shared/design.toml"),
+        )
+        with self.assertRaises(PlainEDAError) as failure:
+            verify_sources(observed, linked)
+        self.assertEqual(failure.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+
     def test_text_comparison_ignores_ephemeral_handles_and_order_but_keeps_multiplicity(self):
         block = TextBlock(
             EntityId("text-block:1"), 0, D("0.6"), D(1), D("0.15"), D(0), D("1.2")

@@ -391,6 +391,12 @@ def verify(
             return PadstackRef(registry[reference].name if reference in registry else reference)
 
         parameters = next(document for key, document in value.documents() if key == "parameters")
+        # Package staging removes an empty design source locator, and native
+        # observation has no source relationship to emit. Normalize only that
+        # no-link sentinel; non-empty source relationships remain observable.
+        design = value.design
+        if design.get("source") == "":
+            design = design.without("source")
         # Text IDs and indices are process-local reader handles. Treat Text as
         # a multiset of its complete authored/native facts: the shared
         # comparison handle erases only those transient fields, while sorting
@@ -407,6 +413,7 @@ def verify(
         )
         return replace(
             value,
+            design=design,
             texts=texts,
             padstacks=tuple(
                 replace(recipe, id=padstack_identity(recipe.name)) for recipe in value.padstacks
