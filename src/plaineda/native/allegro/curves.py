@@ -1,5 +1,6 @@
 """Read legacy exact-curve carriers; new builds refuse lossy native projections."""
 
+import re
 from dataclasses import replace
 from decimal import Decimal
 
@@ -117,7 +118,17 @@ def read(observation: Observation, units: Units) -> Table | None:
             raise PlainEDAError(
                 "INVALID_NATIVE_CURVE_CARRIER", "Invalid legacy exact curve record fields."
             )
-        identity = EntityId(text(row.require("id"))).value
+        raw_identity = text(row.require("id"))
+        # This compatibility carrier predates natural native names and its
+        # record keys have always used the portable semantic-ID grammar.
+        # EntityId now also carries lossless native-name aliases (which may
+        # contain printable punctuation or spaces), so keep this legacy
+        # attachment's narrower identity contract explicit here.
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}", raw_identity):
+            raise PlainEDAError(
+                "INVALID_NATIVE_CURVE_CARRIER", "Invalid legacy exact curve identity."
+            )
+        identity = EntityId(raw_identity).value
         if identity in seen:
             raise PlainEDAError("INVALID_NATIVE_CURVE_CARRIER", "Duplicate exact curve identity.")
         seen.add(identity)
