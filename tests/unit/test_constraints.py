@@ -5,6 +5,7 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -374,6 +375,74 @@ name = "POWER"
             locators = native_constraints.verify(expected, observed, Units("mm", 4))
 
         self.assertEqual(locators, ((expected_definition.id, "cset"),))
+
+    def test_legacy_private_cset_ids_are_not_propagated_to_decoded_source(self):
+        root = NativeObject("root", Fields((("ecsets", (Foreign("ecset"),)),)), None)
+        cset = NativeObject(
+            "ecset",
+            Fields((("name", "HIGH"),)),
+            (("PLAINEDA_ENTITY_ID", "legacy-cset-uuid"),),
+        )
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (root, cset),
+            (),
+            (),
+            (("electrical_constraints", ((Foreign("ecset"), "HIGH", None, ()),)),),
+        )
+
+        decoded = native_constraints.read(observed, Units("mm", 4))
+
+        self.assertEqual(
+            decoded.state.definitions,
+            (Definition(EntityId("constraint:HIGH"), "Electrical", "HIGH"),),
+        )
+
+    def test_legacy_constraint_catalog_ids_are_not_propagated_to_decoded_source(self):
+        from plaineda.native.allegro import constraints as constraint_reader
+
+        units = Units("mm", 4)
+        defaults = constraint_reader.default_values("Physical", "TOP", units)
+        modes_by_family = {}
+        for (family, name), value in constraint_reader.generic_modes().items():
+            modes_by_family.setdefault(family, []).append((name, value))
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (NativeObject("root", Fields(()), None),),
+            (),
+            (),
+            (
+                (
+                    "generic_constraints",
+                    (
+                        ("physical", (("POWER", None, (("TOP", tuple(defaults.items())),)),)),
+                        ("spacing", ()),
+                        ("sameNet", ()),
+                    ),
+                ),
+                (
+                    "generic_constraint_modes",
+                    tuple((family, tuple(rows)) for family, rows in modes_by_family.items()),
+                ),
+            ),
+        )
+        legacy_frame = SimpleNamespace(
+            catalog=SimpleNamespace(
+                constraint_sets=(("Physical", "POWER", EntityId("legacy-cset-uuid")),),
+                constraint_values=(),
+                constraint_modes=(),
+            )
+        )
+
+        with patch("plaineda.native.allegro.constraints.metadata.read", return_value=legacy_frame):
+            definitions, _modes = constraint_reader.read_generic(observed, units)
+
+        self.assertEqual(
+            definitions,
+            (Definition(EntityId("constraint:physical:POWER"), "Physical", "POWER"),),
+        )
 
     def test_roundtrip_preserves_sparse_zero_false_and_definition_assignment_ownership(self):
         definition = Definition(
