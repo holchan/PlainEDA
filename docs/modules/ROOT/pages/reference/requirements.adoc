@@ -192,16 +192,17 @@ partial +
 `tests.unit.test_max_reconcile.MaxReconciliationTests.test_void_parent_is_an_explicit_handle_inside_the_exported_scope`
 |`PLN-FP-STEP-001`
 |Fresh canonical STEP must materialize a self-contained native model. xref:footprint/step-lifecycle.adoc[Specification] +
-A valid planar-solid fixture builds native STEP geometry from authored source and retains the original and retired asset hashes. Public extraction remains refused before source publication because Allegro 25.1 hidden STRING_ID discovery is incomplete; this evidence does not claim a public embedded STEP recovery cycle. Additional STEP representation transitions remain uncharacterized.
+A valid planar-solid fixture builds native STEP geometry from authored source and retains the original and retired asset hashes. The accepted hidden-property completeness gap no longer blocks public extraction; STEP source recovery remains unverified until the native extraction oracle is rerun. Additional STEP representation transitions remain uncharacterized.
 |`fresh-model-cleanroom` +
 partial +
-`tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_hidden_dictionary_refuses_extraction` +
+`tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_reports_dictionary_gap` +
 `tests.unit.test_footprint_sources.SourceSetTests.test_step_assets_are_self_contained_and_survive_source_removal_and_relocation`
 |`PLN-FP-PRP-001`
-|Hidden unused definitions and their metadata must survive reconstruction. xref:footprint/property-dictionary.adoc[Specification]
+|Observed or explicitly authored hidden definitions and their metadata survive reconstruction; extraction reports that completeness of unobserved hidden unused definitions is not guaranteed. xref:footprint/property-dictionary.adoc[Specification]
 |`hidden-unused-properties` +
 partial +
-`tests.native.test_allegro_build.AllegroPersistenceTests.test_properties_preserve_definitions_visibility_ranges_and_final_targets`
+`tests.native.test_allegro_build.AllegroPersistenceTests.test_properties_preserve_definitions_visibility_ranges_and_final_targets` +
+`tests.native.test_allegro_build.AllegroPersistenceTests.test_blank_footprint_extraction_modes_report_gap_and_publish_observed_source`
 |`PLN-FP-CVG-001`
 |The second generation must reach a canonical fixed point. xref:footprint/conformance.adoc[Specification]
 |`second-generation` +
@@ -694,7 +695,7 @@ partial +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_area_policy_refuses_until_an_area_grid_is_classified` +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_unit_conversion_refuses_unreconstructed_embedded_package_extents` +
 `tests.unit.test_native_extraction.NativeExtractionTests.test_requested_unit_conversion_refuses_before_loss_or_publication` +
-`tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_hidden_dictionary_refuses_extraction` +
+`tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_reports_dictionary_gap` +
 `tests.unit.test_application.ApplicationTests.test_extraction_units_survive_common_and_footprint_cli_spellings` +
 `tests.unit.test_application.ApplicationTests.test_board_extraction_unit_overrides_are_forwarded` +
 `tests.unit.test_application.ApplicationTests.test_extraction_unit_overrides_still_refuse_unimplemented_domains` +
@@ -750,7 +751,7 @@ partial +
 `tests.unit.test_text_units.TextUnitConversionTests.test_stale_text_quantization_field_refuses`
 |`PLN-FOOT-UNIT-OWNER-CONVERSION-001`
 |Footprint extraction converts typed design extents, technology stackup dimensions, text-block metrics, dimensional Settings and grids, STEP placement offsets, declared material thicknesses, catalog-classified constraints, and typed dimensional properties while leaving angles, presentation, connectivity, and non-length values unchanged. xref:footprint/units.adoc[Specification] +
-Footprint typed owner converters are integrated for extraction. Target changes remain refused when STEP mappings or placed vias are present until cross-grid preservation and instance-geometry audits are implemented. The targeted Allegro STEP fixture builds and reopens native geometry but refuses extraction because the hidden dictionary is not completely observable; it does not certify STEP source recovery.
+Footprint typed owner converters are integrated for extraction. Target changes remain refused when STEP mappings or placed vias are present until cross-grid preservation and instance-geometry audits are implemented. The accepted hidden-property completeness gap no longer blocks extraction; the targeted Allegro STEP fixture builds and reopens native geometry, but this evidence set does not certify STEP source recovery.
 |`footprint-typed-unit-owner-conversion` +
 partial +
 `tests.unit.test_footprint_parameters_units.FootprintParameterUnitTests.test_converts_dimensioned_settings_and_text_blocks_but_preserves_angles` +
@@ -758,7 +759,7 @@ partial +
 `tests.unit.test_step.StepTests.test_step_offsets_convert_but_rotation_and_asset_identity_remain_authored` +
 `tests.unit.test_materials.MaterialTests.test_declared_material_thickness_units_convert_without_touching_model_data` +
 `tests.unit.test_footprint_unit_conversion.FootprintUnitConversionTests.test_source_set_converts_design_and_emits_a_separate_loss_report` +
-`tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_hidden_dictionary_refuses_extraction`
+`tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_reports_dictionary_gap`
 |`PLN-UX-WORKSPACE-MANIFEST-001`
 |New workspace manifests omit persistent workspace UUIDs and the redundant local mount, synthesize the local provider in memory, and continue to read legacy manifests without rewriting them. xref:reference/configuration.adoc[Specification]
 |`workspace-manifest-v1-compatibility` +

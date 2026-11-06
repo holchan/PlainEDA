@@ -56,9 +56,6 @@ class NativeExtractionTests(unittest.TestCase):
                 "plaineda.native.allegro.extraction.preservation.audit", return_value=Audit()
             ),
             patch("plaineda.native.allegro.extraction._require_certified_target"),
-            patch(
-                "plaineda.native.allegro.extraction._require_complete_property_dictionary_discovery"
-            ),
         ):
             return extract(
                 original,
@@ -233,9 +230,6 @@ class NativeExtractionTests(unittest.TestCase):
                     "plaineda.native.allegro.extraction.preservation.audit", return_value=Audit()
                 ),
                 patch("plaineda.native.allegro.extraction._require_certified_target"),
-                patch(
-                    "plaineda.native.allegro.extraction._require_complete_property_dictionary_discovery"
-                ),
                 patch("plaineda.native.allegro.extraction.build") as build,
             ):
                 result = extract(original, published, state, runtime, mode="normal")
@@ -297,9 +291,6 @@ class NativeExtractionTests(unittest.TestCase):
                     "plaineda.native.allegro.extraction.preservation.audit", return_value=Audit()
                 ),
                 patch("plaineda.native.allegro.extraction._require_certified_target"),
-                patch(
-                    "plaineda.native.allegro.extraction._require_complete_property_dictionary_discovery"
-                ),
                 patch("plaineda.native.allegro.extraction.build", side_effect=fake_build) as build,
                 patch("plaineda.native.allegro.extraction.verify", return_value=()),
                 patch("plaineda.native.allegro.extraction.verification_report") as report,
@@ -469,9 +460,6 @@ class NativeExtractionTests(unittest.TestCase):
                         return_value=Audit(),
                     ),
                     patch("plaineda.native.allegro.extraction._require_certified_target"),
-                    patch(
-                        "plaineda.native.allegro.extraction._require_complete_property_dictionary_discovery"
-                    ),
                     patch("plaineda.native.allegro.extraction.build", side_effect=fake_build),
                     patch("plaineda.native.allegro.extraction.verify", side_effect=fake_verify),
                     patch(
@@ -584,9 +572,6 @@ class NativeExtractionTests(unittest.TestCase):
                         ),
                     ),
                     patch("plaineda.native.allegro.extraction._require_certified_target"),
-                    patch(
-                        "plaineda.native.allegro.extraction._require_complete_property_dictionary_discovery"
-                    ),
                     patch("plaineda.native.allegro.extraction.build") as build,
                     self.assertRaises(PlainEDAError) as caught,
                 ):
@@ -604,39 +589,25 @@ class NativeExtractionTests(unittest.TestCase):
                 build.assert_not_called()
                 authored.write.assert_not_called()
 
-    def test_incomplete_dictionary_refuses_before_source_publication(self):
+    def test_incomplete_dictionary_is_reported_without_blocking_extraction(self):
         with temporary_directory() as root:
             original = root / "original.dra"
             original.write_bytes(b"unchanged native input")
             state = root / "state"
             published = root / "published"
-            canonical = sources()
-            decoded = Decoded(canonical, (), ())
-            observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
-            runtime = Mock()
-            with (
-                patch("plaineda.native.allegro.extraction.observe", return_value=observed),
-                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
-                patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
-                patch("plaineda.native.allegro.extraction.capture", return_value=()),
-                patch("plaineda.native.allegro.extraction.build") as build,
-                self.assertRaises(PlainEDAError) as caught,
-            ):
-                extract(original, published, state, runtime)
-            self.assertEqual(
-                caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED"
-            )
-            report = load(Path(caught.exception.diagnostic.report_path))
-            self.assertEqual(report.require("operation_status"), "REFUSED")
-            self.assertEqual(report.require("failed_stage"), "unit_resolution_and_preflight")
-            self.assertFalse(published.exists())
+            result = self._run_fake_normal_extraction(original, published, state, sources())
+
+            self.assertEqual(result.root, published.resolve())
+            self.assertTrue((published / "footprint.toml").is_file())
             self.assertEqual(original.read_bytes(), b"unchanged native input")
-            runtime.run.assert_not_called()
-            build.assert_not_called()
-            status_files = tuple((state / "extractions").glob("*/extraction-status.toml"))
-            self.assertEqual(len(status_files), 1)
-            status = load(status_files[0])
-            self.assertFalse(status.require("canonical_source_published"))
+            report = load(next((state / "extraction-reports").glob("*.toml")))
+            self.assertEqual(report.require("operation_status"), "SUCCEEDED")
+            self.assertTrue(report.require("canonical_source_published"))
+            self.assertEqual(
+                report.require("hidden_unused_property_dictionary_completeness"),
+                "NOT_GUARANTEED",
+            )
+            self.assertFalse(report.require("full_fidelity_claimed"))
 
     def test_requested_unit_conversion_refuses_before_loss_or_publication(self):
         with temporary_directory() as root:
@@ -644,9 +615,9 @@ class NativeExtractionTests(unittest.TestCase):
             original.write_bytes(b"unchanged native input")
             state = root / "state"
             published = root / "published"
-            report = root / "reports/conversion.toml"
+            report_path = root / "reports/conversion.toml"
             canonical = Sources.empty(
-                EntityId("footprint:conversion-test"), "Conversion test", Units("mm", 4)
+                EntityId("footprint:conversion-test"), "Conversion test", Units("mil", 5)
             )
             decoded = Decoded(canonical, (), ())
             observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
@@ -656,6 +627,42 @@ class NativeExtractionTests(unittest.TestCase):
                 patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
                 patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
                 patch("plaineda.native.allegro.extraction.build") as build,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                extract(original, published, state, runtime, report_output=report_path)
+
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_ACCURACY_NOT_CERTIFIED")
+            self.assertFalse(published.exists())
+            self.assertEqual(original.read_bytes(), b"unchanged native input")
+            build.assert_not_called()
+            report = load(report_path)
+            self.assertEqual(report.require("operation_status"), "REFUSED")
+            self.assertEqual(report.require("observed_units"), "mil")
+            self.assertEqual(report.require("observed_accuracy"), 5)
+            self.assertTrue(report.require("source_accuracy_preserved"))
+            self.assertFalse(report.require("quantization_applied"))
+            self.assertFalse(report.require("canonical_source_published"))
+    def test_unrelated_native_failure_remains_refused_after_dictionary_gap(self):
+        with temporary_directory() as root:
+            original = root / "original.dra"
+            original.write_bytes(b"unchanged native input")
+            state = root / "state"
+            published = root / "published"
+            report_path = root / "reports/conversion.toml"
+            canonical = Sources.empty(
+                EntityId("footprint:conversion-test"), "Conversion test", Units("mm", 4)
+            )
+            decoded = Decoded(canonical, (), ())
+            observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+            runtime = Mock()
+            runtime.run.side_effect = PlainEDAError(
+                "INJECTED_FACTORY_FAILURE", "Unrelated native factory failure."
+            )
+            with (
+                patch("plaineda.native.allegro.extraction.observe", return_value=observed),
+                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
+                patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                patch("plaineda.native.allegro.extraction._require_certified_target"),
                 self.assertRaises(PlainEDAError) as caught,
             ):
                 extract(
@@ -665,18 +672,17 @@ class NativeExtractionTests(unittest.TestCase):
                     runtime,
                     unit="in",
                     accuracy=2,
-                    report_output=report,
+                    report_output=report_path,
                 )
-            self.assertEqual(
-                caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "INJECTED_FACTORY_FAILURE")
             self.assertFalse(published.exists())
             self.assertEqual(original.read_bytes(), b"unchanged native input")
-            build.assert_not_called()
-            status = load(report)
-            self.assertEqual(status.require("operation_status"), "REFUSED")
-            self.assertEqual(status.require("requested_target_units"), "in")
-            self.assertEqual(status.require("requested_target_accuracy"), 2)
-            self.assertTrue(status.require("source_accuracy_preserved"))
-            self.assertFalse(status.require("quantization_applied"))
-            self.assertFalse(status.require("canonical_source_published"))
+            report = load(report_path)
+            self.assertEqual(report.require("operation_status"), "REFUSED")
+            self.assertEqual(report.require("error_code"), "INJECTED_FACTORY_FAILURE")
+            self.assertEqual(
+                report.require("hidden_unused_property_dictionary_completeness"),
+                "NOT_GUARANTEED",
+            )
+            self.assertFalse(report.require("full_fidelity_claimed"))
+            self.assertFalse(report.require("canonical_source_published"))

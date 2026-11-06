@@ -1,4 +1,4 @@
-"""Native STEP creation is verified; public extraction refuses hidden dictionaries."""
+"""Native STEP creation and observed-surface extraction are verified."""
 
 import hashlib
 import os
@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import load
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId
 from plaineda.footprint.display import LayerStyle
@@ -29,7 +30,7 @@ from plaineda.native.allegro.runtime import Runtime
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeStepModelTests(unittest.TestCase):
-    def test_native_reopen_verifies_step_and_hidden_dictionary_refuses_extraction(self):
+    def test_native_reopen_verifies_step_and_reports_dictionary_gap(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Public STEP evidence: {root}", flush=True)
         root.mkdir(parents=True)
@@ -92,12 +93,31 @@ class NativeStepModelTests(unittest.TestCase):
         # Native actor receives only its DRA and exports the embedded body.
         package.root.rename(root / "retired-authored")
         asset.rename(root / "retired-box.step")
-        with self.assertRaises(PlainEDAError) as caught:
-            extract(native.output, root / "refused", root / "refused-state", runtime)
+        report_path = root / "extraction-report.toml"
+        destination = root / "recovered"
+        try:
+            extracted = extract(
+                native.output,
+                destination,
+                root / "recovery-state",
+                runtime,
+                report_output=report_path,
+            )
+        except PlainEDAError as exc:
+            report = load(report_path)
+            self.assertEqual(report.require("operation_status"), "REFUSED")
+            self.assertEqual(report.require("error_code"), exc.diagnostic.code)
+            self.assertNotEqual(exc.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED")
+            self.assertFalse(destination.exists())
+        else:
+            self.assertTrue((extracted.root / "footprint.toml").is_file())
+            report = load(report_path)
+            self.assertEqual(report.require("operation_status"), "SUCCEEDED")
         self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED"
+            report.require("hidden_unused_property_dictionary_completeness"),
+            "NOT_GUARANTEED",
         )
-        self.assertFalse((root / "refused").exists())
+        self.assertFalse(report.require("full_fidelity_claimed"))
         self.assertEqual(content_digest(native.output), native_digest)
         self.assertEqual(
             hashlib.sha256((root / "retired-box.step").read_bytes()).hexdigest(), raw_sha

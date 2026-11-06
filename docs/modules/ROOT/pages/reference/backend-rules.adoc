@@ -41,7 +41,7 @@ Failure: `NATIVE_CAPABILITY_UNAVAILABLE`. xref:footprint/parameter-families.adoc
 Failure: `NATIVE_PARAMETER_MISMATCH`. xref:footprint/properties-constraints.adoc[Details]
 |`property.hidden_discovery`
 |`CONDITIONAL`
-|Read hidden dictionaries by known name. Allegro 25.1 S010 omits unused hidden STRING_ID names from technology exchange and axlDBGetPropDict user enumeration; a native source without a complete authored name list cannot certify exact extraction and fails with NATIVE_HIDDEN_DICTIONARY_UNOBSERVED. Explicit source definitions remain build-verifiable through live named lookup. +
+|Read and verify hidden definitions by known name. Allegro 25.1 S010 may omit hidden unused STRING_ID names from enumeration, so extraction continues with observed and representable facts and reports that completeness is not guaranteed. A source-authored definition that cannot be verified by its explicit name remains a build error (NATIVE_HIDDEN_DICTIONARY_UNOBSERVED). +
 Failure: `NATIVE_HIDDEN_DICTIONARY_UNOBSERVED`. xref:footprint/property-dictionary.adoc[Details]
 |`property.predefined_dictionary`
 |`SUPPORTED_EXACT`

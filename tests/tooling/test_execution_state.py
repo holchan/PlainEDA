@@ -2499,5 +2499,89 @@ class ExecutionStateTests(unittest.TestCase):
             self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
 
 
+    def test_v1_amendment_overlays_only_its_row_and_binds_source_hashes(self):
+        with temporary_directory() as root:
+            matrix = root / "matrix.csv"
+            owner = root / "owner-decision.md"
+            amendment_path = root / "amendment.json"
+            owner.write_text("Explicit owner decision\n", encoding="utf-8")
+            matrix.write_text(
+                "id,acceptance,oracle,initial_status\n"
+                'ID1-012,"old acceptance","old oracle","NOT_RUN"\n',
+                encoding="utf-8",
+            )
+            matrix_hash = sha256_file(matrix)
+            owner_hash = sha256_file(owner)
+            product_hash = "a" * 64
+            amendment = {
+                "schema": "plaineda/v1-specification-amendment/1",
+                "amendment_id": "V1-AMD-TEST",
+                "contract_id": "PlainEDA SPEC V1 AUDITADO 2026-10-26",
+                "source_product_spec_sha256": product_hash,
+                "source_matrix": {"path": str(matrix), "sha256": matrix_hash},
+                "owner_decision": {"path": str(owner), "sha256": owner_hash},
+                "criterion_overrides": {
+                    "ID1-012": {
+                        "source_row": {
+                            "acceptance": "old acceptance",
+                            "oracle": "old oracle",
+                            "initial_status": "NOT_RUN",
+                        },
+                        "effective_row": {
+                            "acceptance": "effective acceptance",
+                            "oracle": "effective oracle",
+                            "initial_status": "NOT_RUN",
+                        },
+                    }
+                },
+            }
+            amendment_path.write_text(json.dumps(amendment), encoding="utf-8")
+            amendment_hash = sha256_file(amendment_path)
+            index = {
+                "specifications": {"product": {"sha256": product_hash}},
+                "matrix_sha256": {"matrix.csv": matrix_hash},
+                "product_acceptance": [{"id": "ID1-012", "source_file": str(matrix)}],
+                "normative_amendments": [
+                    {
+                        "amendment_id": "V1-AMD-TEST",
+                        "path": str(amendment_path),
+                        "sha256": amendment_hash,
+                        "affected_criteria": ["ID1-012"],
+                    }
+                ],
+            }
+
+            row, actual_matrix_hash, actual_amendment_hash = execution_state._load_acceptance_row(
+                index, "ID1-012"
+            )
+            self.assertEqual(row["acceptance"], "effective acceptance")
+            self.assertEqual(row["oracle"], "effective oracle")
+            self.assertEqual(row["initial_status"], "NOT_RUN")
+            self.assertEqual(actual_matrix_hash, matrix_hash)
+            self.assertEqual(actual_amendment_hash, amendment_hash)
+            original_index = json.loads(json.dumps(index))
+            self.assertEqual(index, original_index)
+
+            broken = json.loads(json.dumps(amendment))
+            broken["criterion_overrides"]["ID1-012"]["source_row"]["oracle"] = "wrong oracle"
+            amendment_path.write_text(json.dumps(broken), encoding="utf-8")
+            index["normative_amendments"][0]["sha256"] = sha256_file(amendment_path)
+            with self.assertRaisesRegex(ValueError, "does not narrowly match"):
+                execution_state._load_normative_amendments(index)
+
+            amendment_path.write_text(json.dumps(amendment), encoding="utf-8")
+            index["normative_amendments"][0]["sha256"] = sha256_file(amendment_path)
+
+            amendment_path.write_text(
+                json.dumps({**amendment, "rationale": "changed"}), encoding="utf-8"
+            )
+            with self.assertRaisesRegex(ValueError, "fingerprint changed"):
+                execution_state._load_acceptance_row(index, "ID1-012")
+
+            index["normative_amendments"][0]["path"] = str(root / "missing-amendment.json")
+            with self.assertRaisesRegex(ValueError, "missing, duplicated, or linked"):
+                execution_state._load_normative_amendments(index)
+
+
 if __name__ == "__main__":
     unittest.main()
