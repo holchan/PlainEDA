@@ -431,8 +431,13 @@ def assignments_plan(state: Constraints) -> tuple[str, ...]:
             raise PlainEDAError(
                 "NATIVE_CAPABILITY_UNAVAILABLE", "Unknown constraint assignment family."
             )
+        target = (
+            "nil"
+            if assignment.target == "design"
+            else f"(arrayref pedaEntities {string(assignment.target)})"
+        )
         result.append(
-            f"(unless (axlDBAddProp (arrayref pedaEntities {string(assignment.target)}) "
+            f"(unless (axlDBAddProp (list {target}) "
             f"(list (list {string(property_name)} {string(definition.name)}))) "
             '(error "CONSTRAINT_ASSIGNMENT_FAILED"))'
         )
@@ -715,6 +720,14 @@ def read(
     generic_definitions, generic_mode_values = read_generic(observed, units)
     all_definitions = [*definitions, *generic_definitions]
     owners = {locator: identity for identity, locator in owner_locators}
+    if observed.root in owners and owners[observed.root] != EntityId("design"):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_OWNER_MISMATCH",
+            "The observed design root conflicts with another typed constraint owner.",
+        )
+    # The root design is a semantic owner for its own generic CSet assignments.
+    # Its observed locator is ephemeral and never escapes into canonical source.
+    owners[observed.root] = EntityId("design")
     assignments: list[Assignment] = []
     for item in observed.objects:
         if item.properties is not None and not isinstance(item.properties, tuple):
@@ -736,14 +749,20 @@ def read(
             )
             if not family:
                 continue
-            if (
-                item.attributes.get("objType") != "net"
-                or item.locator not in owners
-                or not isinstance(row[1], str)
-            ):
+            is_design_owner = (
+                item.locator == observed.root
+                and item.attributes.get("objType") == "design"
+                and owners.get(item.locator) == EntityId("design")
+            )
+            is_typed_net_owner = (
+                item.attributes.get("objType") == "net"
+                and item.locator in owners
+                and owners[item.locator].value != "design"
+            )
+            if (not (is_design_owner or is_typed_net_owner) or not isinstance(row[1], str)):
                 raise PlainEDAError(
                     "NATIVE_CONSTRAINT_ASSIGNMENT_UNCLASSIFIED",
-                    "A CSet assignment needs a typed logical net owner.",
+                    "A CSet assignment needs a design owner or a typed logical net owner.",
                 )
             name = row[1]
             definition = next(

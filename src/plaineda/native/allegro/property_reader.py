@@ -326,7 +326,7 @@ def read(
             if target != "design" and (EntityId(target), name) in typed_owned:
                 classified.append(Classification(target, name, "technology-field"))
                 continue
-            if target != "design" and (EntityId(target), name) in constraint_fields:
+            if (EntityId(target), name) in constraint_fields:
                 if (
                     definition.data_type != "NAME"
                     or fields.get("readOnly") is not True

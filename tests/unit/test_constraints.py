@@ -24,6 +24,7 @@ from plaineda.footprint.constraints import (
     Value,
 )
 from plaineda.native.allegro import constraints as native_constraints
+from plaineda.native.allegro import property_reader
 from plaineda.native.allegro.build import build as native_build
 from plaineda.native.allegro.constraints import Decoded
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
@@ -311,6 +312,120 @@ name = "POWER"
             caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED"
         )
         self.assertEqual(caught.exception.diagnostic.location, "Array_Formula")
+
+    def test_design_owned_generic_cset_assignments_decode_and_build_without_private_owners(self):
+        assignments = (
+            ("PHYSICAL_CONSTRAINT_SET", "DEFAULT"),
+            ("SPACING_CONSTRAINT_SET", "DEFAULT"),
+            ("SAME_NET_SPACING_CONSTRAINT_SET", "DEFAULT"),
+        )
+        root = NativeObject(
+            "design-locator",
+            Fields((("ecsets", None), ("objType", "design"))),
+            assignments,
+        )
+        observed = Observation(
+            "design-locator", ("SYMBOL", "PACKAGE"), (root,), (), ()
+        )
+
+        decoded = native_constraints.read(observed, Units("mm", 4))
+
+        self.assertEqual(
+            decoded.state.assignments,
+            (
+                Assignment("design", EntityId("constraint:physical:DEFAULT")),
+                Assignment("design", EntityId("constraint:samenet:DEFAULT")),
+                Assignment("design", EntityId("constraint:spacing:DEFAULT")),
+            ),
+        )
+        self.assertEqual(
+            tuple((item.family, item.name) for item in decoded.state.definitions),
+            (("Physical", "DEFAULT"), ("SameNet", "DEFAULT"), ("Spacing", "DEFAULT")),
+        )
+        program = "\n".join(native_constraints.assignments_plan(decoded.state))
+        self.assertEqual(program.count("(axlDBAddProp (list nil)"), 3)
+        self.assertNotIn("arrayref pedaEntities", program)
+
+    def test_design_cset_assignment_preserves_other_properties_and_stays_typed(self):
+        root = NativeObject(
+            "design-locator",
+            Fields((("objType", "design"),)),
+            (
+                ("PHYSICAL_CONSTRAINT_SET", "DEFAULT"),
+                ("ECSET_MAPPING_ERROR", "Audit required"),
+            ),
+        )
+
+        def dictionary(name, data_type, *, read_only=None, use_count=1):
+            return (
+                "objType", "PropDict",
+                "readOnly", read_only,
+                "name", name,
+                "dataType", data_type,
+                "objects", ("designs", "layouts"),
+                "range", (None, None),
+                "units", None,
+                "useCount", use_count,
+                "write", None,
+            )
+
+        observed = Observation(
+            "design-locator",
+            ("SYMBOL", "PACKAGE"),
+            (root,),
+            (),
+            (),
+            (
+                (
+                    "property_definitions",
+                    (
+                        dictionary("PHYSICAL_CONSTRAINT_SET", "NAME", read_only=True),
+                        dictionary("ECSET_MAPPING_ERROR", "STRING", read_only=None),
+                    ),
+                ),
+                ("property_visibility", ("PHYSICAL_CONSTRAINT_SET", "ECSET_MAPPING_ERROR")),
+            ),
+        )
+
+        decoded = property_reader.read(
+            observed,
+            Units("mm", 4),
+            (),
+            constraint_owned=((EntityId("design"), "PHYSICAL_CONSTRAINT_SET"),),
+        )
+
+        self.assertEqual(
+            decoded.classified,
+            (
+                property_reader.Classification(
+                    "design", "PHYSICAL_CONSTRAINT_SET", "constraint-assignment"
+                ),
+            ),
+        )
+        self.assertEqual(
+            decoded.assignments,
+            (property_reader.Assignment("design", "ECSET_MAPPING_ERROR", "Audit required"),),
+        )
+
+    def test_cset_assignment_on_non_net_non_design_object_is_rejected(self):
+        root = NativeObject("root", Fields((("ecsets", None), ("objType", "design"))), None)
+        pin = NativeObject(
+            "pin-locator",
+            Fields((("objType", "pin"),)),
+            (("PHYSICAL_CONSTRAINT_SET", "DEFAULT"),),
+        )
+        observed = Observation("root", ("SYMBOL", "PACKAGE"), (root, pin), (), ())
+
+        with self.assertRaises(PlainEDAError) as caught:
+            native_constraints.read(
+                observed,
+                Units("mm", 4),
+                ((EntityId("pin:1"), "pin-locator"),),
+            )
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_ASSIGNMENT_UNCLASSIFIED"
+        )
 
     def test_empty_electrical_cset_v1_readback_is_typed_and_value_free(self):
         state = Constraints(
