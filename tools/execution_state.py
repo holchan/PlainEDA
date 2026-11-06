@@ -1073,7 +1073,138 @@ def state_write_lock(path: Path) -> Iterator[None]:
                     fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
-def _load_acceptance_row(index: dict[str, Any], criterion_id: str) -> tuple[dict[str, str], str]:
+def _load_normative_amendments(
+    index: dict[str, Any],
+) -> list[tuple[dict[str, Any], str]]:
+    """Load and validate owner amendments indexed by the existing Control authority."""
+    references = index.get("normative_amendments", [])
+    if not isinstance(references, list):
+        raise ValueError("Normative amendments must be a list of indexed references.")
+    loaded: list[tuple[dict[str, Any], str]] = []
+    seen: set[str] = set()
+    for reference in references:
+        if not isinstance(reference, dict):
+            raise ValueError("Every normative amendment reference must be an object.")
+        amendment_id = str(reference.get("amendment_id", ""))
+        path = Path(str(reference.get("path", "")))
+        expected_hash = reference.get("sha256")
+        if (
+            not amendment_id
+            or amendment_id in seen
+            or not isinstance(expected_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
+            or not _ordinary_file(path)
+        ):
+            raise ValueError("Normative amendment reference is missing, duplicated, or linked.")
+        seen.add(amendment_id)
+        if sha256_file(path) != expected_hash:
+            raise ValueError(f"Normative amendment fingerprint changed: {amendment_id}.")
+        try:
+            amendment = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Normative amendment cannot be read: {amendment_id}.") from exc
+        specification = index.get("specifications", {}).get("product", {})
+        if (
+            not isinstance(amendment, dict)
+            or amendment.get("schema") != "plaineda/v1-specification-amendment/1"
+            or amendment.get("amendment_id") != amendment_id
+            or amendment.get("contract_id") != "PlainEDA SPEC V1 AUDITADO 2026-10-26"
+            or amendment.get("source_product_spec_sha256") != specification.get("sha256")
+        ):
+            raise ValueError(
+                f"Normative amendment authority differs from its index: {amendment_id}."
+            )
+        owner = amendment.get("owner_decision")
+        if not isinstance(owner, dict):
+            raise ValueError(f"Normative amendment lacks its owner decision: {amendment_id}.")
+        owner_path = Path(str(owner.get("path", "")))
+        owner_hash = owner.get("sha256")
+        if (
+            not isinstance(owner_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", owner_hash)
+            or not _ordinary_file(owner_path)
+            or sha256_file(owner_path) != owner_hash
+        ):
+            raise ValueError(
+                f"Normative amendment owner decision is missing or changed: {amendment_id}."
+            )
+        overrides = amendment.get("criterion_overrides")
+        affected = reference.get("affected_criteria")
+        if (
+            not isinstance(overrides, dict)
+            or not isinstance(affected, list)
+            or not all(isinstance(item, str) and item for item in affected)
+            or len(affected) != len(set(affected))
+            or set(affected) != set(overrides)
+        ):
+            raise ValueError(
+                f"Normative amendment criterion scope is inconsistent: {amendment_id}."
+            )
+        source_matrix = amendment.get("source_matrix")
+        if not isinstance(source_matrix, dict):
+            raise ValueError(f"Normative amendment lacks its source matrix: {amendment_id}.")
+        matrix_path = Path(str(source_matrix.get("path", "")))
+        matrix_hash = source_matrix.get("sha256")
+        indexed_matrix_hash = index.get("matrix_sha256", {}).get(matrix_path.name)
+        if (
+            not isinstance(matrix_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", matrix_hash)
+            or matrix_hash != indexed_matrix_hash
+            or not _ordinary_file(matrix_path)
+            or sha256_file(matrix_path) != matrix_hash
+        ):
+            raise ValueError(f"Normative amendment source matrix changed: {amendment_id}.")
+        try:
+            matrix_text = matrix_path.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError:
+            matrix_text = matrix_path.read_text(encoding="cp1252")
+        matrix_rows = list(csv.DictReader(matrix_text.splitlines()))
+        for criterion_id, override in overrides.items():
+            if not isinstance(criterion_id, str) or not isinstance(override, dict):
+                raise ValueError(f"Normative amendment override is malformed: {amendment_id}.")
+            indexed_rows = [
+                row
+                for row in index.get("product_acceptance", [])
+                if row.get("id") == criterion_id
+            ]
+            if (
+                len(indexed_rows) != 1
+                or Path(str(indexed_rows[0].get("source_file", ""))) != matrix_path
+            ):
+                raise ValueError(
+                    f"Normative amendment matrix does not own {criterion_id}: {amendment_id}."
+                )
+            source_matches = [row for row in matrix_rows if row.get("id") == criterion_id]
+            if len(source_matches) != 1:
+                raise ValueError(
+                    f"Normative amendment source row is missing or duplicated: {criterion_id}."
+                )
+            source_row = override.get("source_row")
+            effective_row = override.get("effective_row")
+            original = source_matches[0]
+            required_fields = {"acceptance", "oracle", "initial_status"}
+            if (
+                not isinstance(source_row, dict)
+                or not isinstance(effective_row, dict)
+                or set(source_row) != required_fields
+                or set(effective_row) != required_fields
+                or any(source_row.get(key) != original.get(key) for key in required_fields)
+                or effective_row.get("initial_status") != original.get("initial_status")
+                or not all(
+                    isinstance(effective_row.get(key), str) and effective_row[key].strip()
+                    for key in ("acceptance", "oracle")
+                )
+            ):
+                raise ValueError(
+                    f"Normative amendment does not narrowly match {criterion_id}."
+                )
+        loaded.append((amendment, expected_hash))
+    return loaded
+
+
+def _load_acceptance_row(
+    index: dict[str, Any], criterion_id: str
+) -> tuple[dict[str, str], str, str | None]:
     indexed_rows = [
         row for row in index.get("product_acceptance", []) if row.get("id") == criterion_id
     ]
@@ -1094,7 +1225,19 @@ def _load_acceptance_row(index: dict[str, Any], criterion_id: str) -> tuple[dict
     matches = [row for row in rows if row.get("id") == criterion_id]
     if len(matches) != 1:
         raise ValueError(f"Acceptance row for {criterion_id} is missing or duplicated.")
-    return matches[0], matrix_hash
+    effective = dict(matches[0])
+    applied_hash: str | None = None
+    for amendment, amendment_hash in _load_normative_amendments(index):
+        override = amendment["criterion_overrides"].get(criterion_id)
+        if override is None:
+            continue
+        if applied_hash is not None:
+            raise ValueError(f"Multiple active amendments override {criterion_id}.")
+        effective_row = override["effective_row"]
+        effective["acceptance"] = effective_row["acceptance"]
+        effective["oracle"] = effective_row["oracle"]
+        applied_hash = amendment_hash
+    return effective, matrix_hash, applied_hash
 
 
 def _parse_approved_ids(text: str) -> set[str]:
@@ -1391,7 +1534,7 @@ def _make_acceptance_event(
         raise ValueError(
             "This authorization permits PASS only after the criterion oracle is satisfied."
         )
-    row, matrix_hash = _load_acceptance_row(index, criterion_id)
+    row, matrix_hash, amendment_hash = _load_acceptance_row(index, criterion_id)
     if row.get("initial_status") != "NOT_RUN":
         raise ValueError(
             "Only an original NOT_RUN acceptance can be adjudicated by this transition."
@@ -1406,6 +1549,8 @@ def _make_acceptance_event(
         raise ValueError(
             "The decision matrix fingerprint does not match the adopted acceptance matrix."
         )
+    if payload.get("normative_amendment_sha256") != amendment_hash:
+        raise ValueError("The decision does not bind the effective normative amendment.")
     if payload.get("acceptance") != row.get("acceptance") or payload.get("oracle") != row.get(
         "oracle"
     ):
@@ -1469,6 +1614,7 @@ def _make_acceptance_event(
         "contract_id": "PlainEDA SPEC V1 AUDITADO 2026-10-26",
         "contract_sha256": state["authority"]["product_spec_sha256"],
         "matrix_sha256": matrix_hash,
+        "normative_amendment_sha256": amendment_hash,
         "acceptance": row["acceptance"],
         "oracle": row["oracle"],
         "previous_status": "NOT_RUN",
@@ -1545,7 +1691,7 @@ def _validate_acceptance_decisions(
             errors.append(f"Acceptance decision integrity hash mismatch: {decision_id}.")
         prior_digest = str(event.get("decision_sha256", ""))
         try:
-            row, matrix_hash = _load_acceptance_row(index, criterion_id)
+            row, matrix_hash, amendment_hash = _load_acceptance_row(index, criterion_id)
         except (OSError, ValueError, csv.Error) as exc:
             errors.append(f"Acceptance authority row invalid for {criterion_id}: {exc}")
             continue
@@ -1553,6 +1699,7 @@ def _validate_acceptance_decisions(
             event.get("contract_id") != "PlainEDA SPEC V1 AUDITADO 2026-10-26"
             or event.get("contract_sha256") != state.get("authority", {}).get("product_spec_sha256")
             or event.get("matrix_sha256") != matrix_hash
+            or event.get("normative_amendment_sha256") != amendment_hash
             or event.get("acceptance") != row.get("acceptance")
             or event.get("oracle") != row.get("oracle")
         ):
@@ -2855,6 +3002,18 @@ def _state_report(
         product_ids, operations_ids, valid_wps = load_authorities(index_path, operations_path)
     except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, csv.Error) as exc:
         return [f"Authority files cannot be read or parsed: {exc}"], None
+
+    try:
+        amendments = _load_normative_amendments(index)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        errors.append(f"Normative amendment authority is invalid: {exc}")
+        amendments = []
+    indexed_amendments = [
+        {"amendment_id": amendment["amendment_id"], "sha256": digest}
+        for amendment, digest in amendments
+    ]
+    if authority.get("normative_amendments", []) != indexed_amendments:
+        errors.append("Active normative amendments differ from the Control OPS authority record.")
 
     errors.extend(
         validate_state(

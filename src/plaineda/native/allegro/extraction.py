@@ -320,66 +320,30 @@ def _require_certified_target(
         ) from exc
 
 
-def _require_complete_property_dictionary_discovery(
-    source: Path,
-    observed_units: Units,
-    target_units: Units,
-    observed: Observation,
-    report_path: Path,
-) -> None:
-    """Refuse exact extraction when hidden unused STRING_ID names cannot be enumerated.
-
-    Allegro 25.1 S010 omits hidden STRING_ID names from both the technology exchange
-    and the public user-definition name list. The observer can reacquire known names,
-    but an original native design without a complete source name list cannot prove that
-    its property dictionary is complete. Source-authored builds remain verifiable by
-    the explicit definitions in their readable package.
-    """
+def _property_dictionary_completeness_fields(observed: Observation) -> dict[str, object]:
+    """Describe the accepted Property Dictionary discovery gap without blocking extraction."""
     inventory = dict(observed.inventory)
     user_names = inventory.get("property_user")
     records = inventory.get("property_definitions")
-    record_count = len(records) if isinstance(records, tuple) else 0
-    user_name_count = len(user_names) if isinstance(user_names, tuple) else 0
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(
-        dumps(
-            table(
-                freeze(
-                    {
-                        "profile": "Allegro 25.1 Footprint",
-                        "source": str(source),
-                        "property_definition_discovery": "NOT_CERTIFIED",
-                        "hidden_string_id_discovery": "INCOMPLETE",
-                        "enumerated_user_name_count": user_name_count,
-                        "observed_property_dictionary_count": record_count,
-                        "private_identity_catalog_present": metadata.read(observed) is not None,
-                        "observed_units": observed_units.name,
-                        "observed_accuracy": observed_units.accuracy,
-                        "requested_target_units": target_units.name,
-                        "requested_target_accuracy": target_units.accuracy,
-                        "source_accuracy_preserved": True,
-                        "quantization_applied": False,
-                        "canonical_source_published": False,
-                        "reason": (
-                            "Allegro 25.1 does not provide an exhaustive name index for "
-                            "unused hidden STRING_ID definitions. Exact native extraction "
-                            "cannot prove the property dictionary complete."
-                        ),
-                    }
-                )
-            )
+    return {
+        "property_definition_discovery": "PARTIAL",
+        "hidden_unused_property_dictionary_completeness": "NOT_GUARANTEED",
+        "enumerated_user_name_count": len(user_names) if isinstance(user_names, tuple) else 0,
+        "observed_property_dictionary_count": len(records) if isinstance(records, tuple) else 0,
+        "extraction_fidelity_scope": "OBSERVABLE_AND_REPRESENTABLE_FACTS",
+        "full_fidelity_claimed": False,
+        "known_gap": (
+            "Allegro may omit hidden unused user-property definitions, including STRING_ID, "
+            "from name enumeration."
         ),
-        encoding="utf-8",
-        newline="\n",
-    )
-    raise PlainEDAError(
-        "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED",
-        "Allegro 25.1 cannot certify complete discovery of unused hidden STRING_ID "
-        "definitions. Exact native extraction was refused before canonical source publication.",
-        str(report_path),
-        "Use a source package with explicitly authored property definitions for builds, "
-        "or a native profile with exhaustive hidden dictionary discovery.",
-    )
+    }
+
+
+def _record_property_dictionary_completeness(
+    observed: Observation, reporter: _ExtractionReport
+) -> None:
+    """Persist the accepted gap in the operation report without blocking extraction."""
+    reporter.values(_property_dictionary_completeness_fields(observed))
 
 
 def resolve_artifact_tier(mode: str, requested: str | None) -> ArtifactTier:
@@ -581,6 +545,7 @@ def _extract(
     proof_state = diagnostics / "proof-state"
     reporter.begin("native_observation")
     observed = observe(source, diagnostics / "original", runtime)
+    _record_property_dictionary_completeness(observed, reporter)
     reporter.complete("native_observation")
     reporter.begin("source_decode")
     frame = metadata.read(observed)
@@ -612,13 +577,6 @@ def _extract(
         source,
         units,
         target_units,
-        diagnostics / "extraction-status.toml",
-    )
-    _require_complete_property_dictionary_discovery(
-        source,
-        units,
-        target_units,
-        observed,
         diagnostics / "extraction-status.toml",
     )
     if target_units != units and (decoded.sources.vias or decoded.sources.step.models):

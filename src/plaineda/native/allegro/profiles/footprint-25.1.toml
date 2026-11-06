@@ -56,7 +56,7 @@ doc = "footprint/properties-constraints.adoc"
 [[rules]]
 id = "property.hidden_discovery"
 status = "CONDITIONAL"
-description = "Read hidden dictionaries by known name. Allegro 25.1 S010 omits unused hidden STRING_ID names from technology exchange and axlDBGetPropDict user enumeration; a native source without a complete authored name list cannot certify exact extraction and fails with NATIVE_HIDDEN_DICTIONARY_UNOBSERVED. Explicit source definitions remain build-verifiable through live named lookup."
+description = "Read and verify hidden definitions by known name. Allegro 25.1 S010 may omit hidden unused STRING_ID names from enumeration, so extraction continues with observed and representable facts and reports that completeness is not guaranteed. A source-authored definition that cannot be verified by its explicit name remains a build error (NATIVE_HIDDEN_DICTIONARY_UNOBSERVED)."
 error = "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED"
 doc = "footprint/property-dictionary.adoc"
 

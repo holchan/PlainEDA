@@ -224,7 +224,6 @@ class ExtractionRetentionTests(unittest.TestCase):
             patch("plaineda.native.allegro.extraction.capture", return_value=()),
             patch("plaineda.native.allegro.extraction.preservation.audit", return_value=Audit()),
             patch("plaineda.native.allegro.extraction._require_certified_target"),
-            patch("plaineda.native.allegro.extraction._require_complete_property_dictionary_discovery"),
             patch("plaineda.native.allegro.extraction.build", side_effect=fake_build),
             patch("plaineda.native.allegro.extraction.verify", return_value=()),
             patch(

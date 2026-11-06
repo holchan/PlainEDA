@@ -12,18 +12,13 @@ The definition model includes name, native data type, legal object classes, nume
 Read-only/write metadata is classified separately from authored definition content.
 The actual native accessor is `dataType`; do not substitute a guessed `type` field.
 
-== Complete discovery
+== Observable definition acquisition
 
-Acquisition combines a user-definition name index with database lookup of each named entry.
-The adapter must establish the index's coverage for the supported native data types, including hidden unused entries.
-Technology exchange can supply names, but its coverage is profile-specific; consult xref:reference/backend-rules.adoc[Backend rules].
-The database entry supplies the semantic metadata.
-The visible-user enumeration supplies the visible set.
-Once the name index is complete, the hidden set is the complete user-name set minus the visible set.
+The adapter records definitions and assignments that Allegro exposes, and reacquires explicitly authored definitions by their known names. The metadata available through those routes is compared independently from visibility and assigned values. Technology exchange can supply names, but its coverage is profile-specific; consult xref:reference/backend-rules.adoc[Backend rules].
 
 This is a property-definition discovery route, not permission to import the whole technology file as canonical truth.
 
-Allegro 25.1 S010 omits unused hidden `STRING_ID` names from both technology exchange and `axlDBGetPropDict 'user` enumeration. A native source without a complete authored name list therefore cannot prove that its property dictionary is complete. Exact extraction fails with `NATIVE_HIDDEN_DICTIONARY_UNOBSERVED` before publishing canonical source; it records the observed unit grid and does not quantize. A source package that explicitly declares a hidden property remains build-verifiable by querying that known name and comparing its live dictionary entry.
+Allegro 25.1 S010 may omit hidden, unused STRING_ID names from technology exchange and axlDBGetPropDict 'user enumeration. For this profile, completeness of hidden, unused definitions is an accepted V1 gap. Public normal and debug extraction proceed with the definitions, assignments, and other facts that the Product can observe and represent. The extraction report states hidden_unused_property_dictionary_completeness = NOT_GUARANTEED and full_fidelity_claimed = false; it does not claim that the resulting source contains unobserved definitions. Explicitly authored definitions are still checked by name during build, and observed conflicts, malformed data, or other proven losses continue to fail closed.
 The export must be staged, parsed, and discarded.
 Do not rely on a `.prm` export for property definitions; it is not the same surface.
 

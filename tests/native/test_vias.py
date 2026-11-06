@@ -1,4 +1,4 @@
-"""Native Via creation is verified; extraction fails closed on hidden dictionaries."""
+"""Native Via creation and observed-surface extraction are verified."""
 
 import os
 import sys
@@ -13,7 +13,7 @@ NATIVE_ROOT = Path(os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", ROOT / ".plaineda
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import freeze, table
+from plaineda.core.document import freeze, load, table
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId
 from plaineda.footprint.artwork import Point
@@ -33,7 +33,7 @@ from plaineda.native.allegro.runtime import Runtime
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeViaPersistenceTests(unittest.TestCase):
-    def test_native_reopen_verifies_sparse_vias_and_hidden_dictionary_refuses_extraction(self):
+    def test_native_reopen_verifies_sparse_vias_and_reports_dictionary_gap(self):
         root = NATIVE_ROOT / str(uuid4())
         print(f"Via public extraction evidence: {root}", flush=True)
         recipe = Padstack(
@@ -132,10 +132,29 @@ class NativeViaPersistenceTests(unittest.TestCase):
         package = authored.write(root / "authored", root / "state")
         first = build(package, root / "authored.dra", root / "state", runtime)
         guard = content_digest(first.output)
-        with self.assertRaises(PlainEDAError) as caught:
-            extract(first.output, root / "published", root / "extract-state", runtime)
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED"
-        )
-        self.assertFalse((root / "published").exists())
+        report_path = root / "extraction-report.toml"
+        destination = root / "published"
+        try:
+            extracted = extract(
+                first.output,
+                destination,
+                root / "extract-state",
+                runtime,
+                report_output=report_path,
+            )
+        except PlainEDAError as exc:
+            report = load(report_path)
+            self.assertEqual(report.require("operation_status"), "REFUSED")
+            self.assertEqual(report.require("error_code"), exc.diagnostic.code)
+            self.assertNotEqual(exc.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED")
+            self.assertFalse(destination.exists())
+        else:
+            self.assertTrue((extracted.root / "footprint.toml").is_file())
+            report = load(report_path)
+            self.assertEqual(report.require("operation_status"), "SUCCEEDED")
         self.assertEqual(content_digest(first.output), guard)
+        self.assertEqual(
+            report.require("hidden_unused_property_dictionary_completeness"),
+            "NOT_GUARANTEED",
+        )
+        self.assertFalse(report.require("full_fidelity_claimed"))
