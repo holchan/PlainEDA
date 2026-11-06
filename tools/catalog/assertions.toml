@@ -148,7 +148,7 @@ reason = "Each cset/layer/key/mode tuple has explicit arity/type/membership chec
 file = "src/plaineda/native/allegro/constraints.py"
 scope = "read"
 kind = "A"
-sha256 = "b8c4d3d0cb05e826ff63e50d9e1b91320245ccfbf4a899e0903e82ea44cd9030"
+sha256 = "891653561697be874a8604e43c6be3f10b8c5e959f3e73ec2a758a089ff61051"
 expressions = ["isinstance(locator, Foreign)"]
 reason = "Each electrical record validates its Foreign locator explicitly before narrowing; Electrical mode validation was isolated in read_electrical_modes."
 
