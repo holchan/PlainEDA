@@ -397,8 +397,8 @@ def audit(
         ):
             classification, reason = (
                 Classification.DERIVED,
-                "Complete generated preview summary agrees with typed native units, "
-                "family and pin membership.",
+                "Generated preview content agrees with typed artwork, pin ownership, text "
+                "values/layers, units and family; text glyph points are regenerated render cache.",
             )
         elif (
             reference is not None

@@ -73,6 +73,7 @@ from plaineda.native.allegro.observation import Foreign, observe
 from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_comparator import verify as verify_sources
+from tests.fixtures.board_component import component_sources
 from tests.fixtures.legacy_footprint import create
 
 
@@ -152,6 +153,97 @@ class AllegroPersistenceTests(unittest.TestCase):
         normal_source = read(root / "normal")
         debug_source = read(root / "debug")
         self.assertEqual(normal_source.semantic_state, debug_source.semantic_state)
+        self.assertEqual(content_digest(built.output), input_digest)
+        debug_stages = {
+            row.require("name"): row.require("status")
+            for row in reports["debug"].require("stages")
+        }
+        for stage in (
+            "generation_1_source_write",
+            "generation_1_build",
+            "generation_1_reopen",
+            "generation_1_comparison",
+            "source_relocation",
+            "generation_2_build",
+            "generation_2_reopen",
+            "generation_2_comparison",
+            "canonical_source_publication",
+        ):
+            self.assertEqual(debug_stages[stage], "COMPLETED")
+        normal_stages = {
+            row.require("name"): row.require("status")
+            for row in reports["normal"].require("stages")
+        }
+        self.assertEqual(normal_stages["canonical_source_publication"], "COMPLETED")
+        self.assertEqual(normal_stages["generation_1_build"], "NOT_RUN")
+
+    def test_r0402_extraction_modes_preserve_generated_quickview_and_rebuild_source_only(self):
+        runtime = Runtime.discover(timeout=120)
+        root = ROOT / ".plaineda/native-tests/extraction-modes" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"R0402 Footprint extraction-mode evidence: {root}", flush=True)
+
+        authored = component_sources().write(root / "r0402-source", root / "source-state")
+        built = build(authored, root / "result.dra", root / "build-state", runtime)
+        input_digest = content_digest(built.output)
+        reports = {}
+        extracted_sources = {}
+
+        for mode in ("normal", "debug"):
+            destination = root / mode
+            state = root / f"{mode}-state"
+            report_path = root / f"{mode}-report.toml"
+            with self.subTest(mode=mode):
+                extracted = extract(
+                    built.output,
+                    destination,
+                    state,
+                    runtime,
+                    mode=mode,
+                    artifact_tier="diagnostics",
+                    report_output=report_path,
+                )
+                self.assertTrue((extracted.root / "footprint.toml").is_file())
+                report = load(report_path)
+                reports[mode] = report
+                self.assertEqual(report.require("operation_status"), "SUCCEEDED")
+                self.assertTrue(report.require("canonical_source_published"))
+                self.assertEqual(
+                    report.require("hidden_unused_property_dictionary_completeness"),
+                    "NOT_GUARANTEED",
+                )
+                self.assertEqual(
+                    report.require("extraction_fidelity_scope"),
+                    "OBSERVABLE_AND_REPRESENTABLE_FACTS",
+                )
+                self.assertFalse(report.require("full_fidelity_claimed"))
+                self.assertTrue(report.require("input_unchanged"))
+                extracted_sources[mode] = Sources.resolved(read(destination))
+
+                preservation_path = next((state / "extractions").glob("*/preservation.toml"))
+                preservation = load(preservation_path)
+                attachments = {
+                    row.require("surface"): row
+                    for row in preservation.require("surfaces")
+                }
+                for attachment in ("attachment._QuickViewJson", "attachment._QuickViewText"):
+                    self.assertEqual(
+                        attachments[attachment].require("classification"), "DERIVED"
+                    )
+
+        self.assertEqual(
+            verify_sources(extracted_sources["normal"], extracted_sources["debug"]),
+            (),
+        )
+        recovered = extracted_sources["debug"]
+        self.assertEqual({pin.number for pin in recovered.pins}, {"1", "2"})
+        self.assertEqual(len(recovered.texts), 1)
+        self.assertEqual(recovered.texts[0].value, "REF*")
+        self.assertEqual(recovered.texts[0].block_number, 17)
+        self.assertEqual(recovered.texts[0].font_style, None)
+        self.assertEqual(
+            {padstack.name for padstack in recovered.padstacks}, {"R0402_PAD"}
+        )
         self.assertEqual(content_digest(built.output), input_digest)
         debug_stages = {
             row.require("name"): row.require("status")

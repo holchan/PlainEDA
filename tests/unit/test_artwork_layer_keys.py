@@ -27,6 +27,7 @@ from plaineda.footprint.artwork import (
     Point,
     artwork_from_data,
 )
+from plaineda.footprint.contacts import PadstackRef
 from plaineda.footprint.package import blank, read
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro import foreign_attachments, layer_state, metadata
@@ -35,6 +36,7 @@ from plaineda.native.allegro.source_reader import Decoded
 from plaineda.native.max.edit_session import open_session, save, write_session
 from plaineda.symbol.model import graphic_from_data
 from plaineda.symbol.source import presentation
+from tests.fixtures.board_component import component_sources
 from tests.fixtures.pad_masters import sources as master_sources
 from tests.support import temporary_directory
 
@@ -480,6 +482,7 @@ class ArtworkLayerKeyTests(unittest.TestCase):
                 "radius": 0,
                 "width": 0,
                 "color": [{"r": red, "g": green, "b": blue, "a": 255}],
+                "bgcolor": None,
                 "class": "PACKAGE GEOMETRY",
                 "subclass": "SILKSCREEN_TOP",
             }
@@ -553,4 +556,161 @@ class ArtworkLayerKeyTests(unittest.TestCase):
             ),
         )
         vertical_source = replace(decoded.sources, artworks=(vertical,))
-        self.assertFalse(accepts(value, replace(decoded, sources=vertical_source)))
+        vertical_value = deepcopy(value)
+        vertical_value["design"]["comps"] = [row((10000, 0), (10000, 10000), 1), {}]
+        self.assertTrue(accepts(vertical_value, replace(decoded, sources=vertical_source)))
+
+    def test_generated_preview_matches_r0402_pin_and_text_owners(self):
+        sources = replace(component_sources(), artworks=())
+        decoded = Decoded(sources, (), ())
+        profile = layer_state.profile()
+        palette = profile.palette
+        layers = (
+            "PACKAGE GEOMETRY/PLACE_BOUND_TOP",
+            "PIN/TOP",
+            "REF DES/ASSEMBLY_TOP",
+        )
+        parameters = [("paramDesign", Fields(()))]
+        for layer in layers:
+            parent, child = layer.split("/")
+            parameters.append(
+                (
+                    f"paramLayerGroup:{parent}/paramLayer:{child}",
+                    Fields(
+                        (
+                            ("color", profile.style(layer).color),
+                            ("name", child),
+                            ("objType", "paramLayer"),
+                            ("parentName", parent),
+                        )
+                    ),
+                )
+            )
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (),
+            tuple(parameters),
+            (),
+            (
+                (
+                    "layer_palette",
+                    (palette.background, palette.colors, len(palette.colors), profile.patterns),
+                ),
+            ),
+        )
+        bound_rgb = palette.colors[profile.style("PACKAGE GEOMETRY/PLACE_BOUND_TOP").color - 1]
+        pin_rgb = palette.colors[profile.style("PIN/TOP").color - 1]
+        text_rgb = palette.colors[profile.style("REF DES/ASSEMBLY_TOP").color - 1]
+
+        def pin(number, left, right):
+            return {
+                "points": [{"x": left, "y": -3000}, {"x": right, "y": 3000}],
+                "type": 1,
+                "text": number,
+                "orientation": 3,
+                "radius": 0,
+                "width": 0,
+                "color": [{"r": bound_rgb[0], "g": bound_rgb[1], "b": bound_rgb[2], "a": 255}],
+                "bgcolor": [{"r": pin_rgb[0], "g": pin_rgb[1], "b": pin_rgb[2], "a": 127}],
+                "class": "PIN",
+                "subclass": "TOP",
+            }
+
+        def text(points=None):
+            return {
+                "points": points or [{"x": 12000, "y": -10000}, {"x": 1690, "y": 2453}],
+                "type": "text",
+                "text": "REF*",
+                "color": [{"r": text_rgb[0], "g": text_rgb[1], "b": text_rgb[2], "a": 255}],
+                "bgcolor": None,
+                "class": "REF DES",
+                "subclass": "ASSEMBLY_TOP",
+            }
+
+        value = {
+            "design": {"comps": [pin("1", -2500, -7500), pin("2", 7500, 2500), text(), {}]},
+            "text": {
+                "comps": [
+                    {
+                        "name": "plaineda_build",
+                        "type": "Package",
+                        "units": "Millimeters",
+                        "accuracy": 4,
+                        "pins": 2,
+                    }
+                ]
+            },
+        }
+
+        def accepts(candidate, source=decoded):
+            return foreign_attachments.generated_preview(
+                "_QuickViewJson", json.dumps(candidate).encode(), observed, source
+            )
+
+        self.assertTrue(accepts(value))
+        reordered = deepcopy(value)
+        reordered["design"]["comps"][:3] = reversed(reordered["design"]["comps"][:3])
+        self.assertTrue(accepts(reordered))
+
+        # QuickView text points are regenerated glyph bounds, while the typed
+        # source value, layer and color remain the observable owner facts.
+        render_only_change = deepcopy(value)
+        render_only_change["design"]["comps"][2]["points"] = [
+            {"x": 9000, "y": -10000},
+            {"x": 3260, "y": 4906},
+        ]
+        self.assertTrue(accepts(render_only_change))
+
+        for changed in (
+            {**pin("1", -2500, -7500), "text": "9"},
+            {
+                **pin("1", -2500, -7500),
+                "points": [{"x": -2499, "y": -3000}, {"x": -7500, "y": 3000}],
+            },
+            {**text(), "text": "OTHER"},
+            {**text(), "subclass": "SILKSCREEN_TOP"},
+            {**text(), "color": [{"r": 0, "g": 151, "b": 183, "a": 254}]},
+            {**text(), "points": [{"x": 1}, {"x": 2}]},
+        ):
+            candidate = deepcopy(value)
+            candidate["design"]["comps"][0 if changed.get("type") == 1 else 2] = changed
+            self.assertFalse(accepts(candidate))
+
+        for mutation in ("missing", "duplicate"):
+            candidate = deepcopy(value)
+            if mutation == "missing":
+                candidate["design"]["comps"].pop(1)
+            else:
+                candidate["design"]["comps"].insert(1, deepcopy(value["design"]["comps"][0]))
+            self.assertFalse(accepts(candidate))
+
+        unresolved = replace(
+            sources,
+            pins=(replace(sources.pins[0], padstack=PadstackRef("MISSING")), *sources.pins[1:]),
+        )
+        self.assertFalse(accepts(value, replace(decoded, sources=unresolved)))
+        unsupported_rotation = replace(
+            sources,
+            pins=(replace(sources.pins[0], rotation=Decimal(90)), *sources.pins[1:]),
+        )
+        self.assertFalse(accepts(value, replace(decoded, sources=unsupported_rotation)))
+
+        quickview_text = (
+            "MINX=-1|MINY=-1|MAXX=-1|MAXY=-1|BK_RED=0|BK_GRN=0|BK_BLU=0|"
+            "STRING=Name: result\nType: Package\n\nUnits:         Millimeters\n"
+            "Accuracy:   4\n\nPins: 2\n"
+        )
+        self.assertTrue(
+            foreign_attachments.generated_preview(
+                "_QuickViewText", quickview_text.encode(), observed, decoded
+            )
+        )
+        self.assertFalse(
+            foreign_attachments.generated_preview(
+                "_QuickViewText",
+                quickview_text.replace("Name: result", "Name: unrelated").encode(),
+                observed,
+                decoded,
+            )
+        )
