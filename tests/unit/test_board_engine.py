@@ -163,6 +163,99 @@ class BoardEngineTests(unittest.TestCase):
             engine.build(again, root / "second.brd", root / "state", port)
             self.assertEqual(extracted.read_bytes(), again.read_bytes())
 
+    def test_extract_does_not_report_success_after_unexpected_native_inspection_error(self):
+        class BrokenInspectionPort(FakePort):
+            def inspect_native(self, native, staging):
+                raise ValueError("inspect_native exploded before returning an observation")
+
+        with temporary_directory() as root:
+            authored = root / "authored"
+            authored.mkdir()
+            authored_source = authored / "board.toml"
+            authored_source.write_text(dumps(source.blank()), encoding="utf-8")
+            port = BrokenInspectionPort(source.load(authored_source).value)
+
+            native = root / "input.brd"
+            native.write_bytes(b"original-native")
+            destination = root / "extracted"
+            destination.mkdir()
+            previous = destination / "previous-generation.txt"
+            previous.write_bytes(b"preserve-existing-source")
+            state = root / "state"
+            report = state / "extraction-reports" / "inspection-failure.toml"
+
+            with self.assertRaises(PlainEDAError) as caught:
+                engine.extract(
+                    native,
+                    destination,
+                    state,
+                    port,
+                    replace=True,
+                    operation_report_output=report,
+                )
+
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_EXTRACTION_FAILED")
+            self.assertEqual(caught.exception.diagnostic.location, "native_observation")
+            self.assertEqual(caught.exception.diagnostic.report_path, str(report))
+            self.assertIsInstance(caught.exception.__cause__, ValueError)
+            self.assertEqual(
+                str(caught.exception.__cause__),
+                "inspect_native exploded before returning an observation",
+            )
+            self.assertEqual(native.read_bytes(), b"original-native")
+            self.assertEqual(previous.read_bytes(), b"preserve-existing-source")
+            self.assertFalse((destination / "board.toml").exists())
+            recorded = load_document(report)
+            self.assertEqual(recorded.require("operation_status"), "FAILED")
+            self.assertEqual(recorded.require("error_code"), "ValueError")
+            self.assertFalse(recorded.require("canonical_source_published"))
+            self.assertEqual(
+                recorded.require("publication_status"), "PREVIOUS_GENERATION_PRESERVED"
+            )
+            stages = {
+                table(item).require("name"): table(item)
+                for item in sequence(recorded.require("stages"))
+            }
+            self.assertEqual(stages["native_observation"].require("status"), "FAIL")
+            self.assertEqual(stages["native_observation"].require("error_type"), "ValueError")
+
+    def test_extract_propagates_keyboard_interrupt_after_recording_inconclusive_operation(self):
+        class InterruptedInspectionPort(FakePort):
+            def inspect_native(self, native, staging):
+                raise KeyboardInterrupt()
+
+        with temporary_directory() as root:
+            authored = root / "authored"
+            authored.mkdir()
+            authored_source = authored / "board.toml"
+            authored_source.write_text(dumps(source.blank()), encoding="utf-8")
+            port = InterruptedInspectionPort(source.load(authored_source).value)
+            native = root / "input.brd"
+            native.write_bytes(b"original-native")
+            destination = root / "extracted"
+            state = root / "state"
+            report = state / "extraction-reports" / "inspection-interrupted.toml"
+
+            with self.assertRaises(KeyboardInterrupt):
+                engine.extract(
+                    native,
+                    destination,
+                    state,
+                    port,
+                    operation_report_output=report,
+                )
+
+            self.assertEqual(native.read_bytes(), b"original-native")
+            self.assertFalse(destination.exists())
+            recorded = load_document(report)
+            self.assertEqual(recorded.require("operation_status"), "INCONCLUSIVE")
+            self.assertFalse(recorded.require("canonical_source_published"))
+            stages = {
+                table(item).require("name"): table(item)
+                for item in sequence(recorded.require("stages"))
+            }
+            self.assertEqual(stages["native_observation"].require("status"), "BLOCKED")
+
     def test_debug_runs_two_source_only_generations_and_records_their_observations(self):
         with temporary_directory() as root:
             native, port = self.prepare_task138_native(root)

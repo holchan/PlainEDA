@@ -715,8 +715,23 @@ def extract(
                 diagnostic.remedy,
                 report_path,
             ) from error
-            error.__dict__["report_path"] = str(operation_report.path)
-            raise
+        if isinstance(error, Exception):
+            failed_stage = next(
+                (
+                    stage["name"]
+                    for stage in reversed(stage_results)
+                    if stage["status"] in {"FAIL", "BLOCKED"}
+                ),
+                "board_extraction",
+            )
+            raise PlainEDAError(
+                "BOARD_EXTRACTION_FAILED",
+                "Board extraction failed because an unexpected error interrupted the operation.",
+                failed_stage,
+                "Review the operation report for the original error and publication status.",
+                str(operation_report.path),
+            ) from error
+        raise
     return destination / "board.toml"
 
 
