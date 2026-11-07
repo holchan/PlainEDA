@@ -48,8 +48,10 @@ def last_save_provenance(payload: bytes) -> bool:
     """Recognize complete vendor writer/release/date provenance, without a payload tail."""
     if len(payload) > 120:
         return False
+    # Captured Cadence DBDoctor provenance omits the subrelease digits.
     match = re.fullmatch(
-        rb"(?:allegro|dump_libraries|sym_3d_update) [0-9]+\.[0-9]+ [SP][0-9]+ - "
+        rb"(?:(?:allegro|dump_libraries|sym_3d_update) [0-9]+\.[0-9]+ [SP][0-9]+"
+        rb"|dbdoctor [0-9]+\.[0-9]+ S) - "
         rb"([0-9]{1,2}/[0-9]{1,2}/[0-9]{4})[\r\n]*",
         payload,
     )
