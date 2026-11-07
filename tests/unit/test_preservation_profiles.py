@@ -1,6 +1,7 @@
 """Foreign payload and aggregate ownership rules fail closed on real unknown members."""
 
 import sys
+import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId
 from plaineda.native.allegro import foreign_attachments, layer_state, preservation
+from plaineda.native.allegro.attachment_reader import Attachment
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.source_reader import Decoded
 from tests.fixtures.pad_masters import sources
@@ -22,6 +24,7 @@ class PreservationProfileTests(unittest.TestCase):
     def test_last_save_provenance_has_bounded_complete_vendor_grammar(self):
         for payload in (
             b"allegro 25.1 S010 - 10/15/2026",
+            b"dbdoctor 23.1 S - 4/5/2025",
             b"dump_libraries 25.1 S010 - 11/23/2025",
             b"sym_3d_update 25.1 S010 - 11/23/2025",
             b"allegro 16.6 S016 - 2/29/2024\r\n",
@@ -30,6 +33,10 @@ class PreservationProfileTests(unittest.TestCase):
             self.assertTrue(foreign_attachments.last_save_provenance(payload))
         for payload in (
             b"authored_tool 25.1 S010 - 11/23/2025",
+            b"localdoctor 23.1 S - 4/5/2025",
+            b"dbdoctor 23.1 S - 2/30/2025",
+            b"dbdoctor 23.1 P - 4/5/2025",
+            b"dbdoctor 23.1 S - 4/5/2025\nauthored payload",
             b"dump_libraries 24.1 X001 - 9/4/2024",
             b"dump_libraries 24.1 P001 - 2/29/2025",
             b"dump_libraries 24.1 P001 - 9/4/2024\0",
@@ -43,6 +50,44 @@ class PreservationProfileTests(unittest.TestCase):
             b"allegro " + b"2" * 200,
         ):
             self.assertFalse(foreign_attachments.last_save_provenance(payload))
+
+    def test_dbdoctor_last_save_attachment_is_classified_as_ephemeral(self):
+        observed = self.observation()
+        observed = replace(
+            observed,
+            inventory=tuple(
+                (
+                    name,
+                    ("ALLEGRO_DESIGN_WAS_LAST_SAVED",) if name == "attachments" else value,
+                )
+                for name, value in observed.inventory
+            ),
+        )
+        payload = b"dbdoctor 23.1 S - 4/5/2025"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "attachment.bin"
+            path.write_bytes(payload)
+            attachment = Attachment(
+                "ALLEGRO_DESIGN_WAS_LAST_SAVED",
+                1,
+                False,
+                len(payload),
+                len(payload),
+                "fixture-hash",
+                path,
+            )
+            decoded = Decoded(sources(), ((EntityId("net:known"), "net"),), ())
+            with patch(
+                "plaineda.native.allegro.automatic_keepouts.verify",
+                return_value=SimpleNamespace(members=()),
+            ):
+                result = preservation.audit(observed, decoded, observed, (attachment,), ())
+        classified = next(
+            row for row in result.surfaces
+            if row.name == "attachment.ALLEGRO_DESIGN_WAS_LAST_SAVED"
+        )
+        self.assertIs(classified.classification, preservation.Classification.EPHEMERAL)
+        self.assertEqual(classified.reason, "Native last-save release/date provenance.")
 
     def observation(self):
         def item(locator, **fields):
