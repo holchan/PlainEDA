@@ -13,7 +13,7 @@ from plaineda.core.document import Table, Value, canonical_json, freeze, read_js
 from plaineda.footprint.artwork import Circle, Kind, Line
 from plaineda.footprint.contacts import Padstack, PlainFigure
 from plaineda.footprint.display import Palette
-from plaineda.native.allegro import layer_state
+from plaineda.native.allegro import layer_state, state_transport
 from plaineda.native.allegro.observation import Fields, Observation
 from plaineda.native.allegro.source_reader import Decoded
 
@@ -26,6 +26,8 @@ EMPTY_TABLES = frozenset(
     }
 )
 _JSON_NULL = object()
+_MAX_QUICKVIEW_JSON_BYTES = state_transport.MAX_BYTES
+_MAX_QUICKVIEW_JSON_DEPTH = 64
 SELECTION_TYPES = frozenset(
     {
         "Clines",
@@ -69,7 +71,13 @@ def _json(payload: bytes) -> Value | None:
 
 def _quickview_json(payload: bytes) -> Value | None:
     """Parse the generated preview's explicit JSON nulls without broadening its grammar."""
+    if len(payload) > _MAX_QUICKVIEW_JSON_BYTES:
+        return None
     try:
+        text = payload.decode("utf-8")
+        if not _quickview_json_depth_within(text):
+            return None
+
         def unique_fields(items: list[tuple[str, object]]) -> dict[str, object]:
             result: dict[str, object] = {}
             for key, value in items:
@@ -81,7 +89,7 @@ def _quickview_json(payload: bytes) -> Value | None:
         raw = cast(
             object,
             json.loads(
-                payload.decode("utf-8"),
+                text,
                 parse_float=Decimal,
                 object_pairs_hook=unique_fields,
             ),
@@ -106,8 +114,32 @@ def _quickview_json(payload: bytes) -> Value | None:
             return freeze(value)
 
         return admit(raw)
-    except (PlainEDAError, ValueError, TypeError, UnicodeError):
+    except (PlainEDAError, RecursionError, ValueError, TypeError, UnicodeError):
         return None
+
+
+def _quickview_json_depth_within(text: str) -> bool:
+    """Bound JSON containers before the recursive decoder allocates nested objects."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+        elif character == '"':
+            in_string = True
+        elif character in "[{":
+            depth += 1
+            if depth > _MAX_QUICKVIEW_JSON_DEPTH:
+                return False
+        elif character in "]}" and depth:
+            depth -= 1
+    return True
 
 
 def _has_json_null(value: object) -> bool:

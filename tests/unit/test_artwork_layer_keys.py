@@ -532,6 +532,14 @@ class ArtworkLayerKeyTests(unittest.TestCase):
                 decoded,
             )
         )
+        too_deep = (
+            b"[" * (foreign_attachments._MAX_QUICKVIEW_JSON_DEPTH + 1)
+            + b"0"
+            + b"]" * (foreign_attachments._MAX_QUICKVIEW_JSON_DEPTH + 1)
+        )
+        self.assertFalse(
+            foreign_attachments.generated_preview("_QuickViewJson", too_deep, observed, decoded)
+        )
         reversed_lines = deepcopy(value)
         for item in reversed_lines["design"]["comps"][:2]:
             item["points"].reverse()
@@ -714,3 +722,21 @@ class ArtworkLayerKeyTests(unittest.TestCase):
                 decoded,
             )
         )
+
+
+class QuickViewJsonBoundsTests(unittest.TestCase):
+    def test_json_parser_refuses_nesting_above_the_explicit_limit(self):
+        depth = foreign_attachments._MAX_QUICKVIEW_JSON_DEPTH + 1
+        payload = b"[" * depth + b"0" + b"]" * depth
+        self.assertIsNone(foreign_attachments._quickview_json(payload))
+
+    def test_json_parser_accepts_the_limit_and_ignores_delimiters_inside_strings(self):
+        depth = foreign_attachments._MAX_QUICKVIEW_JSON_DEPTH
+        nested = b"[" * depth + b"0" + b"]" * depth
+        self.assertIsNotNone(foreign_attachments._quickview_json(nested))
+        strings = json.dumps({"preview": "[{]}\\\"" * 100}).encode("utf-8")
+        self.assertIsNotNone(foreign_attachments._quickview_json(strings))
+
+    def test_json_parser_rejects_payload_above_observation_transport_limit(self):
+        payload = b" " * (foreign_attachments._MAX_QUICKVIEW_JSON_BYTES + 1)
+        self.assertIsNone(foreign_attachments._quickview_json(payload))
