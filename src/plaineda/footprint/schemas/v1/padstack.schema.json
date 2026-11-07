@@ -652,6 +652,10 @@
           "master": {
             "type": "string",
             "minLength": 1
+          },
+          "flash": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [

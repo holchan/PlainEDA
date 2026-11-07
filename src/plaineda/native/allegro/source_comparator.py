@@ -11,7 +11,13 @@ from plaineda.core.values import EntityId
 from plaineda.footprint.artwork import Artwork, Entity, Point, entity_data
 from plaineda.footprint.artwork_io import by_layer
 from plaineda.footprint.constraints import Constraints
-from plaineda.footprint.contacts import PadstackRef, padstack_identity, padstack_registry
+from plaineda.footprint.contacts import (
+    PadstackRef,
+    padstack_identity,
+    padstack_registry,
+    pin_source_reference,
+    via_source_reference,
+)
 from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.parameters import Settings
 from plaineda.footprint.sources import Sources
@@ -411,24 +417,76 @@ def verify(
                 key=lambda item: canonical_json(item.source_document()),
             )
         )
+        contact_targets: dict[str, str] = {}
+        contact_reference_counts: Counter[str] = Counter()
+        for pin in value.pins:
+            reference = pin_source_reference(pin)
+            contact_targets[pin.id.value] = reference
+            contact_reference_counts[reference] += 1
+        for via in value.vias:
+            reference = via_source_reference(via, value.padstacks)
+            contact_targets[via.id.value] = reference
+            contact_reference_counts[reference] += 1
+
+        constraint_state = Constraints.read(
+            next(document for key, document in value.documents() if key == "constraints")
+        )
+        referenced_contacts = {
+            item.target for item in value.assignments
+        } | {item.target for item in constraint_state.assignments}
+        for target in referenced_contacts:
+            reference = contact_targets.get(target, target)
+            if contact_reference_counts.get(reference, 0) > 1:
+                raise PlainEDAError(
+                    "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
+                    "A contact reference has more than one observable source owner.",
+                    target,
+                )
+
+        def semantic_target(target: str) -> str:
+            reference = contact_targets.get(target, target)
+            return selectors.get(reference, reference)
+
+        assignments = tuple(
+            sorted(
+                (replace(item, target=semantic_target(item.target)) for item in value.assignments),
+                key=lambda item: canonical_json(item.document()),
+            )
+        )
+        constraint_state = replace(
+            constraint_state,
+            assignments=tuple(
+                replace(item, target=semantic_target(item.target))
+                for item in constraint_state.assignments
+            ),
+        )
+        vias = tuple(
+            sorted(
+                (
+                    replace(
+                        via,
+                        id=EntityId("via:comparison"),
+                        index=None,
+                        padstack=name(via.padstack.value),
+                    )
+                    for via in value.vias
+                ),
+                key=lambda item: canonical_json(item.document()),
+            )
+        )
         return replace(
             value,
             design=design,
             texts=texts,
+            vias=vias,
             padstacks=tuple(
                 replace(recipe, id=padstack_identity(recipe.name)) for recipe in value.padstacks
             ),
             pins=tuple(replace(pin, padstack=name(pin.padstack.value)) for pin in value.pins),
-            vias=tuple(replace(via, padstack=name(via.padstack.value)) for via in value.vias),
+            assignments=assignments,
             settings=Settings.read(parameters),
             technology=Technology.read(value.technology.document()),
-            assignments=tuple(
-                replace(item, target=selectors.get(item.target, item.target))
-                for item in value.assignments
-            ),
-            constraints=Constraints.read(
-                next(document for key, document in value.documents() if key == "constraints")
-            ),
+            constraints=constraint_state,
         )
 
     if structured(

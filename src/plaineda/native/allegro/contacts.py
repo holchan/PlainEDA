@@ -211,6 +211,18 @@ def plan(
                 figure = string(master.name) if pad.shape == "SHAPE" else "'FLASH"
                 extra = f" ?flash {string(master.name)}" if pad.shape == "FLASH" else ""
                 native_size = "nil" if pad.shape == "SHAPE" else native_size
+                if (
+                    pad.shape == "FLASH"
+                    and pad.flash is not None
+                    and pad.flash.casefold() != master.name.casefold()
+                ):
+                    raise PlainEDAError(
+                        "PAD_FLASH_REFERENCE_CONFLICT",
+                        "A FLASH figure's aperture reference must name the same master.",
+                        pad.flash,
+                    )
+            elif pad.flash is not None:
+                extra = f" ?flash {string(pad.flash)}"
             if pad.shape == "RECTANGLE" and pad.width == pad.height:
                 # S010 rejects equal-sided RECTANGLE input. The documented
                 # zero-radius normalization produces RECTANGLE, preserving its
@@ -386,6 +398,12 @@ def decode_pad(
     ):
         category = "MASK"
     shape = str(data.get("figureName"))
+    raw_flash = dict(data.entries).get("flash", "")
+    if raw_flash is None:
+        raw_flash = ""
+    if not isinstance(raw_flash, str):
+        raise PlainEDAError("INVALID_NATIVE_PAD", "Missing pad flash state.", item.locator)
+    flash = raw_flash or None
     bounds = data.get("bBox")
     if not isinstance(bounds, tuple) or len(bounds) != 2:
         raise PlainEDAError("INVALID_NATIVE_PAD", "Missing pad bounds.")
@@ -423,6 +441,12 @@ def decode_pad(
                 str(name),
             )
         detail = NamedFigure(master.name)
+        if shape == "FLASH" and flash is not None and flash.casefold() != master.name.casefold():
+            raise PlainEDAError(
+                "NATIVE_PAD_FLASH_REFERENCE_MISMATCH",
+                "A FLASH figure and its aperture reference name different masters.",
+                item.locator,
+            )
     elif shape in {"ROUNDED_RECTANGLE", "CHAMFERED_RECTANGLE"}:
         detail = CornerFigure(
             numeric(data.get("radius"), units), tuple(str(data.get("corners") or "").split("-"))
@@ -458,6 +482,7 @@ def decode_pad(
         Decimal(0) if shape == "SHAPE" else high.y - low.y,
         native_point(data.get("offset"), units),
         detail,
+        flash,
     )
 
 

@@ -425,47 +425,180 @@ def verify_geometry(
     locators: tuple[tuple[EntityId, str], ...],
     persisted: Observation,
     persisted_locators: tuple[tuple[EntityId, str], ...],
+    persisted_values: tuple[Via, ...],
     units: Units,
 ) -> Verified:
-    """Compare complete independently acquired views; retain no native view in canonical state."""
+    """Compare independent Via geometry multisets without joining on runtime handles."""
     old, new = dict(locators), dict(persisted_locators)
-    expected_old = {old.get(value.id) for value in values}
-    expected_new = {new.get(value.id) for value in values}
-    if expected_old != {
+    source_locators = {
         item.locator for item in source.objects if item.attributes.get("objType") == "via"
-    } or expected_new != {
+    }
+    persisted_source_locators = {
         item.locator for item in persisted.objects if item.attributes.get("objType") == "via"
-    }:
+    }
+    if (
+        len(old) != len(locators)
+        or len(new) != len(persisted_locators)
+        or len(values) != len(source_locators)
+        or len(persisted_values) != len(persisted_source_locators)
+        or {old.get(value.id) for value in values} != source_locators
+        or {new.get(value.id) for value in persisted_values} != persisted_source_locators
+    ):
         raise PlainEDAError(
             "NATIVE_VIA_GEOMETRY_MISMATCH", "Complete Via geometry membership differs."
         )
-    notes: list[Normalization] = []
-    owners: list[tuple[EntityId, str]] = []
+    expected_groups: dict[str, list[Via]] = {}
+    persisted_groups: dict[str, list[Via]] = {}
     for value in values:
-        if value.id not in old or value.id not in new:
-            raise PlainEDAError("NATIVE_VIA_GEOMETRY_MISMATCH", "Via geometric ownership differs.")
-        before, after = source.object(old[value.id]), persisted.object(new[value.id])
-        owners.append((value.id, before.locator))
-        wanted, actual = _views(before, source, units), _views(after, persisted, units)
-        if _bounds(before, units) != _bounds(after, units) or len(wanted) != len(actual):
+        expected_groups.setdefault(_geometry_signature(value, recipes), []).append(value)
+    for value in persisted_values:
+        persisted_groups.setdefault(_geometry_signature(value, recipes), []).append(value)
+    if {key: len(group) for key, group in expected_groups.items()} != {
+        key: len(group) for key, group in persisted_groups.items()
+    }:
+        raise PlainEDAError(
+            "NATIVE_VIA_GEOMETRY_MISMATCH", "Via source facts or occurrence counts differ."
+        )
+    notes: list[Normalization] = []
+    owners = tuple((value.id, old[value.id]) for value in values)
+    candidate_budget = [0]
+    for signature, expected in expected_groups.items():
+        actual = persisted_groups[signature]
+        owner = _source_reference(expected[0], recipes)
+        left = [source.object(old[value.id]) for value in expected]
+        right = [persisted.object(new[value.id]) for value in actual]
+        matched = _match_instances(
+            left, source, right, persisted, units, owner, notes, candidate_budget
+        )
+        if not matched:
             raise PlainEDAError(
-                "NATIVE_VIA_GEOMETRY_MISMATCH", "Via bounds or pad counts differ.", value.id.value
+                "NATIVE_VIA_GEOMETRY_MISMATCH",
+                "Via bounds, effective pads, ownership or geometry differ.",
+                owner,
             )
-        remaining = list(actual)
-        for left in wanted:
-            for index, right in enumerate(remaining):
-                matched = _match_view(left, right, units, value.id.value)
-                if matched is not None:
-                    notes.extend(matched)
-                    remaining.pop(index)
-                    break
-            else:
+    return Verified(source, units, values, recipes, owners, tuple(notes))
+
+
+def _geometry_signature(value: Via, recipes: tuple[Padstack, ...]) -> str:
+    registry = padstack_registry(recipes)
+    recipe = registry.get(value.padstack.value)
+    if recipe is None:
+        raise PlainEDAError("NATIVE_VIA_MISMATCH", "Via padstack is not declared.")
+    return canonical_json(value.document().with_field("padstack", recipe.name))
+
+
+def _source_reference(value: Via, recipes: tuple[Padstack, ...]) -> str:
+    registry = padstack_registry(recipes)
+    recipe = registry.get(value.padstack.value)
+    if recipe is None:
+        raise PlainEDAError("NATIVE_VIA_MISMATCH", "Via padstack is not declared.")
+    return "via:facts:" + _geometry_signature(value, recipes)
+
+
+def _match_instances(
+    expected: list[NativeObject],
+    expected_observation: Observation,
+    actual: list[NativeObject],
+    actual_observation: Observation,
+    units: Units,
+    identity: str,
+    notes: list[Normalization],
+    candidate_budget: list[int],
+) -> bool:
+    """Find a content-perfect matching; native object order never chooses owners."""
+    if len(expected) != len(actual):
+        return False
+    edges: dict[int, list[tuple[int, tuple[Normalization, ...]]]] = {}
+    for left_index, left in enumerate(expected):
+        candidates: list[tuple[int, tuple[Normalization, ...]]] = []
+        for right_index, right in enumerate(actual):
+            candidate_budget[0] += 1
+            if candidate_budget[0] > 250_000:
                 raise PlainEDAError(
-                    "NATIVE_VIA_GEOMETRY_MISMATCH",
-                    "Via complete pad state or boundary differs.",
-                    value.id.value,
+                    "NATIVE_MATCH_COMPLEXITY",
+                    "Via geometry matching exceeded its candidate limit.",
+                    identity,
                 )
-    return Verified(source, units, values, recipes, tuple(owners), tuple(notes))
+            matched = _match_instance(
+                left, expected_observation, right, actual_observation, units, identity
+            )
+            if matched is not None:
+                candidates.append((right_index, matched))
+        if not candidates:
+            return False
+        edges[left_index] = candidates
+
+    matched_right: dict[int, int] = {}
+
+    def augment(left_index: int, visited: set[int]) -> bool:
+        for right_index, _ in edges[left_index]:
+            if right_index in visited:
+                continue
+            visited.add(right_index)
+            previous = matched_right.get(right_index)
+            if previous is None or augment(previous, visited):
+                matched_right[right_index] = left_index
+                return True
+        return False
+
+    for left_index in sorted(edges, key=lambda index: len(edges[index])):
+        if not augment(left_index, set()):
+            return False
+    for right_index, left_index in matched_right.items():
+        for candidate, records in edges[left_index]:
+            if candidate == right_index:
+                notes.extend(records)
+                break
+    return True
+
+
+def _match_instance(
+    expected: NativeObject,
+    expected_observation: Observation,
+    actual: NativeObject,
+    actual_observation: Observation,
+    units: Units,
+    identity: str,
+) -> tuple[Normalization, ...] | None:
+    if _bounds(expected, units) != _bounds(actual, units):
+        return None
+    left = _views(expected, expected_observation, units)
+    right = _views(actual, actual_observation, units)
+    if len(left) != len(right):
+        return None
+    edges: dict[int, list[tuple[int, tuple[Normalization, ...]]]] = {}
+    for left_index, wanted in enumerate(left):
+        candidates: list[tuple[int, tuple[Normalization, ...]]] = []
+        for right_index, candidate in enumerate(right):
+            matched = _match_view(wanted, candidate, units, identity)
+            if matched is not None:
+                candidates.append((right_index, matched))
+        if not candidates:
+            return None
+        edges[left_index] = candidates
+    matched_right: dict[int, int] = {}
+
+    def augment(left_index: int, visited: set[int]) -> bool:
+        for right_index, _ in edges[left_index]:
+            if right_index in visited:
+                continue
+            visited.add(right_index)
+            previous = matched_right.get(right_index)
+            if previous is None or augment(previous, visited):
+                matched_right[right_index] = left_index
+                return True
+        return False
+
+    for left_index in sorted(edges, key=lambda index: len(edges[index])):
+        if not augment(left_index, set()):
+            return None
+    return tuple(
+        note
+        for right_index, left_index in matched_right.items()
+        for candidate, records in edges[left_index]
+        if candidate == right_index
+        for note in records
+    )
 
 
 def _match_view(
@@ -479,20 +612,39 @@ def _match_view(
         right.offset,
     ) or len(left.paths) != len(right.paths):
         return None
-    notes: list[Normalization] = []
-    remaining = list(right.paths)
-    for path in left.paths:
-        for index, candidate in enumerate(remaining):
+    edges: dict[int, list[tuple[int, Normalization | None]]] = {}
+    for left_index, path in enumerate(left.paths):
+        candidates: list[tuple[int, Normalization | None]] = []
+        for right_index, candidate in enumerate(right.paths):
             try:
-                note = compare_geometry(path, candidate, units, identity)
+                normalization = compare_geometry(path, candidate, units, identity)
             except PlainEDAError as error:
                 if error.diagnostic.code != "NATIVE_GEOMETRY_MISMATCH":
                     raise
             else:
-                if note is not None:
-                    notes.append(note)
-                remaining.pop(index)
-                break
-        else:
+                candidates.append((right_index, normalization))
+        if not candidates:
             return None
-    return tuple(notes)
+        edges[left_index] = candidates
+    matched_right: dict[int, int] = {}
+
+    def augment(left_index: int, visited: set[int]) -> bool:
+        for right_index, _ in edges[left_index]:
+            if right_index in visited:
+                continue
+            visited.add(right_index)
+            previous = matched_right.get(right_index)
+            if previous is None or augment(previous, visited):
+                matched_right[right_index] = left_index
+                return True
+        return False
+
+    for left_index in sorted(edges, key=lambda index: len(edges[index])):
+        if not augment(left_index, set()):
+            return None
+    return tuple(
+        normalization
+        for right_index, left_index in matched_right.items()
+        for candidate, normalization in edges[left_index]
+        if candidate == right_index and normalization is not None
+    )

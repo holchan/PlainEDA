@@ -27,7 +27,7 @@ from plaineda.footprint.artwork import (
     Point,
     artwork_from_data,
 )
-from plaineda.footprint.contacts import PadstackRef
+from plaineda.footprint.contacts import Drill, PadstackRef
 from plaineda.footprint.package import blank, read
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro import foreign_attachments, layer_state, metadata
@@ -607,8 +607,8 @@ class ArtworkLayerKeyTests(unittest.TestCase):
                 ),
             ),
         )
-        bound_rgb = palette.colors[profile.style("PACKAGE GEOMETRY/PLACE_BOUND_TOP").color - 1]
         pin_rgb = palette.colors[profile.style("PIN/TOP").color - 1]
+        outline_rgb = palette.colors[profile.style("PACKAGE GEOMETRY/PLACE_BOUND_TOP").color - 1]
         text_rgb = palette.colors[profile.style("REF DES/ASSEMBLY_TOP").color - 1]
 
         def pin(number, left, right):
@@ -619,7 +619,14 @@ class ArtworkLayerKeyTests(unittest.TestCase):
                 "orientation": 3,
                 "radius": 0,
                 "width": 0,
-                "color": [{"r": bound_rgb[0], "g": bound_rgb[1], "b": bound_rgb[2], "a": 255}],
+                "color": [
+                    {
+                        "r": outline_rgb[0],
+                        "g": outline_rgb[1],
+                        "b": outline_rgb[2],
+                        "a": 255,
+                    }
+                ],
                 "bgcolor": [{"r": pin_rgb[0], "g": pin_rgb[1], "b": pin_rgb[2], "a": 127}],
                 "class": "PIN",
                 "subclass": "TOP",
@@ -651,12 +658,35 @@ class ArtworkLayerKeyTests(unittest.TestCase):
             },
         }
 
-        def accepts(candidate, source=decoded):
+        def accepts(
+            candidate,
+            source=decoded,
+            *,
+            pin_outline_layers=("PACKAGE GEOMETRY/PLACE_BOUND_TOP",),
+        ):
             return foreign_attachments.generated_preview(
-                "_QuickViewJson", json.dumps(candidate).encode(), observed, source
+                "_QuickViewJson",
+                json.dumps(candidate).encode(),
+                observed,
+                source,
+                pin_outline_layers=pin_outline_layers,
             )
 
         self.assertTrue(accepts(value))
+        regenerated = deepcopy(value)
+        for row in regenerated["design"]["comps"]:
+            if row.get("class") == "PIN":
+                row["color"] = [
+                    {"r": pin_rgb[0], "g": pin_rgb[1], "b": pin_rgb[2], "a": 255}
+                ]
+        self.assertTrue(accepts(regenerated, pin_outline_layers=("PIN/TOP",)))
+        self.assertFalse(accepts(regenerated))
+        self.assertTrue(
+            accepts(
+                regenerated,
+                pin_outline_layers=("PACKAGE GEOMETRY/PLACE_BOUND_TOP", "PIN/TOP"),
+            )
+        )
         reordered = deepcopy(value)
         reordered["design"]["comps"][:3] = reversed(reordered["design"]["comps"][:3])
         self.assertTrue(accepts(reordered))
@@ -672,6 +702,14 @@ class ArtworkLayerKeyTests(unittest.TestCase):
 
         for changed in (
             {**pin("1", -2500, -7500), "text": "9"},
+            {
+                **pin("1", -2500, -7500),
+                "color": [{"r": 1, "g": 2, "b": 3, "a": 255}],
+            },
+            {
+                **pin("1", -2500, -7500),
+                "bgcolor": [{"r": 1, "g": 2, "b": 3, "a": 127}],
+            },
             {
                 **pin("1", -2500, -7500),
                 "points": [{"x": -2499, "y": -3000}, {"x": -7500, "y": 3000}],
@@ -725,6 +763,296 @@ class ArtworkLayerKeyTests(unittest.TestCase):
 
 
 class QuickViewJsonBoundsTests(unittest.TestCase):
+    def test_pin_preview_matches_characterized_smd_and_through_glyphs(self):
+        source = component_sources()
+        recipe = source.padstacks[0]
+        top = next(pad for pad in recipe.pads if pad.selector == "TOP")
+        profile = layer_state.profile()
+        pin_style = profile.style("PIN/TOP")
+        pin_color = pin_style.color
+        outline_color = profile.style("PACKAGE GEOMETRY/PLACE_BOUND_TOP").color
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (),
+            (
+                ("paramDesign", Fields(())),
+                (
+                    "paramLayerGroup:PACKAGE GEOMETRY/paramLayer:PLACE_BOUND_TOP",
+                    Fields(
+                        (
+                            ("color", outline_color),
+                            ("name", "PLACE_BOUND_TOP"),
+                            ("objType", "paramLayer"),
+                            ("parentName", "PACKAGE GEOMETRY"),
+                        )
+                    ),
+                ),
+                (
+                    "paramLayerGroup:PIN/paramLayer:TOP",
+                    Fields(
+                        (
+                            ("color", pin_color),
+                            ("name", "TOP"),
+                            ("objType", "paramLayer"),
+                            ("parentName", "PIN"),
+                        )
+                    ),
+                ),
+            ),
+            (),
+            (
+                (
+                    "layer_palette",
+                    (
+                        profile.palette.background,
+                        profile.palette.colors,
+                        len(profile.palette.colors),
+                        profile.patterns,
+                    ),
+                ),
+            ),
+        )
+
+        def derive(*, usage, shape, width, height, drill=None, pad_offset=None):
+            selected = replace(
+                top,
+                shape=shape,
+                width=width,
+                height=height,
+                offset=top.offset if pad_offset is None else pad_offset,
+            )
+            pads = tuple(selected if pad is top else pad for pad in recipe.pads)
+            selected_recipe = replace(
+                recipe,
+                usage=usage,
+                drill=recipe.drill if drill is None else drill,
+                pads=pads,
+            )
+            decoded_sources = replace(
+                source,
+                padstacks=(selected_recipe,),
+                artworks=(),
+                texts=(),
+            )
+            return foreign_attachments._pin_preview_rows(
+                observed, Decoded(decoded_sources, (), ())
+            )
+
+        square_rows = derive(
+            usage="SMD", shape="SQUARE", width=Decimal(".6"), height=Decimal(".6")
+        )
+        self.assertIsNotNone(square_rows)
+        assert square_rows is not None
+        self.assertEqual(len(square_rows), 2)
+        self.assertEqual(square_rows[0].get("type"), 1)
+        outline_rgb = profile.palette.colors[outline_color - 1]
+        pin_rgb = profile.palette.colors[pin_color - 1]
+        expected_outline = table(
+            freeze({"r": outline_rgb[0], "g": outline_rgb[1], "b": outline_rgb[2], "a": 255})
+        )
+        expected_fill = table(
+            freeze({"r": pin_rgb[0], "g": pin_rgb[1], "b": pin_rgb[2], "a": 127})
+        )
+        self.assertEqual(
+            square_rows[0].get("color"),
+            (expected_outline,),
+        )
+        self.assertEqual(
+            square_rows[0].get("bgcolor"),
+            (expected_fill,),
+        )
+
+        circle_rows = derive(
+            usage="SMD", shape="CIRCLE", width=Decimal(".6"), height=Decimal(".6")
+        )
+        self.assertIsNotNone(circle_rows)
+        assert circle_rows is not None
+        self.assertEqual(circle_rows[0].get("type"), 3)
+        self.assertEqual(circle_rows[0].get("radius"), 3000)
+
+        drill = Drill(
+            "CIRCLE_DRILL",
+            Decimal(".4"),
+            Decimal(".4"),
+            "PLATED",
+            Point(Decimal(0), Decimal(0)),
+        )
+        through_circle = derive(
+            usage="THROUGH",
+            shape="CIRCLE",
+            width=Decimal(".8"),
+            height=Decimal(".8"),
+            drill=drill,
+        )
+        self.assertIsNotNone(through_circle)
+        assert through_circle is not None
+        self.assertEqual(through_circle[0].get("type"), 3)
+        self.assertEqual(through_circle[0].get("radius"), 2000)
+
+        through_square = derive(
+            usage="THROUGH",
+            shape="SQUARE",
+            width=Decimal(".8"),
+            height=Decimal(".8"),
+            drill=drill,
+        )
+        self.assertIsNotNone(through_square)
+        assert through_square is not None
+        self.assertEqual(through_square[0].get("type"), 1)
+        square_points = through_square[0].get("points")
+        circle_points = through_circle[0].get("points")
+        assert isinstance(square_points, tuple) and isinstance(circle_points, tuple)
+        self.assertEqual(
+            sorted(point.get("x") for point in square_points),
+            sorted(point.get("x") for point in circle_points),
+        )
+        self.assertEqual(
+            sorted(point.get("y") for point in square_points),
+            sorted(point.get("y") for point in circle_points),
+        )
+
+        offset_drill = replace(drill, offset=Point(Decimal(".1"), Decimal(0)))
+        self.assertIsNone(
+            derive(
+                usage="THROUGH",
+                shape="SQUARE",
+                width=Decimal(".8"),
+                height=Decimal(".8"),
+                drill=offset_drill,
+            )
+        )
+        self.assertIsNone(
+            derive(
+                usage="THROUGH",
+                shape="RECTANGLE",
+                width=Decimal(".8"),
+                height=Decimal(".7"),
+                drill=drill,
+            )
+        )
+
+    def test_generated_preview_matches_only_exact_native_rectangle_rows(self):
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        source = component_sources()
+        rectangle = Entity(
+            EntityId("rectangle:preview-test"),
+            Kind.RECTANGLE,
+            layer,
+            Path(
+                (
+                    Line(Point(0, 0), Point(0, 2)),
+                    Line(Point(0, 2), Point(3, 2)),
+                    Line(Point(3, 2), Point(3, 0)),
+                    Line(Point(3, 0), Point(0, 0)),
+                ),
+                closed=True,
+            ),
+        )
+        artwork = Artwork(layer, source.units, (rectangle,), layer)
+        source = replace(source, artworks=(artwork,), pins=(), texts=())
+        decoded = Decoded(source, (), ())
+        profile = layer_state.profile()
+        style = profile.style(layer)
+        palette = profile.palette
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (),
+            (
+                ("paramDesign", Fields(())),
+                (
+                    "paramLayerGroup:PACKAGE GEOMETRY/paramLayer:ASSEMBLY_TOP",
+                    Fields(
+                        (
+                            ("color", style.color),
+                            ("name", "ASSEMBLY_TOP"),
+                            ("objType", "paramLayer"),
+                            ("parentName", "PACKAGE GEOMETRY"),
+                        )
+                    ),
+                ),
+            ),
+            (),
+            (
+                (
+                    "layer_palette",
+                    (palette.background, palette.colors, len(palette.colors), profile.patterns),
+                ),
+            ),
+        )
+        red, green, blue = palette.colors[style.color - 1]
+        row = {
+            "points": [{"x": 30000, "y": 0}, {"x": 0, "y": 20000}],
+            "type": 1,
+            "text": "",
+            "orientation": 3,
+            "radius": 1,
+            "width": 0,
+            "color": [{"r": red, "g": green, "b": blue, "a": 255}],
+            "class": "PACKAGE GEOMETRY",
+            "subclass": "ASSEMBLY_TOP",
+        }
+        value = {
+            "design": {"comps": [row, {}]},
+            "text": {
+                "comps": [
+                    {
+                        "name": "input",
+                        "type": "Package",
+                        "units": "Millimeters",
+                        "accuracy": 4,
+                        "pins": 0,
+                    }
+                ]
+            },
+        }
+
+        def accepts(candidate, source_value=decoded):
+            return foreign_attachments.generated_preview(
+                "_QuickViewJson",
+                json.dumps(candidate).encode(),
+                observed,
+                source_value,
+                design_name="input",
+            )
+
+        self.assertTrue(accepts(value))
+        self.assertFalse(
+            foreign_attachments.generated_preview(
+                "_QuickViewJson", json.dumps(value).encode(), observed, decoded
+            )
+        )
+        for mutation in ("point", "layer", "color", "orientation", "duplicate"):
+            candidate = deepcopy(value)
+            target = candidate["design"]["comps"][0]
+            if mutation == "point":
+                target["points"][0]["x"] += 1
+            elif mutation == "layer":
+                target["subclass"] = "SILKSCREEN_TOP"
+            elif mutation == "color":
+                target["color"][0]["r"] = (target["color"][0]["r"] + 1) % 256
+            elif mutation == "orientation":
+                target["orientation"] = 2
+            else:
+                candidate["design"]["comps"].insert(0, deepcopy(target))
+            self.assertFalse(accepts(candidate), mutation)
+
+        rotated = replace(
+            rectangle,
+            geometry=Path(
+                (
+                    Line(Point(0, 0), Point(1, 1)),
+                    Line(Point(1, 1), Point(3, 0)),
+                    Line(Point(3, 0), Point(2, -1)),
+                    Line(Point(2, -1), Point(0, 0)),
+                ),
+                closed=True,
+            ),
+        )
+        unsupported = replace(source, artworks=(replace(artwork, entities=(rotated,)),))
+        self.assertFalse(accepts(value, Decoded(unsupported, (), ())))
+
     def test_json_parser_refuses_nesting_above_the_explicit_limit(self):
         depth = foreign_attachments._MAX_QUICKVIEW_JSON_DEPTH + 1
         payload = b"[" * depth + b"0" + b"]" * depth

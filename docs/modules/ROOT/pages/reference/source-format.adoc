@@ -1277,6 +1277,10 @@ Optional
 |string +
 Optional
 |`minLength=1`
+|`pads[].flash`
+|string +
+Optional
+|`minLength=1`
 |`fixed`
 |boolean +
 Optional
