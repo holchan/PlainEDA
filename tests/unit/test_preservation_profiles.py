@@ -64,7 +64,7 @@ class PreservationProfileTests(unittest.TestCase):
             ),
         )
         payload = b"dbdoctor 23.1 S - 4/5/2025"
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(prefix=".plaineda-test-", dir=ROOT) as directory:
             path = Path(directory) / "attachment.bin"
             path.write_bytes(payload)
             attachment = Attachment(
