@@ -288,6 +288,7 @@ class NativeViaTests(unittest.TestCase):
             ((self.value.id, "via"),),
             self.observed,
             ((self.value.id, "via"),),
+            (self.value,),
             UNITS,
         )
         self.assertEqual(proof.source, self.observed)
@@ -320,6 +321,7 @@ class NativeViaTests(unittest.TestCase):
                     ((self.value.id, "via"),),
                     changed,
                     ((self.value.id, "via"),),
+                    (self.value,),
                     UNITS,
                 )
 
@@ -367,6 +369,7 @@ class NativeViaTests(unittest.TestCase):
                 ((self.value.id, "via"),),
                 actual,
                 ((self.value.id, "via"),),
+                (self.value,),
                 UNITS,
             )
 
@@ -411,6 +414,7 @@ class NativeViaTests(unittest.TestCase):
             locators,
             self.observed,
             locators,
+            (self.value,),
             UNITS,
         )
         canonical = replace(sources(), vias=(self.value,), padstacks=(self.recipe,))

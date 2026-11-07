@@ -520,9 +520,10 @@ def validate_state(footprint: Footprint) -> None:
     for section in footprint.sections:
         for key, value in section.document.entries:
             if isinstance(value, tuple) and all(isinstance(row, Table) for row in value):
-                typed_cset_names = section.name == "constraints" and key == "csets"
+                typed_cset_names = section.name == "constraints" and key in {"sets", "csets"}
                 typed_master_names = section.name == "artwork" and key == "documents"
-                # Constraints.read above already enforces (family, casefolded name).
+                # Constraints.read above already enforces (family, casefolded name)
+                # for both the legacy ``sets`` owner and canonical ``csets`` owner.
                 # Pad master names are unique within SHAPE/FLASH, matching the
                 # native symdef type-scoped name and pad figureName reference.
                 _unique(

@@ -253,6 +253,33 @@ class FootprintTests(unittest.TestCase):
             (("physical", "POWER"), ("spacing", "POWER")),
         )
 
+    def test_legacy_cset_names_remain_family_typed_during_package_write(self):
+        self.example()
+        self.write_constraints_source("")
+        (self.package / "footprint.sources" / "constraints.toml").write_text(
+            'schema = "plaineda/footprint-constraints/1"\n'
+            'assignments = []\nmodes = []\n\n'
+            '[[sets]]\nid = "constraint:physical:DEFAULT"\nname = "DEFAULT"\n'
+            'family = "Physical"\nvalues = []\n\n'
+            '[[sets]]\nid = "constraint:samenet:DEFAULT"\nname = "DEFAULT"\n'
+            'family = "SameNet"\nvalues = []\n\n'
+            '[[sets]]\nid = "constraint:spacing:DEFAULT"\nname = "DEFAULT"\n'
+            'family = "Spacing"\nvalues = []\n',
+            encoding="utf-8",
+        )
+
+        from plaineda.footprint.constraints import Constraints
+        from plaineda.footprint.sources import Sources
+
+        package = read(self.package)
+        written = Sources.resolved(package).write(self.root / "canonical", self.state)
+        self.assertEqual(
+            tuple((item.family, item.name) for item in Constraints.read(
+                written.section("constraints")
+            ).definitions),
+            (("Physical", "DEFAULT"), ("SameNet", "DEFAULT"), ("Spacing", "DEFAULT")),
+        )
+
     def test_package_rejects_casefold_duplicate_cset_names_within_family(self):
         self.example()
         self.write_constraints_source(

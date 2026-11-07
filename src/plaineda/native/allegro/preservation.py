@@ -121,6 +121,7 @@ def audit(
     *,
     step_verification: step.Verified | None = None,
     via_verification: vias.Verified | None = None,
+    quickview_graph_regenerated: bool = False,
 ) -> Audit:
     """Only a fresh same-profile baseline can establish an unmodeled DEFAULT.
 
@@ -399,6 +400,13 @@ def audit(
                 Classification.DERIVED,
                 "Generated preview content agrees with typed artwork, pin ownership, text "
                 "values/layers, units and family; text glyph points are regenerated render cache.",
+            )
+        elif name == "_QuickViewGraph" and quickview_graph_regenerated:
+            classification, reason = (
+                Classification.DERIVED,
+                "A private Allegro no-op save removed this legacy attachment and generated a "
+                "QuickViewJson preview that matched the independently decoded source; the "
+                "saved source facts also matched without normalization.",
             )
         elif (
             reference is not None

@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.commands.recover import pending
 from plaineda.commands.recover import review as review_recovery
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import sequence, table
+from plaineda.core.document import dumps, load, sequence, table
 from plaineda.core.recovery import Journal
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
@@ -25,7 +25,7 @@ from plaineda.footprint.constraints import Assignment as ConstraintAssignment
 from plaineda.footprint.constraints import Constraints as FootprintConstraints
 from plaineda.footprint.constraints import Definition as ConstraintDefinition
 from plaineda.footprint.constraints import Value as ConstraintValue
-from plaineda.footprint.contacts import Padstack, PadstackRef, Pin, pin_source_reference
+from plaineda.footprint.contacts import Padstack, PadstackRef, Pin, Via, pin_source_reference
 from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.package import Asset, read
 from plaineda.footprint.parameters import Settings, TextBlock
@@ -391,6 +391,66 @@ class SourceSetTests(unittest.TestCase):
         self.assertEqual(relocated.assets[0].path.read_bytes(), payload)
         self.assertTrue(all(path.is_relative_to(moved) for path, _ in relocated.inputs))
 
+    def test_step_asset_uses_its_declaring_toml_and_copies_external_bytes(self):
+        footprint_root = self.root / "external-step-source"
+        shutil.copytree(ROOT / "docs/examples/footprint/contacts-basics", footprint_root)
+        external = self.root / "shared" / "body.step"
+        external.parent.mkdir()
+        payload = b"external STEP bytes owned by the declared source graph"
+        external.write_bytes(payload)
+
+        manifest_path = footprint_root / "footprint.toml"
+        manifest = load(manifest_path)
+        domains = table(manifest.require("domains")).with_field(
+            "step", "footprint.sources/step.toml"
+        )
+        manifest_path.write_text(
+            dumps(manifest.with_field("domains", domains)), encoding="utf-8", newline="\n"
+        )
+        step_source = Step(
+            (Model(EntityId("model:external"), "../../shared/body.step", "primary"),)
+        )
+        step_path = footprint_root / "footprint.sources" / "step.toml"
+        step_path.write_text(dumps(step_source.document()), encoding="utf-8", newline="\n")
+
+        resolved = read(footprint_root)
+        self.assertEqual(resolved.assets[0].path, external.resolve())
+        self.assertIn(external.resolve(), {path for path, _ in resolved.inputs})
+        self.assertEqual(resolved.assets[0].sha256, hashlib.sha256(payload).hexdigest())
+
+        copied = Sources.resolved(resolved).write(
+            self.root / "canonical-step-copy", self.root / "canonical-step-state"
+        )
+        self.assertEqual(external.read_bytes(), payload)
+        self.assertEqual(copied.assets[0].path.read_bytes(), payload)
+        self.assertTrue(copied.assets[0].path.is_relative_to(copied.root))
+
+        external.unlink()
+        relocated = read(copied.root, portable=True)
+        self.assertEqual(relocated.assets[0].path.read_bytes(), payload)
+        with self.assertRaises(PlainEDAError) as missing:
+            read(footprint_root)
+        self.assertEqual(missing.exception.diagnostic.code, "STEP_NOT_FOUND")
+
+        step_path.write_text(
+            dumps(
+                Step(
+                    (
+                        Model(
+                            EntityId("model:absolute"),
+                            str(external.resolve()),
+                            "primary",
+                        ),
+                    )
+                ).document()
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        with self.assertRaises(PlainEDAError) as absolute:
+            read(footprint_root)
+        self.assertEqual(absolute.exception.diagnostic.code, "INVALID_OWNED_FILE")
+
     def test_missing_stale_and_undeclared_assets_preserve_the_destination(self):
         output = self.sources.write(self.root / "sources", self.root / "state")
         before = content_digest(output.root)
@@ -493,6 +553,68 @@ class SourceSetTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as failure:
             verify_sources(expected, replace(observed, texts=observed.texts[:1]))
         self.assertEqual(failure.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+
+    def test_via_comparison_uses_facts_not_runtime_dbids_and_preserves_multiplicity(self):
+        recipe = self.sources.padstacks[0]
+        first = Via(
+            EntityId("via:runtime:dbid:source-a"),
+            None,
+            recipe.id,
+            Point(D(1), D(2)),
+        )
+        second = Via(
+            EntityId("via:runtime:dbid:source-b"),
+            None,
+            recipe.id,
+            Point(D(3), D(4)),
+        )
+        expected = replace(self.sources, vias=(first, second))
+        reopened = replace(
+            expected,
+            vias=(
+                replace(second, id=EntityId("via:runtime:dbid:g1-b"), index=9),
+                replace(first, id=EntityId("via:runtime:dbid:g1-a"), index=4),
+            ),
+        )
+
+        self.assertEqual(verify_sources(expected, reopened), ())
+        with self.assertRaises(PlainEDAError) as missing:
+            verify_sources(expected, replace(reopened, vias=reopened.vias[:1]))
+        self.assertEqual(missing.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+        changed = replace(reopened.vias[0], position=Point(D(3), D(5)))
+        with self.assertRaises(PlainEDAError) as altered:
+            verify_sources(expected, replace(reopened, vias=(changed, reopened.vias[1])))
+        self.assertEqual(altered.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+
+    def test_via_assignment_uses_factual_owner_and_rejects_ambiguous_duplicates(self):
+        from plaineda.footprint.properties import Assignment as PropertyAssignment
+
+        recipe = self.sources.padstacks[0]
+        via = Via(
+            EntityId("via:runtime:dbid:source"), None, recipe.id, Point(D(1), D(2))
+        )
+        definition = Definition("ASSEMBLY_NOTE", "STRING", ("via",), False, "", None, None)
+        authored = replace(
+            self.sources,
+            vias=(via,),
+            definitions=(definition,),
+            assignments=(PropertyAssignment(via.id.value, "ASSEMBLY_NOTE", "keep"),),
+        )
+        reopened_via = replace(via, id=EntityId("via:runtime:dbid:reopened"))
+        reopened = replace(
+            authored,
+            vias=(reopened_via,),
+            assignments=(PropertyAssignment(reopened_via.id.value, "ASSEMBLY_NOTE", "keep"),),
+        )
+        self.assertEqual(verify_sources(authored, reopened), ())
+
+        duplicate = replace(reopened_via, id=EntityId("via:runtime:dbid:duplicate"))
+        ambiguous = replace(reopened, vias=(reopened_via, duplicate))
+        with self.assertRaises(PlainEDAError) as failure:
+            verify_sources(authored, ambiguous)
+        self.assertEqual(
+            failure.exception.diagnostic.code, "AMBIGUOUS_CONTACT_OWNER_REFERENCE"
+        )
 
     def test_text_comparison_still_detects_presentation_changes(self):
         block = TextBlock(

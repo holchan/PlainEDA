@@ -22,9 +22,17 @@ from plaineda.core.values import (
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.package import Footprint
 from plaineda.footprint.unit_conversion import ConvertedFootprint, convert_sources_units
-from plaineda.native.allegro import families, metadata, preservation, step, vias
+from plaineda.native.allegro import (
+    families,
+    foreign_attachments,
+    metadata,
+    preservation,
+    step,
+    vias,
+)
 from plaineda.native.allegro.artwork_plan import point
 from plaineda.native.allegro.attachment_reader import capture
+from plaineda.native.allegro.attachment_reader import read as read_attachments
 from plaineda.native.allegro.build import (
     NATIVE_UNITS,
     build,
@@ -269,6 +277,104 @@ def _decode(
         frame.catalog.step_models if frame else (),
     )
     return read(observed, artifact, name, recovered_step=recovered)
+
+
+def _regenerate_quickview_graph(
+    source: Path,
+    original: Observation,
+    decoded: Decoded,
+    attachments: tuple[object, ...],
+    directory: Path,
+    runtime: Runtime,
+    artifact: EntityId,
+    name: str,
+) -> tuple[bool, str, str | None]:
+    """Prove a legacy graph attachment is replaceable by a matching native preview."""
+    original_graph = next(
+        (item for item in attachments if getattr(item, "name", None) == "_QuickViewGraph"),
+        None,
+    )
+    if original_graph is None:
+        return False, "NOT_REQUIRED: source has no _QuickViewGraph attachment", None
+    if getattr(original_graph, "file", None) is None:
+        return False, "UNPROVEN: Allegro did not materialize the source graph payload", None
+
+    fingerprint = content_digest(source)
+    save = (
+        '(unless (axlSaveDesign ?design "plaineda_build.dra" ?noMru t ?noConfirm t) '
+        '(error "QUICKVIEW_REGENERATION_SAVE_FAILED"))\n'
+        + (Path(__file__).parent / "resources/attachments.il").read_text(encoding="utf-8")
+    )
+    output = directory / "quickview-regeneration"
+    run = dataclass_replace(runtime, artifact_tier="full").run(
+        output,
+        save,
+        source=source,
+        required=(
+            "axlSaveDesign",
+            "axlGetAllAttachmentNames",
+            "axlGetAttachment",
+            "axlOSFileCopy",
+        ),
+    )
+    saved = run.directory / "plaineda_build.dra"
+    if not saved.is_file():
+        return False, "UNPROVEN: no-op Allegro save did not retain its output DRA", None
+    saved_attachments = read_attachments(run.directory)
+    by_attachment = {item.name: item for item in saved_attachments}
+    regenerated = by_attachment.get("_QuickViewJson")
+    if "_QuickViewGraph" in by_attachment:
+        return False, "UNPROVEN: native save retained the legacy graph attachment", None
+    if regenerated is None or regenerated.file is None:
+        return False, "UNPROVEN: native save did not materialize _QuickViewJson", None
+
+    saved_observation = observe(saved, directory / "quickview-regeneration-observation", runtime)
+    saved_decoded = _decode(
+        saved,
+        saved_observation,
+        directory / "quickview-regeneration-source",
+        runtime,
+        artifact,
+        name,
+    )
+    normalizations = verify(
+        decoded.sources,
+        saved_decoded.sources,
+        master_frames=saved_decoded.master_frames,
+    )
+    if (
+        saved_observation.design_type != original.design_type
+        or len(saved_observation.objects) != len(original.objects)
+        or normalizations
+    ):
+        return (
+            False,
+            "UNPROVEN: no-op save changed design identity, object count, or canonical source facts",
+            regenerated.materialized_sha256,
+        )
+    if not foreign_attachments.generated_preview(
+        "_QuickViewJson",
+        regenerated.file.read_bytes(),
+        saved_observation,
+        saved_decoded,
+        design_name="input",
+        # Across the characterized Allegro 25.1 no-op-save corpus, generated
+        # pin outlines use one of these two layer colors. Match the whole preview
+        # against either exact palette-backed representation; accept no other color.
+        pin_outline_layers=("PACKAGE GEOMETRY/PLACE_BOUND_TOP", "PIN/TOP"),
+    ):
+        return (
+            False,
+            "UNPROVEN: regenerated QuickViewJson does not match independently decoded source facts",
+            regenerated.materialized_sha256,
+        )
+    if content_digest(source) != fingerprint:
+        raise PlainEDAError("INPUT_CHANGED", "Native preview regeneration changed its input DRA.")
+    return (
+        True,
+        "VERIFIED: no-op save regenerated a matching QuickViewJson and preserved canonical sources",
+        regenerated.materialized_sha256,
+    )
 
 
 def _require_certified_target(
@@ -631,7 +737,30 @@ def _extract(
     reporter.begin("preservation_audit")
     attachments = capture(source, diagnostics / "original-attachments", runtime)
     defaults = capture(native_default, diagnostics / "default-attachments", runtime)
-    audit = preservation.audit(observed, decoded, baseline, attachments, defaults)
+    quickview_verified, quickview_reason, quickview_sha256 = _regenerate_quickview_graph(
+        source,
+        observed,
+        decoded,
+        attachments,
+        diagnostics,
+        runtime,
+        artifact,
+        name,
+    )
+    reporter.values(
+        {
+            "quickview_graph_regeneration": quickview_reason,
+            "quickview_graph_regenerated_preview_sha256": quickview_sha256 or "",
+        }
+    )
+    audit = preservation.audit(
+        observed,
+        decoded,
+        baseline,
+        attachments,
+        defaults,
+        quickview_graph_regenerated=quickview_verified,
+    )
     report = diagnostics / "preservation.toml"
     report.write_text(dumps(audit.document()), encoding="utf-8")
     reporter.complete("preservation_audit")
@@ -679,6 +808,7 @@ def _extract(
             decoded.locators,
             reopened,
             actual.locators,
+            actual.sources.vias,
             target_units,
         )
         if authored.vias
@@ -710,6 +840,7 @@ def _extract(
             defaults,
             step_verification=proof,
             via_verification=via_proof,
+            quickview_graph_regenerated=quickview_verified,
         )
         report.write_text(dumps(audit.document()), encoding="utf-8")
         audit.require(str(report))
@@ -741,6 +872,7 @@ def _extract(
             actual.locators,
             second_observed,
             after.locators,
+            after.sources.vias,
             target_units,
         ).normalizations
     verification_report(

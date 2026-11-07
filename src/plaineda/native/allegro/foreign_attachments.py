@@ -6,11 +6,11 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime
 from decimal import Decimal, localcontext
-from typing import cast
+from typing import Literal, cast
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, read_json, table
-from plaineda.footprint.artwork import Circle, Kind, Line
+from plaineda.footprint.artwork import Circle, Kind, Line, Path, Point
 from plaineda.footprint.contacts import Padstack, PlainFigure
 from plaineda.footprint.display import Palette
 from plaineda.native.allegro import layer_state, state_transport
@@ -25,6 +25,8 @@ EMPTY_TABLES = frozenset(
         "THREEDCSET_DBAttachFile",
     }
 )
+_ORIGIN = Point(Decimal(0), Decimal(0))
+PreviewPinOutline = Literal["PACKAGE GEOMETRY/PLACE_BOUND_TOP", "PIN/TOP"]
 _JSON_NULL = object()
 _MAX_QUICKVIEW_JSON_BYTES = state_transport.MAX_BYTES
 _MAX_QUICKVIEW_JSON_DEPTH = 64
@@ -175,8 +177,13 @@ def _layer_rgb(
     return rgb
 
 
-def _pin_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] | None:
-    """Derive only the characterized top-rectangle pin glyphs from their typed owners."""
+def _pin_preview_rows(
+    observed: Observation,
+    decoded: Decoded,
+    *,
+    outline_layer: PreviewPinOutline = "PACKAGE GEOMETRY/PLACE_BOUND_TOP",
+) -> list[Table] | None:
+    """Derive characterized top-pin glyphs from typed pad geometry and drill facts."""
     sources = decoded.sources
     if not sources.pins:
         return []
@@ -194,21 +201,24 @@ def _pin_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] | 
     if palette is None:
         return None
     styles = dict(layer_state.records(observed))
-    outline = _layer_rgb(palette, styles, "PACKAGE GEOMETRY/PLACE_BOUND_TOP")
+    outline = _layer_rgb(palette, styles, outline_layer)
     fill = _layer_rgb(palette, styles, "PIN/TOP")
     if outline is None or fill is None:
         return None
     expected: list[Table] = []
     quantum = sources.units.quantum
     for pin in sources.pins:
-        if pin.kind != "NUMBERED" or pin.rotation != 0 or pin.mirrored:
+        rotation = pin.rotation % Decimal(360)
+        if (
+            pin.kind != "NUMBERED"
+            or rotation not in {Decimal(0), Decimal(90), Decimal(180), Decimal(270)}
+            or pin.mirrored
+        ):
             return None
         matches = recipes.get(pin.padstack.value.casefold(), [])
         if len(matches) != 1:
             return None
         recipe = matches[0]
-        if recipe.usage != "SMD":
-            return None
         top = [
             pad
             for pad in recipe.pads
@@ -216,37 +226,85 @@ def _pin_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] | 
         ]
         if (
             len(top) != 1
-            or any(pad.category == "REGULAR" for pad in recipe.pads if pad is not top[0])
-            or top[0].shape != "RECTANGLE"
             or not isinstance(top[0].detail, PlainFigure)
+            or top[0].flash is not None
         ):
             return None
         pad = top[0]
+        if recipe.usage == "THROUGH":
+            drill = recipe.drill
+            if (
+                drill.kind != "CIRCLE_DRILL"
+                or drill.width <= 0
+                or drill.width != drill.height
+                or drill.offset != _ORIGIN
+                or pad.offset != _ORIGIN
+                or pad.shape not in {"SQUARE", "CIRCLE"}
+            ):
+                return None
+            width = height = drill.width
+        elif recipe.usage == "SMD":
+            if any(
+                item.category == "REGULAR" and item is not pad for item in recipe.pads
+            ):
+                return None
+            if pad.shape not in {"RECTANGLE", "SQUARE", "CIRCLE"}:
+                return None
+            if pad.shape in {"SQUARE", "CIRCLE"} and pad.width != pad.height:
+                return None
+            if rotation and pad.offset != _ORIGIN:
+                return None
+            width, height = (
+                (pad.height, pad.width)
+                if rotation in {Decimal(90), Decimal(270)}
+                else (pad.width, pad.height)
+            )
+        else:
+            return None
         center_x = pin.position.x + pad.offset.x
         center_y = pin.position.y + pad.offset.y
         with localcontext() as context:
             context.prec = 160
-            coordinates = tuple(
-                value / quantum
-                for value in (
-                    center_x + pad.width / 2,
-                    center_y - pad.height / 2,
-                    center_x - pad.width / 2,
-                    center_y + pad.height / 2,
-                )
+            circular_glyph = (
+                recipe.usage in {"THROUGH", "SMD"} and pad.shape == "CIRCLE"
             )
+            if circular_glyph:
+                radius = width / 2
+                coordinates = tuple(
+                    value / quantum
+                    for value in (
+                        center_x - radius,
+                        center_y - radius,
+                        center_x + radius,
+                        center_y + radius,
+                        radius,
+                    )
+                )
+                type_value = 3
+            else:
+                coordinates = tuple(
+                    value / quantum
+                    for value in (
+                        center_x + width / 2,
+                        center_y - height / 2,
+                        center_x - width / 2,
+                        center_y + height / 2,
+                    )
+                )
+                radius = Decimal(0)
+                type_value = 1
         if any(value != value.to_integral_value() for value in coordinates):
             return None
-        x1, y1, x2, y2 = (int(value) for value in coordinates)
+        x1, y1, x2, y2 = (int(value) for value in coordinates[:4])
         expected.append(
             table(
                 freeze(
                     {
                         "points": [{"x": x1, "y": y1}, {"x": x2, "y": y2}],
-                        "type": 1,
+                        "type": type_value,
                         "text": pin.number,
                         "orientation": 3,
-                        "radius": 0,
+                        "radius": int(radius / quantum) if type_value == 3 else 0,
                         "width": 0,
                         "color": [{"r": outline[0], "g": outline[1], "b": outline[2], "a": 255}],
                         "bgcolor": [{"r": fill[0], "g": fill[1], "b": fill[2], "a": 127}],
@@ -260,8 +318,14 @@ def _pin_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] | 
 
 
 def _text_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] | None:
-    """Match text identity/presentation facts while treating glyph points as a native cache."""
-    if not decoded.sources.texts:
+    """Match visible preview text owners without mistaking every design label for a glyph."""
+    preview_texts = tuple(
+        item
+        for item in decoded.sources.texts
+        if item.layer == "REF DES/ASSEMBLY_TOP"
+        or item.layer.startswith("PACKAGE GEOMETRY/")
+    )
+    if not preview_texts:
         return []
     palette = layer_state.palette(observed)
     if palette is None:
@@ -270,7 +334,7 @@ def _text_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] |
     blocks = decoded.sources.text_blocks
     font_styles = {style.name.casefold() for style in decoded.sources.font_styles}
     expected: list[Table] = []
-    for item in decoded.sources.texts:
+    for item in preview_texts:
         parts = item.layer.split("/")
         if (
             len(parts) != 2
@@ -315,6 +379,41 @@ def _text_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] |
             )
         )
     return expected
+
+
+def _rectangle_preview_points(
+    geometry: object, quantum: Decimal
+) -> tuple[int, int, int, int] | None:
+    """Return grid-aligned bounds only for a closed, four-edge axis-aligned rectangle."""
+    if not isinstance(geometry, Path) or not geometry.closed or len(geometry.segments) != 4:
+        return None
+    segments = geometry.segments
+    if any(not isinstance(segment, Line) for segment in segments):
+        return None
+    lines = tuple(segments)
+    if any(
+        line.start == line.end
+        or line.end != lines[(index + 1) % len(lines)].start
+        or (line.start.x != line.end.x and line.start.y != line.end.y)
+        for index, line in enumerate(lines)
+    ):
+        return None
+    vertices = tuple(line.start for line in lines)
+    xs = {point.x for point in vertices}
+    ys = {point.y for point in vertices}
+    if len(xs) != 2 or len(ys) != 2 or len(set(vertices)) != 4:
+        return None
+    if {(point.x, point.y) for point in vertices} != {
+        (x, y) for x in xs for y in ys
+    }:
+        return None
+    with localcontext() as context:
+        context.prec = 160
+        coordinates = tuple(value / quantum for value in (min(xs), min(ys), max(xs), max(ys)))
+    if any(value != value.to_integral_value() for value in coordinates):
+        return None
+    left, bottom, right, top = (int(value) for value in coordinates)
+    return left, bottom, right, top
 
 
 def default_state(name: str, payload: bytes) -> object | None:
@@ -373,7 +472,15 @@ def default_state(name: str, payload: bytes) -> object | None:
     return ("empty-markup-presentation",) if value == expected else None
 
 
-def _geometry_preview(value: Value | None, observed: Observation, decoded: Decoded) -> bool:
+def _geometry_preview(
+    value: Value | None,
+    observed: Observation,
+    decoded: Decoded,
+    *,
+    pin_outline_layers: tuple[PreviewPinOutline, ...] = (
+        "PACKAGE GEOMETRY/PLACE_BOUND_TOP",
+    ),
+) -> bool:
     """Match supported artwork, pin and text owners to the generated preview."""
     if not isinstance(value, tuple) or not value or value[-1] != Table():
         return False
@@ -400,40 +507,83 @@ def _geometry_preview(value: Value | None, observed: Observation, decoded: Decod
             if is_etch:
                 if (
                     entity.kind not in {Kind.SHAPE, Kind.VOID}
-                    or not isinstance(geometry, Circle)
                     or (entity.kind is Kind.SHAPE and not entity.filled)
                     or (entity.kind is Kind.VOID and entity.owner is None)
                 ):
                     return False
-                with localcontext() as context:
-                    context.prec = 160
-                    coordinates = tuple(
-                        value / quantum
-                        for value in (
-                            geometry.center.x - geometry.radius,
-                            geometry.center.y - geometry.radius,
-                            geometry.center.x + geometry.radius,
-                            geometry.center.y + geometry.radius,
-                            geometry.radius,
+                if isinstance(geometry, Circle):
+                    with localcontext() as context:
+                        context.prec = 160
+                        coordinates = tuple(
+                            value / quantum
+                            for value in (
+                                geometry.center.x - geometry.radius,
+                                geometry.center.y - geometry.radius,
+                                geometry.center.x + geometry.radius,
+                                geometry.center.y + geometry.radius,
+                                geometry.radius,
+                            )
+                        )
+                    if any(value != value.to_integral_value() for value in coordinates):
+                        return False
+                    left, bottom, right, top, size = (int(value) for value in coordinates)
+                    fields = {
+                        "points": [{"x": left, "y": bottom}, {"x": right, "y": top}],
+                        "type": 3,
+                        "text": "",
+                        "orientation": 3,
+                        "radius": size,
+                        "width": 0,
+                        "color": [{"r": red, "g": green, "b": blue, "a": 255}],
+                        "class": class_name,
+                        "subclass": subclass,
+                    }
+                    if entity.kind is Kind.SHAPE:
+                        fields["bgcolor"] = [{"r": red, "g": green, "b": blue, "a": 127}]
+                    expected.append(table(freeze(fields)))
+                    continue
+                if (
+                    entity.kind is not Kind.SHAPE
+                    or not geometry.closed
+                    or not geometry.segments
+                    or any(not isinstance(segment, Line) for segment in geometry.segments)
+                ):
+                    return False
+                for segment in geometry.segments:
+                    with localcontext() as context:
+                        context.prec = 160
+                        coordinates = tuple(
+                            value / quantum
+                            for value in (
+                                segment.start.x,
+                                segment.start.y,
+                                segment.end.x,
+                                segment.end.y,
+                            )
+                        )
+                    if any(value != value.to_integral_value() for value in coordinates):
+                        return False
+                    x1, y1, x2, y2 = (int(value) for value in coordinates)
+                    orientation = 2 if y1 == y2 else 1 if x1 == x2 else 3
+                    expected.append(
+                        table(
+                            freeze(
+                                {
+                                    "points": [{"x": x1, "y": y1}, {"x": x2, "y": y2}],
+                                    "type": 2,
+                                    "text": "",
+                                    "orientation": orientation,
+                                    "radius": 0,
+                                    "width": 0,
+                                    "color": [
+                                        {"r": red, "g": green, "b": blue, "a": 255}
+                                    ],
+                                    "class": class_name,
+                                    "subclass": subclass,
+                                }
+                            )
                         )
                     )
-                if any(value != value.to_integral_value() for value in coordinates):
-                    return False
-                left, bottom, right, top, size = (int(value) for value in coordinates)
-                fields = {
-                    "points": [{"x": left, "y": bottom}, {"x": right, "y": top}],
-                    "type": 3,
-                    "text": "",
-                    "orientation": 3,
-                    "radius": size,
-                    "width": 0,
-                    "color": [{"r": red, "g": green, "b": blue, "a": 255}],
-                    "class": class_name,
-                    "subclass": subclass,
-                }
-                if entity.kind is Kind.SHAPE:
-                    fields["bgcolor"] = [{"r": red, "g": green, "b": blue, "a": 127}]
-                expected.append(table(freeze(fields)))
                 continue
             if isinstance(geometry, Circle):
                 x, y, radius = geometry.center.x, geometry.center.y, geometry.radius
@@ -460,6 +610,34 @@ def _geometry_preview(value: Value | None, observed: Observation, decoded: Decod
                     "subclass": subclass,
                 }
                 expected.append(table(freeze(fields)))
+                continue
+            if entity.kind is Kind.RECTANGLE:
+                if not entity.layer.startswith("PACKAGE GEOMETRY/"):
+                    return False
+                bounds = _rectangle_preview_points(geometry, quantum)
+                if bounds is None:
+                    return False
+                left, bottom, right, top = bounds
+                expected.append(
+                    table(
+                        freeze(
+                            {
+                                "points": [
+                                    {"x": right, "y": bottom},
+                                    {"x": left, "y": top},
+                                ],
+                                "type": 1,
+                                "text": "",
+                                "orientation": 3,
+                                "radius": 1,
+                                "width": 0,
+                                "color": [{"r": red, "g": green, "b": blue, "a": 255}],
+                                "class": class_name,
+                                "subclass": subclass,
+                            }
+                        )
+                    )
+                )
                 continue
             if entity.kind not in {Kind.LINE, Kind.SHAPE}:
                 return False
@@ -502,11 +680,12 @@ def _geometry_preview(value: Value | None, observed: Observation, decoded: Decod
                         )
                     )
                 )
-    pins = _pin_preview_rows(observed, decoded)
     texts = _text_preview_rows(observed, decoded)
-    if pins is None or texts is None:
+    if texts is None or not pin_outline_layers or any(
+        layer not in {"PACKAGE GEOMETRY/PLACE_BOUND_TOP", "PIN/TOP"}
+        for layer in pin_outline_layers
+    ):
         return False
-    expected.extend(pins)
     expected.extend(texts)
 
     # Typed canonical values distinguish JSON false from numeric zero while
@@ -565,10 +744,26 @@ def _geometry_preview(value: Value | None, observed: Observation, decoded: Decod
                         row = table(freeze(fields))
         return canonical_json(row)
 
-    return Counter(key(row) for row in value[:-1]) == Counter(key(row) for row in expected)
+    actual = Counter(key(row) for row in value[:-1])
+    base = Counter(key(row) for row in expected)
+    for outline_layer in pin_outline_layers:
+        pins = _pin_preview_rows(observed, decoded, outline_layer=outline_layer)
+        if pins is not None and actual == base + Counter(key(row) for row in pins):
+            return True
+    return False
 
 
-def generated_preview(name: str, payload: bytes, observed: Observation, decoded: Decoded) -> bool:
+def generated_preview(
+    name: str,
+    payload: bytes,
+    observed: Observation,
+    decoded: Decoded,
+    *,
+    design_name: str = "plaineda_build",
+    pin_outline_layers: tuple[PreviewPinOutline, ...] = (
+        "PACKAGE GEOMETRY/PLACE_BOUND_TOP",
+    ),
+) -> bool:
     """Verify the complete generated preview summary against independently read semantics."""
     design = dict(observed.parameters).get("paramDesign")
     if design is None:
@@ -593,7 +788,7 @@ def generated_preview(name: str, payload: bytes, observed: Observation, decoded:
         if {key for key, _ in drawing.entries} != {"comps"}:
             return False
         if drawing.get("comps") != (Table(),) and not _geometry_preview(
-            drawing.get("comps"), observed, decoded
+            drawing.get("comps"), observed, decoded, pin_outline_layers=pin_outline_layers
         ):
             return False
         rows = texts.get("comps")
@@ -602,7 +797,7 @@ def generated_preview(name: str, payload: bytes, observed: Observation, decoded:
         row = rows[0]
         return (
             {key for key, _ in row.entries} == {"name", "type", "units", "accuracy", "pins"}
-            and row.get("name") == "plaineda_build"
+            and row.get("name") == design_name
             and row.get("type") == family
             and row.get("units") == unit
             and type(row.get("accuracy")) is int

@@ -24,6 +24,22 @@ Figures are typed variants: circle, rectangle/square, oblong, polygon/named shap
 Each variant owns its required dimensions.
 A circle cannot carry unrelated rectangle dimensions as ignored fields.
 
+A native pad may also retain an aperture flash symbol reference independently of its geometric figure:
+
+[source,toml]
+----
+[[pads]]
+selector = "TOP"
+category = "THERMAL"
+shape = "CIRCLE"
+diameter = 50
+offset_x = 0
+offset_y = 0
+flash = "TR30_20"
+----
+
+The flash value is the native symbol basename (without .fsm). It is serialized separately from shape and master, then passed back to Allegro as the pad's aperture flash reference. The referenced flash symbol must be available through the active Cadence PADPATH when building; the source never silently drops the reference when that dependency cannot be resolved.
+
 The field catalog is the discovery surface for supported alternatives.
 The canonical schema selects dimensions and controls by figure kind.
 Unsupported native variants require their explicit capability route before publication.

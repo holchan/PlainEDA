@@ -1,7 +1,6 @@
 """Foreign payload and aggregate ownership rules fail closed on real unknown members."""
 
 import sys
-import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -18,6 +17,7 @@ from plaineda.native.allegro.attachment_reader import Attachment
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.source_reader import Decoded
 from tests.fixtures.pad_masters import sources
+from tests.support import temporary_directory
 
 
 class PreservationProfileTests(unittest.TestCase):
@@ -64,8 +64,8 @@ class PreservationProfileTests(unittest.TestCase):
             ),
         )
         payload = b"dbdoctor 23.1 S - 4/5/2025"
-        with tempfile.TemporaryDirectory(prefix=".plaineda-test-", dir=ROOT) as directory:
-            path = Path(directory) / "attachment.bin"
+        with temporary_directory() as directory:
+            path = directory / "attachment.bin"
             path.write_bytes(payload)
             attachment = Attachment(
                 "ALLEGRO_DESIGN_WAS_LAST_SAVED",
@@ -88,6 +88,54 @@ class PreservationProfileTests(unittest.TestCase):
         )
         self.assertIs(classified.classification, preservation.Classification.EPHEMERAL)
         self.assertEqual(classified.reason, "Native last-save release/date provenance.")
+
+    def test_legacy_quickview_graph_requires_a_verified_native_regeneration(self):
+        observed = self.observation()
+        observed = replace(
+            observed,
+            inventory=tuple(
+                (name, ("_QuickViewGraph",) if name == "attachments" else value)
+                for name, value in observed.inventory
+            ),
+        )
+        decoded = Decoded(sources(), ((EntityId("net:known"), "net"),), ())
+        with temporary_directory() as directory:
+            path = directory / "attachment.bin"
+            path.write_bytes(b"legacy graph payload")
+            attachment = Attachment(
+                "_QuickViewGraph",
+                1,
+                False,
+                len(b"legacy graph payload"),
+                len(b"legacy graph payload"),
+                "fixture-hash",
+                path,
+            )
+            with patch(
+                "plaineda.native.allegro.automatic_keepouts.verify",
+                return_value=SimpleNamespace(members=()),
+            ):
+                unproven = preservation.audit(
+                    observed, decoded, observed, (attachment,), ()
+                )
+                proven = preservation.audit(
+                    observed,
+                    decoded,
+                    observed,
+                    (attachment,),
+                    (),
+                    quickview_graph_regenerated=True,
+                )
+        unproven_graph = next(
+            row for row in unproven.surfaces if row.name == "attachment._QuickViewGraph"
+        )
+        proven_graph = next(
+            row for row in proven.surfaces if row.name == "attachment._QuickViewGraph"
+        )
+        self.assertIs(
+            unproven_graph.classification, preservation.Classification.UNSUPPORTED
+        )
+        self.assertIs(proven_graph.classification, preservation.Classification.DERIVED)
 
     def observation(self):
         def item(locator, **fields):

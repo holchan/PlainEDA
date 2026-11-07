@@ -98,6 +98,18 @@ class NamedFigure:
 type FigureDetail = PlainFigure | CornerFigure | DonutFigure | PolygonFigure | NamedFigure
 
 
+def _valid_flash_reference(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and not any(
+            ord(character) < 32 or ord(character) == 127 or character in '\\/:*?"<>|'
+            for character in value
+        )
+        and not value.casefold().endswith(".fsm")
+    )
+
+
 @dataclass(frozen=True)
 class Pad:
     selector: str
@@ -107,6 +119,7 @@ class Pad:
     height: Decimal
     offset: Point
     detail: FigureDetail = PlainFigure()
+    flash: str | None = None
 
     def document(self) -> Table:
         values: dict[str, object] = {
@@ -130,6 +143,8 @@ class Pad:
             values["sides"] = self.detail.sides
         elif isinstance(self.detail, NamedFigure):
             values["master"] = self.detail.master
+        if self.flash is not None:
+            values["flash"] = self.flash
         return table(freeze(values))
 
     def __post_init__(self) -> None:
@@ -182,6 +197,8 @@ class Pad:
             valid = valid and isinstance(detail, NamedFigure)
         else:
             valid = valid and isinstance(detail, PlainFigure)
+        if self.flash is not None:
+            valid = valid and _valid_flash_reference(self.flash)
         if not valid:
             raise PlainEDAError("INVALID_PAD_FIGURE", "Figure dimensions or controls disagree.")
 
@@ -208,6 +225,9 @@ class Pad:
             detail = PolygonFigure(int(sides))
         elif shape in {"SHAPE", "FLASH"}:
             detail = NamedFigure(text(row.require("master")))
+        flash_value = row.get("flash")
+        if flash_value is not None and not isinstance(flash_value, str):
+            raise PlainEDAError("INVALID_PAD_FLASH", "A pad flash reference must be text.")
         return cls(
             text(row.require("selector")),
             text(row.require("category")),
@@ -216,6 +236,7 @@ class Pad:
             height,
             offset(row),
             detail,
+            flash_value or None,
         )
 
 

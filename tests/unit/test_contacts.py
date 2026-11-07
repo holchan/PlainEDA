@@ -493,6 +493,28 @@ class ContactTests(unittest.TestCase):
                     PadContext(("TOP", "BOTTOM")),
                 )
 
+    def test_thermal_aperture_flash_is_serialized_and_reconstructed_by_native_plan(self):
+        recipe, pin, _ = self.fixture()
+        thermal = Pad(
+            "TOP", "THERMAL", "CIRCLE", D(50), D(50), Point(D(0), D(0)), flash="TR30_20"
+        )
+        recipe = replace(recipe, pads=(*recipe.pads, thermal))
+        source = Padstack.read(recipe.document())
+        restored = next(pad for pad in source.pads if pad.category == "THERMAL")
+        declared = next(
+            row for row in source.document().get("pads") if row.get("category") == "THERMAL"
+        )
+        self.assertEqual(restored.flash, "TR30_20")
+        self.assertEqual(declared.get("flash"), "TR30_20")
+
+        native_plan = "\n".join(plan((recipe,), (pin,), Units("mil", 4)))
+        self.assertIn('?figure \'CIRCLE ?flash "TR30_20"', native_plan)
+
+    def test_flash_reference_rejects_nonlocal_symbol_names(self):
+        for value in ("", "subdir/TR30_20", "TR30_20.fsm"):
+            with self.subTest(value=value), self.assertRaises(PlainEDAError):
+                Pad("TOP", "THERMAL", "CIRCLE", D(50), D(50), Point(D(0), D(0)), flash=value)
+
     def test_native_preflight_rejects_unsupported_contact_semantics(self):
         recipe, pin, _ = self.fixture()
         program = "\n".join(plan((recipe,), (pin,), Units("mm", 4)))

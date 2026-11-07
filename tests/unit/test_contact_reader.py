@@ -14,7 +14,7 @@ from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.contacts import Padstack
 from plaineda.native.allegro import contact_reader
-from plaineda.native.allegro.contacts import related, selector_name
+from plaineda.native.allegro.contacts import decode_pad, related, selector_name
 from plaineda.native.allegro.observation import Fields, Foreign, read
 
 
@@ -250,6 +250,28 @@ class RecipeReaderTests(unittest.TestCase):
         inventory["pad_queries"] = ((query[0], query[1][:-1]), *inventory["pad_queries"][1:])
         with self.assertRaises(PlainEDAError):
             self.decode(replace(self.observation, inventory=tuple(inventory.items())))
+
+    def test_native_thermal_flash_reference_survives_canonical_pad_decoding(self):
+        native = next(
+            item
+            for item in self.observation.objects
+            if item.attributes.get("objType") == "pad"
+            and item.attributes.get("type") == "THERMAL"
+            and item.attributes.get("figureName") == "CIRCLE"
+        )
+        values = dict(native.attributes.entries)
+        values["flash"] = "TR30_20"
+        decoded = decode_pad(
+            replace(native, attributes=Fields(tuple(sorted(values.items())))), self.units
+        )
+        self.assertEqual(decoded.flash, "TR30_20")
+        recipe = self.decode().padstacks[0]
+        self.assertEqual(
+            Padstack.read(
+                replace(recipe, pads=(decoded,)).document()
+            ).pads[0].flash,
+            "TR30_20",
+        )
 
 
 if __name__ == "__main__":
