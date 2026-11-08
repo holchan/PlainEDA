@@ -757,6 +757,7 @@ def _applicability_review_input(
     result: str = "APPLICABLE",
     change_assessment: str = "OUTSIDE_ORACLE",
     include_all_paths: bool = True,
+    future_watch_policy: str = "full-diff-v1",
 ) -> dict:
     _, changes = execution_state._product_diff_snapshot(
         fixture["base_head"], fixture["current_head"], fixture["product"]
@@ -832,6 +833,7 @@ def _applicability_review_input(
             "authorization_id", execution_state.APPLICABILITY_REVALIDATION_EVIDENCE_ID
         ),
         "reviewer": "fixture reviewer",
+        "future_watch_policy": future_watch_policy,
     }
 
 
@@ -2017,6 +2019,85 @@ class ExecutionStateTests(unittest.TestCase):
             self.assertEqual(saved["acceptance_decisions"], fixture["original_decisions"])
             self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
 
+    def test_oracle_scoped_future_watch_excludes_outside_paths_but_keeps_dependencies(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            payload = _applicability_review_input(
+                fixture,
+                future_watch_policy="oracle-dependencies-v1",
+            )
+            result = _execute_applicability_review(fixture, payload)
+            self.assertEqual(result["result"], "APPLICABLE")
+            saved = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            review = saved["acceptance_applicability_reviews"][-1]
+            watched = {item["path"] for item in review["watch_paths"]}
+            self.assertEqual(watched, {"src/region.py"})
+
+            fixture["reviewed"].write_text(
+                "REGION_SUPPORT = 'later unrelated display value'\n", encoding="utf-8"
+            )
+            _git(fixture["product"], "add", "--", "port.py")
+            _git(fixture["product"], "commit", "--quiet", "-m", "change outside-oracle path")
+            event = next(
+                item for item in saved["acceptance_decisions"]
+                if item["criterion_id"] == "REL1-011"
+            )
+            with patch.object(execution_state, "ROOT", fixture["product"]):
+                self.assertTrue(
+                    execution_state.acceptance_applies_to_product_revision(
+                        event,
+                        _git(fixture["product"], "rev-parse", "HEAD"),
+                        fixture["product"],
+                        saved["acceptance_applicability_reviews"],
+                    )
+                )
+
+            fixture["dependency"].write_text("class Region: changed dependency\n", encoding="utf-8")
+            _git(fixture["product"], "add", "--", "src/region.py")
+            _git(fixture["product"], "commit", "--quiet", "-m", "change watched oracle dependency")
+            with patch.object(execution_state, "ROOT", fixture["product"]):
+                self.assertFalse(
+                    execution_state.acceptance_applies_to_product_revision(
+                        event,
+                        _git(fixture["product"], "rev-parse", "HEAD"),
+                        fixture["product"],
+                        saved["acceptance_applicability_reviews"],
+                    )
+                )
+
+    def test_oracle_scoped_future_watch_keeps_changed_equivalent_paths(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            payload = _applicability_review_input(
+                fixture,
+                change_assessment="ORACLE_EQUIVALENT",
+                future_watch_policy="oracle-dependencies-v1",
+            )
+            _execute_applicability_review(fixture, payload)
+            saved = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
+            review = saved["acceptance_applicability_reviews"][-1]
+            watched = {item["path"] for item in review["watch_paths"]}
+            self.assertEqual(watched, {"port.py", "src/region.py"})
+
+            fixture["reviewed"].write_text(
+                "REGION_SUPPORT = 'changed after equivalent review'\n", encoding="utf-8"
+            )
+            _git(fixture["product"], "add", "--", "port.py")
+            _git(fixture["product"], "commit", "--quiet", "-m", "change reviewed oracle path")
+            event = next(
+                item for item in saved["acceptance_decisions"]
+                if item["criterion_id"] == "REL1-011"
+            )
+            with patch.object(execution_state, "ROOT", fixture["product"]):
+                self.assertFalse(
+                    execution_state.acceptance_applies_to_product_revision(
+                        event,
+                        _git(fixture["product"], "rev-parse", "HEAD"),
+                        fixture["product"],
+                        saved["acceptance_applicability_reviews"],
+                    )
+                )
+
     def test_task155_authorization_revalidates_only_existing_pass_without_mutating_history(self):
         with temporary_directory() as root:
             fixture = _task155_applicability_fixture(root)
@@ -2070,6 +2151,48 @@ class ExecutionStateTests(unittest.TestCase):
                     state,
                     "TX1-001",
                     authorization_evidence_id=authorization_id,
+                )
+
+    def test_task168_authorization_is_limited_to_the_eleven_existing_pass_ids(self):
+        with temporary_directory() as root:
+            authorization_id = execution_state.TASK168_APPLICABILITY_EVIDENCE_ID
+            scope = execution_state.APPLICABILITY_REVALIDATION_AUTHORIZATIONS[
+                authorization_id
+            ]
+            source = "\n".join(scope["required_phrases"]) + "\n"
+            approval = root / "task168-authorization.txt"
+            approval.write_text(source, encoding="utf-8")
+            digest = sha256_file(approval)
+            state = {
+                "evidence": {
+                    authorization_id: {
+                        "authorized_actions": ["REVALIDATE_APPLICABILITY"],
+                        "authorized_criteria": sorted(scope["criteria"]),
+                        "authorized_verdicts": [],
+                        "kind": "USER_AUTHORIZATION",
+                        "path": str(approval),
+                        "revision_id": f"user-authorization:{digest}",
+                        "sha256": digest,
+                        "supports_work_ids": ["OPS-TASK-0168"],
+                        "task_completion": "SUPPORT_ONLY",
+                    }
+                }
+            }
+            for criterion_id in execution_state.TASK168_APPLICABILITY_CRITERIA:
+                record, resolved = execution_state._validate_applicability_authorization(
+                    state,
+                    criterion_id,
+                    approval,
+                    authorization_id,
+                )
+                self.assertEqual(record["sha256"], digest)
+                self.assertEqual(resolved, approval)
+            with self.assertRaisesRegex(ValueError, "does not permit this criterion or action"):
+                execution_state._validate_applicability_authorization(
+                    state,
+                    "TX1-002",
+                    approval,
+                    authorization_id,
                 )
 
     def test_applicability_review_official_cli_uses_the_explicit_state_destination(self):
@@ -2554,6 +2677,9 @@ class ExecutionStateTests(unittest.TestCase):
             row, actual_matrix_hash, actual_amendment_hash = execution_state._load_acceptance_row(
                 index, "ID1-012"
             )
+            self.assertTrue(execution_state._is_adjudicable_acceptance_id("ID1-012", index))
+            self.assertFalse(execution_state._is_adjudicable_acceptance_id("ID1-999", index))
+            self.assertFalse(execution_state._is_adjudicable_acceptance_id("TX1-002", index))
             self.assertEqual(row["acceptance"], "effective acceptance")
             self.assertEqual(row["oracle"], "effective oracle")
             self.assertEqual(row["initial_status"], "NOT_RUN")

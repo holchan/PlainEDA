@@ -109,6 +109,24 @@ TASK155_APPLICABILITY_CRITERIA = frozenset(
         "INT1-005",
     }
 )
+TASK168_APPLICABILITY_EVIDENCE_ID = (
+    "EVID-USER-AUTH-TASK168-WP5-APPLICABILITY-2026-11-08"
+)
+TASK168_APPLICABILITY_CRITERIA = frozenset(
+    {
+        "TX1-001",
+        "TX1-003",
+        "TX1-004",
+        "REL1-011",
+        "REL1-012",
+        "REL1-013",
+        "REL1-014",
+        "REL1-018",
+        "INT1-002",
+        "INT1-004",
+        "INT1-005",
+    }
+)
 APPLICABILITY_REVALIDATION_AUTHORIZATIONS: dict[str, dict[str, Any]] = {
     APPLICABILITY_REVALIDATION_EVIDENCE_ID: {
         "criteria": frozenset({"REL1-011", "REL1-012", "REL1-013", "REL1-014"}),
@@ -135,11 +153,31 @@ APPLICABILITY_REVALIDATION_AUTHORIZATIONS: dict[str, dict[str, Any]] = {
         ),
         "scope_marker": None,
     },
+    TASK168_APPLICABILITY_EVIDENCE_ID: {
+        "criteria": TASK168_APPLICABILITY_CRITERIA,
+        "supports_work_ids": ["OPS-TASK-0168"],
+        "required_phrases": (
+            "# AUTORIZAÇÃO — TASK168: MARCO MAIOR DE BOARD, INTEGRAÇÃO NATIVA E QUALIFICAÇÃO V1",
+            "### WP5-A — Aplicabilidade",
+            "Determinar:",
+            "Não revalidar simplesmente porque existe um PASS histórico.",
+            "Se a infraestrutura de dependências estiver invalidando critérios não "
+            "relacionados por "
+            "mudanças irrelevantes, autorizo uma correção mínima e formalmente rastreável, com "
+            "testes positivos e negativos que demonstrem que mudanças semanticamente relevantes "
+            "continuam invalidando a evidência.",
+        ),
+        "scope_marker": None,
+    },
 }
 APPLICABILITY_REVALIDATION_CRITERIA = frozenset().union(
     *(config["criteria"] for config in APPLICABILITY_REVALIDATION_AUTHORIZATIONS.values())
 )
 APPLICABILITY_REVIEW_RESULTS = {"APPLICABLE", "NOT_APPLICABLE"}
+APPLICABILITY_WATCH_POLICIES = {
+    "full-diff-v1",
+    "oracle-dependencies-v1",
+}
 APPLICABILITY_CHANGE_ASSESSMENTS = {
     "ORACLE_EQUIVALENT",
     "OUTSIDE_ORACLE",
@@ -933,6 +971,37 @@ def _review_evidence_snapshots(
     return reused, additional
 
 
+def _applicability_watch_map(
+    reviewed_changes: Sequence[dict[str, Any]],
+    dependencies: Sequence[dict[str, Any]],
+    policy: str,
+) -> dict[str, str | None]:
+    """Build the future watch set from reviewed Product paths and declared dependencies.
+
+    Historical reviews without an explicit policy retain the original full-diff behavior.
+    New oracle-scoped reviews watch paths whose changed contents were reviewed as
+    oracle-equivalent plus the criterion-specific dependency inventory; paths explicitly
+    assessed outside the oracle are not promoted into future dependencies.
+    """
+    if policy not in APPLICABILITY_WATCH_POLICIES:
+        raise ValueError(f"Unknown applicability future-watch policy: {policy}.")
+    watch: dict[str, str | None] = {}
+    for item in reviewed_changes:
+        path = str(item.get("path", ""))
+        if path in ACCEPTANCE_NON_BEHAVIORAL_PATHS:
+            continue
+        if policy == "full-diff-v1" or item.get("assessment") == "ORACLE_EQUIVALENT":
+            watch[path] = item.get("review_sha256")
+    watch.update(
+        {
+            str(item["path"]): str(item["sha256"])
+            for item in dependencies
+            if isinstance(item, dict) and item.get("path") and item.get("sha256")
+        }
+    )
+    return watch
+
+
 def acceptance_applies_to_product_revision(
     event: dict[str, Any],
     target_head: str,
@@ -1240,6 +1309,19 @@ def _load_acceptance_row(
     return effective, matrix_hash, applied_hash
 
 
+def _is_adjudicable_acceptance_id(criterion_id: str, index: dict[str, Any]) -> bool:
+    """Recognize approved families and normative ID1 rows without granting a PASS."""
+    if criterion_id in ADJUDICABLE_ACCEPTANCE_IDS:
+        return True
+    if not re.fullmatch(r"ID1-\d{3}", criterion_id):
+        return False
+    try:
+        _load_acceptance_row(index, criterion_id)
+    except (OSError, ValueError, csv.Error):
+        return False
+    return True
+
+
 def _parse_approved_ids(text: str) -> set[str]:
     if ACCEPTANCE_APPROVAL_MARKER in text:
         if "Aprovo expressamente os pareceres técnicos favoráveis" not in text:
@@ -1528,7 +1610,7 @@ def _make_acceptance_event(
     current_head: str,
 ) -> dict[str, Any]:
     criterion_id = str(payload.get("criterion_id", ""))
-    if criterion_id not in ADJUDICABLE_ACCEPTANCE_IDS:
+    if not _is_adjudicable_acceptance_id(criterion_id, index):
         raise ValueError("This authorization does not permit a different acceptance ID.")
     if payload.get("verdict") not in ACCEPTANCE_DECISION_STATUSES:
         raise ValueError(
@@ -1675,7 +1757,7 @@ def _validate_acceptance_decisions(
         seen_ids.add(decision_id)
         if decision_id != _decision_identity(event):
             errors.append(f"Acceptance decision identity hash mismatch: {decision_id}.")
-        if criterion_id not in ADJUDICABLE_ACCEPTANCE_IDS or criterion_id in seen_criteria:
+        if not _is_adjudicable_acceptance_id(criterion_id, index) or criterion_id in seen_criteria:
             errors.append(f"Acceptance decision is unauthorized or duplicated: {criterion_id}.")
         seen_criteria.add(criterion_id)
         if (
@@ -2092,14 +2174,21 @@ def _validate_acceptance_applicability_reviews(
                 )
                 continue
             dependency_paths.add(path)
-        expected_watch = {
-            item["path"]: item.get("review_sha256")
-            for item in actual_changes
-            if item["path"] not in ACCEPTANCE_NON_BEHAVIORAL_PATHS
-        }
-        expected_watch.update(
-            {item["path"]: item["sha256"] for item in dependency_rows if isinstance(item, dict)}
+        review_input_for_watch = event.get("review_input")
+        watch_policy = (
+            str(review_input_for_watch.get("future_watch_policy", "full-diff-v1"))
+            if isinstance(review_input_for_watch, dict)
+            else "full-diff-v1"
         )
+        try:
+            expected_watch = _applicability_watch_map(
+                changed,
+                dependency_rows,
+                watch_policy,
+            )
+        except ValueError as exc:
+            errors.append(f"Applicability review future-watch policy is invalid: {exc}")
+            expected_watch = {}
         expected_watch_rows = [
             {"path": path, "sha256": digest}
             for path, digest in sorted(expected_watch.items())
@@ -2314,8 +2403,12 @@ def _make_applicability_review_event(
         "evidence",
         "authorization_evidence_id",
     }
-    if set(payload) - (required | {"reviewer"}) or not required <= set(payload):
+    optional = {"reviewer", "future_watch_policy"}
+    if set(payload) - (required | optional) or not required <= set(payload):
         raise ValueError("Review input has missing or unsupported fields.")
+    watch_policy = str(payload.get("future_watch_policy", "full-diff-v1"))
+    if watch_policy not in APPLICABILITY_WATCH_POLICIES:
+        raise ValueError("Review input has an unsupported future-watch policy.")
     decision_id = str(payload.get("decision_id", ""))
     decision = next(
         (
@@ -2541,12 +2634,11 @@ def _make_applicability_review_event(
             },
         ]
     )
-    changes_for_watch = {
-        item["path"]: item.get("review_sha256")
-        for item in derived_changes
-        if item["path"] not in ACCEPTANCE_NON_BEHAVIORAL_PATHS
-    }
-    changes_for_watch.update({item["path"]: item["sha256"] for item in dependency_rows})
+    changes_for_watch = _applicability_watch_map(
+        reviewed_changes,
+        dependency_rows,
+        watch_policy,
+    )
     watch_paths = [
         {"path": path, "sha256": digest}
         for path, digest in sorted(changes_for_watch.items())
