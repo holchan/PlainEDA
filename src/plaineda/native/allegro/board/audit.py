@@ -45,6 +45,7 @@ MEMBERSHIPS = {
             "pins",
             "text",
             "ecsets",
+            "drcs",
             "diffpair",
             "netGroup",
             "bus",
@@ -424,7 +425,7 @@ def differences(factory: Observation, observed: Observation) -> tuple[UnknownPer
             if name == "inventory/attachments"
             else name.partition("/")[0],
             "State differs from the independently decoded semantic replay; "
-            "its authored route is unsupported.",
+            "the persistent state is not reproduced by the semantic replay.",
         )
         for name in sorted(set(expected) | set(actual))
         if expected.get(name) != actual.get(name)

@@ -17,8 +17,13 @@ from uuid import uuid4
 from plaineda.board import source as board_source
 from plaineda.board.comparison import compare as compare_boards
 from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
-from tests.fixtures.board_components_regions import two_component_region_board
+from plaineda.native.allegro.skill import Symbol, parse
+from tests.fixtures.board_components_regions import (
+    two_component_region_board,
+    two_component_routed_region_board,
+)
 from tests.native.test_board_regions import (
     _region_board,
     _two_region_class_board,
@@ -27,6 +32,52 @@ from tests.native.test_board_regions import (
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI_TIMEOUT = 180
+
+_TASK169_ROUTE_DRC = r"""(defun pedaTask169PathsFor (netName)
+  (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
+    (unless net (error "TASK169_NET_MISSING"))
+    (foreach branch net->branches
+      (foreach child branch->children
+        (when (and (equal child->objType "path") child->isEtch)
+          (setq paths (cons child paths)))))
+    (reverse paths)))
+(defun pedaTask169PathFacts (netName)
+  (let ((paths (pedaTask169PathsFor netName)) (path nil) (segments nil)
+        (seg nil) (items nil) (item nil) (markers nil) (rows nil))
+    (foreach path paths
+      (setq segments nil)
+      (setq markers nil)
+      (foreach seg path->segments
+        (setq segments (cons (list seg->objType seg->startEnd seg->width) segments)))
+      (setq items (axlDRCItem t path))
+      (foreach item items
+        (setq markers
+          (cons (list item->name item->source item->type item->actual item->expected item->xy)
+                markers)))
+      (setq rows
+        (cons (list path->isSameWidth (reverse segments)
+                    (if items (length items) 0) (reverse markers))
+              rows)))
+    (list netName (length paths) (reverse rows))))
+(setq design (axlDBGetDesign))
+(setq mode (axlCNSPhysicalModeGet 'width_min))
+(setq globalWidth (axlCNSGetPhysical "GLOBAL_PHYSICAL" "TOP" 'width_min))
+(setq regionAWidth (axlCNSGetPhysical "REGION_PHYSICAL_A" "TOP" 'width_min))
+(setq regionBWidth (axlCNSGetPhysical "REGION_PHYSICAL_B" "TOP" 'width_min))
+(setq drcCount (axlDRCUpdate t))
+(axlDBRefreshId design)
+(setq paths (pedaTask169PathFacts "NET_A"))
+(setq facts (list "task169-route-region-drc/1" mode globalWidth regionAWidth
+                  regionBWidth drcCount paths))
+(setq out (outfile "task169-route-region-facts.sexp"))
+(unless out (error "TASK169_FACTS_CREATE_FAILED"))
+(fprintf out "%L\n" facts)
+(close out)"""
+_TASK169_ROUTE_DRC_SAVE = (
+    _TASK169_ROUTE_DRC
+    + '\n(unless (axlSaveDesign ?design "refreshed.brd" ?noMru t ?noConfirm t)\n'
+    + '  (error "TASK169_SAVE_FAILED"))'
+)
 
 
 def _sha256(path: Path) -> str:
@@ -64,6 +115,36 @@ def _file_hashes(root: Path) -> dict[str, str]:
                 raise AssertionError(f"Source package contains a link: {candidate}")
             hashes[candidate.relative_to(root).as_posix()] = _sha256(candidate)
     return hashes
+
+
+def _native_evidence_json(value: object) -> object:
+    """Encode native atoms with explicit types for portable evidence JSON."""
+    if isinstance(value, Symbol):
+        return {"type": "symbol", "value": value.name}
+    if isinstance(value, Decimal):
+        return {"type": "decimal", "value": str(value)}
+    if isinstance(value, tuple):
+        return [_native_evidence_json(item) for item in value]
+    if isinstance(value, list):
+        return [_native_evidence_json(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _native_evidence_json(item) for key, item in value.items()}
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    raise TypeError(f"Unsupported native evidence value: {type(value).__name__}")
+
+
+class NativeEvidenceSerializationTests(unittest.TestCase):
+    def test_native_symbols_and_decimals_keep_explicit_types_in_json(self) -> None:
+        encoded = _native_evidence_json((Symbol("on"), Decimal("0.200")))
+        self.assertEqual(
+            encoded,
+            [
+                {"type": "symbol", "value": "on"},
+                {"type": "decimal", "value": "0.200"},
+            ],
+        )
+        self.assertEqual(json.loads(json.dumps(encoded)), encoded)
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
@@ -737,6 +818,246 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                     },
                 },
                 "normal_debug_semantically_equal": True,
+                "debug_generation_1_and_2_reopen": "PASS",
+            },
+            task=169,
+        )
+
+    def test_task169_package_b_rebuilds_connected_routing_under_region_override(self) -> None:
+        case_root = self.root / "task169-region-override-routing-integration"
+        authored_root = case_root / "authored"
+        authored_root.mkdir(parents=True)
+        authored = two_component_routed_region_board(authored_root)
+        manifest = board_source.write_source(authored, authored_root / "board.toml")
+        authored_hashes = _file_hashes(authored_root)
+
+        build_workspace = case_root / "workspace-build"
+        initial_native = case_root / "native" / "task169-routed-board-initial.brd"
+        initial_native.parent.mkdir(parents=True)
+        self._init_workspace("task169-package-b-build", build_workspace)
+        self._assert_cli_ok(
+            "task169-package-b-build-board",
+            [
+                "build",
+                str(manifest),
+                "--output",
+                str(initial_native),
+                "--workspace",
+                str(build_workspace),
+                "--timeout",
+                str(CLI_TIMEOUT),
+                "--json",
+            ],
+        )
+        initial_sha256 = _stable_sha256(initial_native)
+
+        drc_root = case_root / "native-drc-refresh"
+        drc_result = Runtime.discover(timeout=180).run(
+            drc_root,
+            _TASK169_ROUTE_DRC_SAVE,
+            source=initial_native,
+            new_kind="BOARD",
+            required=(
+                *BASE_FUNCTIONS,
+                "axlCNSPhysicalModeGet",
+                "axlCNSGetPhysical",
+                "axlDBFindByName",
+                "axlDBRefreshId",
+                "axlDRCUpdate",
+                "axlDRCItem",
+                "axlSaveDesign",
+            ),
+        )
+        self.assertEqual(drc_result.errors, ())
+        refreshed_native = drc_result.directory / "refreshed.brd"
+        self.assertTrue(refreshed_native.is_file())
+
+        def check_drc_facts(path: Path, run_name: str) -> tuple:
+            runtime = Runtime.discover(timeout=180)
+            result = runtime.run(
+                case_root / run_name,
+                _TASK169_ROUTE_DRC,
+                source=path,
+                new_kind="BOARD",
+                required=(
+                    *BASE_FUNCTIONS,
+                    "axlCNSPhysicalModeGet",
+                    "axlCNSGetPhysical",
+                    "axlDBFindByName",
+                    "axlDBRefreshId",
+                    "axlDRCUpdate",
+                    "axlDRCItem",
+                ),
+            )
+            self.assertEqual(result.errors, (), run_name)
+            facts = parse(
+                (result.directory / "task169-route-region-facts.sexp").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertIsInstance(facts, tuple)
+            self.assertEqual(facts[0], "task169-route-region-drc/1")
+            self.assertEqual(facts[5], 3)
+            self.assertEqual(
+                facts[1:5],
+                (Symbol("on"), Decimal("0.2"), Decimal("0.4"), Decimal("0.2")),
+            )
+            routes = facts[6]
+            self.assertEqual(routes[:2], ("NET_A", 3))
+            route_rows = routes[2]
+            self.assertEqual(len(route_rows), 3)
+            keyed: dict[frozenset[tuple[Decimal, Decimal]], tuple] = {}
+            for row in route_rows:
+                self.assertTrue(row[1])
+                self.assertTrue(all(segment[0] == "line" for segment in row[1]))
+                start = row[1][0][1][0]
+                end = row[1][-1][1][-1]
+                points = frozenset(
+                    (Decimal(str(point[0])), Decimal(str(point[1]))) for point in (start, end)
+                )
+                keyed[points] = row
+            inside = frozenset(
+                {(Decimal("19.5"), Decimal("20")), (Decimal("18.5"), Decimal("20"))}
+            )
+            outside = frozenset(
+                {(Decimal("25"), Decimal("16")), (Decimal("29.5"), Decimal("25"))}
+            )
+            bridge = frozenset(
+                {(Decimal("18.5"), Decimal("20")), (Decimal("25"), Decimal("16"))}
+            )
+            self.assertEqual(set(keyed), {inside, outside, bridge})
+            inside_markers = keyed[inside][3]
+            outside_markers = keyed[outside][3]
+            bridge_markers = keyed[bridge][3]
+            self.assertEqual(len(keyed[inside][1]), 1)
+            self.assertEqual(len(keyed[outside][1]), 1)
+            self.assertEqual(len(keyed[bridge][1]), 2)
+            self.assertEqual(keyed[inside][2], 1)
+            self.assertEqual(
+                inside_markers[0][:5],
+                (
+                    "Maximum Neck Length",
+                    "REGION_PHYSICAL_A",
+                    "PHYSICAL CONSTRAINTS",
+                    "1 MM",
+                    "0 MM",
+                ),
+            )
+            self.assertEqual(keyed[outside][2], 0)
+            self.assertFalse(outside_markers)
+            self.assertEqual(keyed[bridge][2], 2)
+            self.assertEqual(len(bridge_markers), 2)
+            for marker in bridge_markers:
+                self.assertEqual(
+                    marker[:3],
+                    ("Maximum Neck Length", "REGION_PHYSICAL_A", "PHYSICAL CONSTRAINTS"),
+                )
+                self.assertEqual(marker[4], "0 MM")
+                marker_x, marker_y = (Decimal(str(value)) for value in marker[5])
+                self.assertTrue(Decimal("14") <= marker_x <= Decimal("22"))
+                self.assertTrue(Decimal("17") <= marker_y <= Decimal("23"))
+            return facts
+
+        refreshed_facts = check_drc_facts(refreshed_native, "native-drc-independent-reopen")
+        self.assertEqual(_stable_sha256(initial_native), initial_sha256)
+        refreshed_sha256 = _stable_sha256(refreshed_native)
+
+        outputs: dict[str, Path] = {}
+        payloads: dict[str, dict[str, object]] = {}
+        reports: dict[str, dict[str, object]] = {}
+        for mode in ("normal", "debug"):
+            workspace = case_root / f"workspace-{mode}"
+            output = case_root / f"source-{mode}"
+            self._init_workspace(f"task169-package-b-{mode}", workspace)
+            payload = json.loads(
+                self._assert_cli_ok(
+                    f"task169-package-b-extract-{mode}",
+                    [
+                        "extract",
+                        str(refreshed_native),
+                        "--mode",
+                        mode,
+                        "--output",
+                        str(output),
+                        "--workspace",
+                        str(workspace),
+                        "--timeout",
+                        str(CLI_TIMEOUT),
+                        "--json",
+                    ],
+                )
+            )
+            report_path = Path(str(payload["report_path"]))
+            report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["operation_status"], "COMPLETED")
+            self.assertTrue(report["canonical_source_published"])
+            self.assertTrue(report["input_unchanged"])
+            self.assertEqual(report["input_digest_before"], report["input_digest_after"])
+            extracted = board_source.load(output / "board.toml").value
+            self.assertEqual(compare_boards(authored, extracted), ())
+            outputs[mode] = output
+            payloads[mode] = payload
+            reports[mode] = report
+            if mode == "debug":
+                stages = {row["name"]: row for row in report["stages"]}
+                for stage_name in (
+                    "generation_1_source_write",
+                    "generation_1_materialize",
+                    "generation_1_reopen",
+                    "generation_1_semantic_compare",
+                    "generation_2_source_generation",
+                    "generation_2_materialize",
+                    "generation_2_reopen",
+                    "generation_2_semantic_compare",
+                ):
+                    self.assertEqual(stages[stage_name]["status"], "PASS", stage_name)
+
+        normal_source = board_source.load(outputs["normal"] / "board.toml").value
+        debug_source = board_source.load(outputs["debug"] / "board.toml").value
+        self.assertEqual(board_source.data(normal_source), board_source.data(debug_source))
+        self.assertEqual(_file_hashes(outputs["normal"]), _file_hashes(outputs["debug"]))
+        self.assertEqual(_stable_sha256(refreshed_native), refreshed_sha256)
+        self.assertEqual(_file_hashes(authored_root), authored_hashes)
+
+        self._save_evidence(
+            {
+                "task": "Task169-package-B",
+                "profile": (
+                    "Allegro 25.1 S010; two NET_A component-pin branches joined through two "
+                    "BOARD_THROUGH vias; one branch wholly inside REGION_A width_min=0.4, "
+                    "one wholly outside all Regions under global 0.2, and a two-segment via bridge "
+                    "joins them while avoiding unrelated SMD-pin spacing markers"
+                ),
+                "initial_native": {
+                    "path": str(initial_native),
+                    "sha256_before_after": [initial_sha256, _stable_sha256(initial_native)],
+                },
+                "refreshed_native": {
+                    "path": str(refreshed_native),
+                    "sha256": refreshed_sha256,
+                    "independent_reopen_drc_facts": _native_evidence_json(refreshed_facts),
+                },
+                "authored_source_hashes": authored_hashes,
+                "outputs": {key: str(value) for key, value in outputs.items()},
+                "output_source_hashes": {
+                    key: _file_hashes(value) for key, value in outputs.items()
+                },
+                "operation_reports": {
+                    key: {
+                        "path": str(payloads[key]["report_path"]),
+                        "sha256": _sha256(Path(str(payloads[key]["report_path"]))),
+                        "mode": reports[key]["mode"],
+                        "stages": reports[key]["stages"],
+                    }
+                    for key in payloads
+                },
+                "same_net_spatial_result": {
+                    "inside_region": "one REGION_PHYSICAL_A width_min marker",
+                    "outside_all_regions": "no path DRC markers under GLOBAL_PHYSICAL width_min",
+                    "via_bridge": "two regional markers; no unrelated SMD-pin spacing markers",
+                    "refreshed_and_independent_reopen": "PASS",
+                },
+                "normal_debug_source_identical": True,
                 "debug_generation_1_and_2_reopen": "PASS",
             },
             task=169,

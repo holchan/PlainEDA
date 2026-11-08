@@ -237,6 +237,45 @@ class BoardOrderTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertEqual(differences(value, reordered), ())
 
+    def test_design_drc_membership_is_unordered_but_preserves_markers_and_multiplicity(self):
+        value = graph()
+        markers = (
+            NativeObject(
+                "drc-a",
+                Fields((("location", (1, 2)), ("message", "inside region"), ("objType", "drc"))),
+                None,
+            ),
+            NativeObject(
+                "drc-b",
+                Fields((("location", (3, 4)), ("message", "bridge segment"), ("objType", "drc"))),
+                None,
+            ),
+        )
+        value = replace(value, objects=(*value.objects, *markers))
+        value = edited(value, "root", drcs=(Foreign("drc-a"), Foreign("drc-b")))
+
+        reordered = edited(value, "root", drcs=(Foreign("drc-b"), Foreign("drc-a")))
+        self.assertEqual(differences(value, reordered), ())
+
+        duplicated = edited(value, "root", drcs=(Foreign("drc-a"), Foreign("drc-a")))
+        self.assertTrue(differences(value, duplicated))
+
+        edited_marker = replace(
+            value,
+            objects=tuple(
+                replace(
+                    item,
+                    attributes=Fields(
+                        (("location", (3, 4)), ("message", "changed"), ("objType", "drc"))
+                    ),
+                )
+                if item.locator == "drc-b"
+                else item
+                for item in value.objects
+            ),
+        )
+        self.assertTrue(differences(value, edited_marker))
+
     def test_ordered_segments_unknown_sequences_multiplicity_and_cross_references_survive(self):
         value = graph()
         for candidate in (
