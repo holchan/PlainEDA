@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from decimal import Decimal
 
 from plaineda.board import model as m
 from plaineda.core.constraints import ConstraintRuleValue, CSet, CSetLayerGroup, RuleScope
@@ -106,53 +107,77 @@ def require_supported_relations(board: m.Board) -> None:
 
     if not board.constraints.regions:
         return
-    if len(board.constraints.regions) != 1:
-        raise _region_unsupported("Only one Region is characterized.", "constraints.regions")
-    region = board.constraints.regions[0]
-    if region.name != region.name.upper():
+    regions = board.constraints.regions
+    if len(regions) > 2:
         raise _region_unsupported(
-            "Allegro persists Region names in uppercase; source must use that observed name.",
-            f"constraints.regions[{region.name}].name",
+            "At most two Region owners are characterized.", "constraints.regions"
         )
-    if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
+    folded_names = [region.name.casefold() for region in regions]
+    if len(folded_names) != len(set(folded_names)):
         raise _region_unsupported(
-            "The characterized Region has one shape on CONSTRAINT REGION/OUTER_LAYERS.",
-            f"constraints.regions[{region.name}].layers",
+            "Region names must be unique under native case normalization.", "constraints.regions"
         )
-    if not characterized_region_rectangle(region.boundary):
-        raise _region_unsupported(
-            "The characterized Region boundary is one closed axis-aligned rectangle.",
-            f"constraints.regions[{region.name}].boundary",
-        )
-    if len(region.class_rules) > 1:
-        raise _region_unsupported(
-            "Only one Region-Class relation is characterized in this Board profile.",
-            f"constraints.regions[{region.name}].class_rules",
-        )
-    for index, rule in enumerate(region.class_rules):
-        location = f"constraints.regions[{region.name}].class_rules[{index}]"
-        net_class = classes.get(rule.class_name)
-        if rule.domain is not m.NetClassDomain.PHYSICAL or net_class is None:
+
+    bounds: list[tuple[str, tuple[Decimal, Decimal, Decimal, Decimal]]] = []
+    for region in regions:
+        location = f"constraints.regions[{region.name}]"
+        if region.name != region.name.upper():
             raise _region_unsupported(
-                "Only a Region-Class relation to a declared Physical NetClass is characterized.",
-                location,
+                "Allegro persists Region names in uppercase; source must use that observed name.",
+                f"{location}.name",
             )
-        if net_class.domain is not m.NetClassDomain.PHYSICAL:
+        if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
             raise _region_unsupported(
-                "The Region-Class domain must be Physical.", f"{location}.class={rule.class_name}"
+                "Each characterized Region has one shape on CONSTRAINT REGION/OUTER_LAYERS.",
+                f"{location}.layers",
             )
-        if not any(net.classes.physical == rule.class_name for net in board.logical.nets):
+        if not characterized_region_rectangle(region.boundary):
             raise _region_unsupported(
-                "Allegro retains a NetClass only when it has direct Net membership.",
-                f"{location}.class={rule.class_name}",
+                "Each Region boundary must be one closed axis-aligned rectangle.",
+                f"{location}.boundary",
             )
-        matching = tuple(
-            value for value in csets if value.name == rule.cset and value.family == "physical"
-        )
-        if len(matching) != 1:
+        if len(region.class_rules) > 1:
             raise _region_unsupported(
-                "A Region-Class relation must name exactly one Physical CSet.",
-                f"{location}.cset={rule.cset}",
+                "Each Region may own at most one Physical Region-Class relation.",
+                f"{location}.class_rules",
+            )
+        bounds.append((region.name, _rectangle_bounds(region.boundary)))
+        for index, rule in enumerate(region.class_rules):
+            rule_location = f"{location}.class_rules[{index}]"
+            net_class = classes.get(rule.class_name)
+            if rule.domain is not m.NetClassDomain.PHYSICAL or net_class is None:
+                raise _region_unsupported(
+                    "Only a Region-Class relation to a declared Physical NetClass is "
+                    "characterized.",
+                    rule_location,
+                )
+            if net_class.domain is not m.NetClassDomain.PHYSICAL:
+                raise _region_unsupported(
+                    "The Region-Class domain must be Physical.",
+                    f"{rule_location}.class={rule.class_name}",
+                )
+            if not any(net.classes.physical == rule.class_name for net in board.logical.nets):
+                raise _region_unsupported(
+                    "Allegro retains a NetClass only when it has direct Net membership.",
+                    f"{rule_location}.class={rule.class_name}",
+                )
+            matching = tuple(
+                value for value in csets if value.name == rule.cset and value.family == "physical"
+            )
+            if len(matching) != 1:
+                raise _region_unsupported(
+                    "A Region-Class relation must name exactly one Physical CSet.",
+                    f"{rule_location}.cset={rule.cset}",
+                )
+
+    if len(bounds) == 2:
+        (first_name, first), (second_name, second) = bounds
+        if max(first[0], second[0]) < min(first[1], second[1]) and max(first[2], second[2]) < min(
+            first[3], second[3]
+        ):
+            raise _region_unsupported(
+                "Overlapping Region rectangles have uncharacterized precedence.",
+                f"constraints.regions[{first_name},{second_name}]",
             )
 
 
@@ -185,6 +210,16 @@ def characterized_region_rectangle(boundary: object) -> bool:
         return False
     corners = {(x, y) for x in xs for y in ys}
     return {(point.x, point.y) for point in points} == corners
+
+
+def _rectangle_bounds(boundary: object) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """Return min/max X/Y after the strict rectangular boundary predicate succeeds."""
+    if not isinstance(boundary, Path):
+        raise _region_unsupported("Region boundaries must be rectangular paths.", "boundary")
+    points = tuple(segment.start for segment in boundary.segments)
+    xs = tuple(point.x for point in points)
+    ys = tuple(point.y for point in points)
+    return min(xs), max(xs), min(ys), max(ys)
 
 
 def plan(board: m.Board) -> tuple[str, ...]:

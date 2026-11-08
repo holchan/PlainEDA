@@ -28,6 +28,14 @@ ROOT = Path(__file__).resolve().parents[2]
 REGION_LAYER = "CONSTRAINT REGION/OUTER_LAYERS"
 
 
+def _native_root(name: str) -> Path:
+    configured = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
+    base = Path(configured) if configured else Path(os.environ["TEMP"]) / "plaineda-native-tests"
+    root = base / name / str(uuid4())
+    root.mkdir(parents=True)
+    return root
+
+
 def _region_board() -> m.Board:
     points = (
         Point(D("100"), D("100")),
@@ -65,6 +73,18 @@ def _region_board() -> m.Board:
             ),
         ),
     )
+
+
+def _two_region_geometry_board() -> m.Board:
+    from tests.unit.test_board_regions import two_region_board
+
+    return two_region_board()
+
+
+def _two_region_class_board() -> m.Board:
+    from tests.unit.test_board_regions import two_region_board
+
+    return two_region_board(region_class_relations=True)
 
 
 def _spatial_region_board() -> m.Board:
@@ -253,36 +273,50 @@ class NativeBoardRegionTests(unittest.TestCase):
         raw = (root / "observation.sexp").read_text(encoding="utf-8").upper()
         self.assertNotIn("PLAINEDA_ENTITY_ID", raw)
         inventories = dict(observed.inventory)
-        self.assertEqual(inventories["board_regions"], ("REGION_A",))
-        self.assertEqual(inventories["board_other_class_table_scopes"], (1, 0))
-        self.assertIn(inventories["board_class_pairs"], (None, ()))
+        expected_region_names = tuple(region.name for region in expected.constraints.regions)
+        self.assertEqual(set(inventories["board_regions"]), set(expected_region_names))
+        relation_rows = {
+            (
+                rule.class_name,
+                None,
+                region.name,
+                rule.cset,
+                None,
+                None,
+            )
+            for region in expected.constraints.regions
+            for rule in region.class_rules
+        }
+        self.assertEqual(set(inventories["board_region_class_rules"] or ()), relation_rows)
         self.assertEqual(
-            inventories["board_region_class_rules"],
-            (("POWER", None, "REGION_A", "REGION_PHYSICAL", None, None),),
+            inventories["board_other_class_table_scopes"],
+            (len(relation_rows), 0),
         )
-        region = next(
-            item
-            for item in observed.objects
-            if dict(item.attributes.entries).get("objType") == "group"
-            and dict(item.attributes.entries).get("name") == "REGION_A"
-        )
-        children = related(region.attributes.get("groupMembers"), observed)
-        self.assertEqual(len(children), 1)
-        child = children[0]
-        self.assertEqual(child.attributes.get("objType"), "polygon")
-        self.assertEqual(child.attributes.get("layer"), REGION_LAYER)
-        parent_names = tuple(
-            parent.attributes.get("name")
-            for parent in related(child.attributes.get("parentGroups"), observed)
-        )
-        self.assertEqual(parent_names.count("REGION_A"), 1)
-        geometry = read_geometry(child, observed, expected.units)
+        self.assertIn(inventories["board_class_pairs"], (None, ()))
+        actual_regions = []
+        for expected_region in expected.constraints.regions:
+            region = next(
+                item
+                for item in observed.objects
+                if dict(item.attributes.entries).get("objType") == "group"
+                and dict(item.attributes.entries).get("type") == "REGION"
+                and dict(item.attributes.entries).get("name") == expected_region.name
+            )
+            children = related(region.attributes.get("groupMembers"), observed)
+            self.assertEqual(len(children), 1)
+            child = children[0]
+            self.assertEqual(child.attributes.get("objType"), "polygon")
+            self.assertEqual(child.attributes.get("layer"), REGION_LAYER)
+            parent_names = tuple(
+                parent.attributes.get("name")
+                for parent in related(child.attributes.get("parentGroups"), observed)
+            )
+            self.assertEqual(parent_names.count(expected_region.name), 1)
+            geometry = read_geometry(child, observed, expected.units)
+            actual_regions.append(replace(expected_region, boundary=geometry))
         actual = replace(
             expected,
-            constraints=replace(
-                expected.constraints,
-                regions=(replace(expected.constraints.regions[0], boundary=geometry),),
-            ),
+            constraints=replace(expected.constraints, regions=tuple(actual_regions)),
         )
         self.assertEqual(source.data(actual), source.data(expected))
 
@@ -298,8 +332,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         return route[2][0][1][0][1]
 
     def test_region_owner_and_region_class_relation_survive_source_only_generation_two(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
-        root.mkdir(parents=True)
+        root = _native_root("task168-region-one-existing-regression")
         print(f"Board Region ownership evidence: {root}", flush=True)
         authored = _region_board()
         source_manifest = source.write_source(authored, root / "authored" / "board.toml")
@@ -326,8 +359,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(compare(authored, source.load(repeated).value), ())
 
     def test_physical_width_min_region_calculation_refresh_and_source_only_generation_two(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
-        root.mkdir(parents=True)
+        root = _native_root("task168-region-spatial-existing-regression")
         print(f"Board Region spatial refresh evidence: {root}", flush=True)
         authored = _spatial_region_board()
         source_manifest = source.write_source(authored, root / "authored" / "board.toml")

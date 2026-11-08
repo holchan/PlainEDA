@@ -406,7 +406,7 @@ def regions_plan(board: m.Board) -> tuple[str, ...]:
 
 
 def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m.Region, ...]:
-    """Read native Region ownership and classRegion facts by natural names."""
+    """Read up to two rectangular Region owners and classRegion facts by natural name."""
     inventories = dict(observed.inventory)
     if "board_regions" not in inventories or "board_region_class_rules" not in inventories:
         raise PlainEDAError(
@@ -428,21 +428,44 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
             raise PlainEDAError(
                 "BOARD_NATIVE_REGION_UNCLASSIFIED", "Native Region names are invalid."
             )
+        if raw_name != raw_name.upper() or raw_name.casefold() in {
+            name.casefold() for name in names
+        }:
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_UNCLASSIFIED",
+                "Native Region names are not unique canonical names.",
+                raw_name,
+            )
         names.append(raw_name)
-    if len(names) > 1:
+    if len(names) > 2:
         raise PlainEDAError(
             "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-            "Only one native Region is characterized in this Board profile.",
+            "At most two native Region owners are characterized in this Board profile.",
         )
 
-    object_groups = {
-        dict(item.attributes.entries).get("name"): item
+    object_groups: dict[str, NativeObject] = {}
+    for item in (
+        item
         for item in observed.objects
         if dict(item.attributes.entries).get("objType") == "group"
         and dict(item.attributes.entries).get("type") == "REGION"
         and isinstance(dict(item.attributes.entries).get("name"), str)
-    }
+    ):
+        name = item.attributes.get("name")
+        if not isinstance(name, str) or name in object_groups:
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_UNCLASSIFIED",
+                "Observed Region groups contain an ambiguous natural name.",
+                str(name),
+            )
+        object_groups[name] = item
+    if set(object_groups) != set(names):
+        raise PlainEDAError(
+            "BOARD_NATIVE_REGION_UNCLASSIFIED",
+            "Observed Region groups and the design Region inventory do not agree.",
+        )
     regions: list[m.Region] = []
+    child_owners: set[str] = set()
     for name in names:
         group = object_groups.get(name)
         if group is None:
@@ -455,10 +478,17 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
         if len(children) != 1:
             raise PlainEDAError(
                 "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-                "The characterized Region has exactly one geometric member.",
+                "Each characterized Region has exactly one geometric member.",
                 name,
             )
         child = children[0]
+        if child.locator in child_owners:
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
+                "One geometric member is shared by multiple Region owners.",
+                name,
+            )
+        child_owners.add(child.locator)
         fields = dict(child.attributes.entries)
         layer = fields.get("layer")
         if fields.get("objType") != "polygon" or not isinstance(layer, str):
@@ -477,6 +507,15 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
                 "The geometric child does not report the Region in parentGroups.",
                 name,
             )
+        observed_region_parents = {
+            parent_name for parent_name in parent_names if parent_name in names
+        }
+        if observed_region_parents != {name}:
+            raise PlainEDAError(
+                "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
+                "The geometric child is linked to a different or multiple Region owners.",
+                name,
+            )
         boundary = read_geometry(child, observed, units)
         if not isinstance(boundary, Path) or not board_constraints.characterized_region_rectangle(
             boundary
@@ -488,13 +527,9 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
             )
         regions.append(m.Region(name, boundary, (layer,)))
 
-    if len(relation_rows) > 1:
-        raise PlainEDAError(
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-            "Only one native Region-Class row is characterized in this Board profile.",
-        )
-    if relation_rows:
-        row = relation_rows[0]
+    region_index = {region.name: index for index, region in enumerate(regions)}
+    relation_owners: set[str] = set()
+    for row in relation_rows:
         if not isinstance(row, tuple) or len(row) != 6:
             raise PlainEDAError(
                 "BOARD_NATIVE_REGION_CLASS_UNCLASSIFIED",
@@ -526,17 +561,17 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
                 "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
                 "Only a Physical Region-Class row is characterized.",
             )
-        if len(regions) != 1 or regions[0].name != region_name:
+        if region_name not in region_index or region_name in relation_owners:
             raise PlainEDAError(
                 "BOARD_NATIVE_REGION_CLASS_UNCLASSIFIED",
-                "The classRegion row must reference the one observed named Region.",
+                "The Region-Class row has a dangling or duplicate Region owner.",
                 region_name,
             )
-        regions[0] = m.Region(
-            regions[0].name,
-            regions[0].boundary,
-            regions[0].layers,
-            (m.RegionClassRule(m.NetClassDomain.PHYSICAL, net_class, physical),),
+        relation_owners.add(region_name)
+        index = region_index[region_name]
+        regions[index] = replace(
+            regions[index],
+            class_rules=(m.RegionClassRule(m.NetClassDomain.PHYSICAL, net_class, physical),),
         )
 
     result = tuple(regions)

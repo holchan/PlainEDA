@@ -9,6 +9,8 @@ from decimal import Decimal as D
 from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.board.capabilities import Feature
+from plaineda.board.comparison import compare
+from plaineda.board.constraints import require_supported_relations
 from plaineda.commands.refactor import prepare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
@@ -22,12 +24,12 @@ from tests.support import temporary_directory
 LAYER = "CONSTRAINT REGION/OUTER_LAYERS"
 
 
-def rectangle() -> Path:
+def rectangle(offset_x: D = D("0")) -> Path:
     points = (
-        (D("100"), D("100")),
-        (D("200"), D("100")),
-        (D("200"), D("200")),
-        (D("100"), D("200")),
+        (D("100") + offset_x, D("100")),
+        (D("200") + offset_x, D("100")),
+        (D("200") + offset_x, D("200")),
+        (D("100") + offset_x, D("200")),
     )
     return Path(
         tuple(
@@ -67,6 +69,54 @@ def board(*, domain: m.NetClassDomain = m.NetClassDomain.PHYSICAL) -> m.Board:
             )
         ),
         constraints=constraints,
+    )
+
+
+def two_region_board(*, region_class_relations: bool = False) -> m.Board:
+    base = source.from_data(source.blank(unit="mm", accuracy=4))
+    if not region_class_relations:
+        return replace(
+            base,
+            constraints=m.BoardConstraints(
+                regions=(
+                    m.Region("REGION_A", rectangle(), (LAYER,)),
+                    m.Region("REGION_B", rectangle(D("300")), (LAYER,)),
+                )
+            ),
+        )
+
+    return replace(
+        base,
+        logical=m.BoardLogical(
+            nets=(
+                m.Net("N_A", classes=m.NetClassMemberships(physical="POWER_A")),
+                m.Net("N_B", classes=m.NetClassMemberships(physical="POWER_B")),
+            )
+        ),
+        constraints=m.BoardConstraints(
+            csets=(
+                CSet("REGION_PHYSICAL_A", "physical", (ConstraintRule("width_min", D("0.20")),)),
+                CSet("REGION_PHYSICAL_B", "physical", (ConstraintRule("width_min", D("0.20")),)),
+            ),
+            net_classes=(
+                m.NetClass("POWER_A", m.NetClassDomain.PHYSICAL),
+                m.NetClass("POWER_B", m.NetClassDomain.PHYSICAL),
+            ),
+            regions=(
+                m.Region(
+                    "REGION_A",
+                    rectangle(),
+                    (LAYER,),
+                    (m.RegionClassRule(m.NetClassDomain.PHYSICAL, "POWER_A", "REGION_PHYSICAL_A"),),
+                ),
+                m.Region(
+                    "REGION_B",
+                    rectangle(D("300")),
+                    (LAYER,),
+                    (m.RegionClassRule(m.NetClassDomain.PHYSICAL, "POWER_B", "REGION_PHYSICAL_B"),),
+                ),
+            ),
+        ),
     )
 
 
@@ -113,6 +163,115 @@ class BoardRegionTests(unittest.TestCase):
         self.assertIn("axlDBCreateRectangle", "\n".join(regions_plan(authored)))
         self.assertIn("'physical", "\n".join(regions_plan(authored)))
 
+    def test_two_disjoint_region_owners_roundtrip_and_plan_independently(self):
+        authored = two_region_board()
+        preflight(authored)
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+            self.assertEqual(source.data(loaded), source.data(authored))
+            text = (manifest.parent / "board.sources" / "constraints.toml").read_text(
+                encoding="utf-8"
+            )
+            self.assertEqual(text.count("[[regions]]"), 2)
+        plan = "\n".join(regions_plan(authored))
+        self.assertEqual(plan.count("axlRegionCreate"), 2)
+        self.assertEqual(plan.count("axlDBCreateRectangle"), 2)
+
+    def test_two_region_class_relations_resolve_independently(self):
+        authored = two_region_board(region_class_relations=True)
+        preflight(authored)
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+        self.assertEqual(source.data(loaded), source.data(authored))
+        plan = "\n".join(regions_plan(authored))
+        self.assertIn('(axlRegionCreate "REGION_A")', plan)
+        self.assertIn('(axlRegionCreate "REGION_B")', plan)
+        self.assertEqual(plan.count("axlCnsClassTableCreate"), 2)
+
+    def test_region_slice_rejects_overlap_duplicate_names_third_owner_and_extra_relation(self):
+        two = two_region_board(region_class_relations=True)
+        overlapping = replace(two.constraints.regions[1], boundary=rectangle(D("50")))
+        with self.assertRaises(PlainEDAError) as overlap:
+            preflight(
+                replace(
+                    two,
+                    constraints=replace(
+                        two.constraints,
+                        regions=(two.constraints.regions[0], overlapping),
+                    ),
+                )
+            )
+        self.assertEqual(overlap.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED")
+
+        duplicate = replace(two.constraints.regions[1], name="region_a")
+        with self.assertRaises(PlainEDAError):
+            preflight(
+                replace(
+                    two,
+                    constraints=replace(
+                        two.constraints,
+                        regions=(two.constraints.regions[0], duplicate),
+                    ),
+                )
+            )
+
+        third = replace(two.constraints.regions[1], name="REGION_C", boundary=rectangle(D("600")))
+        with self.assertRaises(PlainEDAError) as too_many:
+            board_constraints = replace(two.constraints, regions=(*two.constraints.regions, third))
+            require_supported_relations(replace(two, constraints=board_constraints))
+        self.assertEqual(
+            too_many.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
+        )
+
+        extra_rule = replace(
+            two.constraints.regions[0],
+            class_rules=(
+                *two.constraints.regions[0].class_rules,
+                two.constraints.regions[1].class_rules[0],
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as multiple:
+            require_supported_relations(
+                replace(
+                    two,
+                    constraints=replace(
+                        two.constraints,
+                        regions=(extra_rule, two.constraints.regions[1]),
+                    ),
+                )
+            )
+        self.assertEqual(
+            multiple.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
+        )
+
+    def test_region_geometry_and_relation_changes_remain_semantically_visible(self):
+        authored = two_region_board(region_class_relations=True)
+        moved = replace(authored.constraints.regions[1], boundary=rectangle(D("400")))
+        changed = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                regions=(authored.constraints.regions[0], moved),
+            ),
+        )
+        self.assertTrue(compare(authored, changed))
+        wrong_relation = replace(
+            authored.constraints.regions[1],
+            class_rules=(
+                replace(authored.constraints.regions[1].class_rules[0], class_name="POWER_A"),
+            ),
+        )
+        changed_relation = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                regions=(authored.constraints.regions[0], wrong_relation),
+            ),
+        )
+        self.assertTrue(compare(authored, changed_relation))
+
     def test_regional_class_pair_is_typed_source_and_allows_global_same_pair(self):
         authored = class_pair_region_board()
         authored = replace(
@@ -154,7 +313,7 @@ class BoardRegionTests(unittest.TestCase):
                 (m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_A"),),
             )
             canonical_manifest = source.write_source(loaded, root / "canonical" / "board.toml")
-            canonical_text = (canonical_manifest.parent / "board.sources" / "constraints.toml")
+            canonical_text = canonical_manifest.parent / "board.sources" / "constraints.toml"
             self.assertIn(
                 canonical,
                 canonical_text.read_text(encoding="utf-8"),

@@ -15,7 +15,11 @@ from plaineda.core.document import load as load_document
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
 from plaineda.native.allegro.board.port import PROFILE as TASK138_PROFILE
-from tests.native.test_board_regions import _region_board
+from tests.native.test_board_regions import (
+    _region_board,
+    _two_region_class_board,
+    _two_region_geometry_board,
+)
 from tests.support import temporary_directory
 
 
@@ -375,6 +379,31 @@ class BoardEngineTests(unittest.TestCase):
             }
             self.assertEqual(stages["generation_1_source_write"].require("status"), "NOT_RUN")
 
+    def test_debug_scope_accepts_only_the_characterized_two_region_profiles(self):
+        for candidate in (_two_region_geometry_board(), _two_region_class_board()):
+            with self.subTest(regions=len(candidate.constraints.regions)):
+                port = FakePort(candidate)
+                port.profile = TASK138_PROFILE
+                engine._require_board_debug_scope(candidate, port)
+
+        mixed = _two_region_class_board()
+        mixed_region = replace(mixed.constraints.regions[1], class_rules=())
+        mixed = replace(
+            mixed,
+            constraints=replace(
+                mixed.constraints,
+                regions=(mixed.constraints.regions[0], mixed_region),
+            ),
+        )
+        port = FakePort(mixed)
+        port.profile = TASK138_PROFILE
+        with self.assertRaises(PlainEDAError) as unsupported:
+            engine._require_board_debug_scope(mixed, port)
+        self.assertEqual(
+            unsupported.exception.diagnostic.code,
+            "BOARD_DEBUG_PROFILE_UNSUPPORTED",
+        )
+
     def test_unit_conversion_reopen_uses_postconversion_board_for_validation(self):
         with temporary_directory() as root:
             artifact = root / "board.toml"
@@ -383,16 +412,12 @@ class BoardEngineTests(unittest.TestCase):
             original = replace(
                 port.board,
                 units=Units("mil", 3),
-                technology=m.BoardTechnology(
-                    layers=(m.Layer("TOP", width=Decimal("1.115")),)
-                ),
+                technology=m.BoardTechnology(layers=(m.Layer("TOP", width=Decimal("1.115")),)),
             )
             post_conversion = replace(
                 original,
                 units=Units("mm", 4),
-                technology=m.BoardTechnology(
-                    layers=(m.Layer("TOP", width=Decimal("0.0283")),)
-                ),
+                technology=m.BoardTechnology(layers=(m.Layer("TOP", width=Decimal("0.0283")),)),
             )
             port.board = original
             port.reopened_board = post_conversion

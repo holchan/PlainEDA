@@ -329,8 +329,8 @@ def audit(observed: BoardObservation, port: BoardPort) -> None:
     port.profile.require(required_features(observed.board))
 
 
-def _require_task138_debug_scope(board: Board, port: BoardPort) -> None:
-    """Keep Board debug inside the exact native profile and Region slice already proved."""
+def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
+    """Keep Board debug inside the bounded one/two-Region rectangle profile."""
     features = frozenset(required_features(board))
     regions = board.constraints.regions
     reasons: list[str] = []
@@ -340,58 +340,78 @@ def _require_task138_debug_scope(board: Board, port: BoardPort) -> None:
         reasons.append("required_features=" + ",".join(sorted(str(item) for item in features)))
     if board.units.name != "mm" or board.units.accuracy != 4:
         reasons.append(f"units={board.units.name}/{board.units.accuracy}")
-    if len(regions) != 1:
+    try:
+        board_constraints.require_supported_relations(board)
+    except PlainEDAError as error:
+        reasons.append(f"region_contract={error.diagnostic.code}")
+    if not 1 <= len(regions) <= 2:
         reasons.append(f"region_count={len(regions)}")
-    else:
-        region = regions[0]
+    region_names = {region.name for region in regions}
+    if len(region_names) != len(regions):
+        reasons.append("region_names=ambiguous")
+    relations = [rule for region in regions for rule in region.class_rules]
+    expected_relation_counts = {1: (1,), 2: (0, 2)}
+    if len(relations) not in expected_relation_counts.get(len(regions), ()):
+        reasons.append("region_class_relations=outside_characterized_profiles")
+    if len(relations) == 2 and (
+        len({rule.class_name for rule in relations}) != 2
+        or len({rule.cset for rule in relations}) != 2
+        or {region.name for region in regions if region.class_rules} != region_names
+    ):
+        reasons.append("region_class_relations=not_distinct_and_one_per_region")
+    for region in regions:
         if not board_constraints.characterized_region_rectangle(region.boundary):
             reasons.append("region_geometry=outside_characterized_rectangle")
         if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
             reasons.append("region_layers=outside_characterized_layer")
-        if len(region.class_rules) != 1 or region.class_rules[0].domain.value != "physical":
-            reasons.append("region_class_rules=outside_single_physical_relation")
-        else:
-            relation = region.class_rules[0]
-            classes = board.constraints.net_classes
-            csets = board.constraints.csets
-            nets = board.logical.nets
-            if (
-                len(classes) != 1
-                or classes[0].name != relation.class_name
-                or classes[0].domain.value != "physical"
-                or classes[0].cset
-            ):
-                reasons.append("net_class=outside_single_direct_physical_class")
-            if (
-                len(csets) != 1
-                or csets[0].name != relation.cset
-                or csets[0].family != "physical"
-                or len(csets[0].rules) != 1
-                or csets[0].rules[0].name != "width_min"
-                or csets[0].rules[0].value != Decimal("0.20")
-                or csets[0].layers
-                or csets[0].locked
-            ):
-                reasons.append("region_cset=outside_task138_physical_width_min")
-            if (
-                len(nets) != 1
-                or nets[0].classes.physical != relation.class_name
-                or nets[0].classes.spacing
-                or nets[0].classes.electrical
-                or nets[0].csets.physical
-                or nets[0].csets.spacing
-                or nets[0].csets.same_net
-                or nets[0].properties
-                or nets[0].pins
-                or board.logical.diff_pairs
-                or board.logical.net_groups
-                or board.logical.pin_pairs
-                or board.logical.match_groups
-                or board.logical.schedules
-                or board.logical.buses
-                or board.logical.xnets
-            ):
-                reasons.append("logical_state=outside_task138_single_direct_net_membership")
+        if len(region.class_rules) > 1:
+            reasons.append("region_class_rules=more_than_one_per_region")
+        if any(rule.domain.value != "physical" for rule in region.class_rules):
+            reasons.append("region_class_rules=non_physical")
+
+    classes = {item.name: item for item in board.constraints.net_classes}
+    class_names = {rule.class_name for rule in relations}
+    if set(classes) != class_names or any(
+        item.domain.value != "physical" or item.cset for item in classes.values()
+    ):
+        reasons.append("net_classes=outside_direct_physical_region_owners")
+    csets = {item.name: item for item in board.constraints.csets}
+    cset_names = {rule.cset for rule in relations}
+    if set(csets) != cset_names or any(
+        item.family != "physical"
+        or len(item.rules) != 1
+        or item.rules[0].name != "width_min"
+        or item.rules[0].value != Decimal("0.20")
+        or item.layers
+        or item.locked
+        for item in csets.values()
+    ):
+        reasons.append("region_csets=outside_task168_width_min_profile")
+    nets = board.logical.nets
+    net_classes = [net.classes.physical for net in nets]
+    if (
+        len(nets) != len(class_names)
+        or set(net_classes) != class_names
+        or len(net_classes) != len(set(net_classes))
+        or any(
+            net.classes.spacing
+            or net.classes.electrical
+            or net.csets.physical
+            or net.csets.spacing
+            or net.csets.same_net
+            or net.properties
+            or net.pins
+            for net in nets
+        )
+        or board.logical.diff_pairs
+        or board.logical.net_groups
+        or board.logical.pin_pairs
+        or board.logical.match_groups
+        or board.logical.schedules
+        or board.logical.buses
+        or board.logical.xnets
+    ):
+        reasons.append("logical_state=outside_direct_physical_region_membership")
     if board.constraints.sets or board.constraints.assignments or board.constraints.overrides:
         reasons.append("legacy_constraint_owners=unsupported")
     if (
@@ -404,10 +424,10 @@ def _require_task138_debug_scope(board: Board, port: BoardPort) -> None:
     if reasons:
         raise PlainEDAError(
             "BOARD_DEBUG_PROFILE_UNSUPPORTED",
-            "Board debug is limited to the native profile and Region slice proved by Task138.",
+            "Board debug is limited to the characterized rectangular Region ownership and "
+            "Physical Region-Class profile.",
             "; ".join(reasons),
-            "Use normal extraction for other Boards; do not widen debug until the profile is "
-            "characterized.",
+            "Use normal extraction for other Board profiles until they are characterized.",
         )
 
 
@@ -569,7 +589,7 @@ def extract(
             if mode == "debug":
                 _run_stage(
                     "debug_profile_preflight",
-                    lambda: _require_task138_debug_scope(observed.board, port),
+                    lambda: _require_board_debug_scope(observed.board, port),
                     stage_results,
                     operation_report,
                 )
