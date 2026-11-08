@@ -234,6 +234,7 @@ class LayerDisplayTests(unittest.TestCase):
             )
             self.assertNotIn(self.layer, actual)
             self.assertNotIn(self.group, actual)
+
         for changes in ({"visible": -1}, {"color": 25}, {"newField": True}):
             actual = layer_coverage.classified(
                 change(self.observed, self.group, **changes),
@@ -244,10 +245,113 @@ class LayerDisplayTests(unittest.TestCase):
             self.assertNotIn(self.group, actual)
         missing = replace(
             self.observed,
-            inventory=(("layers", (("BOARD GEOMETRY", ("ALPHA", "MISSING"), ("ALPHA",)),)),),
+            inventory=(
+                ("layers", (("BOARD GEOMETRY", ("ALPHA", "MISSING"), ("ALPHA",)),)),
+            ),
         )
         with self.assertRaises(PlainEDAError):
             layer_coverage.classified(missing, self.observed, self.technology, self.units)
+
+    def test_authored_drawing_parameters_are_covered_only_when_exactly_owned(self):
+        owner = Technology(
+            (
+                DrawingLayer(
+                    EntityId("layer:alpha"),
+                    0,
+                    "BOARD GEOMETRY/ALPHA",
+                    is_etch=True,
+                    drc_photo_type="negative",
+                    next_layer="BETA",
+                ),
+            ),
+            (),
+        )
+        authored = change(
+            self.observed,
+            self.layer,
+            isEtch=True,
+            drcPhotoType="negative",
+            nextLayer="BETA",
+        )
+        self.assertEqual(
+            layer_coverage.classified(authored, self.observed, owner, self.units),
+            {self.group, self.layer},
+        )
+        for changes in (
+            {"isEtch": None},
+            {"drcPhotoType": "positive"},
+            {"nextLayer": "OTHER"},
+        ):
+            changed = layer_coverage.classified(
+                change(authored, self.layer, **changes), self.observed, owner, self.units
+            )
+            self.assertNotIn(self.layer, changed)
+            self.assertNotIn(self.group, changed)
+        self.assertFalse(
+            layer_coverage.classified(authored, self.observed, Technology((), ()), self.units)
+        )
+
+    def test_custom_layer_membership_order_is_owned_by_the_source_array(self):
+        member_order = ("Z_LAST", "A_FIRST")
+        owner = Technology(
+            (
+                DrawingLayer(EntityId("layer:z"), 0, "BOARD GEOMETRY/Z_LAST"),
+                DrawingLayer(EntityId("layer:a"), 1, "BOARD GEOMETRY/A_FIRST"),
+            ),
+            (),
+        )
+        base = dict(dict(self.observed.parameters)[self.layer].entries)
+        z_fields = fields(**{**base, "name": member_order[0], "number": 0})
+        a_fields = fields(**{**base, "name": member_order[1], "number": 1})
+        group_fields = fields(
+            **{
+                **dict(dict(self.observed.parameters)[self.group].entries),
+                "nChildren": 2,
+                "groupMembers": member_order,
+            }
+        )
+        authored = replace(
+            self.observed,
+            parameters=(
+                self.observed.parameters[0],
+                (self.group, group_fields),
+                ("paramLayerGroup:BOARD GEOMETRY/paramLayer:Z_LAST", z_fields),
+                ("paramLayerGroup:BOARD GEOMETRY/paramLayer:A_FIRST", a_fields),
+            ),
+            inventory=(
+                ("layers", (("BOARD GEOMETRY", member_order, member_order),)),
+                *self.observed.inventory[1:],
+            ),
+        )
+        covered = layer_coverage.classified(authored, self.observed, owner, self.units)
+        self.assertIn(self.group, covered)
+
+        reversed_members = ("A_FIRST", "Z_LAST")
+        reversed_observation = replace(
+            authored,
+            parameters=tuple(
+                (
+                    key,
+                    fields(
+                        **{
+                            **dict(row.entries),
+                            "groupMembers": reversed_members,
+                        }
+                    )
+                    if key == self.group
+                    else row,
+                )
+                for key, row in authored.parameters
+            ),
+            inventory=(
+                ("layers", (("BOARD GEOMETRY", reversed_members, reversed_members),)),
+                *authored.inventory[1:],
+            ),
+        )
+        reversed_coverage = layer_coverage.classified(
+            reversed_observation, self.observed, owner, self.units
+        )
+        self.assertNotIn(self.group, reversed_coverage)
 
     def test_missing_group_leaf_and_inventory_cannot_fall_through_to_defaults(self):
         changed = [

@@ -69,6 +69,33 @@ class DrawingLayer:
     index: int
     name: str
     kind: str = "NON_CONDUCTOR"
+    is_etch: bool = False
+    drc_photo_type: str = "positive"
+    next_layer: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.is_etch) is not bool:
+            raise PlainEDAError("INVALID_DRAWING_LAYER_FLAG", "is_etch must be Boolean.", self.name)
+        if type(self.drc_photo_type) is not str or self.drc_photo_type not in {
+            "positive",
+            "negative",
+        }:
+            raise PlainEDAError(
+                "INVALID_DRAWING_LAYER_PHOTO_TYPE",
+                "drc_photo_type must be positive or negative.",
+                self.name,
+            )
+        if self.next_layer is not None and (
+            type(self.next_layer) is not str
+            or not self.next_layer
+            or "/" in self.next_layer
+            or "\\" in self.next_layer
+        ):
+            raise PlainEDAError(
+                "INVALID_DRAWING_LAYER_RELATION",
+                "next_layer must be a native sibling subclass name.",
+                self.name,
+            )
 
 
 @dataclass(frozen=True)
@@ -226,11 +253,7 @@ class Technology:
                 {
                     "schema": "plaineda/footprint-technology/1",
                     "layers": [
-                        {
-                            "name": layer.name,
-                            "kind": layer.kind,
-                        }
-                        for layer in sorted(self.layers, key=lambda layer: layer.name)
+                        _drawing_layer_document(layer, compact=compact) for layer in self.layers
                     ],
                     "stackup": rows,
                     "locks": sorted(self.locks),
@@ -299,7 +322,26 @@ class Technology:
                 if row.get("id") is not None
                 else locator("layers", name)
             )
-            drawings.append(DrawingLayer(identity, index, name, kind))
+            photo_type = text(row.get("drc_photo_type", "positive"))
+            if photo_type not in {"positive", "negative"}:
+                raise PlainEDAError(
+                    "INVALID_DRAWING_LAYER_PHOTO_TYPE",
+                    "drc_photo_type must be positive or negative.",
+                    name,
+                )
+            next_layer_value = row.get("next_layer")
+            next_layer = text(next_layer_value) if next_layer_value is not None else None
+            drawings.append(
+                DrawingLayer(
+                    identity,
+                    index,
+                    name,
+                    kind,
+                    flag(row, "is_etch"),
+                    photo_type,
+                    next_layer,
+                )
+            )
         if len({layer.name.casefold() for layer in drawings}) != len(drawings):
             raise PlainEDAError("DUPLICATE_LAYER_NAME", "Drawing layer names must be unique.")
         stackup = tuple(
@@ -343,10 +385,21 @@ class Technology:
                     "NAMED_EXTERNAL_LAYER", "Only masks can be named outside TOP/BOTTOM."
                 )
         return cls(
-            tuple(sorted(drawings, key=lambda layer: layer.name)),
+            tuple(drawings),
             stackup,
             tuple(sorted(text(value) for value in sequence(document.get("locks", ())))),
         )
+
+
+def _drawing_layer_document(layer: DrawingLayer, *, compact: bool) -> dict[str, object]:
+    row: dict[str, object] = {"name": layer.name, "kind": layer.kind}
+    if layer.is_etch or not compact:
+        row["is_etch"] = layer.is_etch
+    if layer.drc_photo_type != "positive" or not compact:
+        row["drc_photo_type"] = layer.drc_photo_type
+    if layer.next_layer is not None:
+        row["next_layer"] = layer.next_layer
+    return row
 
 
 def convert_technology_units(

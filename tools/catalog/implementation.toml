@@ -240,6 +240,18 @@ path = "docs/modules/ROOT/pages/developer/semantic-keys.adoc"
 status = "partial"
 
 [[areas]]
+description = "The Footprint reader preserves native drawing-layer isEtch, drcPhotoType, nextLayer and custom subclass order in typed technology source. Allegro 25.1 S010 exposes these parameter fields as read-only; source-only builds refuse non-default values before native mutation. The 0603RF source therefore remains blocked at this layer state even after via geometry support."
+id = "footprint-drawing-layer-native-state"
+path = "src/plaineda/native/allegro/technology.py"
+status = "partial"
+
+[[areas]]
+description = "Allegro 25.1 S010 QuickView evidence covers SYMBOL/PACKAGE and SYMBOL/SHAPE previews, both labeled Package while the design subtype remains authored source. Centered REF DES/ASSEMBLY_TOP text is accepted. Unknown SYMBOL subtypes and right-justified reference text remain fail-closed. DIP10_2 and SOT89 pass normal/debug with matching source semantics and two source-only generations."
+id = "footprint-quickview-symbol-variants"
+path = "src/plaineda/native/allegro/foreign_attachments.py"
+status = "partial"
+
+[[areas]]
 description = "Canonical standalone text source omits id/index unless a property or constraint assignment selects the text key; legacy fields remain readable. Semantic comparison uses exact content bytes, numeric text block, layer, alignment, mirror, rotation, position and multiplicity independently of source IDs and native handles. The Allegro 25.1 gate builds and independently reopens two and three identical texts without source id/index, native identity properties or catalog Text IDs. New builds use selected text IDs only as in-memory aliases and do not persist PLAINEDA_ENTITY_ID; equivalent texts with distinct external targets are refused when their presentation is ambiguous. Native property-owner coverage remains incomplete."
 id = "standalone-text-identity-free-match"
 path = "docs/modules/ROOT/pages/developer/semantic-keys.adoc"

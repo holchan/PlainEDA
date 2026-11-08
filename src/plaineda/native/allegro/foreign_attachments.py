@@ -344,7 +344,12 @@ def _text_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] |
             or item.encoding.casefold() != "utf-8"
             or item.rotation != Decimal(0)
             or item.mirrored
-            or item.justify != "LEFT"
+            or (
+                item.justify != "LEFT"
+                and not (
+                    item.justify == "CENTER" and item.layer == "REF DES/ASSEMBLY_TOP"
+                )
+            )
         ):
             return None
         if item.font_style is not None:
@@ -771,7 +776,14 @@ def generated_preview(
     unit = {"mm": "Millimeters", "mil": "Mils", "in": "Inches", "um": "Microns"}[
         decoded.sources.units.name
     ]
-    family = observed.design_type[1].title()
+    # Both characterized SYMBOL subtypes produce the Package QuickView label.
+    # Keep the source subtype independent and refuse uncharacterized variants.
+    if observed.design_type[0] == "SYMBOL":
+        if observed.design_type[1].upper() not in {"PACKAGE", "SHAPE"}:
+            return False
+        family = "Package"
+    else:
+        family = observed.design_type[1].title()
     pins = len(decoded.sources.pins)
     if name == "_QuickViewJson":
         value = _quickview_json(payload)

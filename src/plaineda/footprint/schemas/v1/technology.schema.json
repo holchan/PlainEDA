@@ -40,6 +40,22 @@
               "NON_CONDUCTOR",
               "PAD_MASK"
             ]
+          },
+          "is_etch": {
+            "type": "boolean",
+            "description": "Native paramLayer state when distinct from the Allegro subclass default."
+          },
+          "drc_photo_type": {
+            "enum": [
+              "positive",
+              "negative"
+            ],
+            "description": "Native photoplot polarity for the drawing subclass."
+          },
+          "next_layer": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Native sibling subclass relation; the value is a natural subclass name."
           }
         },
         "required": [

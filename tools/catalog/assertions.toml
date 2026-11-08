@@ -308,9 +308,9 @@ reason = "live is the result of read(), which always constructs a StaticShapes f
 file = "src/plaineda/native/allegro/technology.py"
 scope = "read"
 kind = "A"
-sha256 = "4b89e975fbbd0ec1bd56f7418cdc3475a67454328993695f6202727ea967834f"
+sha256 = "8569c3c3ac99c76a725e3ee16603d8311ae2c9b2395cbc71d2d624b0cc9c0868"
 expressions = ["isinstance(name, str)"]
-reason = "The user_masks inventory is explicitly checked to be a tuple containing only strings before the drawing-layer loop."
+reason = "The user_masks inventory is normalized only when absent or nil, then explicitly required to be a tuple containing only strings before the drawing-layer loop. This assertion repeats that invariant while resolving PIN-owned masks. The reviewed reader also decodes custom layer parameters separately and rejects malformed values; those branches do not establish or narrow name."
 
 [[scopes]]
 file = "src/plaineda/native/allegro/test_preparation.py"

@@ -431,6 +431,16 @@ def verify(
         constraint_state = Constraints.read(
             next(document for key, document in value.documents() if key == "constraints")
         )
+        stackup = Technology.read(value.technology.document())
+        # Material-library names are returned in uppercase after Allegro save
+        # and independent reopen. Compare the library key while preserving the
+        # more readable authored spelling in the canonical source.
+        stackup = replace(
+            stackup,
+            stackup=tuple(
+                replace(layer, material=layer.material.casefold()) for layer in stackup.stackup
+            ),
+        )
         referenced_contacts = {
             item.target for item in value.assignments
         } | {item.target for item in constraint_state.assignments}
@@ -485,7 +495,7 @@ def verify(
             pins=tuple(replace(pin, padstack=name(pin.padstack.value)) for pin in value.pins),
             assignments=assignments,
             settings=Settings.read(parameters),
-            technology=Technology.read(value.technology.document()),
+            technology=stackup,
             constraints=constraint_state,
         )
 
