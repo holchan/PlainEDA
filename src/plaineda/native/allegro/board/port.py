@@ -92,15 +92,17 @@ SUPPORTED = {
         "regional and self-pair relations remain fail-closed."
     ),
     Feature.REGIONS: (
-        "One named Region with one canonical axis-aligned rectangular child on "
-        "CONSTRAINT REGION/OUTER_LAYERS; optional one Region-Class relation to a directly "
-        "populated Physical NetClass and one named Physical CSet. The geometry owner is read "
-        "through Region groupMembers and child parentGroups; the separate classRegion table "
-        "is read by natural names. One Physical width_min inside/outside calculation, route "
-        "movement across the rectangular Region, explicit refresh, save/reopen and source-only "
-        "generation two are characterized with authored same-net copper anchors. Additional "
-        "Regions, children, layers, class domains, regional/global Class-Class behavior and "
-        "other spatial checks remain gated."
+        "Up to two named, disjoint Regions, each with one canonical axis-aligned rectangular "
+        "child on CONSTRAINT REGION/OUTER_LAYERS. A Region may have one Region-Class Physical "
+        "relation to a directly populated Physical NetClass and one named Physical CSet; the "
+        "two-relation profile uses distinct classes and Csets. Geometry ownership is read "
+        "through Region groupMembers and child parentGroups; the separate classRegion table is "
+        "read by natural names. Save/reopen, public normal extraction, debug source-only "
+        "generation one and two, and semantic comparison are characterized for the two-region "
+        "geometry and two-relation profiles. Physical width_min spatial calculation, route "
+        "movement across a Region and explicit refresh remain characterized only for one Region. "
+        "Additional Regions, children, layers, class domains, regional/global Class-Class "
+        "behavior and other spatial checks remain gated."
     ),
     Feature.RIGID_FLEX: (
         "One explicitly named Zone with a simple closed straight-edge boundary of at most 512 "

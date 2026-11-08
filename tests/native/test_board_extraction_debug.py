@@ -15,7 +15,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from plaineda.board import source as board_source
-from tests.native.test_board_regions import _region_board
+from tests.native.test_board_regions import (
+    _region_board,
+    _two_region_class_board,
+    _two_region_geometry_board,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI_TIMEOUT = 180
@@ -66,7 +70,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             Path(configured) if configured else Path(os.environ["TEMP"]) / "plaineda-native-tests"
         )
         base.mkdir(parents=True, exist_ok=True)
-        self.root = base / f"task145-board-debug-{uuid4()}"
+        self.root = base / f"board-debug-{uuid4()}"
         self.root.mkdir()
         self.logs = self.root / "cli-logs"
         self.logs.mkdir()
@@ -124,18 +128,18 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self._assert_cli_ok(f"{name}-workspace-init", ["init", str(path), "--json"])
         self.assertTrue((path / "plaineda.toml").is_file())
 
-    def _save_evidence(self, payload: dict[str, object]) -> None:
+    def _save_evidence(self, payload: dict[str, object], *, task: int = 145) -> None:
         head = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True
         ).stdout.strip()
         evidence = {
-            "schema": "plaineda/task145-board-debug-evidence/1",
+            "schema": f"plaineda/task{task}-board-debug-evidence/1",
             "product_head": head,
             "root": str(self.root),
             "commands": self.commands,
             **payload,
         }
-        (self.root / "task145-evidence.json").write_text(
+        (self.root / f"task{task}-evidence.json").write_text(
             json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
 
@@ -345,4 +349,224 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 "artifact_tier": "not applicable to Board; no retention tier selected",
                 "original_unchanged_between_runs": True,
             }
+        )
+
+    def test_task168_two_region_profiles_pass_public_normal_and_debug_roundtrips(self) -> None:
+        profiles = (
+            ("two-region-geometry", _two_region_geometry_board()),
+            ("two-region-physical-relations", _two_region_class_board()),
+        )
+        evidence_profiles: dict[str, dict[str, object]] = {}
+        for profile_name, authored in profiles:
+            case_root = self.root / profile_name
+            authored_root = case_root / "authored"
+            authored_root.mkdir(parents=True)
+            authored_manifest = board_source.write_source(authored, authored_root / "board.toml")
+            authored_hashes = _file_hashes(authored_root)
+            workspace_build = case_root / "workspace-build"
+            native = case_root / "native" / f"{profile_name}.brd"
+            native.parent.mkdir(parents=True)
+            self._init_workspace(f"{profile_name}-build", workspace_build)
+            self._assert_cli_ok(
+                f"{profile_name}-build",
+                [
+                    "build",
+                    str(authored_manifest),
+                    "--output",
+                    str(native),
+                    "--workspace",
+                    str(workspace_build),
+                    "--timeout",
+                    str(CLI_TIMEOUT),
+                    "--json",
+                ],
+            )
+            self.assertTrue(native.is_file())
+            native_sha256 = _stable_sha256(native)
+
+            outputs: dict[str, Path] = {}
+            cli_payloads: dict[str, dict[str, object]] = {}
+            reports: dict[str, dict[str, object]] = {}
+            for mode in ("normal", "debug"):
+                workspace = case_root / f"workspace-{mode}"
+                output = case_root / f"source-{mode}"
+                self._init_workspace(f"{profile_name}-{mode}", workspace)
+                payload = json.loads(
+                    self._assert_cli_ok(
+                        f"{profile_name}-{mode}",
+                        [
+                            "extract",
+                            str(native),
+                            "--mode",
+                            mode,
+                            "--output",
+                            str(output),
+                            "--workspace",
+                            str(workspace),
+                            "--timeout",
+                            str(CLI_TIMEOUT),
+                            "--json",
+                        ],
+                    )
+                )
+                report_path = Path(str(payload["report_path"]))
+                report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+                self.assertEqual(report["mode"], mode)
+                self.assertEqual(report["operation_status"], "COMPLETED")
+                self.assertTrue(report["canonical_source_published"])
+                self.assertTrue(report["input_unchanged"])
+                self.assertTrue((output / "board.toml").is_file())
+                extracted = board_source.load(output / "board.toml").value
+                self.assertEqual(board_source.data(extracted), board_source.data(authored))
+                outputs[mode] = output
+                cli_payloads[mode] = payload
+                reports[mode] = report
+
+                if mode == "debug":
+                    stages = {row["name"]: row for row in report["stages"]}
+                    for stage_name in (
+                        "generation_1_source_write",
+                        "generation_1_materialize",
+                        "generation_1_reopen",
+                        "generation_1_semantic_compare",
+                        "generation_2_source_generation",
+                        "generation_2_materialize",
+                        "generation_2_reopen",
+                        "generation_2_semantic_compare",
+                    ):
+                        self.assertEqual(stages[stage_name]["status"], "PASS", stage_name)
+                    proof = Path(report["proof_directory"])
+                    for relative in (
+                        "generation-1-source/board.toml",
+                        "generation-1/reopen/independent/observation.sexp",
+                        "generation-2-source/board.toml",
+                        "generation-2/reopen/independent/observation.sexp",
+                    ):
+                        self.assertTrue((proof / relative).is_file(), relative)
+
+            comparison = json.loads(
+                self._assert_cli_ok(
+                    f"{profile_name}-normal-debug-diff",
+                    [
+                        "diff",
+                        str(outputs["normal"] / "board.toml"),
+                        str(outputs["debug"] / "board.toml"),
+                        "--json",
+                    ],
+                )
+            )
+            self.assertTrue(comparison["equivalent"], comparison)
+
+            base = board_source.load(outputs["normal"] / "board.toml").value
+            if profile_name == "two-region-geometry":
+                altered_region = replace(
+                    base.constraints.regions[1],
+                    boundary=replace(
+                        base.constraints.regions[1].boundary,
+                        segments=tuple(
+                            replace(
+                                segment,
+                                start=replace(
+                                    segment.start,
+                                    x=segment.start.x + Decimal("10"),
+                                ),
+                                end=replace(
+                                    segment.end,
+                                    x=segment.end.x + Decimal("10"),
+                                ),
+                            )
+                            for segment in (base.constraints.regions[1].boundary.segments)
+                        ),
+                    ),
+                )
+                altered = replace(
+                    base,
+                    constraints=replace(
+                        base.constraints,
+                        regions=(base.constraints.regions[0], altered_region),
+                    ),
+                )
+                changed_fact = "REGION_B boundary geometry"
+            else:
+                altered_region = replace(
+                    base.constraints.regions[1],
+                    class_rules=(
+                        replace(
+                            base.constraints.regions[1].class_rules[0],
+                            class_name="POWER_A",
+                            cset="REGION_PHYSICAL_A",
+                        ),
+                    ),
+                )
+                altered = replace(
+                    base,
+                    constraints=replace(
+                        base.constraints,
+                        regions=(base.constraints.regions[0], altered_region),
+                    ),
+                )
+                changed_fact = "REGION_B Region-Class owner/cset"
+            mutation_root = case_root / "intentional-mutation"
+            mutation_root.mkdir()
+            mutation_manifest = board_source.write_source(altered, mutation_root / "board.toml")
+            mutation_result = self._run_cli(
+                f"{profile_name}-intentional-mutation",
+                [
+                    "diff",
+                    str(outputs["normal"] / "board.toml"),
+                    str(mutation_manifest),
+                    "--json",
+                ],
+            )
+            self.assertEqual(
+                mutation_result.returncode,
+                2,
+                mutation_result.stdout + mutation_result.stderr,
+            )
+            mutation_comparison = json.loads(mutation_result.stdout)
+            self.assertFalse(mutation_comparison["equivalent"], mutation_comparison)
+            self.assertEqual(_file_hashes(authored_root), authored_hashes)
+            self.assertEqual(_stable_sha256(native), native_sha256)
+
+            evidence_profiles[profile_name] = {
+                "native_input": str(native),
+                "native_input_sha256_before_after": [native_sha256, _stable_sha256(native)],
+                "authored_source_hashes": authored_hashes,
+                "outputs": {key: str(value) for key, value in outputs.items()},
+                "output_source_hashes": {
+                    key: _file_hashes(value) for key, value in outputs.items()
+                },
+                "reports": {
+                    key: {
+                        "path": str(cli_payloads[key]["report_path"]),
+                        "sha256": _sha256(Path(str(cli_payloads[key]["report_path"]))),
+                        "stages": reports[key]["stages"],
+                    }
+                    for key in reports
+                },
+                "normal_debug_comparison": comparison,
+                "intentional_mutation": {
+                    "changed_fact": changed_fact,
+                    "exit_code": mutation_result.returncode,
+                    "comparison": mutation_comparison,
+                },
+            }
+
+        self._save_evidence(
+            {
+                "task": "Task168",
+                "profiles": evidence_profiles,
+                "cadence": "Allegro 25.1 S010",
+                "scope": [
+                    (
+                        "Two disjoint axis-aligned rectangular Region owners on "
+                        "CONSTRAINT REGION/OUTER_LAYERS."
+                    ),
+                    (
+                        "Two distinct Physical Region-Class relations, one per Region, "
+                        "directly populated NetClasses and Physical Csets."
+                    ),
+                ],
+            },
+            task=168,
         )
