@@ -12,10 +12,15 @@ from plaineda.board.ports import BoardObservation, UnknownPersistent
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, sequence, table
 from plaineda.core.document import load as load_document
+from plaineda.core.geometry import Line, Point
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
 from plaineda.native.allegro.board.port import PROFILE as TASK138_PROFILE
-from tests.fixtures.board_components_regions import two_component_region_board
+from tests.fixtures.board_components_regions import (
+    _rectangle_bounds,
+    two_component_region_board,
+    two_component_routed_region_board,
+)
 from tests.native.test_board_regions import (
     _region_board,
     _two_region_class_board,
@@ -452,6 +457,96 @@ class BoardEngineTests(unittest.TestCase):
             )
             with self.subTest(case="third occurrence"), self.assertRaises(PlainEDAError):
                 engine._require_board_debug_scope(expanded, FakePort(expanded))
+
+    def test_debug_scope_accepts_only_the_task169_inside_outside_route_profile(self):
+        with temporary_directory() as root:
+            candidate = two_component_routed_region_board(root)
+            port = FakePort(candidate)
+            port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(candidate, port)
+
+            canonical_defaults = replace(
+                candidate,
+                technology=m.BoardTechnology(),
+                padstacks=(replace(candidate.padstacks[0], id=m.EntityId("padstack:derived")),),
+            )
+            canonical_port = FakePort(canonical_defaults)
+            canonical_port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(canonical_defaults, canonical_port)
+
+            with self.subTest(case="missing via copper anchor"), self.assertRaises(PlainEDAError):
+                missing_anchor = replace(
+                    candidate,
+                    copper=replace(candidate.copper, shapes=candidate.copper.shapes[:1]),
+                )
+                engine._require_board_debug_scope(missing_anchor, FakePort(missing_anchor))
+
+            with (
+                self.subTest(case="component route endpoint is not a pin"),
+                self.assertRaises(PlainEDAError),
+            ):
+                routes = list(candidate.routing.routes)
+                first_segment = routes[0].segments[0]
+                routes[0] = replace(
+                    routes[0],
+                    segments=(
+                        replace(
+                            first_segment,
+                            geometry=Line(
+                                Point(Decimal("19.4"), Decimal("20")),
+                                Point(Decimal("18.5"), Decimal("20")),
+                            ),
+                        ),
+                    ),
+                )
+                disconnected = replace(
+                    candidate, routing=replace(candidate.routing, routes=tuple(routes))
+                )
+                engine._require_board_debug_scope(disconnected, FakePort(disconnected))
+
+            with (
+                self.subTest(case="via bridge belongs to another net"),
+                self.assertRaises(PlainEDAError),
+            ):
+                routes = list(candidate.routing.routes)
+                routes[2] = replace(routes[2], net="NET_B")
+                crossed = replace(
+                    candidate, routing=replace(candidate.routing, routes=tuple(routes))
+                )
+                engine._require_board_debug_scope(crossed, FakePort(crossed))
+
+            with (
+                self.subTest(case="no route inside overridden Region"),
+                self.assertRaises(PlainEDAError),
+            ):
+                moved_region = replace(
+                    candidate.constraints.regions[0],
+                    boundary=_rectangle_bounds(
+                        Decimal("40"), Decimal("40"), Decimal("50"), Decimal("50")
+                    ),
+                )
+                moved = replace(
+                    candidate,
+                    constraints=replace(
+                        candidate.constraints,
+                        regions=(moved_region, candidate.constraints.regions[1]),
+                    ),
+                )
+                engine._require_board_debug_scope(moved, FakePort(moved))
+
+            with (
+                self.subTest(case="additional internal conductor layer"),
+                self.assertRaises(PlainEDAError),
+            ):
+                expanded_technology = replace(
+                    candidate,
+                    technology=m.BoardTechnology(
+                        layers=(m.Layer("TOP"), m.Layer("BOTTOM"), m.Layer("INNER"))
+                    ),
+                )
+                expanded_port = FakePort(expanded_technology)
+                expanded_port.profile = TASK138_PROFILE
+                engine._require_board_debug_scope(expanded_technology, expanded_port)
 
     def test_unit_conversion_reopen_uses_postconversion_board_for_validation(self):
         with temporary_directory() as root:
