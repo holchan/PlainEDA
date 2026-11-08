@@ -15,6 +15,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from plaineda.board import source as board_source
+from plaineda.board.comparison import compare as compare_boards
+from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.runtime import Runtime
+from tests.fixtures.board_components_regions import two_component_region_board
 from tests.native.test_board_regions import (
     _region_board,
     _two_region_class_board,
@@ -569,4 +573,171 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 ],
             },
             task=168,
+        )
+
+    def test_task169_two_component_region_profile_passes_public_normal_debug_and_g2(self) -> None:
+        case_root = self.root / "task169-two-component-region-integration"
+        authored_root = case_root / "authored"
+        authored_root.mkdir(parents=True)
+        authored = two_component_region_board(authored_root)
+        manifest = board_source.write_source(authored, authored_root / "board.toml")
+        authored_hashes = _file_hashes(authored_root)
+
+        build_workspace = case_root / "workspace-build"
+        native = case_root / "native" / "task169-integrated-board.brd"
+        native.parent.mkdir(parents=True)
+        self._init_workspace("task169-build", build_workspace)
+        self._assert_cli_ok(
+            "task169-build-integrated-board",
+            [
+                "build",
+                str(manifest),
+                "--output",
+                str(native),
+                "--workspace",
+                str(build_workspace),
+                "--timeout",
+                str(CLI_TIMEOUT),
+                "--json",
+            ],
+        )
+        native_sha256 = _stable_sha256(native)
+
+        outputs: dict[str, Path] = {}
+        payloads: dict[str, dict[str, object]] = {}
+        reports: dict[str, dict[str, object]] = {}
+        for mode in ("normal", "debug"):
+            workspace = case_root / f"workspace-{mode}"
+            output = case_root / f"source-{mode}"
+            self._init_workspace(f"task169-{mode}", workspace)
+            payload = json.loads(
+                self._assert_cli_ok(
+                    f"task169-extract-{mode}",
+                    [
+                        "extract",
+                        str(native),
+                        "--mode",
+                        mode,
+                        "--output",
+                        str(output),
+                        "--workspace",
+                        str(workspace),
+                        "--timeout",
+                        str(CLI_TIMEOUT),
+                        "--json",
+                    ],
+                )
+            )
+            report_path = Path(str(payload["report_path"]))
+            report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["mode"], mode)
+            self.assertEqual(report["operation_status"], "COMPLETED")
+            self.assertTrue(report["canonical_source_published"])
+            self.assertTrue(report["input_unchanged"])
+            extracted = board_source.load(output / "board.toml").value
+            self.assertEqual(compare_boards(authored, extracted), ())
+            outputs[mode] = output
+            payloads[mode] = payload
+            reports[mode] = report
+            if mode == "debug":
+                stages = {row["name"]: row for row in report["stages"]}
+                for stage_name in (
+                    "generation_1_source_write",
+                    "generation_1_materialize",
+                    "generation_1_reopen",
+                    "generation_1_semantic_compare",
+                    "generation_2_source_generation",
+                    "generation_2_materialize",
+                    "generation_2_reopen",
+                    "generation_2_semantic_compare",
+                ):
+                    self.assertEqual(stages[stage_name]["status"], "PASS", stage_name)
+                proof = Path(report["proof_directory"])
+                for relative in (
+                    "generation-1-source/board.toml",
+                    "generation-1/reopen/independent/observation.sexp",
+                    "generation-2-source/board.toml",
+                    "generation-2/reopen/independent/observation.sexp",
+                ):
+                    self.assertTrue((proof / relative).is_file(), relative)
+
+        normal_source = board_source.load(outputs["normal"] / "board.toml").value
+        debug_source = board_source.load(outputs["debug"] / "board.toml").value
+        self.assertEqual(board_source.data(normal_source), board_source.data(debug_source))
+        self.assertEqual(_file_hashes(outputs["normal"]), _file_hashes(outputs["debug"]))
+
+        independent = AllegroBoardPort(Runtime.discover(timeout=180)).inspect_native(
+            native, case_root / "independent-native-observation"
+        )
+        self.assertEqual(compare_boards(authored, independent.board), ())
+        self.assertCountEqual(
+            [component.refdes for component in independent.board.placement.components],
+            ["R1", "R2"],
+        )
+        self.assertEqual(
+            {net.name: (net.pins, net.classes.physical) for net in independent.board.logical.nets},
+            {
+                "NET_A": (("R1.1", "R2.1"), "POWER_A"),
+                "NET_B": (("R1.2", "R2.2"), "POWER_B"),
+            },
+        )
+        self.assertEqual(len(independent.board.constraints.regions), 2)
+        self.assertEqual(
+            {
+                region.name: tuple(
+                    (rule.domain.value, rule.class_name, rule.cset)
+                    for rule in region.class_rules
+                )
+                for region in independent.board.constraints.regions
+            },
+            {
+                "REGION_A": (("physical", "POWER_A", "REGION_PHYSICAL_A"),),
+                "REGION_B": (("physical", "POWER_B", "REGION_PHYSICAL_B"),),
+            },
+        )
+        self.assertEqual(_stable_sha256(native), native_sha256)
+        self.assertEqual(_file_hashes(authored_root), authored_hashes)
+
+        self._save_evidence(
+            {
+                "task": "Task169-package-A",
+                "profile": (
+                    "Allegro 25.1 S010; two local components, pin membership, "
+                    "two Region-Class owners"
+                ),
+                "native_input": str(native),
+                "native_input_sha256_before_after": [native_sha256, _stable_sha256(native)],
+                "authored_source_hashes": authored_hashes,
+                "outputs": {key: str(value) for key, value in outputs.items()},
+                "output_source_hashes": {
+                    key: _file_hashes(value) for key, value in outputs.items()
+                },
+                "operation_reports": {
+                    key: {
+                        "path": str(payloads[key]["report_path"]),
+                        "sha256": _sha256(Path(str(payloads[key]["report_path"]))),
+                        "mode": reports[key]["mode"],
+                        "stages": reports[key]["stages"],
+                    }
+                    for key in payloads
+                },
+                "independent_native_observation": {
+                    "component_refdes": [
+                        component.refdes for component in independent.board.placement.components
+                    ],
+                    "net_pin_memberships": {
+                        net.name: list(net.pins) for net in independent.board.logical.nets
+                    },
+                    "region_class_owners": {
+                        region.name: [
+                            [rule.domain.value, rule.class_name, rule.cset]
+                            for rule in region.class_rules
+                        ]
+                        for region in independent.board.constraints.regions
+                    },
+                },
+                "normal_debug_semantically_equal": True,
+                "debug_generation_1_and_2_reopen": "PASS",
+            },
+            task=169,
         )

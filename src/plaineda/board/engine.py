@@ -22,6 +22,7 @@ from plaineda.core.document import Table, dumps, freeze, table
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.core.values import Units, resolve_extraction_units
+from plaineda.footprint.contacts import Pin
 
 _INTERRUPTION_CODES = frozenset({"NATIVE_TIMEOUT", "CANCELLED"})
 _CONVERSION_PROOF_STAGES = (
@@ -45,6 +46,7 @@ _BOARD_DEBUG_FEATURES = frozenset(
         Feature.REGIONS,
     }
 )
+_BOARD_DEBUG_COMPONENT_FEATURES = _BOARD_DEBUG_FEATURES | {Feature.PLACEMENT}
 _BOARD_DEBUG_STAGES = (
     "native_observation",
     "native_audit",
@@ -330,13 +332,17 @@ def audit(observed: BoardObservation, port: BoardPort) -> None:
 
 
 def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
-    """Keep Board debug inside the bounded one/two-Region rectangle profile."""
+    """Keep Board debug inside characterized Region and integrated component profiles."""
     features = frozenset(required_features(board))
     regions = board.constraints.regions
     reasons: list[str] = []
     if port.profile.name != _BOARD_DEBUG_PROFILE:
         reasons.append(f"profile={port.profile.name}")
-    if not features <= _BOARD_DEBUG_FEATURES or Feature.REGIONS not in features:
+    component_profile = Feature.PLACEMENT in features
+    allowed_features = (
+        _BOARD_DEBUG_COMPONENT_FEATURES if component_profile else _BOARD_DEBUG_FEATURES
+    )
+    if not features <= allowed_features or Feature.REGIONS not in features:
         reasons.append("required_features=" + ",".join(sorted(str(item) for item in features)))
     if board.units.name != "mm" or board.units.accuracy != 4:
         reasons.append(f"units={board.units.name}/{board.units.accuracy}")
@@ -389,6 +395,8 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         reasons.append("region_csets=outside_task168_width_min_profile")
     nets = board.logical.nets
     net_classes = [net.classes.physical for net in nets]
+    component_reasons = _task169_component_profile_reasons(board) if component_profile else ()
+    reasons.extend(component_reasons)
     if (
         len(nets) != len(class_names)
         or set(net_classes) != class_names
@@ -400,7 +408,7 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
             or net.csets.spacing
             or net.csets.same_net
             or net.properties
-            or net.pins
+            or (net.pins and not component_profile)
             for net in nets
         )
         or board.logical.diff_pairs
@@ -429,6 +437,65 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
             "; ".join(reasons),
             "Use normal extraction for other Board profiles until they are characterized.",
         )
+
+
+def _task169_component_profile_reasons(board: Board) -> tuple[str, ...]:
+    """Describe the narrowly characterized two-occurrence, two-net integration slice."""
+    components = board.placement.components
+    definitions = board.footprints
+    reasons: list[str] = []
+    if len(components) != 2:
+        reasons.append("components=requires_two_occurrences")
+    if len(definitions) != 1 or any(
+        component.footprint != definitions[0].id.value for component in components
+    ):
+        reasons.append("component_footprint=requires_one_shared_local_definition")
+    if len({component.refdes.casefold() for component in components}) != len(components):
+        reasons.append("component_refdes=ambiguous")
+    if any(
+        component.side.value != "top"
+        or component.rotation != 0
+        or component.fixed
+        or component.properties
+        or component.pin_overrides
+        for component in components
+    ):
+        reasons.append("component_attributes=outside_characterized_profile")
+    if len(definitions) == 1:
+        pins = tuple(
+            pin
+            for pin in Pin.read_all(definitions[0].footprint.section("pins"))
+            if pin.kind == "NUMBERED"
+        )
+        pin_numbers = {pin.number for pin in pins}
+        if len(pins) != 2 or len(pin_numbers) != 2:
+            reasons.append("footprint_pins=requires_two_distinct_numbered_pins")
+        expected = {
+            f"{component.refdes}.{pin.number}"
+            for component in components
+            for pin in pins
+        }
+        memberships = [selector for net in board.logical.nets for selector in net.pins]
+        if len(memberships) != 4 or set(memberships) != expected:
+            reasons.append("pin_membership=requires_each_physical_pin_once")
+        if len(board.logical.nets) != 2:
+            reasons.append("nets=requires_two")
+        else:
+            for net in board.logical.nets:
+                numbers: list[str] = []
+                for component in components:
+                    prefix = component.refdes + "."
+                    matches = [
+                        selector[len(prefix) :]
+                        for selector in net.pins
+                        if selector.startswith(prefix)
+                    ]
+                    if len(matches) == 1:
+                        numbers.append(matches[0])
+                if len(numbers) != 2 or len(set(numbers)) != 1:
+                    reasons.append("pin_membership=requires_same_pin_number_across_occurrences")
+                    break
+    return tuple(reasons)
 
 
 def build(

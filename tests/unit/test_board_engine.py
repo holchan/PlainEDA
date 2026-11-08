@@ -15,6 +15,7 @@ from plaineda.core.document import load as load_document
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
 from plaineda.native.allegro.board.port import PROFILE as TASK138_PROFILE
+from tests.fixtures.board_components_regions import two_component_region_board
 from tests.native.test_board_regions import (
     _region_board,
     _two_region_class_board,
@@ -403,6 +404,54 @@ class BoardEngineTests(unittest.TestCase):
             unsupported.exception.diagnostic.code,
             "BOARD_DEBUG_PROFILE_UNSUPPORTED",
         )
+
+    def test_debug_scope_accepts_only_the_task169_two_component_region_integration(self):
+        with temporary_directory() as root:
+            candidate = two_component_region_board(root)
+            port = FakePort(candidate)
+            port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(candidate, port)
+
+            incomplete = replace(
+                candidate,
+                logical=replace(
+                    candidate.logical,
+                    nets=(
+                        replace(candidate.logical.nets[0], pins=("R1.1",)),
+                        candidate.logical.nets[1],
+                    ),
+                ),
+            )
+            with self.subTest(case="missing membership"), self.assertRaises(PlainEDAError):
+                engine._require_board_debug_scope(incomplete, FakePort(incomplete))
+
+            miswired = replace(
+                candidate,
+                logical=replace(
+                    candidate.logical,
+                    nets=(
+                        replace(candidate.logical.nets[0], pins=("R1.1", "R2.2")),
+                        replace(candidate.logical.nets[1], pins=("R1.2", "R2.1")),
+                    ),
+                ),
+            )
+            with self.subTest(case="crossed pin numbers"), self.assertRaises(PlainEDAError):
+                engine._require_board_debug_scope(miswired, FakePort(miswired))
+
+            third_component = replace(
+                candidate.placement.components[1],
+                refdes="R3",
+                at=m.Point(Decimal("40"), Decimal("30")),
+            )
+            expanded = replace(
+                candidate,
+                placement=replace(
+                    candidate.placement,
+                    components=(*candidate.placement.components, third_component),
+                ),
+            )
+            with self.subTest(case="third occurrence"), self.assertRaises(PlainEDAError):
+                engine._require_board_debug_scope(expanded, FakePort(expanded))
 
     def test_unit_conversion_reopen_uses_postconversion_board_for_validation(self):
         with temporary_directory() as root:
