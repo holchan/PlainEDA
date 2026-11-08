@@ -21,6 +21,7 @@ from plaineda.core.values import (
 )
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.package import Footprint
+from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import ConvertedFootprint, convert_sources_units
 from plaineda.native.allegro import (
     families,
@@ -58,6 +59,7 @@ _EXTRACTION_STAGES = (
     "unit_resolution_and_preflight",
     "unit_conversion",
     "factory_baseline",
+    "via_geometry_verification",
     "preservation_audit",
     "preservation_requirement",
     "generation_1_source_write",
@@ -112,7 +114,11 @@ class _ExtractionReport:
                 **(
                     {"reason": "normal_mode_skips_debug_proof"}
                     if mode == "normal" and name in _DEBUG_STAGES
-                    else {}
+                    else (
+                        {"reason": "debug_mode_proves_via_geometry_during_generation_1_comparison"}
+                        if mode == "debug" and name == "via_geometry_verification"
+                        else {}
+                    )
                 ),
             }
             for name in _EXTRACTION_STAGES
@@ -277,6 +283,62 @@ def _decode(
         frame.catalog.step_models if frame else (),
     )
     return read(observed, artifact, name, recovered_step=recovered)
+
+
+def _verify_normal_via_geometry(
+    authored: Sources,
+    decoded: Decoded,
+    original: Observation,
+    diagnostics: Path,
+    proof_state: Path,
+    runtime: Runtime,
+    artifact: EntityId,
+    name: str,
+    units: Units,
+    reporter: _ExtractionReport,
+) -> vias.Verified | None:
+    """Prove placed Via geometry before publishing normal extraction sources."""
+    if not authored.vias:
+        reporter.value("via_geometry_proof_status", "NOT_REQUIRED")
+        return None
+
+    reporter.begin("via_geometry_verification")
+    package = authored.write(diagnostics / "via-proof-canonical", proof_state)
+    first = build(package, diagnostics / "via-proof.dra", proof_state, runtime)
+    reopened = observe(first.output, diagnostics / "via-proof-independent", runtime)
+    actual = _decode(
+        first.output,
+        reopened,
+        diagnostics / "via-proof-step",
+        runtime,
+        artifact,
+        name,
+    )
+    proof = vias.verify_geometry(
+        original,
+        authored.vias,
+        authored.padstacks,
+        decoded.locators,
+        reopened,
+        actual.locators,
+        actual.sources.vias,
+        units,
+    )
+    verification_report(
+        diagnostics / "via-geometry-comparison.toml",
+        package.semantic_digest,
+        proof.normalizations,
+        (),
+    )
+    reporter.values(
+        {
+            "via_geometry_proof_status": "TARGETED_SOURCE_ONLY_REOPEN_VERIFIED",
+            "via_geometry_semantic_digest": package.semantic_digest,
+            "via_geometry_occurrence_count": len(authored.vias),
+        }
+    )
+    reporter.complete("via_geometry_verification")
+    return proof
 
 
 def _regenerate_quickview_graph(
@@ -477,6 +539,7 @@ _MINIMAL_REPORTS = frozenset(
         "preservation.toml",
         "first-source-comparison.toml",
         "second-source-comparison.toml",
+        "via-geometry-comparison.toml",
     }
 )
 
@@ -753,12 +816,29 @@ def _extract(
             "quickview_graph_regenerated_preview_sha256": quickview_sha256 or "",
         }
     )
+    via_verification = (
+        _verify_normal_via_geometry(
+            authored,
+            decoded,
+            observed,
+            diagnostics,
+            proof_state,
+            runtime,
+            artifact,
+            name,
+            target_units,
+            reporter,
+        )
+        if mode == "normal"
+        else None
+    )
     audit = preservation.audit(
         observed,
         decoded,
         baseline,
         attachments,
         defaults,
+        via_verification=via_verification,
         quickview_graph_regenerated=quickview_verified,
     )
     report = diagnostics / "preservation.toml"
@@ -813,6 +893,10 @@ def _extract(
         )
         if authored.vias
         else None
+    )
+    reporter.value(
+        "via_geometry_proof_status",
+        "GENERATION_1_COMPARISON_VERIFIED" if via_proof is not None else "NOT_REQUIRED",
     )
     if via_proof is not None:
         first_notes += via_proof.normalizations

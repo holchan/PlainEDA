@@ -16,6 +16,8 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, load
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
+from plaineda.footprint.artwork import Point
+from plaineda.footprint.contacts import Drill, Padstack, Via
 from plaineda.footprint.package import Footprint
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.sources import Sources
@@ -256,6 +258,152 @@ class NativeExtractionTests(unittest.TestCase):
                     if row.require("name") in {"generation_1_comparison", "generation_2_comparison"}
                 )
             )
+
+    def test_normal_mode_reopens_source_to_prove_via_geometry_before_publication(self):
+        with temporary_directory() as root:
+            original = root / "via.dra"
+            original.write_bytes(b"bounded fake native input")
+            state = root / "state"
+            published = root / "published"
+            recipe = Padstack(
+                EntityId("padstack:via"),
+                "AUTH_VIA",
+                "THROUGH_VIA",
+                Drill("CIRCLE_DRILL", 0.3, 0.3, "PLATED", Point(0, 0)),
+                (),
+            )
+            via = Via(
+                EntityId("via:authored"),
+                7,
+                recipe.id,
+                Point(3, 4),
+                37,
+                net="",
+            )
+            authored = dataclass_replace(sources(), padstacks=(recipe,), vias=(via,))
+            decoded = Decoded(authored, ((via.id, "source-via"),), ())
+            observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+            runtime = Mock()
+            proof = SimpleNamespace(normalizations=())
+
+            class Audit:
+                def document(self):
+                    return Table()
+
+                def require(self, diagnostics=""):
+                    return None
+
+            audit = Mock(return_value=Audit())
+            with (
+                patch(
+                    "plaineda.native.allegro.extraction.observe",
+                    side_effect=(observed, observed, observed),
+                ) as observe,
+                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
+                patch(
+                    "plaineda.native.allegro.extraction._decode",
+                    return_value=decoded,
+                ) as decode,
+                patch("plaineda.native.allegro.extraction.capture", return_value=()),
+                patch(
+                    "plaineda.native.allegro.extraction._regenerate_quickview_graph",
+                    return_value=(False, "NOT_REQUIRED", None),
+                ),
+                patch(
+                    "plaineda.native.allegro.extraction.preservation.audit",
+                    side_effect=audit,
+                ),
+                patch("plaineda.native.allegro.extraction._require_certified_target"),
+                patch(
+                    "plaineda.native.allegro.extraction.vias.verify_geometry",
+                    return_value=proof,
+                ) as verify_geometry,
+                patch(
+                    "plaineda.native.allegro.extraction.build",
+                    return_value=SimpleNamespace(output=root / "via-proof.dra"),
+                ) as build,
+            ):
+                result = extract(original, published, state, runtime, mode="normal")
+
+            self.assertEqual(result.root, published.resolve())
+            self.assertEqual(build.call_count, 1)
+            verify_geometry.assert_called_once()
+            self.assertEqual(observe.call_count, 3)
+            self.assertGreaterEqual(decode.call_count, 1)
+            audit.assert_called_once()
+            self.assertIs(audit.call_args.kwargs["via_verification"], proof)
+            run = next((state / "extractions").iterdir())
+            self.assertTrue((run / "via-geometry-comparison.toml").is_file())
+            report = load(next((state / "extraction-reports").glob("*.toml")))
+            self.assertEqual(
+                report.require("via_geometry_proof_status"),
+                "TARGETED_SOURCE_ONLY_REOPEN_VERIFIED",
+            )
+            self.assertEqual(
+                next(
+                    row.require("status")
+                    for row in report.require("stages")
+                    if row.require("name") == "via_geometry_verification"
+                ),
+                "COMPLETED",
+            )
+
+    def test_normal_mode_refuses_via_mismatch_without_publishing_sources(self):
+        with temporary_directory() as root:
+            original = root / "via.dra"
+            original.write_bytes(b"bounded fake native input")
+            state = root / "state"
+            published = root / "published"
+            recipe = Padstack(
+                EntityId("padstack:via"),
+                "AUTH_VIA",
+                "THROUGH_VIA",
+                Drill("CIRCLE_DRILL", 0.3, 0.3, "PLATED", Point(0, 0)),
+                (),
+            )
+            via = Via(
+                EntityId("via:authored"), 7, recipe.id, Point(3, 4), 37, net=""
+            )
+            authored = dataclass_replace(sources(), padstacks=(recipe,), vias=(via,))
+            decoded = Decoded(authored, ((via.id, "source-via"),), ())
+            observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+            runtime = Mock()
+
+            with (
+                patch("plaineda.native.allegro.extraction.observe", return_value=observed),
+                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
+                patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                patch("plaineda.native.allegro.extraction.capture", return_value=()),
+                patch(
+                    "plaineda.native.allegro.extraction._regenerate_quickview_graph",
+                    return_value=(False, "NOT_REQUIRED", None),
+                ),
+                patch("plaineda.native.allegro.extraction.preservation.audit") as audit,
+                patch("plaineda.native.allegro.extraction._require_certified_target"),
+                patch(
+                    "plaineda.native.allegro.extraction.vias.verify_geometry",
+                    side_effect=PlainEDAError(
+                        "NATIVE_VIA_GEOMETRY_MISMATCH", "Via geometry changed."
+                    ),
+                ),
+                patch(
+                    "plaineda.native.allegro.extraction.build",
+                    return_value=SimpleNamespace(output=root / "via-proof.dra"),
+                ),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                extract(original, published, state, runtime, mode="normal")
+
+            self.assertEqual(
+                caught.exception.diagnostic.code, "NATIVE_VIA_GEOMETRY_MISMATCH"
+            )
+            self.assertFalse(published.exists())
+            self.assertEqual(original.read_bytes(), b"bounded fake native input")
+            audit.assert_not_called()
+            report = load(next((state / "extraction-reports").glob("*.toml")))
+            self.assertEqual(report.require("operation_status"), "REFUSED")
+            self.assertFalse(report.require("canonical_source_published"))
+            self.assertEqual(report.require("failed_stage"), "via_geometry_verification")
 
     def test_debug_mode_runs_both_isolated_source_generations(self):
         with temporary_directory() as root:
@@ -520,7 +668,7 @@ class NativeExtractionTests(unittest.TestCase):
                     self.assertFalse((run / "second-source-comparison.toml").exists())
 
     def test_normal_refuses_when_step_or_via_audit_requires_missing_proof(self):
-        for required_proof in ("step", "via"):
+        for required_proof in ("step",):
             with self.subTest(required_proof=required_proof), temporary_directory() as root:
                 original = root / "input.dra"
                 original.write_bytes(b"unchanged")
@@ -539,6 +687,7 @@ class NativeExtractionTests(unittest.TestCase):
                 observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
                 runtime = Mock()
                 authored = Mock()
+                authored.vias = ()
                 failure = PlainEDAError(
                     "NATIVE_PRESERVATION_UNAVAILABLE",
                     f"Missing independent {required_proof} proof.",
