@@ -88,11 +88,43 @@ class TechnologyTests(unittest.TestCase):
             (6, "negativeArtwork", None),
             (6, "siIgnore", None),
             (6, "name", "L5_SGND"),
+            (6, "material", "DIFFERENT_MATERIAL"),
             (6, "shield", None),
             (7, "lossTangent", "0.04"),
         ):
             with self.subTest(field=field), self.assertRaises(PlainEDAError):
                 technology.verify(self.model, self.units, self.mutate(ordinal, field, value))
+
+    def test_material_library_name_case_is_canonicalized_after_native_reopen(self):
+        objects = tuple(
+            replace(
+                item,
+                attributes=Fields(
+                    tuple(
+                        sorted(
+                            (
+                                name,
+                                value.upper()
+                                if name == "material" and isinstance(value, str)
+                                else value,
+                            )
+                            for name, value in item.attributes.entries
+                        )
+                    )
+                ),
+            )
+            if item.attributes.get("objType") == "xsection"
+            else item
+            for item in self.observation.objects
+        )
+        canonicalized = replace(self.observation, objects=objects)
+        technology.verify(self.model, self.units, canonicalized)
+        with self.assertRaises(PlainEDAError):
+            technology.verify(
+                self.model,
+                self.units,
+                self.mutate(1, "material", "A_DIFFERENT_MATERIAL"),
+            )
 
     def test_unknown_native_fields_units_and_invalid_combinations_cannot_be_dropped(self):
         for observed in (
@@ -297,6 +329,85 @@ class TechnologyTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             Technology.read(changed)
         self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_LAYER_NAME")
+
+    def test_drawing_subclass_array_order_is_canonical_and_not_name_sorted(self):
+        first = self.model.layers[0]
+        rows = (
+            replace(first, name="BOARD GEOMETRY/Z_LAST", index=0),
+            replace(first, name="BOARD GEOMETRY/A_FIRST", index=1),
+        )
+        authored = Technology(rows, ())
+        self.assertEqual(
+            tuple(row.require("name") for row in authored.document().require("layers")),
+            ("BOARD GEOMETRY/Z_LAST", "BOARD GEOMETRY/A_FIRST"),
+        )
+        self.assertEqual(Technology.read(authored.document()).document(), authored.document())
+
+    def test_custom_drawing_native_fields_roundtrip_through_typed_source_and_plan(self):
+        native_name = "BOARD GEOMETRY/PLAINEDA_NOTES"
+        record = Fields(
+            tuple(
+                sorted(
+                    {
+                        "objType": "paramLayer",
+                        "name": "PLAINEDA_NOTES",
+                        "parentName": "BOARD GEOMETRY",
+                        "number": 0,
+                        "userDefined": True,
+                        "isEtch": True,
+                        "drcPhotoType": "negative",
+                        "nextLayer": "NCROUTE_PATH",
+                        "thickness": None,
+                        "fillinMaterial": None,
+                        "material": None,
+                        "type": None,
+                        "color": 3,
+                        "pattern": 0,
+                        "visible": True,
+                    }.items()
+                )
+            )
+        )
+        selector = "paramLayerGroup:" + native_name.replace("/", "/paramLayer:")
+        observed = replace(
+            self.observation,
+            parameters=(*self.observation.parameters, (selector, record)),
+        )
+        restored = technology.read(observed, self.units, self.artifact)
+        layer = next(layer for layer in restored.layers if layer.name == native_name)
+        self.assertTrue(layer.is_etch)
+        self.assertEqual(layer.drc_photo_type, "negative")
+        self.assertEqual(layer.next_layer, "NCROUTE_PATH")
+        canonical = restored.document()
+        restored_again = Technology.read(canonical)
+        self.assertEqual(restored_again.document(), canonical)
+        self.assertEqual(canonical.require("layers")[0].require("is_etch"), True)
+        self.assertEqual(canonical.require("layers")[0].require("drc_photo_type"), "negative")
+        self.assertEqual(canonical.require("layers")[0].require("next_layer"), "NCROUTE_PATH")
+        with self.assertRaises(PlainEDAError) as caught:
+            technology.plan(restored)
+        self.assertEqual(
+            caught.exception.diagnostic.code, "NATIVE_DRAWING_LAYER_STATE_UNSUPPORTED"
+        )
+        self.assertIn(native_name, caught.exception.diagnostic.location)
+
+    def test_drawing_layer_plan_refuses_read_only_state_before_native_mutation(self):
+        nondefault = replace(
+            self.model,
+            layers=(
+                replace(
+                    self.model.layers[0],
+                    is_etch=True,
+                    drc_photo_type="negative",
+                    next_layer="NEXT",
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            technology.plan(nondefault)
+        self.assertEqual(
+            caught.exception.diagnostic.code, "NATIVE_DRAWING_LAYER_STATE_UNSUPPORTED"
+        )
 
     def test_numeric_native_name_is_distinct_from_an_unnamed_structural_position(self):
         document = self.model.document()

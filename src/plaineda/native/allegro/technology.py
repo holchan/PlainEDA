@@ -54,6 +54,19 @@ def _settings(layer: PhysicalLayer) -> tuple[tuple[str, str | Decimal | int | bo
 
 
 def plan(technology: Technology) -> list[str]:
+    unsupported = tuple(
+        layer.name
+        for layer in technology.layers
+        if layer.is_etch or layer.drc_photo_type != "positive" or layer.next_layer is not None
+    )
+    if unsupported:
+        raise PlainEDAError(
+            "NATIVE_DRAWING_LAYER_STATE_UNSUPPORTED",
+            "Allegro exposes these drawing-layer fields as read-only. The current "
+            "supported non-conductor builder has no construction route for their "
+            "observed values.",
+            ", ".join(unsupported),
+        )
     lines: list[str] = []
     for layer in technology.layers:
         if layer.kind == "PAD_MASK":
@@ -325,6 +338,7 @@ def read(observation: Observation, units: Units, artifact: EntityId) -> Technolo
         raise _unavailable("Unclassified physical-layer lock state.")
     frame = metadata.read(observation)
     existing = dict(frame.catalog.drawing_layers) if frame is not None else {}
+    parameters = dict(observation.parameters)
     drawings: list[DrawingLayer] = []
     layer_inventory = dict(observation.inventory).get("layers")
     if not isinstance(layer_inventory, tuple):
@@ -414,23 +428,40 @@ def read(observation: Observation, units: Units, artifact: EntityId) -> Technolo
                 raise _unavailable("An ETCH layer is absent from the physical stackup.")
             full_name = class_name + "/" + name
             identity = existing.get(full_name) or locator("layers", full_name)
+            fields = parameters.get(
+                "paramLayerGroup:" + class_name + "/paramLayer:" + name
+            )
+            if fields is None:
+                if any(key.startswith("paramLayerGroup:") for key in parameters):
+                    raise _unavailable(
+                        "A custom drawing layer has no native parameter record.", full_name
+                    )
+                is_etch, photo_type, next_layer = None, "positive", None
+            else:
+                is_etch = fields.get("isEtch")
+                photo_type = fields.get("drcPhotoType")
+                next_layer = fields.get("nextLayer")
+            if is_etch not in (True, None):
+                raise _unavailable("A custom drawing layer has an invalid etch flag.", full_name)
+            if not isinstance(photo_type, str) or photo_type not in {"positive", "negative"}:
+                raise _unavailable(
+                    "A custom drawing layer has an unknown photoplot type.", full_name
+                )
+            if next_layer is not None and not isinstance(next_layer, str):
+                raise _unavailable(
+                    "A custom drawing layer has an invalid next-layer relation.", full_name
+                )
             drawings.append(
                 DrawingLayer(
                     identity,
                     len(drawings),
                     full_name,
                     "PAD_MASK" if class_name == "PIN" and name in user_masks else "NON_CONDUCTOR",
+                    is_etch is True,
+                    photo_type,
+                    next_layer,
                 )
             )
-    if frame is not None:
-        order = {
-            identity: index for index, (_, identity) in enumerate(frame.catalog.drawing_layers)
-        }
-        drawings.sort(key=lambda layer: (order.get(layer.id, len(order)), layer.name))
-        drawings = [
-            DrawingLayer(layer.id, index, layer.name, layer.kind)
-            for index, layer in enumerate(drawings)
-        ]
     return Technology(
         tuple(drawings), tuple(stackup), tuple(sorted(str(item).upper() for item in locks or ()))
     )
@@ -456,11 +487,48 @@ def verify(technology: Technology, units: Units, observation: Observation) -> No
     if not technology.stackup and not technology.layers:
         return
     actual = read(observation, units, EntityId("footprint:comparison"))
-    if {(layer.name, layer.kind) for layer in actual.layers} != {
-        (layer.name, layer.kind) for layer in technology.layers
-    }:
+    expected_custom: dict[str, tuple[str, ...]] = {}
+    actual_custom: dict[str, tuple[str, ...]] = {}
+    for layers, destination in (
+        (technology.layers, expected_custom),
+        (actual.layers, actual_custom),
+    ):
+        by_class: dict[str, list[str]] = {}
+        for layer in layers:
+            if layer.kind == "NON_CONDUCTOR":
+                class_name, _, subclass = layer.name.partition("/")
+                by_class.setdefault(class_name.casefold(), []).append(subclass.casefold())
+        destination.update({name: tuple(values) for name, values in by_class.items()})
+    expected_layer_state = {
+        layer.name.casefold(): (
+            layer.kind,
+            layer.is_etch,
+            layer.drc_photo_type,
+            layer.next_layer,
+        )
+        for layer in technology.layers
+    }
+    actual_layer_state = {
+        layer.name.casefold(): (
+            layer.kind,
+            layer.is_etch,
+            layer.drc_photo_type,
+            layer.next_layer,
+        )
+        for layer in actual.layers
+    }
+    expected_masks = {
+        layer.name.casefold() for layer in technology.layers if layer.kind == "PAD_MASK"
+    }
+    actual_masks = {layer.name.casefold() for layer in actual.layers if layer.kind == "PAD_MASK"}
+    if (
+        expected_custom != actual_custom
+        or expected_layer_state != actual_layer_state
+        or expected_masks != actual_masks
+    ):
         raise PlainEDAError(
-            "NATIVE_DRAWING_LAYER_MISMATCH", "Drawing-layer membership or identity differs."
+            "NATIVE_DRAWING_LAYER_MISMATCH",
+            "Drawing-layer membership, per-class order or authored parameters differ.",
         )
     if not technology.stackup:
         return
@@ -471,7 +539,11 @@ def verify(technology: Technology, units: Units, observation: Observation) -> No
         pairs = (
             (expected.kind, persisted.kind),
             (expected.name, persisted.name),
-            (expected.material, persisted.material),
+            # The Allegro xsection API canonicalizes material-library names
+            # to uppercase after save/reopen (for example, "Copper" becomes
+            # "COPPER"). Keep the authored spelling in source while comparing
+            # the native material identity without case.
+            (expected.material.casefold(), persisted.material.casefold()),
             (expected.function or expected.kind, persisted.function),
             (expected.manufacturing_group, persisted.manufacturing_group),
             (expected.constraint, persisted.constraint),

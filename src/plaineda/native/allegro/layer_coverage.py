@@ -1,7 +1,7 @@
 """Account for layer views without treating their native transport numbers as identities."""
 
 from plaineda.core.values import Units
-from plaineda.footprint.technology import PhysicalLayer, Technology
+from plaineda.footprint.technology import DrawingLayer, PhysicalLayer, Technology
 from plaineda.native.allegro import layer_state
 from plaineda.native.allegro.observation import Fields, NativeValue, Observation
 
@@ -48,6 +48,16 @@ def _custom_body(*, user_defined: bool | None = True) -> tuple[tuple[str, Native
     )
 
 
+def _drawing_body(layer: DrawingLayer) -> tuple[tuple[str, NativeValue], ...]:
+    values = dict(_custom_body())
+    values.update(
+        drcPhotoType=layer.drc_photo_type,
+        isEtch=True if layer.is_etch else None,
+        nextLayer=layer.next_layer,
+    )
+    return tuple(sorted(values.items()))
+
+
 def _physical(fields: Fields, group: str, layers: tuple[PhysicalLayer, ...], units: Units) -> bool:
     if group not in PHYSICAL_VIEWS:
         return False
@@ -91,7 +101,7 @@ def classified(
     rows = {group.name: group.members for group in layer_state.inventory(observed)}
     records = dict(layer_state.records(observed))
     reference = dict(layer_state.records(baseline))
-    owned = {layer.name for layer in technology.layers}
+    owned = {layer.name: layer for layer in technology.layers}
     masks: set[str] = {
         layer.name.removeprefix("PIN/")
         for layer in technology.layers
@@ -104,6 +114,17 @@ def classified(
         names = {name for name in registered if isinstance(name, str)}
         masks = masks & names if len(names) == len(registered) else set()
     physical = tuple(layer for layer in technology.stackup if layer.kind in {"CONDUCTOR", "PLANE"})
+    authored_order: dict[str, tuple[str, ...]] = {}
+    authored_names: dict[str, frozenset[str]] = {}
+    for layer in technology.layers:
+        if layer.kind != "NON_CONDUCTOR":
+            continue
+        class_name, _, subclass = layer.name.partition("/")
+        key = class_name.casefold()
+        authored_order[key] = (*authored_order.get(key, ()), subclass.casefold())
+        authored_names[key] = frozenset(
+            (*authored_names.get(key, frozenset()), subclass.casefold())
+        )
     covered: set[str] = set()
     for name, fields in records.items():
         group, _, _ = name.partition("/")
@@ -114,16 +135,24 @@ def classified(
         expected = reference.get(name)
         body = _body(fields, etch=group == "ETCH")
         matched = (
-            _physical(fields, group, physical, units)
-            if fields.get("isEtch") is True
-            else (
-                (expected is not None and body == _body(expected, etch=group == "ETCH"))
-                or (group != "ETCH" and name in owned and body == _custom_body())
-                or (
-                    group in {"PIN", "VIA CLASS"}
-                    and name.partition("/")[2] in masks
-                    and body == _custom_body(user_defined=None)
-                )
+            (
+                _physical(fields, group, physical, units)
+                if fields.get("isEtch") is True and group in PHYSICAL_VIEWS
+                else False
+            )
+            or (
+                group != "ETCH"
+                and name in owned
+                and body == _drawing_body(owned[name])
+            )
+            or (
+                expected is not None
+                and body == _body(expected, etch=group == "ETCH")
+            )
+            or (
+                group in {"PIN", "VIA CLASS"}
+                and name.partition("/")[2] in masks
+                and body == _custom_body(user_defined=None)
             )
         )
         if matched:
@@ -134,6 +163,13 @@ def classified(
         key = "paramLayerGroup:" + group
         fields = parameters.get(key)
         if fields is None or frozenset(name for name, _ in fields.entries) != GROUP:
+            continue
+        custom_order = authored_order.get(group.casefold(), ())
+        custom_names = authored_names.get(group.casefold(), frozenset())
+        observed_custom_order = tuple(
+            member.casefold() for member in members if member.casefold() in custom_names
+        )
+        if observed_custom_order != custom_order:
             continue
         if (
             fields.get("objType") != "paramLayerGroup"

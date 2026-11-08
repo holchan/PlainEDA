@@ -673,6 +673,12 @@ class ArtworkLayerKeyTests(unittest.TestCase):
             )
 
         self.assertTrue(accepts(value))
+        centered_refdes = replace(sources.texts[0], justify="CENTER")
+        centered_source = replace(sources, texts=(centered_refdes,))
+        self.assertTrue(accepts(value, replace(decoded, sources=centered_source)))
+        right_justified_refdes = replace(sources.texts[0], justify="RIGHT")
+        right_justified_source = replace(sources, texts=(right_justified_refdes,))
+        self.assertFalse(accepts(value, replace(decoded, sources=right_justified_source)))
         regenerated = deepcopy(value)
         for row in regenerated["design"]["comps"]:
             if row.get("class") == "PIN":
@@ -1008,16 +1014,23 @@ class QuickViewJsonBoundsTests(unittest.TestCase):
             },
         }
 
-        def accepts(candidate, source_value=decoded):
+        def accepts(candidate, source_value=decoded, native=observed):
             return foreign_attachments.generated_preview(
                 "_QuickViewJson",
                 json.dumps(candidate).encode(),
-                observed,
+                native,
                 source_value,
                 design_name="input",
             )
 
         self.assertTrue(accepts(value))
+        shape_native = replace(observed, design_type=("SYMBOL", "SHAPE"))
+        self.assertTrue(accepts(value, native=shape_native))
+        changed_family = deepcopy(value)
+        changed_family["text"]["comps"][0]["type"] = "Shape"
+        self.assertFalse(accepts(changed_family, native=shape_native))
+        unknown_symbol_native = replace(observed, design_type=("SYMBOL", "MECHANICAL"))
+        self.assertFalse(accepts(value, native=unknown_symbol_native))
         self.assertFalse(
             foreign_attachments.generated_preview(
                 "_QuickViewJson", json.dumps(value).encode(), observed, decoded

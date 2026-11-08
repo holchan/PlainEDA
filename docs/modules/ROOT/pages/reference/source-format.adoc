@@ -3913,6 +3913,18 @@ Required
 |declared variant +
 Required
 |Alternatives: `"NON_CONDUCTOR"`, `"PAD_MASK"`
+|`layers[].is_etch`
+|boolean +
+Optional
+|Use the semantic contract for field meaning.
+|`layers[].drc_photo_type`
+|declared variant +
+Optional
+|Alternatives: `"positive"`, `"negative"`
+|`layers[].next_layer`
+|string +
+Optional
+|`minLength=1`
 |`stackup`
 |array +
 Optional

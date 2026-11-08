@@ -32,7 +32,7 @@ from plaineda.footprint.parameters import Settings, TextBlock
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.step import Model, Step
-from plaineda.footprint.technology import Technology
+from plaineda.footprint.technology import PhysicalLayer, Technology
 from plaineda.footprint.text import Text, TextReference
 from plaineda.native.allegro import inspection
 from plaineda.native.allegro.build import plan as native_build_plan
@@ -505,6 +505,37 @@ class SourceSetTests(unittest.TestCase):
         ):
             with self.subTest(actual=actual), self.assertRaises(PlainEDAError):
                 verify_sources(self.sources, actual)
+
+    def test_native_source_comparison_accepts_only_material_case_canonicalization(self):
+        expected_stackup = (
+            PhysicalLayer(EntityId("surface:top"), 0, "SURFACE", "", "Air", D(0)),
+            PhysicalLayer(
+                EntityId("layer:top"), 1, "CONDUCTOR", "TOP", "Copper", D(".001")
+            ),
+            PhysicalLayer(
+                EntityId("layer:dielectric"), 2, "DIELECTRIC", "", "G-10 Epoxy", D(".01")
+            ),
+            PhysicalLayer(
+                EntityId("layer:bottom"), 3, "CONDUCTOR", "BOTTOM", "Copper", D(".001")
+            ),
+            PhysicalLayer(EntityId("surface:bottom"), 4, "SURFACE", "", "Air", D(0)),
+        )
+        expected_technology = Technology((), expected_stackup)
+        expected = replace(self.sources, technology=expected_technology)
+        reopened_stackup = tuple(
+            replace(layer, material=layer.material.upper()) for layer in expected_stackup
+        )
+        reopened = replace(
+            expected, technology=replace(expected_technology, stackup=reopened_stackup)
+        )
+        self.assertEqual(verify_sources(expected, reopened), ())
+        changed = tuple(
+            replace(layer, material="DIFFERENT MATERIAL") if layer.name == "TOP" else layer
+            for layer in expected_stackup
+        )
+        with self.assertRaises(PlainEDAError):
+            changed_technology = replace(expected_technology, stackup=changed)
+            verify_sources(expected, replace(expected, technology=changed_technology))
 
     def test_native_source_comparison_treats_empty_design_source_as_absent(self):
         without_source = self.sources.design.without("source")
