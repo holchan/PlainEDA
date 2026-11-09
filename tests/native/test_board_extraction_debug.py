@@ -25,7 +25,10 @@ from tests.fixtures.board_components_regions import (
     two_component_region_board,
     two_component_routed_region_board,
 )
-from tests.fixtures.board_real_components import real_component_region_board
+from tests.fixtures.board_real_components import (
+    real_component_region_board,
+    repeated_master_multinet_board,
+)
 from tests.native.test_board_regions import (
     _region_board,
     _two_region_class_board,
@@ -97,6 +100,24 @@ _TASK170_ROUTE_DRC = (
         'task169-route-region-facts.sexp',
         'task170-route-region-facts.sexp',
     )
+)
+_TASK171_ROUTE_DRC = (
+    _TASK170_ROUTE_DRC.replace('"NET_A"', '"MAIN"')
+    .replace('"NET_B"', '"RETURN"')
+    .replace('"REGION_PHYSICAL_A"', '"REGION_POWER"')
+    .replace('"REGION_PHYSICAL_B"', '"REGION_CONTROL"')
+    .replace(
+        '(setq netBPaths (pedaTask169PathFacts "RETURN"))',
+        '(setq netBPaths (pedaTask169PathFacts "RETURN"))\n'
+        '(setq controlPaths (pedaTask169PathFacts "CONTROL"))',
+    )
+    .replace(
+        '(list "task170-route-region-drc/1" mode globalWidth regionAWidth\n'
+        '                  regionBWidth drcCount paths netBPaths)',
+        '(list "task171-route-region-drc/1" mode globalWidth regionAWidth\n'
+        '                  regionBWidth drcCount paths netBPaths controlPaths)',
+    )
+    .replace("task170-route-region-facts.sexp", "task171-route-region-facts.sexp")
 )
 
 
@@ -1135,6 +1156,243 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 "debug_generation_1_and_2_reopen": "PASS",
             },
             task=169,
+        )
+
+    def test_task171_repeated_master_multinet_second_topology(self) -> None:
+        case_root = self.root / "task171-repeated-master-multinet"
+        authored_root = case_root / "authored"
+        authored_root.mkdir(parents=True)
+        authored = repeated_master_multinet_board(authored_root)
+        manifest = board_source.write_source(authored, authored_root / "board.toml")
+        authored_hashes = _file_hashes(authored_root)
+        source_bytes = b"\n".join(
+            path.read_bytes() for path in authored_root.rglob("*.toml") if path.is_file()
+        )
+        self.assertNotIn(b"PLAINEDA_ENTITY_ID", source_bytes)
+        self.assertNotIn(b"PLAINEDA_STATE_V1", source_bytes)
+
+        workspace_g1 = case_root / "workspace-g1"
+        native_g1 = case_root / "native" / "task171-second-topology-g1.brd"
+        native_g1.parent.mkdir(parents=True)
+        self._init_workspace("task171-build-g1", workspace_g1)
+        g1_build = json.loads(
+            self._assert_cli_ok(
+                "task171-build-g1",
+                [
+                    "build",
+                    str(manifest),
+                    "--output",
+                    str(native_g1),
+                    "--workspace",
+                    str(workspace_g1),
+                    "--timeout",
+                    str(CLI_TIMEOUT),
+                    "--json",
+                ],
+            )
+        )
+        self.assertTrue(native_g1.is_file())
+        g1_sha256 = _stable_sha256(native_g1)
+
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        g1_reopen = port.inspect_native(native_g1, case_root / "g1-independent-reopen")
+        self.assertEqual(compare_boards(authored, g1_reopen.board), ())
+        expected_components = {
+            item.refdes: (item.footprint, item.at, item.rotation, item.side.value)
+            for item in authored.placement.components
+        }
+        observed_components = {
+            item.refdes: (item.footprint, item.at, item.rotation, item.side.value)
+            for item in g1_reopen.board.placement.components
+        }
+        self.assertEqual(observed_components, expected_components)
+        expected_nets = {item.name: tuple(sorted(item.pins)) for item in authored.logical.nets}
+        observed_nets = {
+            item.name: tuple(sorted(item.pins)) for item in g1_reopen.board.logical.nets
+        }
+        self.assertEqual(observed_nets, expected_nets)
+        self.assertEqual(
+            {name: len(pins) for name, pins in observed_nets.items()},
+            {"MAIN": 2, "RETURN": 3, "CONTROL": 3},
+        )
+        self.assertEqual(
+            {route.layer for route in g1_reopen.board.routing.routes}, {"TOP", "BOTTOM"}
+        )
+        self.assertEqual(len(g1_reopen.board.routing.vias), 3)
+        self.assertEqual(len(g1_reopen.board.constraints.regions), 2)
+        self.assertEqual(
+            {item.name: item.rules[0].value for item in g1_reopen.board.constraints.csets},
+            {
+                "GLOBAL_PHYSICAL": Decimal("0.20"),
+                "REGION_POWER": Decimal("0.40"),
+                "REGION_CONTROL": Decimal("0.35"),
+            },
+        )
+
+        drc_result = runtime.run(
+            case_root / "independent-drc-refresh",
+            _TASK171_ROUTE_DRC,
+            source=native_g1,
+            new_kind="BOARD",
+            required=(
+                *BASE_FUNCTIONS,
+                "axlCNSPhysicalModeGet",
+                "axlCNSGetPhysical",
+                "axlDBFindByName",
+                "axlDBRefreshId",
+                "axlDRCUpdate",
+                "axlDRCItem",
+            ),
+        )
+        self.assertEqual(drc_result.errors, ())
+        drc_facts = parse(
+            (drc_result.directory / "task171-route-region-facts.sexp").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(drc_facts[0], "task171-route-region-drc/1")
+        self.assertEqual(
+            drc_facts[1:5],
+            (Symbol("on"), Decimal("0.20"), Decimal("0.40"), Decimal("0.35")),
+        )
+        self.assertGreater(drc_facts[5], 0)
+        self.assertEqual([row[0] for row in drc_facts[6:9]], ["MAIN", "RETURN", "CONTROL"])
+        self.assertTrue(all(row[1] > 0 for row in drc_facts[6:9]))
+
+        g2_source = case_root / "source-only-g2"
+        g2_source.mkdir()
+        g2_manifest = board_source.write_source(g1_reopen.board, g2_source / "board.toml")
+        g2_source_hashes = _file_hashes(g2_source)
+        native_g2 = case_root / "native" / "task171-source-only-g2.brd"
+        workspace_g2 = case_root / "workspace-g2"
+        self._init_workspace("task171-build-g2", workspace_g2)
+        g2_build = json.loads(
+            self._assert_cli_ok(
+                "task171-build-source-only-g2",
+                [
+                    "build",
+                    str(g2_manifest),
+                    "--output",
+                    str(native_g2),
+                    "--workspace",
+                    str(workspace_g2),
+                    "--timeout",
+                    str(CLI_TIMEOUT),
+                    "--json",
+                ],
+            )
+        )
+        self.assertTrue(native_g2.is_file())
+        g2_sha256 = _stable_sha256(native_g2)
+        g2_reopen = port.inspect_native(native_g2, case_root / "g2-independent-reopen")
+        self.assertEqual(compare_boards(authored, g2_reopen.board), ())
+
+        outputs: dict[str, Path] = {}
+        payloads: dict[str, dict[str, object]] = {}
+        reports: dict[str, dict[str, object]] = {}
+        for mode in ("normal", "debug"):
+            output = case_root / f"source-{mode}"
+            workspace = case_root / f"workspace-{mode}"
+            self._init_workspace(f"task171-{mode}", workspace)
+            payload = json.loads(
+                self._assert_cli_ok(
+                    f"task171-extract-{mode}",
+                    [
+                        "extract",
+                        str(native_g1),
+                        "--mode",
+                        mode,
+                        "--output",
+                        str(output),
+                        "--workspace",
+                        str(workspace),
+                        "--timeout",
+                        str(CLI_TIMEOUT),
+                        "--json",
+                    ],
+                    process_timeout=CLI_TIMEOUT * 5 if mode == "debug" else None,
+                )
+            )
+            report_path = Path(str(payload["report_path"]))
+            report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["operation_status"], "COMPLETED")
+            self.assertTrue(report["canonical_source_published"])
+            self.assertTrue(report["input_unchanged"])
+            self.assertEqual(report["input_digest_before"], report["input_digest_after"])
+            extracted = board_source.load(output / "board.toml").value
+            self.assertEqual(compare_boards(authored, extracted), ())
+            outputs[mode] = output
+            payloads[mode] = payload
+            reports[mode] = report
+            if mode == "debug":
+                stages = {row["name"]: row for row in report["stages"]}
+                for name in (
+                    "generation_1_source_write",
+                    "generation_1_materialize",
+                    "generation_1_reopen",
+                    "generation_1_semantic_compare",
+                    "generation_2_source_generation",
+                    "generation_2_materialize",
+                    "generation_2_reopen",
+                    "generation_2_semantic_compare",
+                ):
+                    self.assertEqual(stages[name]["status"], "PASS", name)
+                self.assertTrue(Path(report["generation_2_native_path"]).is_file())
+
+        normal = board_source.load(outputs["normal"] / "board.toml").value
+        debug = board_source.load(outputs["debug"] / "board.toml").value
+        self.assertEqual(board_source.data(normal), board_source.data(debug))
+        self.assertEqual(_stable_sha256(native_g1), g1_sha256)
+        self.assertEqual(_stable_sha256(native_g2), g2_sha256)
+        self.assertEqual(_file_hashes(authored_root), authored_hashes)
+        self.assertEqual(_file_hashes(g2_source), g2_source_hashes)
+
+        self._save_evidence(
+            {
+                "task": "Task171-repeated-master-multinet-second-topology",
+                "cadence": "Allegro 25.1 S010",
+                "authored_manifest": str(manifest),
+                "authored_source_hashes": authored_hashes,
+                "topology": {
+                    "components": expected_components,
+                    "nets": expected_nets,
+                    "route_layers": sorted({route.layer for route in authored.routing.routes}),
+                    "vias": len(authored.routing.vias),
+                    "regions": [item.name for item in authored.constraints.regions],
+                },
+                "g1": {
+                    "path": str(native_g1),
+                    "sha256": g1_sha256,
+                    "independent_reopen_semantic_compare": "PASS",
+                    "observed_components": observed_components,
+                    "observed_nets": observed_nets,
+                    "observed_vias": len(g1_reopen.board.routing.vias),
+                },
+                "refreshed_drc_facts": _native_evidence_json(drc_facts),
+                "source_only_g2": {
+                    "manifest": str(g2_manifest),
+                    "source_hashes": g2_source_hashes,
+                    "path": str(native_g2),
+                    "sha256": g2_sha256,
+                    "independent_reopen_semantic_compare": "PASS",
+                },
+                "public_extraction": {
+                    mode: {
+                        "report_path": str(payloads[mode]["report_path"]),
+                        "report_sha256": _sha256(Path(str(payloads[mode]["report_path"]))),
+                        "source_hashes": _file_hashes(outputs[mode]),
+                        "stages": reports[mode]["stages"],
+                    }
+                    for mode in ("normal", "debug")
+                },
+                "normal_debug_canonical_source_equal": True,
+                "native_inputs_unchanged": True,
+                "private_identity_transport_in_source": "ABSENT",
+                "g1_build": g1_build,
+                "g2_build": g2_build,
+            },
+            task=171,
         )
 
     def test_task169_package_b_rebuilds_connected_routing_under_region_override(self) -> None:

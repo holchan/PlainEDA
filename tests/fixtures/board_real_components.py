@@ -182,3 +182,149 @@ def real_component_region_board(root: FilePath, *, routed: bool = False) -> m.Bo
             )
         ),
     )
+
+
+def repeated_master_multinet_board(root: FilePath) -> m.Board:
+    """A distinct four-occurrence topology with three multiply-owned physical Nets."""
+    definitions = (
+        _real_definition("r0402", root),
+        _real_definition("smc0402", root),
+    )
+    board = from_data(blank("Repeated master integrated topology", "repeated-master-topology"))
+    components = (
+        m.Component("R1", "R0402", Point(D("15"), D("20"))),
+        m.Component("R2", "R0402", Point(D("45"), D("20")), rotation=D("90")),
+        m.Component("R3", "R0402", Point(D("15"), D("50")), rotation=D("180")),
+        m.Component("C1", "SMC0402", Point(D("45"), D("50")), rotation=D("270")),
+    )
+    board = replace(
+        board,
+        footprints=definitions,
+        placement=m.BoardPlacement(components=components),
+        logical=m.BoardLogical(
+            nets=(
+                m.Net("MAIN", ("R1.1", "R2.1"), classes=m.NetClassMemberships(physical="POWER")),
+                m.Net(
+                    "RETURN",
+                    ("R1.2", "R3.2", "C1.2"),
+                    classes=m.NetClassMemberships(physical="RETURN"),
+                ),
+                m.Net(
+                    "CONTROL",
+                    ("R2.2", "R3.1", "C1.1"),
+                    classes=m.NetClassMemberships(physical="CONTROL"),
+                ),
+            )
+        ),
+        constraints=m.BoardConstraints(
+            csets=(
+                CSet("GLOBAL_PHYSICAL", "physical", (ConstraintRule("width_min", D("0.20")),)),
+                CSet("REGION_POWER", "physical", (ConstraintRule("width_min", D("0.40")),)),
+                CSet("REGION_CONTROL", "physical", (ConstraintRule("width_min", D("0.35")),)),
+            ),
+            net_classes=(
+                m.NetClass("POWER", m.NetClassDomain.PHYSICAL, "GLOBAL_PHYSICAL"),
+                m.NetClass("RETURN", m.NetClassDomain.PHYSICAL, "GLOBAL_PHYSICAL"),
+                m.NetClass("CONTROL", m.NetClassDomain.PHYSICAL, "GLOBAL_PHYSICAL"),
+            ),
+            regions=(
+                m.Region(
+                    "POWER_REGION",
+                    _rectangle(D("12"), D("17"), D("22"), D("23")),
+                    (_REGION_LAYER,),
+                    (
+                        m.RegionClassRule(
+                            m.NetClassDomain.PHYSICAL, "POWER", "REGION_POWER"
+                        ),
+                    ),
+                ),
+                m.Region(
+                    "CONTROL_REGION",
+                    _rectangle(D("40"), D("47"), D("50"), D("53")),
+                    (_REGION_LAYER,),
+                    (
+                        m.RegionClassRule(
+                            m.NetClassDomain.PHYSICAL, "CONTROL", "REGION_CONTROL"
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    from plaineda.board.placement import component_pin_position
+    from plaineda.footprint.contacts import Pin
+
+    footprint_by_name = {item.id.value: item.footprint for item in definitions}
+    pin_points: dict[str, Point] = {}
+    for component in components:
+        footprint = footprint_by_name[component.footprint]
+        for pin in Pin.read_all(footprint.section("pins")):
+            if pin.kind == "NUMBERED":
+                position = component_pin_position(board, component, footprint, pin)
+                if position is None:
+                    raise AssertionError(
+                        "Fixture pin position is unresolved: "
+                        f"{component.refdes}.{pin.number}"
+                    )
+                pin_points[f"{component.refdes}.{pin.number}"] = position
+
+    via_one = Point(D("18"), D("20"))
+    via_two = Point(D("35"), D("20"))
+    via_three = Point(D("45"), D("35"))
+    padstack = replace(via_board().padstacks[0], id=EntityId("adapter:board-through"))
+    routes = (
+        m.Route("MAIN", "TOP", D("0.30"), (m.RouteSegment(Line(pin_points["R1.1"], via_one)),)),
+        m.Route("MAIN", "BOTTOM", D("0.30"), (m.RouteSegment(Line(via_one, via_two)),)),
+        m.Route("MAIN", "TOP", D("0.30"), (m.RouteSegment(Line(via_two, pin_points["R2.1"])),)),
+        m.Route(
+            "RETURN",
+            "TOP",
+            D("0.30"),
+            (m.RouteSegment(Line(pin_points["R1.2"], pin_points["R3.2"])),),
+        ),
+        m.Route(
+            "RETURN",
+            "TOP",
+            D("0.30"),
+            (m.RouteSegment(Line(pin_points["R3.2"], pin_points["C1.2"])),),
+        ),
+        m.Route(
+            "CONTROL",
+            "TOP",
+            D("0.30"),
+            (m.RouteSegment(Line(pin_points["R2.2"], via_three)),),
+        ),
+        m.Route(
+            "CONTROL",
+            "BOTTOM",
+            D("0.30"),
+            (m.RouteSegment(Line(via_three, pin_points["C1.1"])),),
+        ),
+        m.Route(
+            "CONTROL",
+            "TOP",
+            D("0.30"),
+            (m.RouteSegment(Line(pin_points["C1.1"], pin_points["R3.1"])),),
+        ),
+    )
+    return replace(
+        board,
+        technology=via_board().technology,
+        padstacks=(padstack,),
+        routing=m.BoardRouting(
+            routes=routes,
+            vias=(
+                m.Via("MAIN", via_one, padstack.name, "TOP", "BOTTOM"),
+                m.Via("MAIN", via_two, padstack.name, "TOP", "BOTTOM"),
+                m.Via("CONTROL", via_three, padstack.name, "TOP", "BOTTOM"),
+            ),
+        ),
+        copper=m.BoardCopper(
+            shapes=(
+                m.CopperShape("MAIN", "TOP", Circle(via_one, D("0.15"))),
+                m.CopperShape("MAIN", "TOP", Circle(via_two, D("0.15"))),
+                m.CopperShape("CONTROL", "TOP", Circle(via_three, D("0.15"))),
+            )
+        ),
+    )
