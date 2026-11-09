@@ -1,0 +1,15 @@
+schema = "plaineda/footprint-properties/1"
+
+assignments = []
+
+[[definitions]]
+data_type = "DESIGN_UNITS"
+hidden = false
+name = "PACKAGE_HEIGHT_MAX"
+objects = ["compdefs", "shapes"]
+
+[[definitions]]
+data_type = "DESIGN_UNITS"
+hidden = false
+name = "PACKAGE_HEIGHT_MIN"
+objects = ["compdefs", "shapes"]

@@ -1,0 +1,19 @@
+schema = "plaineda/footprint-pins/1"
+
+[[pins]]
+kind = "NUMBERED"
+mirrored = false
+number = "1"
+padstack = "SM_LLB_PAD4"
+rotation = 90
+x = 0
+y = 0
+
+[[pins]]
+kind = "NUMBERED"
+mirrored = false
+number = "2"
+padstack = "SM_LLB_PAD4"
+rotation = 90
+x = 42
+y = 0

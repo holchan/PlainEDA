@@ -15,11 +15,88 @@ from plaineda.native.allegro.board.routing import plan
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_component import component_board, component_sources
+from tests.fixtures.board_real_components import real_component_region_board
 from tests.support import temporary_directory
 from tests.unit.test_board_order import graph
 
 
 class BoardComponentTests(unittest.TestCase):
+    def test_two_distinct_real_package_masters_keep_natural_pin_and_unit_facts(self):
+        with temporary_directory() as root:
+            board = real_component_region_board(root)
+            components.validate(board)
+            code = "\n".join(components.plan(board))
+
+            self.assertEqual(
+                {item.id.value: item.footprint.units.name for item in board.footprints},
+                {"R0402": "mm", "SMC0402": "mil"},
+            )
+            self.assertIn('axlDBCreateComponent "R1" "R0402_DEVICE" "R0402"', code)
+            self.assertIn('axlDBCreateComponent "C1" "SMC0402_DEVICE" "SMC0402"', code)
+            self.assertIn("PINCOUNT 2", code)
+            self.assertIn("PINORDER 'MODEL' 1 2", code)
+            self.assertIn("FUNCTION G1 'MODEL' 1 2", code)
+            self.assertIn('(list "PLACEMENT_NOTE" "real source master")', code)
+            self.assertEqual(
+                {net.name: net.pins for net in board.logical.nets},
+                {"NET_A": ("R1.1", "C1.1"), "NET_B": ("R1.2", "C1.2")},
+            )
+
+    def test_component_refdes_master_and_pin_memberships_fail_closed(self):
+        with temporary_directory() as root:
+            board = real_component_region_board(root)
+            first, second = board.placement.components
+            cases = (
+                (
+                    "duplicate refdes",
+                    lambda: replace(
+                        board,
+                        placement=m.BoardPlacement((first, replace(second, refdes="R1"))),
+                    ),
+                    "BOARD_DUPLICATE_KEY",
+                ),
+                (
+                    "missing master",
+                    lambda: replace(
+                        board,
+                        placement=m.BoardPlacement((first, replace(second, footprint="ABSENT"))),
+                    ),
+                    "BOARD_DANGLING_FOOTPRINT_REFERENCE",
+                ),
+                (
+                    "unknown physical pin",
+                    lambda: replace(
+                        board,
+                        logical=replace(
+                            board.logical,
+                            nets=(
+                                replace(board.logical.nets[0], pins=("R1.3", "C1.1")),
+                                board.logical.nets[1],
+                            ),
+                        ),
+                    ),
+                    "BOARD_DANGLING_PIN_REFERENCE",
+                ),
+                (
+                    "pin assigned to two nets",
+                    lambda: replace(
+                        board,
+                        logical=replace(
+                            board.logical,
+                            nets=(
+                                board.logical.nets[0],
+                                replace(board.logical.nets[1], pins=("R1.1", "C1.2")),
+                            ),
+                        ),
+                    ),
+                    "BOARD_CONTRADICTORY_PIN_NET",
+                ),
+            )
+            for name, build_candidate, code in cases:
+                with self.subTest(case=name), self.assertRaises(PlainEDAError) as caught:
+                    components.plan(build_candidate())
+                self.assertEqual(caught.exception.diagnostic.code, code)
+
     def test_local_pin_recipe_resource_is_created_before_occurrence_binding(self):
         with temporary_directory() as root:
             board = component_board(root)

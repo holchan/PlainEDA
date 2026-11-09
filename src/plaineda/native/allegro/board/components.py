@@ -12,7 +12,6 @@ from plaineda.core.geometry import Line, Point
 from plaineda.core.geometry import Path as Contour
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Kind
-from plaineda.footprint.contacts import PinText
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.assets import Resource
 from plaineda.native.allegro.board import connections, library
@@ -56,6 +55,12 @@ def validate(board: m.Board) -> None:
             "Allegro removes unused package definitions on save; every embedded "
             "definition must be used by a placed component."
         )
+    refdeses = tuple(item.refdes.casefold() for item in board.placement.components)
+    definition_ids = tuple(item.id.value for item in board.footprints)
+    if len(refdeses) != len(set(refdeses)):
+        raise refuse("Placed component refdes values must be unique in the Board scope.")
+    if len(definition_ids) != len(set(definition_ids)):
+        raise refuse("Local package master names must be unique in the Board scope.")
     if (
         board.logical
         != m.BoardLogical(
@@ -159,6 +164,44 @@ def validate(board: m.Board) -> None:
                 "Allegro 25.1 preserves component rotations in 0.001-degree increments.",
                 component.refdes,
             )
+    _validate_pin_memberships(board)
+
+
+def _validate_pin_memberships(board: m.Board) -> None:
+    """Resolve each source selector to one physical pin and one named Net."""
+    definitions = {item.id.value: item.footprint for item in board.footprints}
+    available: set[str] = set()
+    for component in board.placement.components:
+        footprint = definitions.get(component.footprint)
+        if footprint is None:
+            raise refuse(
+                "Placed occurrence references a missing local package master.",
+                f"placement.components[{component.refdes}].footprint",
+            )
+        for pin in Sources.resolved(footprint).pins:
+            if pin.kind == "NUMBERED":
+                available.add(f"{component.refdes}.{pin.number}")
+    assigned: set[str] = set()
+    for net in board.logical.nets:
+        local: set[str] = set()
+        for selector in net.pins:
+            if selector in local:
+                raise refuse(
+                    "A Net cannot repeat one physical pin membership.",
+                    f"logical.nets[{net.name}].pins[{selector}]",
+                )
+            local.add(selector)
+            if selector not in available:
+                raise refuse(
+                    "Net pin selector does not resolve to a numbered pin of a placed component.",
+                    f"logical.nets[{net.name}].pins[{selector}]",
+                )
+            if selector in assigned:
+                raise refuse(
+                    "A physical pin cannot belong to more than one named Net.",
+                    f"logical.nets[{net.name}].pins[{selector}]",
+                )
+            assigned.add(selector)
 
 
 def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> None:
@@ -168,8 +211,7 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
     sources = Sources.resolved(footprint)
     blank = Sources.empty(footprint.id, footprint.name, footprint.units)
     if (
-        footprint.units != board.units
-        or sources.design.without("source") != blank.design.without("source")
+        sources.design.without("source") != blank.design.without("source")
         or any(
             getattr(sources, field) != getattr(blank, field)
             for field in (
@@ -191,22 +233,20 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
             "Package globals and additional definition surfaces require further routes.",
             "footprints",
         )
+    pin_numbers = tuple(pin.number for pin in sources.pins)
     if (
-        len(sources.pins) != 2
-        or {pin.number for pin in sources.pins} != {"1", "2"}
+        not pin_numbers
+        or len(pin_numbers) != len(set(pin_numbers))
         or any(
             pin.kind != "NUMBERED"
-            or pin.name
-            or pin.rotation
-            or pin.mirrored
-            or pin.empty_text
-            or pin.presentation
-            != PinText(1, Point(Decimal(0), Decimal(0)), Decimal(0), False, "LEFT")
+            or not pin.number.isascii()
+            or not pin.number.isdecimal()
+            or str(int(pin.number)) != pin.number
             for pin in sources.pins
         )
     ):
         raise refuse(
-            "The characterized package has numbered pins 1/2 with default local presentation.",
+            "Embedded packages require uniquely numbered, canonical decimal physical pins.",
             "footprints.pins",
         )
     used = {pin.padstack.value for pin in sources.pins}
@@ -225,10 +265,11 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
                 (pad.selector, pad.category)
                 not in {
                     ("TOP", "REGULAR"),
+                    ("TOP", "ANTIPAD"),
                     ("PASTEMASK_TOP", "PASTEMASK"),
                     ("SOLDERMASK_TOP", "SOLDERMASK"),
                 }
-                or pad.shape != "RECTANGLE"
+                or pad.shape not in {"RECTANGLE", "SQUARE"}
                 for pad in recipe.pads
             )
         ):
@@ -236,32 +277,34 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
                 "Only directly declared uppercase rectangular TOP SMD recipes are characterized.",
                 "footprints.padstacks",
             )
+    declared_blocks = {block.id for block in sources.text_blocks}
+    if not sources.texts or any(text.block not in declared_blocks for text in sources.texts):
+        raise refuse(
+            "Every embedded package text must resolve to its declared native TextBlock.",
+            "footprints.text",
+        )
+    place_bounds = tuple(
+        entity
+        for artwork in sources.artworks
+        for entity in artwork.entities
+        if entity.layer == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+    )
     if (
-        len(sources.texts) != 1
-        or sources.texts[0].value != "REF*"
-        or sources.texts[0].layer != "REF DES/ASSEMBLY_TOP"
-        or sources.texts[0].rotation
-        or sources.texts[0].mirrored
-        or len(sources.text_blocks) != 1
-        or sources.text_blocks[0].index != 16
-        or sources.texts[0].block != sources.text_blocks[0].id
+        not place_bounds
+        or any(
+            entity.kind != Kind.SHAPE
+            or not isinstance(entity.geometry, Contour)
+            or not entity.geometry.closed
+            or any(not isinstance(segment, Line) for segment in entity.geometry.segments)
+            or not entity.filled
+            or entity.net
+            for entity in place_bounds
+        )
     ):
         raise refuse(
-            "Declare REF* on REF DES/ASSEMBLY_TOP using one block at index 16.", "footprints.text"
+            "Embedded packages require filled line-polygon placement boundaries.",
+            "footprints.artwork",
         )
-    entities = tuple(entity for artwork in sources.artworks for entity in artwork.entities)
-    if (
-        len(entities) != 1
-        or entities[0].kind != Kind.SHAPE
-        or entities[0].layer != "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
-        or not isinstance(entities[0].geometry, Contour)
-        or not entities[0].geometry.closed
-        or any(not isinstance(segment, Line) for segment in entities[0].geometry.segments)
-        or not entities[0].filled
-        or entities[0].net
-        or entities[0].properties.entries
-    ):
-        raise refuse("Declare one filled line-polygon place boundary.", "footprints.artwork")
     footprint_plan(footprint)
 
 
@@ -293,9 +336,20 @@ def plan(board: m.Board) -> tuple[str, ...]:
     for definition in sorted(board.footprints, key=lambda item: item.id.value):
         name = definition.id.value
         device = name + "_DEVICE"
+        pin_numbers = tuple(
+            pin.number
+            for pin in sorted(
+                Sources.resolved(definition.footprint).pins,
+                key=lambda pin: int(pin.number),
+            )
+        )
+        pin_count = len(pin_numbers)
+        pin_order = " ".join(pin_numbers)
+        pin_uses = " ".join("BI" for _ in pin_numbers)
         payload = (
-            f"PACKAGE {name}\nCLASS IC\nPINCOUNT 2\nPINORDER 'MODEL' 1 2\n"
-            "PINUSE 'MODEL' BI BI\nFUNCTION G1 'MODEL' 1 2\nEND\n"
+            f"PACKAGE {name}\nCLASS IC\nPINCOUNT {pin_count}\n"
+            f"PINORDER 'MODEL' {pin_order}\nPINUSE 'MODEL' {pin_uses}\n"
+            f"FUNCTION G1 'MODEL' {pin_order}\nEND\n"
         )
         lines.extend(
             (

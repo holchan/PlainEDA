@@ -1,0 +1,568 @@
+schema = "plaineda/footprint-parameters/1"
+
+[display]
+active_layer = "BOARD GEOMETRY/OUTLINE"
+alternate_layer = "ETCH/PLANE"
+
+[display.layers]
+
+[display.layers."ANTI ETCH/BOTTOM"]
+color = 24
+
+[display.layers."BOARD GEOMETRY/ASSEMBLY_BOTTOM"]
+color = 14
+
+[display.layers."BOARD GEOMETRY/ASSEMBLY_TOP"]
+color = 13
+
+[display.layers."BOARD GEOMETRY/NCROUTE_PATH"]
+color = 10
+
+[display.layers."BOARD GEOMETRY/OUTLINE"]
+color = 1
+
+[display.layers."BOARD GEOMETRY/SILKSCREEN_BOTTOM"]
+color = 12
+
+[display.layers."BOARD GEOMETRY/SILKSCREEN_TOP"]
+color = 11
+
+[display.layers."BOARD GEOMETRY/SOLDERMASK_BOTTOM"]
+color = 8
+
+[display.layers."BOARD GEOMETRY/SOLDERMASK_TOP"]
+color = 7
+
+[display.layers."BOUNDARY/BOTTOM"]
+color = 24
+
+[display.layers."CAVITY/BOTTOM"]
+color = 5
+
+[display.layers."CAVITY/TOP"]
+color = 3
+
+[display.layers."CONSTRAINT REGION/BOTTOM"]
+color = 24
+
+[display.layers."DRC ERROR CLASS/INNER"]
+color = 1
+
+[display.layers."DRC ERROR CLASS/PASTEMASK_BOTTOM"]
+color = 7
+
+[display.layers."DRC ERROR CLASS/PASTEMASK_TOP"]
+color = 7
+
+[display.layers."DRC ERROR CLASS/PLANE"]
+color = 1
+
+[display.layers."ETCH/BOTTOM"]
+color = 5
+
+[display.layers."ETCH/INNER"]
+visible = false
+
+[display.layers."ETCH/PLANE"]
+visible = false
+
+[display.layers."ETCH/TOP"]
+color = 3
+visible = false
+
+[display.layers."PACKAGE GEOMETRY/PLACE_BOUND_BOTTOM"]
+pattern = 0
+
+[display.layers."PACKAGE GEOMETRY/PLACE_BOUND_TOP"]
+pattern = 0
+
+[display.layers."PIN/BOTTOM"]
+color = 5
+
+[display.layers."PIN/TOP"]
+color = 3
+
+[display.layers."PLAN/ALL"]
+visible = false
+
+[display.layers."PLAN/BOTTOM"]
+color = 24
+visible = false
+
+[display.layers."PLAN/DENSITY_HIGH"]
+visible = false
+
+[display.layers."PLAN/DENSITY_LOW"]
+visible = false
+
+[display.layers."PLAN/DENSITY_MEDIUM"]
+visible = false
+
+[display.layers."PLAN/DENSITY_VERY_HIGH"]
+visible = false
+
+[display.layers."PLAN/DENSITY_VERY_LOW"]
+visible = false
+
+[display.layers."PLAN/TOP"]
+visible = false
+
+[display.layers."REF DES/ASSEMBLY_BOTTOM"]
+color = 2
+
+[display.layers."REF DES/ASSEMBLY_TOP"]
+color = 2
+
+[display.layers."RIGID FLEX/BEND_AREA"]
+visible = false
+
+[display.layers."RIGID FLEX/BEND_LINE"]
+visible = false
+
+[display.layers."RIGID FLEX/COVERLAY_BOTTOM"]
+visible = false
+
+[display.layers."RIGID FLEX/COVERLAY_TOP"]
+visible = false
+
+[display.layers."RIGID FLEX/EMI_SHIELD_BOTTOM"]
+visible = false
+
+[display.layers."RIGID FLEX/EMI_SHIELD_TOP"]
+visible = false
+
+[display.layers."RIGID FLEX/STIFFENER_BOTTOM"]
+visible = false
+
+[display.layers."RIGID FLEX/STIFFENER_METAL_BOTTOM"]
+visible = false
+
+[display.layers."RIGID FLEX/STIFFENER_METAL_TOP"]
+visible = false
+
+[display.layers."RIGID FLEX/STIFFENER_TOP"]
+visible = false
+
+[display.layers."RIGID FLEX/TRANSITION_ZONE"]
+visible = false
+
+[display.layers."ROUTE KEEPOUT/BOTTOM"]
+color = 24
+
+[display.layers."SURFACE FINISHES/CARBON_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/CARBON_TOP"]
+visible = false
+
+[display.layers."SURFACE FINISHES/ENEPIG_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/ENEPIG_TOP"]
+visible = false
+
+[display.layers."SURFACE FINISHES/ENIG_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/ENIG_TOP"]
+visible = false
+
+[display.layers."SURFACE FINISHES/GOLD_HARD_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/GOLD_HARD_TOP"]
+visible = false
+
+[display.layers."SURFACE FINISHES/GOLD_SOFT_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/GOLD_SOFT_TOP"]
+visible = false
+
+[display.layers."SURFACE FINISHES/IMMERSION_SILVER_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/IMMERSION_SILVER_TOP"]
+visible = false
+
+[display.layers."SURFACE FINISHES/IMMERSION_TIN_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/IMMERSION_TIN_TOP"]
+visible = false
+
+[display.layers."SURFACE FINISHES/OSP_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/OSP_TOP"]
+visible = false
+
+[display.layers."SURFACE FINISHES/SILVER_INK_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/SILVER_INK_TOP"]
+visible = false
+
+[display.layers."SURFACE FINISHES/TIN_PLATE_BOTTOM"]
+visible = false
+
+[display.layers."SURFACE FINISHES/TIN_PLATE_TOP"]
+visible = false
+
+[display.layers."VIA CLASS/BOTTOM"]
+color = 5
+
+[display.layers."VIA CLASS/TOP"]
+color = 3
+
+[display.layers."VIA KEEPOUT/BOTTOM"]
+color = 24
+
+[fillets]
+allow_drcs = false
+bond_fingers = false
+curved = false
+dynamic = false
+undrilled_pads = true
+unused_nets = true
+
+[fillets.junctions]
+desired_angle = 90
+enabled = true
+maximum_angle = 90
+maximum_line_width = 25
+maximum_offset = 25
+minimum_line_width = 3
+
+[fillets.pads]
+custom_shape = false
+
+[fillets.pads.oblong]
+enabled = true
+minimum_size = 100
+
+[fillets.pads.octagonal]
+enabled = true
+minimum_size = 100
+
+[fillets.pads.rectangular]
+enabled = true
+minimum_size = 100
+
+[fillets.pads.round]
+enabled = true
+minimum_size = 100
+
+[fillets.pads.square]
+enabled = true
+minimum_size = 100
+
+[fillets.pins]
+desired_angle = 90
+enabled = true
+maximum_angle = 90
+maximum_arc_offset = 5
+maximum_line_width = 25
+maximum_offset = 25
+minimum_arc_offset = 1
+minimum_line_width = 3
+
+[fillets.taper]
+angle = 60
+enabled = false
+maximum_offset = 25
+
+[fillets.vias]
+desired_angle = 90
+enabled = true
+maximum_angle = 90
+maximum_arc_offset = 5
+maximum_line_width = 25
+maximum_offset = 25
+minimum_arc_offset = 1
+minimum_line_width = 3
+
+[grids]
+
+[[grids.layers]]
+layer = "ETCH/TOP"
+origin_x = 0
+origin_y = 0
+x_spacing = 25
+y_spacing = 25
+
+[[grids.layers]]
+layer = "ETCH/PLANE"
+origin_x = 0
+origin_y = 0
+x_spacing = 25
+y_spacing = 25
+
+[[grids.layers]]
+layer = "ETCH/INNER"
+origin_x = 0
+origin_y = 0
+x_spacing = 25
+y_spacing = 25
+
+[[grids.layers]]
+layer = "ETCH/BOTTOM"
+origin_x = 0
+origin_y = 0
+x_spacing = 25
+y_spacing = 25
+
+[grids.non_etch]
+origin_x = 0
+origin_y = 0
+x_spacing = 100
+y_spacing = 100
+
+[shapes]
+partial_hatch_fill = "OFF"
+
+[shapes.dynamic]
+acute_corners = "ROUND"
+artwork_format = "GERBER_RS274X"
+combine_pin_voids_distance = 0
+combine_return_path_voids = false
+delete_antenna_shapes = false
+delete_isolated_shapes = false
+fill_style = "SOLID"
+line_extra_clearance = 0
+minimum_aperture = 4
+pad_void_corners = "ROUND"
+shape_extra_clearance = 0
+suppress_below_length = 25
+text_extra_clearance = 0
+void_suppressed_pads = false
+
+[shapes.dynamic.hatch]
+border_width = 5
+line_angle_1 = 0
+line_angle_2 = 90
+line_spacing_1 = 5
+line_spacing_2 = 5
+line_width_1 = 5
+line_width_2 = 5
+snap_voids = false
+
+[shapes.dynamic.hatch.origin]
+x = 0
+y = 0
+
+[shapes.dynamic.pins]
+best_fit = false
+clearance = "DRC"
+extra_clearance = 0
+maximum_connections = 4
+minimum_connections = 2
+thermal = "ORTHOGONAL"
+
+[shapes.dynamic.smd]
+best_fit = false
+clearance = "DRC"
+extra_clearance = 0
+maximum_connections = 4
+minimum_connections = 2
+thermal = "ORTHOGONAL"
+
+[shapes.dynamic.thermal_width]
+extra_width = 0
+fixed_width = 0
+use_fixed_width = false
+use_hatch_width = false
+
+[shapes.dynamic.vias]
+best_fit = false
+clearance = "DRC"
+extra_clearance = 0
+maximum_connections = 4
+minimum_connections = 2
+thermal = "FULL_CONTACT"
+
+[shapes.static]
+acute_corners = "ROUND"
+combine_pin_voids = false
+line_clearance = "DRC"
+minimum_aperture = 4
+pin_clearance = "THERMAL_ANTIPAD"
+pin_thermal = "ORTHOGONAL"
+rectangle_clearance = "DRC"
+shape_clearance = "DRC"
+snap_hatch_voids = false
+splitting = "CONFIRM"
+suppress_below_length = 25
+text_clearance = "DRC"
+thermal_connections = 4
+thermal_width = 0
+trace_clearance = "DRC"
+via_thermal = "DIAGONAL"
+
+[smoothing]
+allow_electrical_drcs = false
+corner = "DEG45"
+fixed_pad_entry = "RECTANGULAR"
+iterations = 10
+
+[test_preparation]
+allow_under_components = true
+auto_insert = false
+bare_board = false
+direct_test = true
+incremental = false
+method = "SINGLE"
+minimum_spacing = 0
+pin_type = "POINT"
+replace_vias = false
+side = "BOTTOM"
+unused_pins = false
+
+[test_preparation.displacement]
+maximum = 0
+minimum = 0
+
+[test_preparation.grid]
+x_spacing = 0
+y_spacing = 0
+
+[test_preparation.labels]
+alphabetical = false
+offset_x = 0
+offset_y = 0
+rotation = 0
+visible = true
+
+[test_preparation.probes]
+minimum_size = 0
+pad_type = "THROUGH"
+padstack = ""
+via = ""
+
+[[text_blocks]]
+character_spacing = 6
+height = 25
+line_spacing = 31
+line_width = 0
+number = 1
+width = 16
+
+[[text_blocks]]
+character_spacing = 8
+height = 31
+line_spacing = 39
+line_width = 0
+number = 2
+width = 23
+
+[[text_blocks]]
+character_spacing = 13
+height = 50
+line_spacing = 63
+line_width = 0
+number = 3
+width = 38
+
+[[text_blocks]]
+character_spacing = 16
+height = 63
+line_spacing = 79
+line_width = 0
+number = 4
+width = 47
+
+[[text_blocks]]
+character_spacing = 19
+height = 75
+line_spacing = 96
+line_width = 0
+number = 5
+width = 56
+
+[[text_blocks]]
+character_spacing = 20
+height = 80
+line_spacing = 100
+line_width = 0
+number = 6
+width = 60
+
+[[text_blocks]]
+character_spacing = 23
+height = 94
+line_spacing = 117
+line_width = 0
+number = 7
+width = 69
+
+[[text_blocks]]
+character_spacing = 25
+height = 100
+line_spacing = 125
+line_width = 0
+number = 8
+width = 75
+
+[[text_blocks]]
+character_spacing = 31
+height = 125
+line_spacing = 156
+line_width = 0
+number = 9
+width = 93
+
+[[text_blocks]]
+character_spacing = 62
+height = 156
+line_spacing = 195
+line_width = 0
+number = 10
+width = 117
+
+[[text_blocks]]
+character_spacing = 44
+height = 175
+line_spacing = 219
+line_width = 0
+number = 11
+width = 131
+
+[[text_blocks]]
+character_spacing = 47
+height = 188
+line_spacing = 235
+line_width = 0
+number = 12
+width = 141
+
+[[text_blocks]]
+character_spacing = 50
+height = 200
+line_spacing = 250
+line_width = 0
+number = 13
+width = 150
+
+[[text_blocks]]
+character_spacing = 56
+height = 225
+line_spacing = 281
+line_width = 0
+number = 14
+width = 167
+
+[[text_blocks]]
+character_spacing = 63
+height = 250
+line_spacing = 313
+line_width = 0
+number = 15
+width = 189
+
+[[text_blocks]]
+character_spacing = 125
+height = 500
+line_spacing = 625
+line_width = 0
+number = 16
+width = 375

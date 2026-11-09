@@ -1,0 +1,80 @@
+schema = "plaineda/footprint-technology/1"
+
+[[layers]]
+kind = "NON_CONDUCTOR"
+name = "BOARD GEOMETRY/ASSEMBLY_TOP"
+
+[[layers]]
+kind = "NON_CONDUCTOR"
+name = "BOARD GEOMETRY/ASSEMBLY_BOTTOM"
+
+[[stackup]]
+kind = "SURFACE"
+material = "AIR"
+thickness = 0
+
+[[stackup]]
+conductivity = 595900
+dielectric_constant = 4.5
+kind = "CONDUCTOR"
+label = "1"
+material = "COPPER"
+name = "TOP"
+thickness = 1.2
+typical_width = 5
+
+[[stackup]]
+dielectric_constant = 4.5
+kind = "DIELECTRIC"
+loss_tangent = 0.035
+material = "FR-4"
+thickness = 8
+
+[[stackup]]
+conductivity = 595900
+dielectric_constant = 4.5
+kind = "PLANE"
+label = "2"
+material = "COPPER"
+name = "PLANE"
+thickness = 1.2
+typical_width = 5
+
+[[stackup]]
+dielectric_constant = 4.5
+kind = "DIELECTRIC"
+loss_tangent = 0.035
+material = "FR-4"
+thickness = 8
+
+[[stackup]]
+conductivity = 595900
+dielectric_constant = 4.5
+kind = "CONDUCTOR"
+label = "3"
+material = "COPPER"
+name = "INNER"
+thickness = 1.2
+typical_width = 5
+
+[[stackup]]
+dielectric_constant = 4.5
+kind = "DIELECTRIC"
+loss_tangent = 0.035
+material = "FR-4"
+thickness = 8
+
+[[stackup]]
+conductivity = 595900
+dielectric_constant = 4.5
+kind = "CONDUCTOR"
+label = "4"
+material = "COPPER"
+name = "BOTTOM"
+thickness = 1.2
+typical_width = 5
+
+[[stackup]]
+kind = "SURFACE"
+material = "AIR"
+thickness = 0

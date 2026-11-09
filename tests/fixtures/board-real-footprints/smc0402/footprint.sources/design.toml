@@ -1,0 +1,11 @@
+schema = "plaineda/footprint-design/1"
+
+accuracy = 1
+design_type = "PACKAGE"
+units = "mil"
+
+[extents]
+max_x = 979
+max_y = 979
+min_x = -637
+min_y = -637

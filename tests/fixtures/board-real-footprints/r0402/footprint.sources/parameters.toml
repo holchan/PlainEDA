@@ -1,0 +1,348 @@
+schema = "plaineda/footprint-parameters/1"
+
+[display]
+active_layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+alternate_layer = "ETCH/BOTTOM"
+
+[fillets]
+allow_drcs = false
+bond_fingers = false
+curved = false
+dynamic = false
+undrilled_pads = true
+unused_nets = true
+
+[fillets.junctions]
+desired_angle = 90
+enabled = true
+maximum_angle = 90
+maximum_line_width = 0.635
+maximum_offset = 0.635
+minimum_line_width = 0.0762
+
+[fillets.pads]
+custom_shape = false
+
+[fillets.pads.oblong]
+enabled = true
+minimum_size = 2.54
+
+[fillets.pads.octagonal]
+enabled = true
+minimum_size = 2.54
+
+[fillets.pads.rectangular]
+enabled = true
+minimum_size = 2.54
+
+[fillets.pads.round]
+enabled = true
+minimum_size = 2.54
+
+[fillets.pads.square]
+enabled = true
+minimum_size = 2.54
+
+[fillets.pins]
+desired_angle = 90
+enabled = true
+maximum_angle = 90
+maximum_arc_offset = 0.127
+maximum_line_width = 0.635
+maximum_offset = 0.635
+minimum_arc_offset = 0.0254
+minimum_line_width = 0.0762
+
+[fillets.taper]
+angle = 60
+enabled = false
+maximum_offset = 0.635
+
+[fillets.vias]
+desired_angle = 90
+enabled = true
+maximum_angle = 90
+maximum_arc_offset = 0.127
+maximum_line_width = 0.635
+maximum_offset = 0.635
+minimum_arc_offset = 0.0254
+minimum_line_width = 0.0762
+
+[grids]
+
+[[grids.layers]]
+layer = "ETCH/TOP"
+origin_x = 0
+origin_y = 0
+x_spacing = 0.635
+y_spacing = 0.635
+
+[[grids.layers]]
+layer = "ETCH/BOTTOM"
+origin_x = 0
+origin_y = 0
+x_spacing = 0.635
+y_spacing = 0.635
+
+[grids.non_etch]
+origin_x = 0
+origin_y = 0
+x_spacing = 2.54
+y_spacing = 2.54
+
+[shapes]
+partial_hatch_fill = "OFF"
+
+[shapes.dynamic]
+acute_corners = "ROUND"
+artwork_format = "GERBER_RS274X"
+combine_pin_voids_distance = 0
+combine_return_path_voids = false
+delete_antenna_shapes = false
+delete_isolated_shapes = false
+fill_style = "SOLID"
+line_extra_clearance = 0
+minimum_aperture = 0.1016
+pad_void_corners = "ROUND"
+shape_extra_clearance = 0
+suppress_below_length = 0.635
+text_extra_clearance = 0
+void_suppressed_pads = false
+
+[shapes.dynamic.hatch]
+border_width = 0.127
+line_angle_1 = 0
+line_angle_2 = 90
+line_spacing_1 = 0.127
+line_spacing_2 = 0.127
+line_width_1 = 0.127
+line_width_2 = 0.127
+snap_voids = false
+
+[shapes.dynamic.hatch.origin]
+x = 0
+y = 0
+
+[shapes.dynamic.pins]
+best_fit = false
+clearance = "DRC"
+extra_clearance = 0
+maximum_connections = 4
+minimum_connections = 2
+thermal = "ORTHOGONAL"
+
+[shapes.dynamic.smd]
+best_fit = false
+clearance = "DRC"
+extra_clearance = 0
+maximum_connections = 4
+minimum_connections = 2
+thermal = "ORTHOGONAL"
+
+[shapes.dynamic.thermal_width]
+extra_width = 0
+fixed_width = 0
+use_fixed_width = false
+use_hatch_width = false
+
+[shapes.dynamic.vias]
+best_fit = false
+clearance = "DRC"
+extra_clearance = 0
+maximum_connections = 4
+minimum_connections = 2
+thermal = "FULL_CONTACT"
+
+[shapes.static]
+acute_corners = "ROUND"
+combine_pin_voids = false
+line_clearance = "DRC"
+minimum_aperture = 0.1016
+pin_clearance = "THERMAL_ANTIPAD"
+pin_thermal = "ORTHOGONAL"
+rectangle_clearance = "DRC"
+shape_clearance = "DRC"
+snap_hatch_voids = false
+splitting = "CONFIRM"
+suppress_below_length = 0.635
+text_clearance = "DRC"
+thermal_connections = 4
+thermal_width = 0
+trace_clearance = "DRC"
+via_thermal = "DIAGONAL"
+
+[smoothing]
+allow_electrical_drcs = false
+corner = "DEG45"
+fixed_pad_entry = "RECTANGULAR"
+iterations = 10
+
+[test_preparation]
+allow_under_components = true
+auto_insert = false
+bare_board = false
+direct_test = true
+incremental = false
+method = "SINGLE"
+minimum_spacing = 0
+pin_type = "POINT"
+replace_vias = false
+side = "BOTTOM"
+unused_pins = false
+
+[test_preparation.displacement]
+maximum = 0
+minimum = 0
+
+[test_preparation.grid]
+x_spacing = 0
+y_spacing = 0
+
+[test_preparation.labels]
+alphabetical = false
+offset_x = 0
+offset_y = 0
+rotation = 0
+visible = true
+
+[test_preparation.probes]
+minimum_size = 0
+pad_type = "THROUGH"
+padstack = ""
+via = ""
+
+[[text_blocks]]
+character_spacing = 0.1524
+height = 0.635
+line_spacing = 0.7874
+line_width = 0
+number = 1
+width = 0.4064
+
+[[text_blocks]]
+character_spacing = 0.2032
+height = 0.7874
+line_spacing = 0.9906
+line_width = 0
+number = 2
+width = 0.5842
+
+[[text_blocks]]
+character_spacing = 0.3302
+height = 1.27
+line_spacing = 1.6002
+line_width = 0
+number = 3
+width = 0.9652
+
+[[text_blocks]]
+character_spacing = 0.4064
+height = 1.6002
+line_spacing = 2.0066
+line_width = 0
+number = 4
+width = 1.1938
+
+[[text_blocks]]
+character_spacing = 0.4826
+height = 1.905
+line_spacing = 2.4384
+line_width = 0
+number = 5
+width = 1.4224
+
+[[text_blocks]]
+character_spacing = 0.508
+height = 2.032
+line_spacing = 2.54
+line_width = 0
+number = 6
+width = 1.524
+
+[[text_blocks]]
+character_spacing = 0.5842
+height = 2.3876
+line_spacing = 2.9718
+line_width = 0
+number = 7
+width = 1.7526
+
+[[text_blocks]]
+character_spacing = 0.635
+height = 2.54
+line_spacing = 3.175
+line_width = 0
+number = 8
+width = 1.905
+
+[[text_blocks]]
+character_spacing = 0.7874
+height = 3.175
+line_spacing = 3.9624
+line_width = 0
+number = 9
+width = 2.3622
+
+[[text_blocks]]
+character_spacing = 1.5748
+height = 3.9624
+line_spacing = 4.953
+line_width = 0
+number = 10
+width = 2.9718
+
+[[text_blocks]]
+character_spacing = 1.1176
+height = 4.445
+line_spacing = 5.5626
+line_width = 0
+number = 11
+width = 3.3274
+
+[[text_blocks]]
+character_spacing = 1.1938
+height = 4.7752
+line_spacing = 5.969
+line_width = 0
+number = 12
+width = 3.5814
+
+[[text_blocks]]
+character_spacing = 1.27
+height = 5.08
+line_spacing = 6.35
+line_width = 0
+number = 13
+width = 3.81
+
+[[text_blocks]]
+character_spacing = 1.4224
+height = 5.715
+line_spacing = 7.1374
+line_width = 0
+number = 14
+width = 4.2418
+
+[[text_blocks]]
+character_spacing = 1.6002
+height = 6.35
+line_spacing = 7.9502
+line_width = 0
+number = 15
+width = 4.8006
+
+[[text_blocks]]
+character_spacing = 3.175
+height = 12.7
+line_spacing = 15.875
+line_width = 0
+number = 16
+width = 9.525
+
+[[text_blocks]]
+character_spacing = 0.1
+height = 0.5
+line_spacing = 1
+line_width = 0.1
+number = 17
+width = 0.5

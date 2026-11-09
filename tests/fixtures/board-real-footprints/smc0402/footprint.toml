@@ -1,0 +1,18 @@
+schema = "plaineda/footprint/1"
+
+id = "footprint:smc0402"
+name = "smc0402"
+
+[domains]
+artwork = "footprint.sources/artwork.toml"
+constraints = "footprint.sources/constraints.toml"
+design = "footprint.sources/design.toml"
+padstacks = ["footprint.sources/padstacks/SM_LLB_PAD4.toml"]
+parameters = "footprint.sources/parameters.toml"
+pins = "footprint.sources/pins.toml"
+properties = "footprint.sources/properties.toml"
+technology = "footprint.sources/technology.toml"
+text = "footprint.sources/text.toml"
+
+[requires]
+allegro_profile = "25.1-2025-s010"

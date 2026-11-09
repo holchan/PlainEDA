@@ -1,0 +1,39 @@
+schema = "plaineda/footprint-padstack/1"
+
+name = "SM_LLB_PAD4"
+usage = "SMD"
+
+[drill]
+kind = "NONE"
+
+[[pads]]
+category = "PASTEMASK"
+offset_x = 0
+offset_y = 0
+selector = "PASTEMASK_TOP"
+shape = "SQUARE"
+width = 22
+
+[[pads]]
+category = "SOLDERMASK"
+offset_x = 0
+offset_y = 0
+selector = "SOLDERMASK_TOP"
+shape = "SQUARE"
+width = 22
+
+[[pads]]
+category = "ANTIPAD"
+offset_x = 0
+offset_y = 0
+selector = "TOP"
+shape = "SQUARE"
+width = 22
+
+[[pads]]
+category = "REGULAR"
+offset_x = 0
+offset_y = 0
+selector = "TOP"
+shape = "SQUARE"
+width = 22

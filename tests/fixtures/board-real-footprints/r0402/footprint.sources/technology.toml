@@ -1,0 +1,36 @@
+schema = "plaineda/footprint-technology/1"
+
+layers = []
+
+[[stackup]]
+kind = "SURFACE"
+material = "AIR"
+thickness = 0
+
+[[stackup]]
+kind = "CONDUCTOR"
+label = "1"
+material = "COPPER"
+name = "TOP"
+thickness = 0.03048
+typical_width = 0.127
+
+[[stackup]]
+dielectric_constant = 4.5
+kind = "DIELECTRIC"
+loss_tangent = 0.035
+material = "FR-4"
+thickness = 0.2032
+
+[[stackup]]
+kind = "CONDUCTOR"
+label = "2"
+material = "COPPER"
+name = "BOTTOM"
+thickness = 0.03048
+typical_width = 0.127
+
+[[stackup]]
+kind = "SURFACE"
+material = "AIR"
+thickness = 0
