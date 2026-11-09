@@ -21,6 +21,7 @@ from tests.fixtures.board_components_regions import (
     two_component_region_board,
     two_component_routed_region_board,
 )
+from tests.fixtures.board_real_components import real_component_region_board
 from tests.native.test_board_regions import (
     _region_board,
     _two_region_class_board,
@@ -547,6 +548,58 @@ class BoardEngineTests(unittest.TestCase):
                 expanded_port = FakePort(expanded_technology)
                 expanded_port.profile = TASK138_PROFILE
                 engine._require_board_debug_scope(expanded_technology, expanded_port)
+
+    def test_debug_scope_accepts_two_distinct_real_package_masters_and_mixed_units(self):
+        with temporary_directory() as root:
+            candidate = real_component_region_board(root, routed=True)
+            port = FakePort(candidate)
+            port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(candidate, port)
+
+            crossed = replace(
+                candidate,
+                logical=replace(
+                    candidate.logical,
+                    nets=(
+                        replace(candidate.logical.nets[0], pins=("R1.1", "C1.2")),
+                        replace(candidate.logical.nets[1], pins=("R1.2", "C1.1")),
+                    ),
+                ),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                engine._require_board_debug_scope(crossed, FakePort(crossed))
+            self.assertEqual(
+                caught.exception.diagnostic.code,
+                "BOARD_DEBUG_PROFILE_UNSUPPORTED",
+            )
+
+            disconnected_routes = list(candidate.routing.routes)
+            second_net_route = disconnected_routes[-1]
+            second_segment = second_net_route.segments[0]
+            geometry = second_segment.geometry
+            assert isinstance(geometry, Line)
+            disconnected_routes[-1] = replace(
+                second_net_route,
+                segments=(
+                    replace(
+                        second_segment,
+                        geometry=Line(
+                            geometry.start,
+                            Point(geometry.end.x, geometry.end.y + Decimal("0.0001")),
+                        ),
+                    ),
+                ),
+            )
+            disconnected = replace(
+                candidate,
+                routing=replace(candidate.routing, routes=tuple(disconnected_routes)),
+            )
+            with self.assertRaises(PlainEDAError) as disconnected_caught:
+                engine._require_board_debug_scope(disconnected, FakePort(disconnected))
+            self.assertEqual(
+                disconnected_caught.exception.diagnostic.code,
+                "BOARD_DEBUG_PROFILE_UNSUPPORTED",
+            )
 
     def test_unit_conversion_reopen_uses_postconversion_board_for_validation(self):
         with temporary_directory() as root:

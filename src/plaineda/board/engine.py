@@ -56,6 +56,7 @@ _BOARD_DEBUG_ROUTED_FEATURES = _BOARD_DEBUG_COMPONENT_FEATURES | {
     Feature.TECHNOLOGY,
     Feature.ROUTING,
     Feature.COPPER_STATIC,
+    Feature.PROPERTY_DICTIONARY,
 }
 _BOARD_DEBUG_STAGES = (
     "native_observation",
@@ -475,61 +476,87 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
 
 
 def _task169_component_profile_reasons(board: Board) -> tuple[str, ...]:
-    """Describe the narrowly characterized two-occurrence, two-net integration slice."""
+    """Describe the characterized two-occurrence, two-master integration slice."""
     components = board.placement.components
     definitions = board.footprints
     reasons: list[str] = []
     if len(components) != 2:
         reasons.append("components=requires_two_occurrences")
-    if len(definitions) != 1 or any(
-        component.footprint != definitions[0].id.value for component in components
-    ):
-        reasons.append("component_footprint=requires_one_shared_local_definition")
+    definition_ids = {item.id.value for item in definitions}
+    used_footprints = {component.footprint for component in components}
+    one_shared_master = len(definitions) == 1 and used_footprints == definition_ids
+    distinct_masters = (
+        len(definitions) == 2
+        and len(used_footprints) == 2
+        and used_footprints == definition_ids
+    )
+    if not (one_shared_master or distinct_masters):
+        reasons.append("component_footprint=requires_one_shared_or_two_distinct_local_definitions")
     if len({component.refdes.casefold() for component in components}) != len(components):
         reasons.append("component_refdes=ambiguous")
     if any(
         component.side.value != "top"
-        or component.rotation != 0
+        or component.rotation not in {Decimal(0), Decimal(90), Decimal(180), Decimal(270)}
         or component.fixed
-        or component.properties
         or component.pin_overrides
         for component in components
     ):
-        reasons.append("component_attributes=outside_characterized_profile")
-    if len(definitions) == 1:
-        pins = tuple(
-            pin
-            for pin in Pin.read_all(definitions[0].footprint.section("pins"))
-            if pin.kind == "NUMBERED"
+        reasons.append("component_attributes=requires_top_quarter_turn_unfixed_without_pin_overrides")
+    declarations = {item.name.casefold(): item for item in board.properties.definitions}
+    property_count = 0
+    for component in components:
+        property_count += len(component.properties)
+        for prop in component.properties:
+            declaration = declarations.get(prop.name.casefold())
+            if (
+                declaration is None
+                or declaration.objects != ("symbols",)
+                or declaration.data_type not in {"STRING", "INTEGER"}
+            ):
+                reasons.append("component_properties=not_declared_for_symbol_owner")
+                break
+    if property_count > 1:
+        reasons.append("component_properties=requires_at_most_one_typed_occurrence_property")
+
+    definition_by_id = {item.id.value: item.footprint for item in definitions}
+    pins_by_component: dict[str, tuple[str, ...]] = {}
+    for component in components:
+        footprint = definition_by_id.get(component.footprint)
+        pins = (
+            tuple(
+                pin.number
+                for pin in Pin.read_all(footprint.section("pins"))
+                if pin.kind == "NUMBERED"
+            )
+            if footprint is not None
+            else ()
         )
-        pin_numbers = {pin.number for pin in pins}
-        if len(pins) != 2 or len(pin_numbers) != 2:
-            reasons.append("footprint_pins=requires_two_distinct_numbered_pins")
-        expected = {
-            f"{component.refdes}.{pin.number}"
-            for component in components
-            for pin in pins
-        }
-        memberships = [selector for net in board.logical.nets for selector in net.pins]
-        if len(memberships) != 4 or set(memberships) != expected:
-            reasons.append("pin_membership=requires_each_physical_pin_once")
-        if len(board.logical.nets) != 2:
-            reasons.append("nets=requires_two")
-        else:
-            for net in board.logical.nets:
-                numbers: list[str] = []
-                for component in components:
-                    prefix = component.refdes + "."
-                    matches = [
-                        selector[len(prefix) :]
-                        for selector in net.pins
-                        if selector.startswith(prefix)
-                    ]
-                    if len(matches) == 1:
-                        numbers.append(matches[0])
-                if len(numbers) != 2 or len(set(numbers)) != 1:
-                    reasons.append("pin_membership=requires_same_pin_number_across_occurrences")
-                    break
+        if len(pins) != 2 or len(set(pins)) != 2:
+            reasons.append("footprint_pins=requires_two_distinct_numbered_pins_per_master")
+        pins_by_component[component.refdes] = pins
+    expected = {
+        f"{component.refdes}.{number}"
+        for component in components
+        for number in pins_by_component.get(component.refdes, ())
+    }
+    memberships = [selector for net in board.logical.nets for selector in net.pins]
+    if len(memberships) != 4 or set(memberships) != expected:
+        reasons.append("pin_membership=requires_each_physical_pin_once")
+    if len(board.logical.nets) != 2:
+        reasons.append("nets=requires_two")
+    else:
+        for net in board.logical.nets:
+            owners = [
+                sum(selector.startswith(component.refdes + ".") for selector in net.pins)
+                for component in components
+            ]
+            if owners != [1, 1] or len(net.pins) != 2:
+                reasons.append("pin_membership=each_net_requires_one_pin_from_each_component")
+                break
+            pin_numbers = [selector.partition(".")[2] for selector in net.pins]
+            if len(set(pin_numbers)) != 1:
+                reasons.append("pin_membership=requires_matching_physical_pin_numbers")
+                break
     return tuple(reasons)
 
 
@@ -605,8 +632,13 @@ def _task169_routed_profile_reasons(
         )
     ):
         reasons.append("routing_padstack=requires_one_named_through_recipe")
-    if len(board.routing.routes) != 3:
-        reasons.append("routes=requires_two_pin_branches_and_one_via_bridge")
+    route_counts: dict[str, int] = {}
+    for route in board.routing.routes:
+        route_counts[route.net] = route_counts.get(route.net, 0) + 1
+    task169_routes = len(board.routing.routes) == 3 and route_counts == {"NET_A": 3}
+    task170_routes = len(board.routing.routes) == 4 and route_counts == {"NET_A": 3, "NET_B": 1}
+    if not (task169_routes or task170_routes):
+        reasons.append("routes=requires_task169_profile_or_one_second_direct_net_branch")
     if len(board.routing.vias) != 2:
         reasons.append("vias=requires_two")
     if len(board.copper.shapes) != 2:
@@ -616,20 +648,21 @@ def _task169_routed_profile_reasons(
     shapes = board.copper.shapes
     branch_routes: list[tuple[Route, Point, Point]] = []
     bridge_routes: list[tuple[Route, Point, Point]] = []
-    if len(vias) == len(shapes) == 2 and len(routes) == 3:
+    if len(vias) == len(shapes) == 2 and (task169_routes or task170_routes):
         via_locators = {
             (via.at, via.padstack, via.from_layer, via.to_layer): via for via in vias
         }
-        route_nets = {route.net for route in routes}
-        if len(route_nets) != 1:
-            reasons.append("routes=requires_one_shared_net")
-        route_endpoints: list[tuple[Route, set[Point]]] = []
+        route_nets = set(route_counts)
+        route_a_endpoints: list[tuple[Route, set[Point]]] = []
+        route_b_endpoints: list[tuple[Route, set[Point]]] = []
         for route in routes:
             segments = route.segments
+            expected_width = Decimal("0.30") if route.net == "NET_A" else Decimal("0.20")
+            expected_segment_counts = {1, 2} if route.net == "NET_A" else {1}
             if (
                 route.layer != "TOP"
-                or route.width != Decimal("0.30")
-                or len(segments) not in {1, 2}
+                or route.width != expected_width
+                or len(segments) not in expected_segment_counts
                 or any(not isinstance(segment.geometry, Line) for segment in segments)
                 or any(
                     segment.width is not None
@@ -648,8 +681,9 @@ def _task169_routed_profile_reasons(
             ):
                 reasons.append("routes=outside_TOP_line_component_via_profile")
                 break
-            route_endpoints.append(
-                (route, {segments[0].geometry.start, segments[-1].geometry.end})
+            endpoints = {segments[0].geometry.start, segments[-1].geometry.end}
+            (route_a_endpoints if route.net == "NET_A" else route_b_endpoints).append(
+                (route, endpoints)
             )
         via_points = {via.at for via in vias}
         if any(
@@ -662,10 +696,9 @@ def _task169_routed_profile_reasons(
             for via in vias
         ) or len(via_points) != 2 or len(via_locators) != 2:
             reasons.append("route_vias=outside_two_same_net_through_vias")
-        if len(route_endpoints) == 3 and len(route_nets) == 1 and len(via_points) == 2:
-            route_net = next(iter(route_nets))
-            pin_points = _task169_route_pin_points(board, route_net)
-            for route, endpoints in route_endpoints:
+        if len(route_a_endpoints) == 3 and len(via_points) == 2:
+            pin_points = _task169_route_pin_points(board, "NET_A")
+            for route, endpoints in route_a_endpoints:
                 endpoint_pins = endpoints & pin_points
                 endpoint_vias = endpoints & via_points
                 if len(route.segments) == 1 and len(endpoint_pins) == len(endpoint_vias) == 1:
@@ -689,6 +722,15 @@ def _task169_routed_profile_reasons(
                 != {frozenset(via_points)}
             ):
                 reasons.append("route_connectivity=pin_or_via_not_used_once")
+            if task170_routes:
+                net_b_pins = _task169_route_pin_points(board, "NET_B")
+                if (
+                    len(route_b_endpoints) != 1
+                    or len(net_b_pins) != 2
+                    or route_b_endpoints[0][1] != net_b_pins
+                    or len(route_b_endpoints[0][0].segments) != 1
+                ):
+                    reasons.append("second_net_route=requires_one_direct_pin_to_pin_branch")
         copper_anchors = {
             (shape.net, shape.layer, shape.boundary.center, shape.boundary.radius)
             for shape in shapes
@@ -717,12 +759,13 @@ def _task169_routed_profile_reasons(
     ]
     if len(global_names) != 1 or len(region_overrides) != 1:
         reasons.append("regional_width_override=requires_one_global_and_one_040_owner")
-    elif len(routes) == 3:
+    elif task169_routes or task170_routes:
         owner_region, owner_rule = region_overrides[0]
         owner_net_classes = {
             net.classes.physical
             for net in board.logical.nets
             if any(route.net == net.name for route in routes)
+            and net.classes.physical == owner_rule.class_name
         }
         if owner_net_classes != {owner_rule.class_name}:
             reasons.append("regional_width_override=class_does_not_own_routed_net")
