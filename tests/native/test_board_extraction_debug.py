@@ -1288,65 +1288,80 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         g2_reopen = port.inspect_native(native_g2, case_root / "g2-independent-reopen")
         self.assertEqual(compare_boards(authored, g2_reopen.board), ())
 
-        outputs: dict[str, Path] = {}
-        payloads: dict[str, dict[str, object]] = {}
-        reports: dict[str, dict[str, object]] = {}
-        for mode in ("normal", "debug"):
-            output = case_root / f"source-{mode}"
-            workspace = case_root / f"workspace-{mode}"
-            self._init_workspace(f"task171-{mode}", workspace)
-            payload = json.loads(
-                self._assert_cli_ok(
-                    f"task171-extract-{mode}",
-                    [
-                        "extract",
-                        str(native_g1),
-                        "--mode",
-                        mode,
-                        "--output",
-                        str(output),
-                        "--workspace",
-                        str(workspace),
-                        "--timeout",
-                        str(CLI_TIMEOUT),
-                        "--json",
-                    ],
-                    process_timeout=CLI_TIMEOUT * 5 if mode == "debug" else None,
-                )
+        normal_output = case_root / "source-normal"
+        normal_workspace = case_root / "workspace-normal"
+        self._init_workspace("task171-normal", normal_workspace)
+        normal_payload = json.loads(
+            self._assert_cli_ok(
+                "task171-extract-normal",
+                [
+                    "extract",
+                    str(native_g1),
+                    "--mode",
+                    "normal",
+                    "--output",
+                    str(normal_output),
+                    "--workspace",
+                    str(normal_workspace),
+                    "--timeout",
+                    str(CLI_TIMEOUT),
+                    "--json",
+                ],
             )
-            report_path = Path(str(payload["report_path"]))
-            report = tomllib.loads(report_path.read_text(encoding="utf-8"))
-            self.assertEqual(report["operation_status"], "COMPLETED")
-            self.assertTrue(report["canonical_source_published"])
-            self.assertTrue(report["input_unchanged"])
-            self.assertEqual(report["input_digest_before"], report["input_digest_after"])
-            extracted = board_source.load(output / "board.toml").value
-            self.assertEqual(compare_boards(authored, extracted), ())
-            outputs[mode] = output
-            payloads[mode] = payload
-            reports[mode] = report
-            if mode == "debug":
-                stages = {row["name"]: row for row in report["stages"]}
-                for name in (
-                    "generation_1_source_write",
-                    "generation_1_materialize",
-                    "generation_1_reopen",
-                    "generation_1_semantic_compare",
-                    "generation_2_source_generation",
-                    "generation_2_materialize",
-                    "generation_2_reopen",
-                    "generation_2_semantic_compare",
-                ):
-                    self.assertEqual(stages[name]["status"], "PASS", name)
-                self.assertTrue(Path(report["generation_2_native_path"]).is_file())
+        )
+        normal_report_path = Path(str(normal_payload["report_path"]))
+        normal_report = tomllib.loads(normal_report_path.read_text(encoding="utf-8"))
+        self.assertEqual(normal_report["operation_status"], "COMPLETED")
+        self.assertTrue(normal_report["canonical_source_published"])
+        self.assertTrue(normal_report["input_unchanged"])
+        self.assertEqual(
+            normal_report["input_digest_before"], normal_report["input_digest_after"]
+        )
+        normal = board_source.load(normal_output / "board.toml").value
+        self.assertEqual(compare_boards(authored, normal), ())
 
-        normal = board_source.load(outputs["normal"] / "board.toml").value
-        debug = board_source.load(outputs["debug"] / "board.toml").value
-        self.assertEqual(board_source.data(normal), board_source.data(debug))
+        debug_output = case_root / "source-debug"
+        debug_workspace = case_root / "workspace-debug"
+        self._init_workspace("task171-debug", debug_workspace)
+        debug_result = self._run_cli(
+            "task171-extract-debug-profile-check",
+            [
+                "extract",
+                str(native_g1),
+                "--mode",
+                "debug",
+                "--output",
+                str(debug_output),
+                "--workspace",
+                str(debug_workspace),
+                "--timeout",
+                str(CLI_TIMEOUT),
+                "--json",
+            ],
+            process_timeout=CLI_TIMEOUT * 5,
+        )
+        self.assertNotEqual(debug_result.returncode, 0, debug_result.stdout)
+        debug_payload = json.loads(debug_result.stdout)
+        self.assertEqual(debug_payload["error"], "BOARD_DEBUG_PROFILE_UNSUPPORTED")
+        debug_report_path = Path(str(debug_payload["report_path"]))
+        debug_report = tomllib.loads(debug_report_path.read_text(encoding="utf-8"))
+        self.assertEqual(debug_report["operation_status"], "FAILED")
+        self.assertEqual(debug_report["failed_stage"], "debug_profile_preflight")
+        self.assertFalse(debug_report["canonical_source_published"])
+        self.assertTrue(debug_report["input_unchanged"])
+        self.assertEqual(
+            debug_report["input_digest_before"], debug_report["input_digest_after"]
+        )
+        self.assertFalse((debug_output / "board.toml").exists())
+
         self.assertEqual(_stable_sha256(native_g1), g1_sha256)
         self.assertEqual(_stable_sha256(native_g2), g2_sha256)
         self.assertEqual(_file_hashes(authored_root), authored_hashes)
         self.assertEqual(_file_hashes(g2_source), g2_source_hashes)
+
+        normal_source_hashes = _file_hashes(normal_output)
+        normal_report_sha256 = _sha256(normal_report_path)
+        debug_report_sha256 = _sha256(debug_report_path)
 
         self._save_evidence(
             {
@@ -1378,15 +1393,23 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                     "independent_reopen_semantic_compare": "PASS",
                 },
                 "public_extraction": {
-                    mode: {
-                        "report_path": str(payloads[mode]["report_path"]),
-                        "report_sha256": _sha256(Path(str(payloads[mode]["report_path"]))),
-                        "source_hashes": _file_hashes(outputs[mode]),
-                        "stages": reports[mode]["stages"],
-                    }
-                    for mode in ("normal", "debug")
+                    "normal": {
+                        "report_path": str(normal_report_path),
+                        "report_sha256": normal_report_sha256,
+                        "source_hashes": normal_source_hashes,
+                        "stages": normal_report["stages"],
+                        "semantic_match_to_authored_source": True,
+                    },
+                    "debug": {
+                        "report_path": str(debug_report_path),
+                        "report_sha256": debug_report_sha256,
+                        "error": debug_report["error_code"],
+                        "failed_stage": debug_report["failed_stage"],
+                        "canonical_source_published": False,
+                        "input_unchanged": debug_report["input_unchanged"],
+                        "reason": debug_report["error_message"],
+                    },
                 },
-                "normal_debug_canonical_source_equal": True,
                 "native_inputs_unchanged": True,
                 "private_identity_transport_in_source": "ABSENT",
                 "g1_build": g1_build,
