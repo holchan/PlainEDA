@@ -601,6 +601,23 @@ class BoardEngineTests(unittest.TestCase):
                 "BOARD_DEBUG_PROFILE_UNSUPPORTED",
             )
 
+            wrong_via_net = replace(
+                candidate,
+                routing=replace(
+                    candidate.routing,
+                    vias=(
+                        replace(candidate.routing.vias[0], net="NET_B"),
+                        candidate.routing.vias[1],
+                    ),
+                ),
+            )
+            with self.assertRaises(PlainEDAError) as via_caught:
+                engine._require_board_debug_scope(wrong_via_net, FakePort(wrong_via_net))
+            self.assertEqual(
+                via_caught.exception.diagnostic.code,
+                "BOARD_DEBUG_PROFILE_UNSUPPORTED",
+            )
+
     def test_unit_conversion_reopen_uses_postconversion_board_for_validation(self):
         with temporary_directory() as root:
             artifact = root / "board.toml"

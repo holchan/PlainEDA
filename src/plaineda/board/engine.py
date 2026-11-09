@@ -652,7 +652,6 @@ def _task169_routed_profile_reasons(
         via_locators = {
             (via.at, via.padstack, via.from_layer, via.to_layer): via for via in vias
         }
-        route_nets = set(route_counts)
         route_a_endpoints: list[tuple[Route, set[Point]]] = []
         route_b_endpoints: list[tuple[Route, set[Point]]] = []
         for route in routes:
@@ -687,7 +686,7 @@ def _task169_routed_profile_reasons(
             )
         via_points = {via.at for via in vias}
         if any(
-            via.net not in route_nets
+            via.net != "NET_A"
             or via.padstack != "BOARD_THROUGH"
             or via.from_layer != "TOP"
             or via.to_layer != "BOTTOM"
