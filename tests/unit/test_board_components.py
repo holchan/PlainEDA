@@ -9,6 +9,7 @@ from unittest.mock import patch
 from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId
+from plaineda.footprint.properties import Definition
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.board import components
 from plaineda.native.allegro.board.audit import differences
@@ -366,7 +367,7 @@ class BoardComponentTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError):
                 plan(authored)
 
-    def test_unproved_occurrence_controls_refuse_and_package_extents_remain_local(self):
+    def test_unproved_occurrence_controls_and_definition_globals_refuse_before_native_work(self):
         with temporary_directory() as root:
             board = component_board(root)
             for component in (
@@ -395,6 +396,19 @@ class BoardComponentTests(unittest.TestCase):
                 "(axlDBChangeDesignExtents (list (list -10 -10) (list 100 10)))",
                 footprint_build_plan(footprint),
             )
+            global_sources = replace(
+                sources,
+                definitions=(
+                    Definition("BOARD_GLOBAL_NOTE", "STRING", ("designs",), False, "", None, None),
+                ),
+            )
+            global_footprint = global_sources.write(root / "unsupported-global", root / "state")
+            global_board = replace(
+                board,
+                footprints=(m.FootprintDefinition(global_footprint.id, global_footprint),),
+            )
+            with self.assertRaises(PlainEDAError):
+                plan(global_board)
 
     def test_fixed_is_written_on_the_placed_occurrence(self):
         with temporary_directory() as root:
