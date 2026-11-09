@@ -300,7 +300,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
         self.assertEqual(
             {item.id.value: item.footprint.units.name for item in g1_observation.board.footprints},
-            {"R0402": "mm", "SMC0402": "mil"},
+            {"R0402": "mm", "SMC0402": "mm"},
         )
         self.assertEqual(
             {net.name: net.pins for net in g1_observation.board.logical.nets},

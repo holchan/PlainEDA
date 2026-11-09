@@ -3,11 +3,14 @@
 from dataclasses import replace
 
 from plaineda.board import constraints as board_constraints
-from plaineda.board.model import Board, BoardTechnology, Layer
+from plaineda.board.model import Board, BoardTechnology, FootprintDefinition, Layer
 from plaineda.board.source import data
+from plaineda.board.unit_conversion import _convert_footprint
 from plaineda.core.comparison import Change
 from plaineda.core.comparison import compare as differences
-from plaineda.core.document import Table, freeze
+from plaineda.core.document import Table, freeze, table
+from plaineda.core.source_graph import Inline
+from plaineda.core.values import Units
 
 
 def technology_state(value: BoardTechnology, defaults: BoardTechnology) -> BoardTechnology:
@@ -73,6 +76,35 @@ def _constraint_assignment_signature(board: Board) -> tuple[tuple[object, ...], 
     return tuple(sorted(result))
 
 
+def _embedded_footprint_state(definition: FootprintDefinition, board_units: Units) -> Table:
+    """Compare the package facts Allegro embeds, in the owning Board's units.
+
+    A Board symdef exposes its package bBox from geometry. It does not own the
+    standalone DRA drawing extents, so those are omitted from this projection;
+    package geometry, pins, padstacks, properties, units and accuracy remain
+    compared. The resolved source is projected in memory and never rewritten.
+    """
+    resolved = replace(
+        definition,
+        relationship=Inline(Table()),
+        footprint=replace(
+            definition.footprint,
+            inputs=(),
+            snapshot=None,
+            manifest_path=None,
+        ),
+    )
+    normalized, _ = _convert_footprint(resolved, board_units, source_only=True)
+    state = normalized.footprint.definition_state
+    design = table(state.require("design")).without("extents")
+    state = state.with_field("design", design)
+    for section in ("constraints", "electrical"):
+        value = state.get(section)
+        if isinstance(value, Table):
+            state = state.with_field(section, value.without("schema", "source"))
+    return state
+
+
 def state(board: Board, technology_defaults: BoardTechnology | None = None) -> Table:
     # Root id/name identify a source artifact, not the native design filename.
     # Relocated builds must not differ solely because their output was renamed.
@@ -97,7 +129,10 @@ def state(board: Board, technology_defaults: BoardTechnology | None = None) -> T
             "footprints",
             tuple(
                 Table(
-                    (("id", definition.id.value), ("state", definition.footprint.definition_state))
+                    (
+                        ("id", definition.id.value),
+                        ("state", _embedded_footprint_state(definition, board.units)),
+                    )
                 )
                 for definition in sorted(board.footprints, key=lambda item: item.id.value)
             ),
