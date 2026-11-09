@@ -9,6 +9,7 @@ from unittest.mock import patch
 from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId
+from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.board import components
 from plaineda.native.allegro.board.audit import differences
 from plaineda.native.allegro.board.routing import plan
@@ -30,6 +31,20 @@ class BoardComponentTests(unittest.TestCase):
             self.assertEqual(
                 {item.id.value: item.footprint.units.name for item in board.footprints},
                 {"R0402": "mm", "SMC0402": "mil"},
+            )
+            smc = next(item.footprint for item in board.footprints if item.id.value == "SMC0402")
+            smc_sources = Sources.resolved(smc)
+            self.assertEqual(len(smc_sources.artworks), 3)
+            self.assertEqual(len(smc_sources.texts), 3)
+            place_boundary = next(
+                entity
+                for artwork in smc_sources.artworks
+                for entity in artwork.entities
+                if entity.layer == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+            )
+            self.assertEqual(
+                dict(place_boundary.properties.entries),
+                {"PACKAGE_HEIGHT_MAX": 1, "PACKAGE_HEIGHT_MIN": 0},
             )
             self.assertIn('axlDBCreateComponent "R1" "R0402_DEVICE" "R0402"', code)
             self.assertIn('axlDBCreateComponent "C1" "SMC0402_DEVICE" "SMC0402"', code)

@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from plaineda.board import source as board_source
 from plaineda.board.comparison import compare as compare_boards
+from plaineda.core.geometry import Point
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
@@ -24,6 +25,7 @@ from tests.fixtures.board_components_regions import (
     two_component_region_board,
     two_component_routed_region_board,
 )
+from tests.fixtures.board_real_components import real_component_region_board
 from tests.native.test_board_regions import (
     _region_board,
     _two_region_class_board,
@@ -77,6 +79,24 @@ _TASK169_ROUTE_DRC_SAVE = (
     _TASK169_ROUTE_DRC
     + '\n(unless (axlSaveDesign ?design "refreshed.brd" ?noMru t ?noConfirm t)\n'
     + '  (error "TASK169_SAVE_FAILED"))'
+)
+
+_TASK170_ROUTE_DRC = (
+    _TASK169_ROUTE_DRC.replace(
+        '(setq paths (pedaTask169PathFacts "NET_A"))',
+        '(setq paths (pedaTask169PathFacts "NET_A"))\n'
+        '(setq netBPaths (pedaTask169PathFacts "NET_B"))',
+    )
+    .replace(
+        '(list "task169-route-region-drc/1" mode globalWidth regionAWidth\n'
+        '                  regionBWidth drcCount paths)',
+        '(list "task170-route-region-drc/1" mode globalWidth regionAWidth\n'
+        '                  regionBWidth drcCount paths netBPaths)',
+    )
+    .replace(
+        'task169-route-region-facts.sexp',
+        'task170-route-region-facts.sexp',
+    )
 )
 
 
@@ -226,6 +246,295 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         }
         (self.root / f"task{task}-evidence.json").write_text(
             json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
+    def test_task170_real_components_routing_regions_and_public_roundtrip(self) -> None:
+        case_root = self.root / "task170-real-components-routing-regions"
+        authored_root = case_root / "authored"
+        authored_root.mkdir(parents=True)
+        authored = real_component_region_board(authored_root, routed=True)
+        manifest = board_source.write_source(authored, authored_root / "board.toml")
+        authored_hashes = _file_hashes(authored_root)
+
+        workspace = case_root / "workspace-build-g1"
+        native_g1 = case_root / "native" / "task170-integrated-g1.brd"
+        native_g1.parent.mkdir(parents=True)
+        self._init_workspace("task170-build-g1", workspace)
+        build_payload = json.loads(
+            self._assert_cli_ok(
+                "task170-build-g1",
+                [
+                    "build",
+                    str(manifest),
+                    "--output",
+                    str(native_g1),
+                    "--workspace",
+                    str(workspace),
+                    "--timeout",
+                    str(CLI_TIMEOUT),
+                    "--json",
+                ],
+            )
+        )
+        self.assertTrue(native_g1.is_file())
+        g1_sha256 = _stable_sha256(native_g1)
+
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        g1_observation = port.inspect_native(native_g1, case_root / "g1-independent-reopen")
+        self.assertEqual(compare_boards(authored, g1_observation.board), ())
+        self.assertEqual(
+            {
+                component.refdes: (
+                    component.footprint,
+                    component.at,
+                    component.rotation,
+                    component.side.value,
+                )
+                for component in g1_observation.board.placement.components
+            },
+            {
+                "R1": ("R0402", Point(Decimal("20"), Decimal("20")), Decimal("0"), "top"),
+                "C1": ("SMC0402", Point(Decimal("30"), Decimal("20")), Decimal("90"), "top"),
+            },
+        )
+        self.assertEqual(
+            {item.id.value: item.footprint.units.name for item in g1_observation.board.footprints},
+            {"R0402": "mm", "SMC0402": "mil"},
+        )
+        self.assertEqual(
+            {net.name: net.pins for net in g1_observation.board.logical.nets},
+            {"NET_A": ("R1.1", "C1.1"), "NET_B": ("R1.2", "C1.2")},
+        )
+        self.assertEqual(len(g1_observation.board.routing.routes), 4)
+        self.assertEqual(len(g1_observation.board.routing.vias), 2)
+        self.assertEqual(len(g1_observation.board.constraints.regions), 2)
+        self.assertEqual(
+            {item.name: item.rules[0].value for item in g1_observation.board.constraints.csets},
+            {"GLOBAL_PHYSICAL": Decimal("0.20"), "REGION_PHYSICAL_A": Decimal("0.40"),
+             "REGION_PHYSICAL_B": Decimal("0.20")},
+        )
+        self.assertEqual(
+            {item.refdes: tuple((prop.name, prop.value) for prop in item.properties)
+             for item in g1_observation.board.placement.components},
+            {"R1": (), "C1": (("PLACEMENT_NOTE", "real source master"),)},
+        )
+
+        drc_saved = runtime.run(
+            case_root / "native-region-refresh-save",
+            _TASK169_ROUTE_DRC_SAVE,
+            source=native_g1,
+            new_kind="BOARD",
+            required=(
+                *BASE_FUNCTIONS,
+                "axlCNSPhysicalModeGet",
+                "axlCNSGetPhysical",
+                "axlDBFindByName",
+                "axlDBRefreshId",
+                "axlDRCUpdate",
+                "axlDRCItem",
+                "axlSaveDesign",
+            ),
+        )
+        self.assertEqual(drc_saved.errors, ())
+        refreshed_g1 = drc_saved.directory / "refreshed.brd"
+        self.assertTrue(refreshed_g1.is_file())
+        refreshed_sha256 = _stable_sha256(refreshed_g1)
+
+        drc_observation = runtime.run(
+            case_root / "native-region-refresh-independent-reopen",
+            _TASK170_ROUTE_DRC,
+            source=refreshed_g1,
+            new_kind="BOARD",
+            required=(
+                *BASE_FUNCTIONS,
+                "axlCNSPhysicalModeGet",
+                "axlCNSGetPhysical",
+                "axlDBFindByName",
+                "axlDBRefreshId",
+                "axlDRCUpdate",
+                "axlDRCItem",
+            ),
+        )
+        self.assertEqual(drc_observation.errors, ())
+        facts = parse(
+            (drc_observation.directory / "task170-route-region-facts.sexp").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(facts[0], "task170-route-region-drc/1")
+        self.assertEqual(
+            facts[1:5],
+            (Symbol("on"), Decimal("0.20"), Decimal("0.40"), Decimal("0.20")),
+        )
+        self.assertEqual(facts[5], 3)
+        rows = facts[6][2]
+        self.assertEqual(len(rows), 3)
+        keyed = {}
+        for row in rows:
+            segment_rows = row[1]
+            endpoints = frozenset(
+                (Decimal(str(point[0])), Decimal(str(point[1])))
+                for point in (segment_rows[0][1][0], segment_rows[-1][1][-1])
+            )
+            keyed[endpoints] = row
+        inside = frozenset({(Decimal("19.5"), Decimal("20")), (Decimal("18.5"), Decimal("20"))})
+        outside = frozenset({(Decimal("30"), Decimal("20")), (Decimal("25"), Decimal("16"))})
+        bridge = frozenset({(Decimal("18.5"), Decimal("20")), (Decimal("25"), Decimal("16"))})
+        self.assertEqual(set(keyed), {inside, outside, bridge})
+        self.assertEqual(len(keyed[inside][3]), 1)
+        self.assertEqual(len(keyed[outside][3]), 0)
+        self.assertEqual(len(keyed[bridge][3]), 2)
+        self.assertTrue(all(marker[1] == "REGION_PHYSICAL_A" for marker in keyed[inside][3]))
+        self.assertTrue(all(marker[1] == "REGION_PHYSICAL_A" for marker in keyed[bridge][3]))
+        net_b_paths = facts[7]
+        self.assertEqual(net_b_paths[:2], ("NET_B", 1))
+        self.assertEqual(len(net_b_paths[2]), 1)
+        net_b_row = net_b_paths[2][0]
+        net_b_endpoints = frozenset(
+            (Decimal(str(point[0])), Decimal(str(point[1])))
+            for point in (net_b_row[1][0][1][0], net_b_row[1][-1][1][-1])
+        )
+        self.assertEqual(
+            net_b_endpoints,
+            frozenset({(Decimal("20.5"), Decimal("20")), (Decimal("30"), Decimal("21.0668"))}),
+        )
+        self.assertEqual(net_b_row[2], 0)
+        self.assertEqual(net_b_row[3], ())
+        self.assertEqual(_stable_sha256(native_g1), g1_sha256)
+
+        outputs: dict[str, Path] = {}
+        payloads: dict[str, dict[str, object]] = {}
+        reports: dict[str, dict[str, object]] = {}
+        for mode in ("normal", "debug"):
+            out = case_root / f"source-{mode}"
+            mode_workspace = case_root / f"workspace-{mode}"
+            self._init_workspace(f"task170-{mode}", mode_workspace)
+            payload = json.loads(
+                self._assert_cli_ok(
+                    f"task170-extract-{mode}",
+                    [
+                        "extract",
+                        str(refreshed_g1),
+                        "--mode",
+                        mode,
+                        "--output",
+                        str(out),
+                        "--workspace",
+                        str(mode_workspace),
+                        "--timeout",
+                        str(CLI_TIMEOUT),
+                        "--json",
+                    ],
+                )
+            )
+            report_path = Path(str(payload["report_path"]))
+            report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["operation_status"], "COMPLETED")
+            self.assertTrue(report["canonical_source_published"])
+            self.assertTrue(report["input_unchanged"])
+            self.assertEqual(report["input_digest_before"], report["input_digest_after"])
+            extracted = board_source.load(out / "board.toml").value
+            self.assertEqual(compare_boards(authored, extracted), ())
+            outputs[mode] = out
+            payloads[mode] = payload
+            reports[mode] = report
+            if mode == "debug":
+                stages = {row["name"]: row for row in report["stages"]}
+                for name in (
+                    "generation_1_source_write",
+                    "generation_1_materialize",
+                    "generation_1_reopen",
+                    "generation_1_semantic_compare",
+                    "generation_2_source_generation",
+                    "generation_2_materialize",
+                    "generation_2_reopen",
+                    "generation_2_semantic_compare",
+                ):
+                    self.assertEqual(stages[name]["status"], "PASS", name)
+
+        normal = board_source.load(outputs["normal"] / "board.toml").value
+        debug = board_source.load(outputs["debug"] / "board.toml").value
+        self.assertEqual(board_source.data(normal), board_source.data(debug))
+        normal_hashes = _file_hashes(outputs["normal"])
+        debug_hashes = _file_hashes(outputs["debug"])
+        self.assertEqual(normal_hashes, debug_hashes)
+
+        debug_report = reports["debug"]
+        generation_2 = Path(debug_report["generation_2_native_path"])
+        self.assertTrue(generation_2.is_file())
+        generation_2_observation = port.inspect_native(
+            generation_2, case_root / "generation-2-independent-reopen"
+        )
+        self.assertEqual(compare_boards(authored, generation_2_observation.board), ())
+        wrong_net = replace(
+            authored,
+            logical=replace(
+                authored.logical,
+                nets=(
+                    replace(authored.logical.nets[0], pins=("R1.1", "C1.2")),
+                    replace(authored.logical.nets[1], pins=("R1.2", "C1.1")),
+                ),
+            ),
+        )
+        self.assertTrue(compare_boards(authored, wrong_net))
+        broken_routes = replace(
+            authored,
+            routing=replace(
+                authored.routing,
+                routes=(
+                    replace(authored.routing.routes[0], net="NET_B"),
+                    *authored.routing.routes[1:],
+                ),
+            ),
+        )
+        self.assertTrue(compare_boards(authored, broken_routes))
+        self.assertEqual(_stable_sha256(refreshed_g1), refreshed_sha256)
+        self.assertEqual(_file_hashes(authored_root), authored_hashes)
+        source_bytes = b"\n".join(
+            path.read_bytes() for path in authored_root.rglob("*.toml") if path.is_file()
+        )
+        self.assertNotIn(b"PLAINEDA_ENTITY_ID", source_bytes)
+        self.assertNotIn(b"PLAINEDA_STATE_V1", source_bytes)
+
+        self._save_evidence(
+            {
+                "task": "Task170-integrated-real-components-routing-regions",
+                "cadence": "Allegro 25.1 S010",
+                "authored_manifest": str(manifest),
+                "authored_source_hashes": authored_hashes,
+                "g1": {
+                    "path": str(native_g1),
+                    "sha256_before_after": [g1_sha256, _stable_sha256(native_g1)],
+                    "independent_reopen_semantic_compare": "PASS",
+                    "components": {
+                        "R1": {"master": "R0402", "source_units": "mm", "rotation": "0"},
+                        "C1": {"master": "SMC0402", "source_units": "mil", "rotation": "90"},
+                    },
+                    "nets": {net.name: list(net.pins) for net in g1_observation.board.logical.nets},
+                    "routes": 4,
+                    "vias": 2,
+                    "regions": 2,
+                    "region_width_min_drc_after_refresh": _native_evidence_json(facts),
+                },
+                "refreshed_g1": {"path": str(refreshed_g1), "sha256": refreshed_sha256},
+                "public_extraction": {
+                    mode: {
+                        "report": str(payloads[mode]["report_path"]),
+                        "report_sha256": _sha256(Path(str(payloads[mode]["report_path"]))),
+                        "source_hashes": _file_hashes(outputs[mode]),
+                        "input_unchanged": reports[mode]["input_unchanged"],
+                    }
+                    for mode in ("normal", "debug")
+                },
+                "normal_debug_source_equal": True,
+                "debug_g1_g2_independent_reopen": "PASS",
+                "adversarial_wrong_net_and_wrong_route_detected": "PASS",
+                "authored_source_unchanged": True,
+                "private_identity_transport_in_source": "ABSENT",
+                "build_result": build_payload,
+            },
+            task=170,
         )
 
     def test_public_cli_board_normal_debug_sources_match_and_repeat(self) -> None:
