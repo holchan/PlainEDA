@@ -17,7 +17,7 @@ from plaineda.core.values import (
     convert_length,
     number,
 )
-from plaineda.footprint.artwork import Artwork, convert_artwork_units
+from plaineda.footprint.artwork import Artwork, Entity, convert_artwork_units
 from plaineda.footprint.constraints import (
     Constraints,
     cset_catalog,
@@ -400,7 +400,7 @@ def _convert_artwork_properties(
     by_name = {item.name.casefold(): item for item in definitions}
     report: list[LengthConversion] = []
     used: set[tuple[str, str, str]] = set()
-    entities = []
+    entities: list[Entity] = []
     owner = f"artwork[{artwork.id}]"
 
     def property_units(definition: Definition) -> Units:

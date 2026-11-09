@@ -7,7 +7,7 @@ from decimal import Decimal as D
 from plaineda.board import model as m
 from plaineda.board.comparison import compare, technology_state
 from plaineda.board.source import blank, from_data
-from plaineda.board.unit_conversion import _convert_footprint
+from plaineda.board.unit_conversion import convert_footprint
 from plaineda.footprint.sources import Sources
 from tests.fixtures.board_real_components import real_component_region_board
 from tests.support import temporary_directory
@@ -18,7 +18,7 @@ class BoardValueTests(unittest.TestCase):
         with temporary_directory() as root:
             authored = real_component_region_board(root)
             converted_definitions = tuple(
-                _convert_footprint(definition, authored.units, source_only=True)[0]
+                convert_footprint(definition, authored.units, source_only=True)[0]
                 for definition in authored.footprints
             )
             converted = replace(authored, footprints=converted_definitions)
@@ -78,6 +78,33 @@ class BoardValueTests(unittest.TestCase):
             changed_definition = replace(definition, footprint=changed_footprint)
             changed_definitions = (changed_definition, *authored.footprints[1:])
             self.assertTrue(compare(authored, replace(authored, footprints=changed_definitions)))
+
+    def test_net_pin_membership_order_is_ignored_but_membership_changes_are_detected(self):
+        with temporary_directory() as root:
+            board = real_component_region_board(root)
+            reordered = replace(
+                board,
+                logical=replace(
+                    board.logical,
+                    nets=tuple(
+                        replace(net, pins=tuple(reversed(net.pins)))
+                        for net in board.logical.nets
+                    ),
+                ),
+            )
+            self.assertEqual(compare(board, reordered), ())
+
+            reassigned = replace(
+                board,
+                logical=replace(
+                    board.logical,
+                    nets=(
+                        replace(board.logical.nets[0], pins=("R1.1", "C1.2")),
+                        replace(board.logical.nets[1], pins=("R1.2", "C1.1")),
+                    ),
+                ),
+            )
+            self.assertTrue(compare(board, reassigned))
 
     def test_equal_defaults_and_absence_compare_equal_but_changed_values_and_other_fields_do_not(
         self,

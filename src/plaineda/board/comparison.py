@@ -5,7 +5,7 @@ from dataclasses import replace
 from plaineda.board import constraints as board_constraints
 from plaineda.board.model import Board, BoardTechnology, FootprintDefinition, Layer
 from plaineda.board.source import data
-from plaineda.board.unit_conversion import _convert_footprint
+from plaineda.board.unit_conversion import convert_footprint
 from plaineda.core.comparison import Change
 from plaineda.core.comparison import compare as differences
 from plaineda.core.document import Table, freeze, table
@@ -94,7 +94,7 @@ def _embedded_footprint_state(definition: FootprintDefinition, board_units: Unit
             manifest_path=None,
         ),
     )
-    normalized, _ = _convert_footprint(resolved, board_units, source_only=True)
+    normalized, _ = convert_footprint(resolved, board_units, source_only=True)
     state = normalized.footprint.definition_state
     design = table(state.require("design")).without("extents")
     state = state.with_field("design", design)
@@ -111,6 +111,17 @@ def state(board: Board, technology_defaults: BoardTechnology | None = None) -> T
     # They remain in source.data and therefore in source digests/public source diff.
     if technology_defaults is not None:
         board = replace(board, technology=technology_state(board.technology, technology_defaults))
+    # Net pin membership is unordered natively. Canonicalize only its sequence
+    # representation; retain duplicate entries so cardinality errors stay visible.
+    board = replace(
+        board,
+        logical=replace(
+            board.logical,
+            nets=tuple(
+                replace(net, pins=tuple(sorted(net.pins))) for net in board.logical.nets
+            ),
+        ),
+    )
     cset_signature = freeze(board_constraints.signature(board))
     value = data(board).without("id", "name")
     constraints = value.get("constraints")

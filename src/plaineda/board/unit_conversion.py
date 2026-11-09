@@ -185,7 +185,7 @@ class _Conversion:
         )
 
 
-def _convert_footprint(
+def convert_footprint(
     definition: m.FootprintDefinition, target: Units, *, source_only: bool = False
 ) -> tuple[m.FootprintDefinition, tuple[LengthConversion, ...]]:
     if isinstance(definition.relationship, Ref) or (
@@ -887,7 +887,7 @@ def convert_board_units(
 
     footprints: list[m.FootprintDefinition] = []
     for definition in board.footprints:
-        converted, rows = _convert_footprint(definition, target, source_only=source_only)
+        converted, rows = convert_footprint(definition, target, source_only=source_only)
         footprints.append(converted)
         conversion.report.extend(rows)
 
