@@ -1370,7 +1370,15 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 "authored_manifest": str(manifest),
                 "authored_source_hashes": authored_hashes,
                 "topology": {
-                    "components": expected_components,
+                    "components": {
+                        refdes: {
+                            "footprint": facts[0],
+                            "at": [str(facts[1].x), str(facts[1].y)],
+                            "rotation": str(facts[2]),
+                            "side": facts[3],
+                        }
+                        for refdes, facts in expected_components.items()
+                    },
                     "nets": expected_nets,
                     "route_layers": sorted({route.layer for route in authored.routing.routes}),
                     "vias": len(authored.routing.vias),
@@ -1380,7 +1388,15 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                     "path": str(native_g1),
                     "sha256": g1_sha256,
                     "independent_reopen_semantic_compare": "PASS",
-                    "observed_components": observed_components,
+                    "observed_components": {
+                        refdes: {
+                            "footprint": facts[0],
+                            "at": [str(facts[1].x), str(facts[1].y)],
+                            "rotation": str(facts[2]),
+                            "side": facts[3],
+                        }
+                        for refdes, facts in observed_components.items()
+                    },
                     "observed_nets": observed_nets,
                     "observed_vias": len(g1_reopen.board.routing.vias),
                 },
