@@ -13,6 +13,7 @@ from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.board import components
 from plaineda.native.allegro.board.audit import differences
 from plaineda.native.allegro.board.routing import plan
+from plaineda.native.allegro.build import plan as footprint_build_plan
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_component import component_board, component_sources
@@ -46,6 +47,21 @@ class BoardComponentTests(unittest.TestCase):
                 dict(place_boundary.properties.entries),
                 {"PACKAGE_HEIGHT_MAX": 1, "PACKAGE_HEIGHT_MIN": 0},
             )
+            smc_design = smc.section("design")
+            smc_extents = smc_design.require("extents")
+            self.assertEqual((smc.units.name, smc.units.accuracy), ("mil", 1))
+            self.assertEqual(
+                tuple(
+                    smc_extents.require(field)
+                    for field in ("min_x", "min_y", "max_x", "max_y")
+                ),
+                (-637, -637, 979, 979),
+            )
+            self.assertEqual(smc_design.get("source"), "")
+            self.assertIn(
+                "(axlDBChangeDesignExtents (list (list -637 -637) (list 979 979)))",
+                footprint_build_plan(smc),
+            )
             self.assertIn('axlDBCreateComponent "R1" "R0402_DEVICE" "R0402"', code)
             self.assertIn('axlDBCreateComponent "C1" "SMC0402_DEVICE" "SMC0402"', code)
             self.assertIn("PINCOUNT 2", code)
@@ -55,6 +71,17 @@ class BoardComponentTests(unittest.TestCase):
             self.assertEqual(
                 {net.name: net.pins for net in board.logical.nets},
                 {"NET_A": ("R1.1", "C1.1"), "NET_B": ("R1.2", "C1.2")},
+            )
+
+            changed_design = smc_design.with_field("design_type", "FLASH")
+            changed_sources = replace(Sources.resolved(smc), design=changed_design)
+            changed = changed_sources.write(root / "non-package", root / "state")
+            with self.assertRaises(PlainEDAError) as caught:
+                components.validate_definition(
+                    board, replace(board.footprints[1], footprint=changed)
+                )
+            self.assertEqual(
+                caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT"
             )
 
     def test_component_refdes_master_and_pin_memberships_fail_closed(self):
@@ -339,7 +366,7 @@ class BoardComponentTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError):
                 plan(authored)
 
-    def test_unproved_occurrence_controls_and_definition_globals_refuse_before_native_work(self):
+    def test_unproved_occurrence_controls_refuse_and_package_extents_remain_local(self):
         with temporary_directory() as root:
             board = component_board(root)
             for component in (
@@ -363,8 +390,11 @@ class BoardComponentTests(unittest.TestCase):
             )
             footprint = sources.write(root / "unsupported", root / "state")
             changed = replace(board, footprints=(m.FootprintDefinition(footprint.id, footprint),))
-            with self.assertRaises(PlainEDAError):
-                plan(changed)
+            components.validate(changed)
+            self.assertIn(
+                "(axlDBChangeDesignExtents (list (list -10 -10) (list 100 10)))",
+                footprint_build_plan(footprint),
+            )
 
     def test_fixed_is_written_on_the_placed_occurrence(self):
         with temporary_directory() as root:
