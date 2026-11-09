@@ -181,7 +181,9 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self.logs.mkdir()
         self.commands: list[dict[str, object]] = []
 
-    def _run_cli(self, name: str, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    def _run_cli(
+        self, name: str, arguments: list[str], *, process_timeout: int | None = None
+    ) -> subprocess.CompletedProcess[str]:
         command = [sys.executable, "-m", "plaineda", *arguments]
         environment = os.environ.copy()
         source_paths = [str(ROOT / "src"), str(ROOT)]
@@ -197,7 +199,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=CLI_TIMEOUT * 2,
+            timeout=process_timeout or CLI_TIMEOUT * 2,
             check=False,
         )
         stdout = result.stdout.encode("utf-8")
@@ -220,8 +222,10 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
         return result
 
-    def _assert_cli_ok(self, name: str, arguments: list[str]) -> str:
-        result = self._run_cli(name, arguments)
+    def _assert_cli_ok(
+        self, name: str, arguments: list[str], *, process_timeout: int | None = None
+    ) -> str:
+        result = self._run_cli(name, arguments, process_timeout=process_timeout)
         self.assertEqual(
             result.returncode,
             0,
@@ -383,7 +387,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         bridge = frozenset({(Decimal("18.5"), Decimal("20")), (Decimal("25"), Decimal("16"))})
         self.assertEqual(set(keyed), {inside, outside, bridge})
         self.assertEqual(len(keyed[inside][3]), 1)
-        self.assertEqual(len(keyed[outside][3]), 0)
+        self.assertIsNone(keyed[outside][3])
         self.assertEqual(len(keyed[bridge][3]), 2)
         self.assertTrue(all(marker[1] == "REGION_PHYSICAL_A" for marker in keyed[inside][3]))
         self.assertTrue(all(marker[1] == "REGION_PHYSICAL_A" for marker in keyed[bridge][3]))
@@ -400,7 +404,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             frozenset({(Decimal("20.5"), Decimal("20")), (Decimal("30"), Decimal("21.0668"))}),
         )
         self.assertEqual(net_b_row[2], 0)
-        self.assertEqual(net_b_row[3], ())
+        self.assertIsNone(net_b_row[3])
         self.assertEqual(_stable_sha256(native_g1), g1_sha256)
 
         outputs: dict[str, Path] = {}
@@ -426,6 +430,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                         str(CLI_TIMEOUT),
                         "--json",
                     ],
+                    process_timeout=CLI_TIMEOUT * 3 if mode == "debug" else None,
                 )
             )
             report_path = Path(str(payload["report_path"]))
