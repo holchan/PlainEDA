@@ -82,6 +82,7 @@ def validate(board: m.Board) -> None:
         )
     for definition in board.footprints:
         validate_definition(board, definition)
+    _validate_package_dictionaries(board)
     library.validate(board)
     available_padstacks = {recipe.name for recipe in board.padstacks}
     available_padstacks.update(
@@ -167,6 +168,48 @@ def validate(board: m.Board) -> None:
     _validate_pin_memberships(board)
 
 
+def _validate_package_dictionaries(board: m.Board) -> None:
+    """Reject conflicting global dictionaries across embedded package sources."""
+    declarations: dict[str, tuple[object, ...]] = {}
+    for definition in board.footprints:
+        for item in Sources.resolved(definition.footprint).definitions:
+            key = item.name.casefold()
+            signature = (
+                item.data_type,
+                item.objects,
+                item.hidden,
+                item.units,
+                item.minimum,
+                item.maximum,
+            )
+            previous = declarations.get(key)
+            if previous is not None and previous != signature:
+                raise refuse(
+                    "Embedded packages declare incompatible definitions for one native "
+                    "Board-global property.",
+                    f"footprints.properties.definitions[{item.name}]",
+                )
+            declarations[key] = signature
+    for item in board.properties.definitions:
+        key = item.name.casefold()
+        signature = (
+            item.data_type,
+            item.objects,
+            item.hidden,
+            item.units,
+            item.minimum,
+            item.maximum,
+        )
+        previous = declarations.get(key)
+        if previous is not None and previous != signature:
+            raise refuse(
+                "A Board and an embedded package declare incompatible definitions for one "
+                "native property.",
+                f"properties.definitions[{item.name}]",
+            )
+        declarations[key] = signature
+
+
 def _validate_pin_memberships(board: m.Board) -> None:
     """Resolve each source selector to one physical pin and one named Net."""
     definitions = {item.id.value: item.footprint for item in board.footprints}
@@ -210,29 +253,41 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
         raise refuse("Use an uppercase native package name as the definition key.")
     sources = Sources.resolved(footprint)
     blank = Sources.empty(footprint.id, footprint.name, footprint.units)
-    if (
-        sources.design.get("design_type") != blank.design.get("design_type")
-        or any(
-            getattr(sources, field) != getattr(blank, field)
-            for field in (
-                "technology",
-                "settings",
-                "definitions",
-                "assignments",
-                "masters",
-                "constraints",
-                "materials",
-                "electrical",
-                "step",
-                "assets",
-                "vias",
-            )
+    if sources.design.get("design_type") != blank.design.get("design_type") or any(
+        getattr(sources, field) != getattr(blank, field)
+        for field in (
+            "technology",
+            "settings",
+            "assignments",
+            "masters",
+            "constraints",
+            "materials",
+            "electrical",
+            "step",
+            "assets",
+            "vias",
         )
     ):
         raise refuse(
             "Package globals and additional definition surfaces require further routes.",
             "footprints",
         )
+    package_property_names = {
+        name.casefold()
+        for artwork in (*sources.artworks, *(master.artwork for master in sources.masters))
+        for entity in artwork.entities
+        for name, _ in entity.properties.entries
+    }
+    for dictionary in sources.definitions:
+        if (
+            dictionary.name.casefold() not in package_property_names
+            or "shapes" not in dictionary.objects
+            or not set(dictionary.objects) <= {"compdefs", "shapes"}
+        ):
+            raise refuse(
+                "A package dictionary must describe an observed package-shape property only.",
+                f"footprints.properties.definitions[{dictionary.name}]",
+            )
     pin_numbers = tuple(pin.number for pin in sources.pins)
     if (
         not pin_numbers
@@ -438,11 +493,35 @@ def definition_sources(value: Sources) -> Sources:
     """Embedded definition content uses a fresh standalone editing environment.
 
     The exported DRA also carries Board-global technology, preferences and
-    dictionaries. Those remain in the complete Board audit, not in a second
-    purported historical Footprint environment. Only independently acquired
-    package members and their used text blocks belong to this definition.
+    dictionaries. Preserve only typed dictionary entries used by package
+    artwork; those declarations define the meaning and units of the package's
+    observable property assignments. Other global dictionary entries remain in
+    the complete Board audit. Only independently acquired package members and
+    their used text blocks belong to this definition.
     """
     used = {text.block for text in value.texts}
+    package_artworks = (*value.artworks, *(master.artwork for master in value.masters))
+    artwork_ids = {
+        entity.id.value
+        for artwork in package_artworks
+        for entity in artwork.entities
+        if entity.id is not None
+    }
+    package_properties = {
+        name.casefold()
+        for artwork in package_artworks
+        for entity in artwork.entities
+        for name, _ in entity.properties.entries
+    }
+    package_assignments = tuple(
+        assignment for assignment in value.assignments if assignment.target in artwork_ids
+    )
+    package_properties.update(item.property.casefold() for item in package_assignments)
+    definitions = tuple(
+        definition
+        for definition in value.definitions
+        if definition.name.casefold() in package_properties
+    )
     empty = Sources.empty(value.id, value.name, value.units)
     # Units, accuracy, and extents describe this package's native local design
     # space. Reset private source provenance, but keep those source-owned facts
@@ -456,6 +535,8 @@ def definition_sources(value: Sources) -> Sources:
         font_styles=value.font_styles,
         artworks=value.artworks,
         text_blocks=tuple(block for block in value.text_blocks if block.id in used),
+        definitions=definitions,
+        assignments=package_assignments,
     )
 
 

@@ -38,6 +38,16 @@ class BoardComponentTests(unittest.TestCase):
             smc_sources = Sources.resolved(smc)
             self.assertEqual(len(smc_sources.artworks), 3)
             self.assertEqual(len(smc_sources.texts), 3)
+            self.assertEqual(
+                {
+                    item.name: item.data_type
+                    for item in smc_sources.definitions
+                },
+                {
+                    "PACKAGE_HEIGHT_MAX": "DESIGN_UNITS",
+                    "PACKAGE_HEIGHT_MIN": "DESIGN_UNITS",
+                },
+            )
             place_boundary = next(
                 entity
                 for artwork in smc_sources.artworks
@@ -83,6 +93,48 @@ class BoardComponentTests(unittest.TestCase):
                 )
             self.assertEqual(
                 caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT"
+            )
+
+    def test_package_property_dictionaries_must_not_conflict_across_packages(self):
+        with temporary_directory() as root:
+            board = real_component_region_board(root)
+            definition = board.footprints[0]
+            sources = Sources.resolved(definition.footprint)
+            artwork = sources.artworks[0]
+            entity = artwork.entities[0]
+            changed_entity = replace(
+                entity,
+                properties=entity.properties.with_field("PACKAGE_HEIGHT_MAX", D("1")),
+            )
+            changed_artwork = artwork.with_entities(
+                tuple(changed_entity if item is entity else item for item in artwork.entities)
+            )
+            conflicting_source = replace(
+                sources,
+                artworks=tuple(
+                    changed_artwork if item is artwork else item for item in sources.artworks
+                ),
+                definitions=(
+                    Definition(
+                        "PACKAGE_HEIGHT_MAX", "DISTANCE", ("shapes",), False, "", None, None
+                    ),
+                ),
+            )
+            changed_footprint = conflicting_source.write(
+                root / "conflicting-package", root / "conflicting-state"
+            )
+            conflicting = replace(
+                board,
+                footprints=(
+                    replace(definition, footprint=changed_footprint),
+                    board.footprints[1],
+                ),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                components.validate(conflicting)
+            self.assertEqual(
+                caught.exception.diagnostic.location,
+                "footprints.properties.definitions[PACKAGE_HEIGHT_MAX]",
             )
 
     def test_component_refdes_master_and_pin_memberships_fail_closed(self):

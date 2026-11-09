@@ -87,6 +87,63 @@ class FootprintUnitConversionTests(unittest.TestCase):
         self.assertEqual(unrepresentable.units, units)
         self.assertEqual(unrepresentable.artworks[0].units, units)
 
+    def test_dimensional_artwork_properties_follow_their_dictionary_owner(self):
+        units = Units("mil", 1)
+        layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+        entity = Entity(
+            EntityId("place-bound"),
+            Kind.SHAPE,
+            layer,
+            Circle(Point(D(0), D(0)), D(10)),
+            filled=True,
+            properties=table(freeze({"PACKAGE_HEIGHT_MAX": D("1.1")})),
+        )
+        source = replace(
+            Sources.empty(EntityId("height-property"), "Height property", units),
+            artworks=(Artwork(layer, units, (entity,), layer),),
+            definitions=(
+                Definition(
+                    "PACKAGE_HEIGHT_MAX", "DESIGN_UNITS", ("shapes",), False, "", None, None
+                ),
+                Definition("BOM_NOTE", "STRING", ("shapes",), False, "", None, None),
+            ),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(source, Units("mm", 3))
+        self.assertEqual(caught.exception.diagnostic.code, "UNCHARACTERIZED_QUANTIZATION")
+        self.assertEqual(
+            caught.exception.diagnostic.location,
+            f"artwork[{layer}].entities[place-bound].properties[PACKAGE_HEIGHT_MAX]",
+        )
+
+        policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+        converted = convert_sources_units(
+            source,
+            Units("mm", 3),
+            policies={
+                (
+                    f"artwork[{layer}]",
+                    "entities[id=place-bound].properties[PACKAGE_HEIGHT_MAX]",
+                ): policy
+            },
+        )
+        converted_entity = converted.sources.artworks[0].entities[0]
+        self.assertEqual(converted_entity.properties.get("PACKAGE_HEIGHT_MAX"), D("0.028"))
+        self.assertEqual(converted_entity.properties.get("BOM_NOTE"), None)
+        row = next(
+            item
+            for item in converted.report
+            if item.field.endswith("properties[PACKAGE_HEIGHT_MAX]")
+        )
+        self.assertEqual((row.observed, row.observed_units), (D("1.1"), units))
+        self.assertEqual((row.emitted, row.emitted_units), (D("0.028"), Units("mm", 3)))
+        self.assertTrue(row.quantized)
+        self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+        self.assertEqual(row.quantization_evidence, "footprint/units.adoc#policy-a-half-even")
+
     def test_source_set_converts_design_and_emits_a_separate_loss_report(self):
         sources = Sources.empty(EntityId("footprint:unit-test"), "Unit test", Units("mm", 4))
         sources = replace(
