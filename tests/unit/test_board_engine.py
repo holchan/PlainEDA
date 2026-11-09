@@ -357,12 +357,182 @@ class BoardEngineTests(unittest.TestCase):
             self.assertEqual(stages["generation_1_reopen"].require("status"), "NOT_RUN")
             self.assertEqual(stages["canonical_source_publication"].require("status"), "NOT_RUN")
 
+    def assert_debug_failure_preserves_previous_publication(
+        self,
+        root: Path,
+        native: Path,
+        port: FakePort,
+        *,
+        expected_code: str,
+        expected_status: str,
+        failed_stage: str,
+        stage_status: str,
+        input_unchanged: bool = True,
+    ) -> None:
+        destination = root / "existing-source"
+        destination.mkdir()
+        previous = destination / "previous-generation.txt"
+        previous.write_text("preserve this generation", encoding="utf-8")
+        previous_digest = content_digest(destination)
+        input_digest = content_digest(native)
+        report = root / "state" / "extraction-reports" / "debug-failure.toml"
+
+        with self.assertRaises(PlainEDAError) as caught:
+            engine.extract(
+                native,
+                destination,
+                root / "state",
+                port,
+                replace=True,
+                mode="debug",
+                operation_report_output=report,
+            )
+
+        self.assertEqual(caught.exception.diagnostic.code, expected_code)
+        self.assertEqual(content_digest(destination), previous_digest)
+        self.assertEqual(content_digest(native) == input_digest, input_unchanged)
+        self.assertFalse((destination / "board.toml").exists())
+        recorded = load_document(report)
+        self.assertEqual(recorded.require("operation_status"), expected_status)
+        self.assertEqual(
+            recorded.require("publication_status"), "PREVIOUS_GENERATION_PRESERVED"
+        )
+        self.assertFalse(recorded.require("canonical_source_published"))
+        self.assertEqual(recorded.require("input_unchanged"), input_unchanged)
+        stages = {
+            table(item).require("name"): table(item)
+            for item in sequence(recorded.require("stages"))
+        }
+        self.assertEqual(stages[failed_stage].require("status"), stage_status)
+
+    def test_debug_generation_failures_and_input_changes_never_publish_partial_sources(self):
+        class FailFirstMaterializePort(FakePort):
+            def materialize(self, plan, staging):
+                self.calls.append("materialize")
+                raise ValueError("generation one failed before producing a native file")
+
+        class TimeoutSecondMaterializePort(FakePort):
+            def __init__(self, board):
+                super().__init__(board)
+                self.materializations = 0
+
+            def materialize(self, plan, staging):
+                self.materializations += 1
+                if self.materializations == 2:
+                    self.calls.append("materialize")
+                    raise PlainEDAError("NATIVE_TIMEOUT", "generation two timed out")
+                return super().materialize(plan, staging)
+
+        class FailFirstReopenPort(FakePort):
+            def observe_reopened(self, native, staging):
+                self.calls.append("reopen")
+                raise ValueError("generation one reopen failed")
+
+        class DivergentReopenPort(FakePort):
+            def __init__(self, board):
+                super().__init__(board)
+                self.reopened_board = replace(board, units=Units("mil", 4))
+
+        class ChangedInputPort(FakePort):
+            def __init__(self, board, native):
+                super().__init__(board)
+                self.native = native
+
+            def materialize(self, plan, staging):
+                result = super().materialize(plan, staging)
+                self.native.write_bytes(b"changed externally during the debug proof")
+                return result
+
+        cases = (
+            (
+                "generation_one_exception",
+                FailFirstMaterializePort,
+                "BOARD_EXTRACTION_FAILED",
+                "FAILED",
+                "generation_1_materialize",
+                "FAIL",
+                True,
+            ),
+            (
+                "generation_two_timeout",
+                TimeoutSecondMaterializePort,
+                "NATIVE_TIMEOUT",
+                "INCONCLUSIVE",
+                "generation_2_materialize",
+                "BLOCKED",
+                True,
+            ),
+            (
+                "generation_one_reopen_exception",
+                FailFirstReopenPort,
+                "BOARD_EXTRACTION_FAILED",
+                "FAILED",
+                "generation_1_reopen",
+                "FAIL",
+                True,
+            ),
+            (
+                "generation_one_comparison_divergence",
+                DivergentReopenPort,
+                "BOARD_SOURCE_REOPEN_MISMATCH",
+                "FAILED",
+                "generation_1_semantic_compare",
+                "FAIL",
+                True,
+            ),
+        )
+        for label, port_type, code, status, stage, stage_status, unchanged in cases:
+            with self.subTest(case=label), temporary_directory() as root:
+                native, baseline = self.prepare_task138_native(root)
+                port = port_type(baseline.board)
+                port.profile = TASK138_PROFILE
+                port.observed_profile = TASK138_PROFILE.name
+                self.assert_debug_failure_preserves_previous_publication(
+                    root,
+                    native,
+                    port,
+                    expected_code=code,
+                    expected_status=status,
+                    failed_stage=stage,
+                    stage_status=stage_status,
+                    input_unchanged=unchanged,
+                )
+
+        with self.subTest(case="input_changed_before_publication"), temporary_directory() as root:
+            native, baseline = self.prepare_task138_native(root)
+            port = ChangedInputPort(baseline.board, native)
+            port.profile = TASK138_PROFILE
+            port.observed_profile = TASK138_PROFILE.name
+            self.assert_debug_failure_preserves_previous_publication(
+                root,
+                native,
+                port,
+                expected_code="INPUT_CHANGED",
+                expected_status="FAILED",
+                failed_stage="input_integrity",
+                stage_status="FAIL",
+                input_unchanged=False,
+            )
+
     def test_debug_refuses_a_board_outside_the_task138_profile_before_publication(self):
         with temporary_directory() as root:
-            _, port = self.prepare(root)
-            native = root / "input.brd"
-            native.write_bytes(b"native-input")
+            native, port = self.prepare_task138_native(root)
+            mixed = _two_region_class_board()
+            mixed_region = replace(mixed.constraints.regions[1], class_rules=())
+            port.board = replace(
+                mixed,
+                constraints=replace(
+                    mixed.constraints,
+                    regions=(mixed.constraints.regions[0], mixed_region),
+                ),
+            )
+            port.profile = TASK138_PROFILE
+            port.observed_profile = TASK138_PROFILE.name
             output = root / "extracted"
+            output.mkdir()
+            previous = output / "previous-generation.txt"
+            previous.write_text("keep existing source", encoding="utf-8")
+            previous_digest = content_digest(output)
             report = root / "state" / "extraction-reports" / "debug.toml"
 
             with self.assertRaises(PlainEDAError) as caught:
@@ -371,19 +541,24 @@ class BoardEngineTests(unittest.TestCase):
                     output,
                     root / "state",
                     port,
+                    replace=True,
                     mode="debug",
                     operation_report_output=report,
                 )
 
             self.assertEqual(caught.exception.diagnostic.code, "BOARD_DEBUG_PROFILE_UNSUPPORTED")
-            self.assertFalse(output.exists())
+            self.assertEqual(content_digest(output), previous_digest)
             self.assertEqual(port.calls, ["inspect"])
             recorded = load_document(report)
             self.assertEqual(recorded.require("canonical_source_published"), False)
+            self.assertEqual(
+                recorded.require("publication_status"), "PREVIOUS_GENERATION_PRESERVED"
+            )
             stages = {
                 table(item).require("name"): table(item)
                 for item in sequence(recorded.require("stages"))
             }
+            self.assertEqual(stages["debug_profile_preflight"].require("status"), "FAIL")
             self.assertEqual(stages["generation_1_source_write"].require("status"), "NOT_RUN")
 
     def test_debug_scope_accepts_only_the_characterized_two_region_profiles(self):
@@ -411,27 +586,259 @@ class BoardEngineTests(unittest.TestCase):
             "BOARD_DEBUG_PROFILE_UNSUPPORTED",
         )
 
-    def test_debug_scope_accepts_only_the_task169_two_component_region_integration(self):
+    def assert_debug_scope_refuses(self, board: m.Board, reason: str) -> None:
+        port = FakePort(board)
+        port.profile = TASK138_PROFILE
+        with self.assertRaises(PlainEDAError) as caught:
+            engine._require_board_debug_scope(board, port)
+        self.assertEqual(
+            caught.exception.diagnostic.code,
+            "BOARD_DEBUG_PROFILE_UNSUPPORTED",
+        )
+        self.assertIn(reason, caught.exception.diagnostic.location)
+
+    def assert_source_validation_refuses(self, factory, code: str) -> None:
+        with self.assertRaises(PlainEDAError) as caught:
+            factory()
+        self.assertEqual(caught.exception.diagnostic.code, code)
+
+    def test_debug_scope_admits_variable_components_and_net_memberships(self):
         with temporary_directory() as root:
             candidate = two_component_region_board(root)
             port = FakePort(candidate)
             port.profile = TASK138_PROFILE
             engine._require_board_debug_scope(candidate, port)
 
-            incomplete = replace(
+            added = replace(
+                candidate.placement.components[0],
+                refdes="R3",
+                at=m.Point(Decimal("40"), Decimal("30")),
+            )
+            nets = tuple(
+                replace(net, pins=(*net.pins, f"R3.{index}"))
+                for index, net in enumerate(candidate.logical.nets, start=1)
+            )
+            expanded = replace(
                 candidate,
-                logical=replace(
-                    candidate.logical,
-                    nets=(
-                        replace(candidate.logical.nets[0], pins=("R1.1",)),
-                        candidate.logical.nets[1],
+                placement=replace(
+                    candidate.placement,
+                    components=(*candidate.placement.components, added),
+                ),
+                logical=replace(candidate.logical, nets=nets),
+            )
+            expanded_port = FakePort(expanded)
+            expanded_port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(expanded, expanded_port)
+
+            self.assert_source_validation_refuses(
+                lambda: replace(
+                    expanded,
+                    placement=replace(
+                        expanded.placement,
+                        components=(
+                            *expanded.placement.components,
+                            replace(added, refdes="R1"),
+                        ),
+                    ),
+                ),
+                "BOARD_DUPLICATE_KEY",
+            )
+            self.assert_source_validation_refuses(
+                lambda: replace(
+                    expanded,
+                    placement=replace(
+                        expanded.placement,
+                        components=(
+                            *expanded.placement.components[:-1],
+                            replace(added, footprint="MISSING_MASTER"),
+                        ),
+                    ),
+                ),
+                "BOARD_DANGLING_FOOTPRINT_REFERENCE",
+            )
+            self.assert_source_validation_refuses(
+                lambda: replace(
+                    expanded,
+                    logical=replace(
+                        expanded.logical,
+                        nets=(
+                            replace(expanded.logical.nets[0], pins=("R3.99",)),
+                            *expanded.logical.nets[1:],
+                        ),
+                    ),
+                ),
+                "BOARD_DANGLING_PIN_REFERENCE",
+            )
+            self.assert_source_validation_refuses(
+                lambda: replace(
+                    expanded,
+                    logical=replace(
+                        expanded.logical,
+                        nets=(
+                            expanded.logical.nets[0],
+                            replace(
+                                expanded.logical.nets[1],
+                                pins=(*expanded.logical.nets[1].pins, "R1.1"),
+                            ),
+                        ),
+                    ),
+                ),
+                "BOARD_CONTRADICTORY_PIN_NET",
+            )
+
+    def test_debug_scope_admits_variable_route_via_and_rule_cardinalities(self):
+        with temporary_directory() as root:
+            candidate = two_component_routed_region_board(root)
+            port = FakePort(candidate)
+            port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(candidate, port)
+
+            added_via = replace(
+                candidate.routing.vias[0],
+                net="NET_B",
+                at=Point(Decimal("40"), Decimal("40")),
+            )
+            added_anchor = replace(
+                candidate.copper.shapes[0],
+                net="NET_B",
+                boundary=replace(
+                    candidate.copper.shapes[0].boundary,
+                    center=added_via.at,
+                ),
+            )
+            extra_route = m.Route(
+                net="NET_B",
+                layer="BOTTOM",
+                width=Decimal("0.25"),
+                segments=(
+                    m.RouteSegment(
+                        geometry=Line(
+                            Point(Decimal("40"), Decimal("40")),
+                            Point(Decimal("41"), Decimal("41")),
+                        )
                     ),
                 ),
             )
-            with self.subTest(case="missing membership"), self.assertRaises(PlainEDAError):
-                engine._require_board_debug_scope(incomplete, FakePort(incomplete))
+            updated_csets = tuple(
+                replace(
+                    cset,
+                    rules=(
+                        replace(
+                            cset.rules[0],
+                            value={
+                                "GLOBAL_PHYSICAL": Decimal("0.25"),
+                                "REGION_PHYSICAL_A": Decimal("0.35"),
+                                "REGION_PHYSICAL_B": Decimal("0.45"),
+                            }[cset.name],
+                        ),
+                    ),
+                )
+                for cset in candidate.constraints.csets
+            )
+            generalized = replace(
+                candidate,
+                constraints=replace(candidate.constraints, csets=updated_csets),
+                routing=replace(
+                    candidate.routing,
+                    routes=(*candidate.routing.routes, extra_route),
+                    vias=(*candidate.routing.vias, added_via),
+                ),
+                copper=replace(
+                    candidate.copper,
+                    shapes=(*candidate.copper.shapes, added_anchor),
+                ),
+            )
+            generalized_port = FakePort(generalized)
+            generalized_port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(generalized, generalized_port)
 
-            miswired = replace(
+            no_anchor = replace(
+                generalized,
+                copper=replace(
+                    generalized.copper,
+                    shapes=generalized.copper.shapes[:-1],
+                ),
+            )
+            self.assert_debug_scope_refuses(
+                no_anchor, "static_copper=requires_one_TOP_circle_anchor_per_via"
+            )
+            extra_pad_layer = replace(
+                generalized,
+                padstacks=(
+                    replace(
+                        generalized.padstacks[0],
+                        pads=(
+                            *generalized.padstacks[0].pads,
+                            replace(
+                                generalized.padstacks[0].pads[0],
+                                selector="INNER",
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            self.assert_debug_scope_refuses(
+                extra_pad_layer,
+                "routing_padstack=outside_characterized_BOARD_THROUGH_recipe",
+            )
+            self.assert_source_validation_refuses(
+                lambda: replace(
+                    generalized,
+                    routing=replace(
+                        generalized.routing,
+                        vias=(
+                            *generalized.routing.vias[:-1],
+                            replace(added_via, padstack="MISSING_PADSTACK"),
+                        ),
+                    ),
+                ),
+                "BOARD_DANGLING_PADSTACK_REFERENCE",
+            )
+            self.assert_source_validation_refuses(
+                lambda: replace(
+                    generalized,
+                    routing=replace(
+                        generalized.routing,
+                        routes=(
+                            *generalized.routing.routes[:-1],
+                            replace(extra_route, net="MISSING_NET"),
+                        ),
+                    ),
+                ),
+                "BOARD_DANGLING_NET_REFERENCE",
+            )
+
+            extra_layer = replace(
+                generalized,
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP"), m.Layer("BOTTOM"), m.Layer("INNER"))
+                ),
+            )
+            self.assert_debug_scope_refuses(
+                extra_layer, "routing_technology=requires_default_TOP_BOTTOM_layers"
+            )
+
+    def test_debug_scope_keeps_region_geometry_bounded_but_accepts_semantic_edits(self):
+        with temporary_directory() as root:
+            candidate = two_component_routed_region_board(root)
+            changed_region = replace(
+                candidate.constraints.regions[0],
+                boundary=_rectangle_bounds(
+                    Decimal("40"), Decimal("40"), Decimal("50"), Decimal("50")
+                ),
+            )
+            moved = replace(
+                candidate,
+                constraints=replace(
+                    candidate.constraints,
+                    regions=(changed_region, candidate.constraints.regions[1]),
+                ),
+            )
+            port = FakePort(moved)
+            port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(moved, port)
+
+            changed_membership = replace(
                 candidate,
                 logical=replace(
                     candidate.logical,
@@ -441,181 +848,36 @@ class BoardEngineTests(unittest.TestCase):
                     ),
                 ),
             )
-            with self.subTest(case="crossed pin numbers"), self.assertRaises(PlainEDAError):
-                engine._require_board_debug_scope(miswired, FakePort(miswired))
+            changed_port = FakePort(changed_membership)
+            changed_port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(changed_membership, changed_port)
 
-            third_component = replace(
-                candidate.placement.components[1],
-                refdes="R3",
-                at=m.Point(Decimal("40"), Decimal("30")),
-            )
-            expanded = replace(
+            unsupported_shape = replace(
                 candidate,
-                placement=replace(
-                    candidate.placement,
-                    components=(*candidate.placement.components, third_component),
-                ),
+                copper=replace(candidate.copper, shapes=candidate.copper.shapes[:-1]),
             )
-            with self.subTest(case="third occurrence"), self.assertRaises(PlainEDAError):
-                engine._require_board_debug_scope(expanded, FakePort(expanded))
-
-    def test_debug_scope_accepts_only_the_task169_inside_outside_route_profile(self):
-        with temporary_directory() as root:
-            candidate = two_component_routed_region_board(root)
-            port = FakePort(candidate)
-            port.profile = TASK138_PROFILE
-            engine._require_board_debug_scope(candidate, port)
-
-            canonical_defaults = replace(
-                candidate,
-                technology=m.BoardTechnology(),
-                padstacks=(replace(candidate.padstacks[0], id=m.EntityId("padstack:derived")),),
+            self.assert_debug_scope_refuses(
+                unsupported_shape, "static_copper=requires_one_TOP_circle_anchor_per_via"
             )
-            canonical_port = FakePort(canonical_defaults)
-            canonical_port.profile = TASK138_PROFILE
-            engine._require_board_debug_scope(canonical_defaults, canonical_port)
 
-            with self.subTest(case="missing via copper anchor"), self.assertRaises(PlainEDAError):
-                missing_anchor = replace(
-                    candidate,
-                    copper=replace(candidate.copper, shapes=candidate.copper.shapes[:1]),
-                )
-                engine._require_board_debug_scope(missing_anchor, FakePort(missing_anchor))
-
-            with (
-                self.subTest(case="component route endpoint is not a pin"),
-                self.assertRaises(PlainEDAError),
-            ):
-                routes = list(candidate.routing.routes)
-                first_segment = routes[0].segments[0]
-                routes[0] = replace(
-                    routes[0],
-                    segments=(
-                        replace(
-                            first_segment,
-                            geometry=Line(
-                                Point(Decimal("19.4"), Decimal("20")),
-                                Point(Decimal("18.5"), Decimal("20")),
-                            ),
-                        ),
-                    ),
-                )
-                disconnected = replace(
-                    candidate, routing=replace(candidate.routing, routes=tuple(routes))
-                )
-                engine._require_board_debug_scope(disconnected, FakePort(disconnected))
-
-            with (
-                self.subTest(case="via bridge belongs to another net"),
-                self.assertRaises(PlainEDAError),
-            ):
-                routes = list(candidate.routing.routes)
-                routes[2] = replace(routes[2], net="NET_B")
-                crossed = replace(
-                    candidate, routing=replace(candidate.routing, routes=tuple(routes))
-                )
-                engine._require_board_debug_scope(crossed, FakePort(crossed))
-
-            with (
-                self.subTest(case="no route inside overridden Region"),
-                self.assertRaises(PlainEDAError),
-            ):
-                moved_region = replace(
-                    candidate.constraints.regions[0],
-                    boundary=_rectangle_bounds(
-                        Decimal("40"), Decimal("40"), Decimal("50"), Decimal("50")
-                    ),
-                )
-                moved = replace(
-                    candidate,
-                    constraints=replace(
-                        candidate.constraints,
-                        regions=(moved_region, candidate.constraints.regions[1]),
-                    ),
-                )
-                engine._require_board_debug_scope(moved, FakePort(moved))
-
-            with (
-                self.subTest(case="additional internal conductor layer"),
-                self.assertRaises(PlainEDAError),
-            ):
-                expanded_technology = replace(
-                    candidate,
-                    technology=m.BoardTechnology(
-                        layers=(m.Layer("TOP"), m.Layer("BOTTOM"), m.Layer("INNER"))
-                    ),
-                )
-                expanded_port = FakePort(expanded_technology)
-                expanded_port.profile = TASK138_PROFILE
-                engine._require_board_debug_scope(expanded_technology, expanded_port)
-
-    def test_debug_scope_accepts_two_distinct_real_package_masters_and_mixed_units(self):
+    def test_debug_scope_admits_two_distinct_real_package_masters(self):
         with temporary_directory() as root:
             candidate = real_component_region_board(root, routed=True)
             port = FakePort(candidate)
             port.profile = TASK138_PROFILE
             engine._require_board_debug_scope(candidate, port)
-
-            crossed = replace(
-                candidate,
-                logical=replace(
-                    candidate.logical,
-                    nets=(
-                        replace(candidate.logical.nets[0], pins=("R1.1", "C1.2")),
-                        replace(candidate.logical.nets[1], pins=("R1.2", "C1.1")),
-                    ),
-                ),
-            )
-            with self.assertRaises(PlainEDAError) as caught:
-                engine._require_board_debug_scope(crossed, FakePort(crossed))
-            self.assertEqual(
-                caught.exception.diagnostic.code,
-                "BOARD_DEBUG_PROFILE_UNSUPPORTED",
-            )
-
-            disconnected_routes = list(candidate.routing.routes)
-            second_net_route = disconnected_routes[-1]
-            second_segment = second_net_route.segments[0]
-            geometry = second_segment.geometry
-            assert isinstance(geometry, Line)
-            disconnected_routes[-1] = replace(
-                second_net_route,
-                segments=(
-                    replace(
-                        second_segment,
-                        geometry=Line(
-                            geometry.start,
-                            Point(geometry.end.x, geometry.end.y + Decimal("0.0001")),
+            self.assert_source_validation_refuses(
+                lambda: replace(
+                    candidate,
+                    routing=replace(
+                        candidate.routing,
+                        vias=(
+                            replace(candidate.routing.vias[0], padstack="UNKNOWN"),
+                            *candidate.routing.vias[1:],
                         ),
                     ),
                 ),
-            )
-            disconnected = replace(
-                candidate,
-                routing=replace(candidate.routing, routes=tuple(disconnected_routes)),
-            )
-            with self.assertRaises(PlainEDAError) as disconnected_caught:
-                engine._require_board_debug_scope(disconnected, FakePort(disconnected))
-            self.assertEqual(
-                disconnected_caught.exception.diagnostic.code,
-                "BOARD_DEBUG_PROFILE_UNSUPPORTED",
-            )
-
-            wrong_via_net = replace(
-                candidate,
-                routing=replace(
-                    candidate.routing,
-                    vias=(
-                        replace(candidate.routing.vias[0], net="NET_B"),
-                        candidate.routing.vias[1],
-                    ),
-                ),
-            )
-            with self.assertRaises(PlainEDAError) as via_caught:
-                engine._require_board_debug_scope(wrong_via_net, FakePort(wrong_via_net))
-            self.assertEqual(
-                via_caught.exception.diagnostic.code,
-                "BOARD_DEBUG_PROFILE_UNSUPPORTED",
+                "BOARD_DANGLING_PADSTACK_REFERENCE",
             )
 
     def test_unit_conversion_reopen_uses_postconversion_board_for_validation(self):

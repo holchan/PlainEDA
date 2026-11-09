@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections import Counter
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -13,16 +14,13 @@ from uuid import uuid4
 from plaineda.board import constraints as board_constraints
 from plaineda.board.capabilities import Feature
 from plaineda.board.comparison import compare
-from plaineda.board.model import Board, Region, Route
-from plaineda.board.placement import component_pin_position
+from plaineda.board.model import Board
 from plaineda.board.ports import BoardBuildPlan, BoardObservation, BoardPort
 from plaineda.board.source import load, required_features, write_source
 from plaineda.board.unit_conversion import ConvertedBoard, convert_board_units
-from plaineda.core.constraints import CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, table
 from plaineda.core.geometry import Circle, Line, Point
-from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.core.values import Units, resolve_extraction_units
@@ -343,111 +341,127 @@ def audit(observed: BoardObservation, port: BoardPort) -> None:
 
 
 def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
-    """Keep Board debug inside characterized Region and integrated component profiles."""
+    """Admit typed Board states whose owners and geometry have a source-only oracle."""
     features = frozenset(required_features(board))
-    regions = board.constraints.regions
     reasons: list[str] = []
     if port.profile.name != _BOARD_DEBUG_PROFILE:
         reasons.append(f"profile={port.profile.name}")
+
     component_profile = Feature.PLACEMENT in features
     routed_profile = bool(
-        features & {Feature.DEFINITIONS, Feature.TECHNOLOGY, Feature.ROUTING, Feature.COPPER_STATIC}
+        features
+        & {Feature.DEFINITIONS, Feature.TECHNOLOGY, Feature.ROUTING, Feature.COPPER_STATIC}
     )
-    allowed_features = _BOARD_DEBUG_FEATURES
-    if component_profile:
-        allowed_features = _BOARD_DEBUG_COMPONENT_FEATURES
-    if routed_profile:
-        allowed_features = _BOARD_DEBUG_ROUTED_FEATURES
+    allowed_features = (
+        _BOARD_DEBUG_ROUTED_FEATURES
+        if routed_profile
+        else _BOARD_DEBUG_COMPONENT_FEATURES
+        if component_profile
+        else _BOARD_DEBUG_FEATURES
+    )
     if not features <= allowed_features or Feature.REGIONS not in features:
-        reasons.append("required_features=" + ",".join(sorted(str(item) for item in features)))
+        reasons.append("required_features=outside_characterized_board_debug_owners")
     if board.units.name != "mm" or board.units.accuracy != 4:
         reasons.append(f"units={board.units.name}/{board.units.accuracy}")
+
     try:
         board_constraints.require_supported_relations(board)
     except PlainEDAError as error:
         reasons.append(f"region_contract={error.diagnostic.code}")
+
+    regions = board.constraints.regions
     if not 1 <= len(regions) <= 2:
-        reasons.append(f"region_count={len(regions)}")
-    region_names = {region.name for region in regions}
-    if len(region_names) != len(regions):
+        reasons.append("region_count=requires_one_or_two_disjoint_rectangles")
+    region_names = [region.name.casefold() for region in regions]
+    if len(region_names) != len(set(region_names)):
         reasons.append("region_names=ambiguous")
     relations = [rule for region in regions for rule in region.class_rules]
-    expected_relation_counts = {1: (1,), 2: (0, 2)}
-    if len(relations) not in expected_relation_counts.get(len(regions), ()):
-        reasons.append("region_class_relations=outside_characterized_profiles")
+    if len(regions) == 1 and len(relations) != 1:
+        reasons.append("region_class_relations=single_region_requires_one_physical_owner")
+    if len(regions) == 2 and len(relations) not in {0, 2}:
+        reasons.append("region_class_relations=two_region_profile_requires_zero_or_two_owners")
     if len(relations) == 2 and (
-        len({rule.class_name for rule in relations}) != 2
-        or len({rule.cset for rule in relations}) != 2
-        or {region.name for region in regions if region.class_rules} != region_names
+        len({rule.class_name.casefold() for rule in relations}) != 2
+        or len({rule.cset.casefold() for rule in relations}) != 2
+        or {region.name.casefold() for region in regions if region.class_rules}
+        != set(region_names)
     ):
-        reasons.append("region_class_relations=not_distinct_and_one_per_region")
+        reasons.append("region_class_relations=owners_must_be_distinct_and_direct")
+
     for region in regions:
         if not board_constraints.characterized_region_rectangle(region.boundary):
-            reasons.append("region_geometry=outside_characterized_rectangle")
+            reasons.append(f"region_geometry={region.name}:requires_axis_aligned_rectangle")
         if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
-            reasons.append("region_layers=outside_characterized_layer")
+            reasons.append(f"region_layers={region.name}:outside_characterized_outer_layer")
         if len(region.class_rules) > 1:
-            reasons.append("region_class_rules=more_than_one_per_region")
+            reasons.append(f"region_class_rules={region.name}:more_than_one_owner")
         if any(rule.domain.value != "physical" for rule in region.class_rules):
-            reasons.append("region_class_rules=non_physical")
+            reasons.append(f"region_class_rules={region.name}:non_physical_owner")
 
     classes = {item.name: item for item in board.constraints.net_classes}
-    class_names = {rule.class_name for rule in relations}
-    global_cset_names = {item.cset for item in classes.values() if item.cset}
-    if set(classes) != class_names or any(
-        item.domain.value != "physical" for item in classes.values()
+    if len({name.casefold() for name in classes}) != len(classes):
+        reasons.append("net_classes=ambiguous_names")
+    relation_class_names = {rule.class_name for rule in relations}
+    if (
+        not relation_class_names <= set(classes)
+        or any(item.domain.value != "physical" for item in classes.values())
     ):
-        reasons.append("net_classes=outside_direct_physical_region_owners")
+        reasons.append("net_classes=requires_declared_physical_region_owners")
+    if not routed_profile and set(classes) != relation_class_names:
+        reasons.append("net_classes=region_only_profile_requires_direct_region_owners")
+
+    global_cset_names = {item.cset for item in classes.values() if item.cset}
     if routed_profile and (
-        len(global_cset_names) != 1
+        not classes
         or any(not item.cset for item in classes.values())
+        or len(global_cset_names) != 1
         or global_cset_names & {rule.cset for rule in relations}
     ):
-        reasons.append("global_physical_cset=outside_one_shared_class_owner")
+        reasons.append("global_physical_cset=requires_one_shared_class_owner")
     if not routed_profile and global_cset_names:
-        reasons.append("global_physical_cset=outside_task168_region_only_profile")
+        reasons.append("global_physical_cset=outside_region_only_profile")
+
     csets = {item.name: item for item in board.constraints.csets}
-    cset_names = {rule.cset for rule in relations}
-    expected_cset_names = cset_names | global_cset_names
+    if len({name.casefold() for name in csets}) != len(csets):
+        reasons.append("csets=ambiguous_names")
+    region_cset_names = {rule.cset for rule in relations}
+    expected_cset_names = region_cset_names | global_cset_names
     if set(csets) != expected_cset_names or any(
         item.family != "physical"
         or len(item.rules) != 1
         or item.rules[0].name != "width_min"
+        or not isinstance(item.rules[0].value, Decimal)
+        or item.rules[0].value <= 0
         or item.layers
         or item.locked
         for item in csets.values()
     ):
-        reasons.append("region_csets=outside_task168_width_min_profile")
-    elif routed_profile:
-        regional_values = [csets[name].rules[0].value for name in cset_names]
-        global_values = [csets[name].rules[0].value for name in global_cset_names]
-        if sorted(regional_values) != [Decimal("0.20"), Decimal("0.40")] or global_values != [
-            Decimal("0.20")
-        ]:
-            reasons.append("physical_width_min=outside_global_020_region_020_040_profile")
-    elif any(item.rules[0].value != Decimal("0.20") for item in csets.values()):
-        reasons.append("region_csets=outside_task168_width_min_profile")
+        reasons.append("physical_csets=requires_one_positive_width_min_without_layer_or_lock_owners")
+    elif routed_profile and global_cset_names:
+        global_value = csets[next(iter(global_cset_names))].rules[0].value
+        regional_values = [csets[name].rules[0].value for name in region_cset_names]
+        if not any(value != global_value for value in regional_values):
+            reasons.append("regional_width_override=requires_a_value_distinct_from_global")
+
     nets = board.logical.nets
-    net_classes = [net.classes.physical for net in nets]
-    component_reasons = _task169_component_profile_reasons(board) if component_profile else ()
-    reasons.extend(component_reasons)
-    if routed_profile:
-        reasons.extend(_task169_routed_profile_reasons(board, csets))
-    if (
-        len(nets) != len(class_names)
-        or set(net_classes) != class_names
-        or len(net_classes) != len(set(net_classes))
-        or any(
+    net_by_name = {net.name: net for net in nets}
+    if len({name.casefold() for name in net_by_name}) != len(net_by_name):
+        reasons.append("nets=ambiguous_names")
+    for net in nets:
+        owner = classes.get(net.classes.physical)
+        if owner is None or owner.domain.value != "physical":
+            reasons.append(f"net_class={net.name}:missing_physical_owner")
+        if (
             net.classes.spacing
             or net.classes.electrical
             or net.csets.physical
             or net.csets.spacing
             or net.csets.same_net
             or net.properties
-            or (net.pins and not component_profile)
-            for net in nets
-        )
-        or board.logical.diff_pairs
+        ):
+            reasons.append(f"net_owners={net.name}:outside_direct_physical_membership_profile")
+    if (
+        board.logical.diff_pairs
         or board.logical.net_groups
         or board.logical.pin_pairs
         or board.logical.match_groups
@@ -455,7 +469,7 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         or board.logical.buses
         or board.logical.xnets
     ):
-        reasons.append("logical_state=outside_direct_physical_region_membership")
+        reasons.append("logical_state=outside_characterized_debug_owners")
     if board.constraints.sets or board.constraints.assignments or board.constraints.overrides:
         reasons.append("legacy_constraint_owners=unsupported")
     if (
@@ -465,47 +479,38 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         or board.constraints.design_values
     ):
         reasons.append("additional_constraint_owners=unsupported")
-    if reasons:
-        raise PlainEDAError(
-            "BOARD_DEBUG_PROFILE_UNSUPPORTED",
-            "Board debug is limited to the characterized rectangular Region ownership and "
-            "Physical Region-Class profile.",
-            "; ".join(reasons),
-            "Use normal extraction for other Board profiles until they are characterized.",
-        )
 
-
-def _task169_component_profile_reasons(board: Board) -> tuple[str, ...]:
-    """Describe the characterized two-occurrence, two-master integration slice."""
+    definitions = {item.id.value: item.footprint for item in board.footprints}
+    if len(definitions) != len(board.footprints):
+        reasons.append("footprint_masters=ambiguous_identity")
     components = board.placement.components
-    definitions = board.footprints
-    reasons: list[str] = []
-    if len(components) != 2:
-        reasons.append("components=requires_two_occurrences")
-    definition_ids = {item.id.value for item in definitions}
-    used_footprints = {component.footprint for component in components}
-    one_shared_master = len(definitions) == 1 and used_footprints == definition_ids
-    distinct_masters = (
-        len(definitions) == 2
-        and len(used_footprints) == 2
-        and used_footprints == definition_ids
-    )
-    if not (one_shared_master or distinct_masters):
-        reasons.append("component_footprint=requires_one_shared_or_two_distinct_local_definitions")
-    if len({component.refdes.casefold() for component in components}) != len(components):
+    if routed_profile and not components:
+        reasons.append("routed_profile=requires_component_placement")
+    components_by_refdes = {item.refdes.casefold(): item for item in components}
+    if len(components_by_refdes) != len(components):
         reasons.append("component_refdes=ambiguous")
-    if any(
-        component.side.value != "top"
-        or component.rotation not in {Decimal(0), Decimal(90), Decimal(180), Decimal(270)}
-        or component.fixed
-        or component.pin_overrides
-        for component in components
-    ):
-        reasons.append("component_attributes=requires_top_quarter_turn_unfixed_without_pin_overrides")
-    declarations = {item.name.casefold(): item for item in board.properties.definitions}
-    property_count = 0
+    numbered_pins: dict[str, set[str]] = {}
     for component in components:
-        property_count += len(component.properties)
+        if component.footprint not in definitions:
+            reasons.append(f"component_master={component.refdes}:missing_reference")
+            continue
+        if (
+            component.side.value != "top"
+            or component.rotation not in {Decimal(0), Decimal(90), Decimal(180), Decimal(270)}
+            or component.fixed
+            or component.pin_overrides
+        ):
+            reasons.append(f"component_pose={component.refdes}:outside_top_quarter_turn_profile")
+        footprint = definitions[component.footprint]
+        pins = {
+            pin.number
+            for pin in Pin.read_all(footprint.section("pins"))
+            if pin.kind == "NUMBERED"
+        }
+        numbered_pins[component.refdes.casefold()] = pins
+
+    declarations = {item.name.casefold(): item for item in board.properties.definitions}
+    for component in components:
         for prop in component.properties:
             declaration = declarations.get(prop.name.casefold())
             if (
@@ -513,164 +518,53 @@ def _task169_component_profile_reasons(board: Board) -> tuple[str, ...]:
                 or declaration.objects != ("symbols",)
                 or declaration.data_type not in {"STRING", "INTEGER"}
             ):
-                reasons.append("component_properties=not_declared_for_symbol_owner")
+                reasons.append(f"component_properties={component.refdes}:undeclared_or_unsupported")
                 break
-    if property_count > 1:
-        reasons.append("component_properties=requires_at_most_one_typed_occurrence_property")
 
-    definition_by_id = {item.id.value: item.footprint for item in definitions}
-    pins_by_component: dict[str, tuple[str, ...]] = {}
-    for component in components:
-        footprint = definition_by_id.get(component.footprint)
-        pins = (
-            tuple(
-                pin.number
-                for pin in Pin.read_all(footprint.section("pins"))
-                if pin.kind == "NUMBERED"
-            )
-            if footprint is not None
-            else ()
-        )
-        if len(pins) != 2 or len(set(pins)) != 2:
-            reasons.append("footprint_pins=requires_two_distinct_numbered_pins_per_master")
-        pins_by_component[component.refdes] = pins
-    expected = {
-        f"{component.refdes}.{number}"
-        for component in components
-        for number in pins_by_component.get(component.refdes, ())
-    }
-    memberships = [selector for net in board.logical.nets for selector in net.pins]
-    if len(memberships) != 4 or set(memberships) != expected:
-        reasons.append("pin_membership=requires_each_physical_pin_once")
-    if len(board.logical.nets) != 2:
-        reasons.append("nets=requires_two")
-    else:
-        for net in board.logical.nets:
-            owners = [
-                sum(selector.startswith(component.refdes + ".") for selector in net.pins)
-                for component in components
-            ]
-            if owners != [1, 1] or len(net.pins) != 2:
-                reasons.append("pin_membership=each_net_requires_one_pin_from_each_component")
-                break
-            pin_numbers = [selector.partition(".")[2] for selector in net.pins]
-            if len(set(pin_numbers)) != 1:
-                reasons.append("pin_membership=requires_matching_physical_pin_numbers")
-                break
-    return tuple(reasons)
-
-
-def _task169_routed_profile_reasons(
-    board: Board, csets: dict[str, CSet]
-) -> tuple[str, ...]:
-    """Describe the connected component/via route profile with one regional override."""
-    reasons: list[str] = []
-    layer_names = {layer.name for layer in board.technology.layers}
-    if (
-        board.technology.layers
-        and (
-            layer_names != {"TOP", "BOTTOM"}
-            or len(board.technology.layers) != 2
-            or any(layer != type(layer)(layer.name) for layer in board.technology.layers)
-        )
-    ) or (
-        board.technology.materials
-        or board.technology.stackups
-        or board.technology.zones
-        or board.technology.shape_dynamic
-        or board.technology.shape_static
-        or board.technology.dynamic_fillet
-        or board.technology.custom_smooth
-    ):
-        reasons.append("routing_technology=requires_default_TOP_BOTTOM_layers")
-    padstack = board.padstacks[0] if len(board.padstacks) == 1 else None
-    expected_pad_geometry = {
-        "TOP": (
-            "REGULAR",
-            "RECTANGLE",
-            Decimal("1.2"),
-            Decimal("0.8"),
-            Point(Decimal("0.1"), Decimal("0.05")),
-        ),
-        "BOTTOM": (
-            "REGULAR",
-            "RECTANGLE",
-            Decimal("1.6"),
-            Decimal("0.6"),
-            Point(Decimal("-0.1"), Decimal("0.04")),
-        ),
-    }
-    if (
-        padstack is None
-        or padstack.name != "BOARD_THROUGH"
-        or padstack.usage != "THROUGH_VIA"
-        or padstack.fixed
-        or padstack.span_locked
-        or padstack.plural_via
-        or {pad.selector for pad in padstack.pads} != {"TOP", "BOTTOM"}
-        or any(
-            pad.category != "REGULAR" or pad.shape != "RECTANGLE" for pad in padstack.pads
-        )
-        or padstack.drill.kind != "CIRCLE_DRILL"
-        or padstack.drill.width != Decimal("0.3")
-        or padstack.drill.height != Decimal("0.3")
-        or padstack.drill.plating != "PLATED"
-        or padstack.drill.offset != Point(Decimal(0), Decimal(0))
-        or padstack.drill.manufacturing != type(padstack.drill.manufacturing)()
-        or any(
-            (
-                pad.category,
-                pad.shape,
-                pad.width,
-                pad.height,
-                pad.offset,
-            )
-            != expected_pad_geometry[pad.selector]
-            or not isinstance(pad.detail, PlainFigure)
-            or pad.flash is not None
-            for pad in padstack.pads
-        )
-    ):
-        reasons.append("routing_padstack=requires_one_named_through_recipe")
-    route_counts: dict[str, int] = {}
-    for route in board.routing.routes:
-        route_counts[route.net] = route_counts.get(route.net, 0) + 1
-    task169_routes = len(board.routing.routes) == 3 and route_counts == {"NET_A": 3}
-    task170_routes = len(board.routing.routes) == 4 and route_counts == {"NET_A": 3, "NET_B": 1}
-    if not (task169_routes or task170_routes):
-        reasons.append("routes=requires_task169_profile_or_one_second_direct_net_branch")
-    if len(board.routing.vias) != 2:
-        reasons.append("vias=requires_two")
-    if len(board.copper.shapes) != 2:
-        reasons.append("static_copper=requires_two_via_anchors")
-    routes = board.routing.routes
-    vias = board.routing.vias
-    shapes = board.copper.shapes
-    branch_routes: list[tuple[Route, Point, Point]] = []
-    bridge_routes: list[tuple[Route, Point, Point]] = []
-    if len(vias) == len(shapes) == 2 and (task169_routes or task170_routes):
-        via_locators = {
-            (via.at, via.padstack, via.from_layer, via.to_layer): via for via in vias
-        }
-        route_a_endpoints: list[tuple[Route, set[Point]]] = []
-        route_b_endpoints: list[tuple[Route, set[Point]]] = []
-        for route in routes:
-            segments = route.segments
-            expected_width = Decimal("0.30") if route.net == "NET_A" else Decimal("0.20")
-            expected_segment_counts = {1, 2} if route.net == "NET_A" else {1}
+    assigned_pins: set[tuple[str, str]] = set()
+    for net in nets:
+        for selector in net.pins:
+            refdes, separator, number = selector.partition(".")
+            refdes_key = refdes.casefold()
             if (
-                route.layer != "TOP"
-                or route.width != expected_width
-                or len(segments) not in expected_segment_counts
-                or any(not isinstance(segment.geometry, Line) for segment in segments)
-                or any(
-                    segment.width is not None
-                    or segment.taper is not None
-                    or segment.static_fillet is not None
-                    or segment.route_tab is not None
-                    or segment.fixed
-                    for segment in segments
-                )
+                not separator
+                or refdes_key not in components_by_refdes
+                or number not in numbered_pins.get(refdes_key, set())
+            ):
+                reasons.append(f"pin_membership={net.name}:{selector}:unresolved")
+                continue
+            pin_key = (refdes_key, number)
+            if pin_key in assigned_pins:
+                reasons.append(f"pin_membership={selector}:assigned_more_than_once")
+            assigned_pins.add(pin_key)
+    if any(not net.classes.physical for net in nets):
+        reasons.append("net_classes=every_net_requires_a_physical_owner")
+
+    if routed_profile:
+        layer_names = {layer.name for layer in board.technology.layers} or {"TOP", "BOTTOM"}
+        if layer_names != {"TOP", "BOTTOM"} or any(
+            layer != type(layer)(layer.name) for layer in board.technology.layers
+        ):
+            reasons.append("routing_technology=requires_default_TOP_BOTTOM_layers")
+        if (
+            board.technology.materials
+            or board.technology.stackups
+            or board.technology.zones
+            or board.technology.shape_dynamic
+            or board.technology.shape_static
+            or board.technology.dynamic_fillet
+            or board.technology.custom_smooth
+        ):
+            reasons.append("routing_technology=additional_technology_owners_unsupported")
+
+        if board.routing.routes and not components:
+            reasons.append("routing=requires_component_pin_owners")
+        for route in board.routing.routes:
+            if (
+                route.net not in net_by_name
+                or route.layer not in layer_names
+                or route.width <= 0
+                or not route.segments
                 or route.start_pin
                 or route.end_pin
                 or route.start_via is not None
@@ -678,202 +572,123 @@ def _task169_routed_profile_reasons(
                 or route.fixed
                 or route.dynamic_fillet is not None
             ):
-                reasons.append("routes=outside_TOP_line_component_via_profile")
-                break
-            endpoints = {segments[0].geometry.start, segments[-1].geometry.end}
-            (route_a_endpoints if route.net == "NET_A" else route_b_endpoints).append(
-                (route, endpoints)
-            )
-        via_points = {via.at for via in vias}
-        if any(
-            via.net != "NET_A"
-            or via.padstack != "BOARD_THROUGH"
-            or via.from_layer != "TOP"
-            or via.to_layer != "BOTTOM"
-            or via.fixed
-            or via.properties
-            for via in vias
-        ) or len(via_points) != 2 or len(via_locators) != 2:
-            reasons.append("route_vias=outside_two_same_net_through_vias")
-        if len(route_a_endpoints) == 3 and len(via_points) == 2:
-            pin_points = _task169_route_pin_points(board, "NET_A")
-            for route, endpoints in route_a_endpoints:
-                endpoint_pins = endpoints & pin_points
-                endpoint_vias = endpoints & via_points
-                if len(route.segments) == 1 and len(endpoint_pins) == len(endpoint_vias) == 1:
-                    branch_routes.append(
-                        (route, next(iter(endpoint_pins)), next(iter(endpoint_vias)))
-                    )
-                elif len(route.segments) == 2 and endpoints == via_points:
-                    points = tuple(endpoints)
-                    bridge_routes.append((route, points[0], points[1]))
-                else:
-                    reasons.append("route_endpoints=requires_pin_to_via_branches_and_via_bridge")
-                    break
-            if len(pin_points) != 2 or len(branch_routes) != 2 or len(bridge_routes) != 1:
-                reasons.append("route_connectivity=requires_two_net_pin_branches_and_one_bridge")
-            elif (
-                {pin for _, pin, _ in branch_routes} != pin_points
-                or {via for _, _, via in branch_routes} != via_points
-                or {
-                    frozenset((left, right)) for _, left, right in bridge_routes
-                }
-                != {frozenset(via_points)}
-            ):
-                reasons.append("route_connectivity=pin_or_via_not_used_once")
-            if task170_routes:
-                net_b_pins = _task169_route_pin_points(board, "NET_B")
+                reasons.append(f"route={route.net}:invalid_owner_or_outside_line_profile")
+                continue
+            previous_end: Point | None = None
+            for segment in route.segments:
+                geometry = segment.geometry
                 if (
-                    len(route_b_endpoints) != 1
-                    or len(net_b_pins) != 2
-                    or route_b_endpoints[0][1] != net_b_pins
-                    or len(route_b_endpoints[0][0].segments) != 1
+                    not isinstance(geometry, Line)
+                    or segment.width is not None
+                    or segment.taper is not None
+                    or segment.static_fillet is not None
+                    or segment.route_tab is not None
+                    or segment.fixed
+                    or (previous_end is not None and geometry.start != previous_end)
                 ):
-                    reasons.append("second_net_route=requires_one_direct_pin_to_pin_branch")
-        copper_anchors = {
-            (shape.net, shape.layer, shape.boundary.center, shape.boundary.radius)
-            for shape in shapes
-            if isinstance(shape.boundary, Circle)
-            and not shape.voids
-            and shape.kind.value == "static"
-            and shape.priority is None
-            and shape.parameters is None
-            and not shape.properties
-        }
-        expected_anchors = {
-            (via.net, "TOP", via.at, Decimal("0.15")) for via in vias
-        }
-        if copper_anchors != expected_anchors:
-            reasons.append("static_copper=not_one_TOP_circle_anchor_per_via")
-    if not board.placement.components or not board.constraints.regions:
-        reasons.append("routed_profile=missing_components_or_regions")
-    global_names = {item.cset for item in board.constraints.net_classes if item.cset}
-    region_overrides = [
-        (region, rule)
-        for region in board.constraints.regions
-        for rule in region.class_rules
-        if rule.cset in csets
-        and csets[rule.cset].rules
-        and csets[rule.cset].rules[0].value == Decimal("0.40")
-    ]
-    if len(global_names) != 1 or len(region_overrides) != 1:
-        reasons.append("regional_width_override=requires_one_global_and_one_040_owner")
-    elif task169_routes or task170_routes:
-        owner_region, owner_rule = region_overrides[0]
-        owner_net_classes = {
-            net.classes.physical
-            for net in board.logical.nets
-            if any(route.net == net.name for route in routes)
-            and net.classes.physical == owner_rule.class_name
-        }
-        if owner_net_classes != {owner_rule.class_name}:
-            reasons.append("regional_width_override=class_does_not_own_routed_net")
-        else:
-            bounds = _task169_region_bounds(owner_region)
-            if bounds is None:
-                reasons.append("regional_width_override=requires_axis_aligned_rectangle")
-                return tuple(reasons)
+                    reasons.append(f"route={route.net}:segments_outside_continuous_plain_line_profile")
+                    break
+                previous_end = geometry.end
 
-            def inside(point: Point) -> bool:
-                return bounds[0] <= point.x <= bounds[1] and bounds[2] <= point.y <= bounds[3]
-
-            def overlaps(region: Region, segment: Line) -> bool:
-                region_bounds = _task169_region_bounds(region)
-                if region_bounds is None:
-                    return True
-                segment_bounds = (
-                    min(segment.start.x, segment.end.x),
-                    max(segment.start.x, segment.end.x),
-                    min(segment.start.y, segment.end.y),
-                    max(segment.start.y, segment.end.y),
+        if board.routing.vias:
+            padstack = board.padstacks[0] if len(board.padstacks) == 1 else None
+            expected_pad_geometry = {
+                "TOP": (
+                    "REGULAR",
+                    "RECTANGLE",
+                    Decimal("1.2"),
+                    Decimal("0.8"),
+                    Point(Decimal("0.1"), Decimal("0.05")),
+                ),
+                "BOTTOM": (
+                    "REGULAR",
+                    "RECTANGLE",
+                    Decimal("1.6"),
+                    Decimal("0.6"),
+                    Point(Decimal("-0.1"), Decimal("0.04")),
+                ),
+            }
+            if (
+                padstack is None
+                or padstack.name != "BOARD_THROUGH"
+                or padstack.usage != "THROUGH_VIA"
+                or padstack.fixed
+                or padstack.span_locked
+                or padstack.plural_via
+                or {pad.selector for pad in padstack.pads} != {"TOP", "BOTTOM"}
+                or any(
+                    pad.category != "REGULAR" or pad.shape != "RECTANGLE"
+                    for pad in padstack.pads
                 )
-                return not (
-                    segment_bounds[1] < region_bounds[0]
-                    or segment_bounds[0] > region_bounds[1]
-                    or segment_bounds[3] < region_bounds[2]
-                    or segment_bounds[2] > region_bounds[3]
+                or padstack.drill.kind != "CIRCLE_DRILL"
+                or padstack.drill.width != Decimal("0.3")
+                or padstack.drill.height != Decimal("0.3")
+                or padstack.drill.plating != "PLATED"
+                or padstack.drill.offset != Point(Decimal(0), Decimal(0))
+                or padstack.drill.manufacturing != type(padstack.drill.manufacturing)()
+                or any(
+                    expected_pad_geometry.get(pad.selector) is None
+                    or (pad.category, pad.shape, pad.width, pad.height, pad.offset)
+                    != expected_pad_geometry[pad.selector]
+                    or not isinstance(pad.detail, PlainFigure)
+                    or pad.flash is not None
+                    for pad in padstack.pads
                 )
+            ):
+                reasons.append("routing_padstack=outside_characterized_BOARD_THROUGH_recipe")
 
-            inside_routes = [
-                route
-                for route, _, _ in branch_routes
-                if len(route.segments) == 1
-                and isinstance(route.segments[0].geometry, Line)
-                and inside(route.segments[0].geometry.start)
-                and inside(route.segments[0].geometry.end)
-            ]
-            outside_routes = [
-                route
-                for route, _, _ in branch_routes
-                if len(route.segments) == 1
-                and isinstance(route.segments[0].geometry, Line)
-                and all(
-                    not overlaps(region, route.segments[0].geometry)
-                    for region in board.constraints.regions
-                )
-            ]
-            if len(inside_routes) != 1 or len(outside_routes) != 1:
-                reasons.append("regional_width_override=requires_one_inside_and_one_outside_route")
-    return tuple(reasons)
+        via_locators: set[tuple[object, ...]] = set()
+        padstack_names = {item.name for item in board.padstacks}
+        for via in board.routing.vias:
+            locator = (via.net, via.at, via.padstack, via.from_layer, via.to_layer)
+            if locator in via_locators:
+                reasons.append("route_vias=ambiguous_native_locator")
+            via_locators.add(locator)
+            if (
+                via.net not in net_by_name
+                or via.padstack not in padstack_names
+                or via.from_layer != "TOP"
+                or via.to_layer != "BOTTOM"
+                or via.fixed
+                or via.properties
+            ):
+                reasons.append("route_vias=outside_named_TOP_BOTTOM_through_via_profile")
 
+        if board.copper.shapes or board.routing.vias:
+            actual_anchors: Counter[tuple[object, ...]] = Counter()
+            for shape in board.copper.shapes:
+                if (
+                    not isinstance(shape.boundary, Circle)
+                    or shape.voids
+                    or shape.kind.value != "static"
+                    or shape.priority is not None
+                    or shape.parameters is not None
+                    or shape.properties
+                ):
+                    reasons.append("static_copper=outside_via_anchor_circle_profile")
+                    continue
+                actual_anchors[
+                    (shape.net, shape.layer, shape.boundary.center, shape.boundary.radius)
+                ] += 1
+            expected_anchors = Counter(
+                (via.net, "TOP", via.at, Decimal("0.15")) for via in board.routing.vias
+            )
+            if actual_anchors != expected_anchors:
+                reasons.append("static_copper=requires_one_TOP_circle_anchor_per_via")
 
-def _task169_region_bounds(
-    region: Region,
-) -> tuple[Decimal, Decimal, Decimal, Decimal] | None:
-    """Return bounds only for a complete, axis-aligned rectangular Region."""
-    boundary = region.boundary
-    if not isinstance(boundary, GeometryPath) or not boundary.closed:
-        return None
-    edges = tuple(segment for segment in boundary.segments if isinstance(segment, Line))
-    if len(edges) != 4 or len(edges) != len(boundary.segments):
-        return None
-    x_values = {point.x for edge in edges for point in (edge.start, edge.end)}
-    y_values = {point.y for edge in edges for point in (edge.start, edge.end)}
-    if len(x_values) != 2 or len(y_values) != 2:
-        return None
-    if any(edge.start.x != edge.end.x and edge.start.y != edge.end.y for edge in edges):
-        return None
-    corners = {(x, y) for x in x_values for y in y_values}
-    vertices = {(point.x, point.y) for edge in edges for point in (edge.start, edge.end)}
-    if vertices != corners:
-        return None
-    return min(x_values), max(x_values), min(y_values), max(y_values)
-
-
-def _task169_route_pin_points(board: Board, net_name: str) -> set[Point]:
-    """Resolve the two component pin origins assigned to the routed net."""
-    definitions = {item.id.value: item.footprint for item in board.footprints}
-    components = {item.refdes: item for item in board.placement.components}
-    assigned = {
-        selector
-        for net in board.logical.nets
-        if net.name == net_name
-        for selector in net.pins
-    }
-    points: set[Point] = set()
-    for selector in assigned:
-        refdes, separator, number = selector.partition(".")
-        component = components.get(refdes)
-        if not separator or component is None:
-            continue
-        footprint = definitions.get(component.footprint)
-        if footprint is None:
-            continue
-        pin = next(
+    if reasons:
+        raise PlainEDAError(
+            "BOARD_DEBUG_PROFILE_UNSUPPORTED",
             (
-                candidate
-                for candidate in Pin.read_all(footprint.section("pins"))
-                if candidate.kind == "NUMBERED" and candidate.number == number
+                "Board debug is limited to observed typed owners with a characterized "
+                "source-only oracle."
             ),
-            None,
+            "; ".join(dict.fromkeys(reasons)),
+            (
+                "Use normal extraction for other Board profiles until their owners and "
+                "comparisons are characterized."
+            ),
         )
-        if pin is None:
-            continue
-        point = component_pin_position(board, component, footprint, pin)
-        if point is not None:
-            points.add(point)
-    return points
-
 
 def build(
     artifact: Path,

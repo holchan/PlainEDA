@@ -1322,37 +1322,126 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         debug_output = case_root / "source-debug"
         debug_workspace = case_root / "workspace-debug"
-        self._init_workspace("task171-debug", debug_workspace)
-        debug_result = self._run_cli(
-            "task171-extract-debug-profile-check",
-            [
-                "extract",
-                str(native_g1),
-                "--mode",
-                "debug",
-                "--output",
-                str(debug_output),
-                "--workspace",
-                str(debug_workspace),
-                "--timeout",
-                str(CLI_TIMEOUT),
-                "--json",
-            ],
-            process_timeout=CLI_TIMEOUT * 5,
+        self._init_workspace("task172-debug-task171-topology", debug_workspace)
+        debug_payload = json.loads(
+            self._assert_cli_ok(
+                "task172-extract-debug-task171-topology",
+                [
+                    "extract",
+                    str(native_g1),
+                    "--mode",
+                    "debug",
+                    "--output",
+                    str(debug_output),
+                    "--workspace",
+                    str(debug_workspace),
+                    "--timeout",
+                    str(CLI_TIMEOUT),
+                    "--json",
+                ],
+                process_timeout=CLI_TIMEOUT * 5,
+            )
         )
-        self.assertNotEqual(debug_result.returncode, 0, debug_result.stdout)
-        debug_payload = json.loads(debug_result.stdout)
-        self.assertEqual(debug_payload["error"], "BOARD_DEBUG_PROFILE_UNSUPPORTED")
         debug_report_path = Path(str(debug_payload["report_path"]))
         debug_report = tomllib.loads(debug_report_path.read_text(encoding="utf-8"))
-        self.assertEqual(debug_report["operation_status"], "FAILED")
-        self.assertEqual(debug_report["failed_stage"], "debug_profile_preflight")
-        self.assertFalse(debug_report["canonical_source_published"])
+        self.assertEqual(debug_report["operation_status"], "COMPLETED")
+        self.assertEqual(debug_report["mode"], "debug")
+        self.assertTrue(debug_report["canonical_source_published"])
         self.assertTrue(debug_report["input_unchanged"])
         self.assertEqual(
             debug_report["input_digest_before"], debug_report["input_digest_after"]
         )
-        self.assertFalse((debug_output / "board.toml").exists())
+        debug_source = board_source.load(debug_output / "board.toml").value
+        self.assertEqual(compare_boards(authored, debug_source), ())
+        self.assertEqual(board_source.data(normal), board_source.data(debug_source))
+        debug_source_hashes = _file_hashes(debug_output)
+        self.assertEqual(normal_source_hashes := _file_hashes(normal_output), debug_source_hashes)
+
+        debug_stages = {row["name"]: row for row in debug_report["stages"]}
+        for stage_name in (
+            "debug_profile_preflight",
+            "canonical_source_serialization",
+            "canonical_source_validation",
+            "generation_1_source_write",
+            "generation_1_materialize",
+            "generation_1_reopen",
+            "generation_1_semantic_compare",
+            "generation_2_source_generation",
+            "generation_2_materialize",
+            "generation_2_reopen",
+            "generation_2_semantic_compare",
+            "input_integrity",
+            "canonical_source_publication",
+        ):
+            self.assertEqual(debug_stages[stage_name]["status"], "PASS", stage_name)
+
+        debug_g1 = Path(debug_report["generation_1_native_path"])
+        debug_g2 = Path(debug_report["generation_2_native_path"])
+        self.assertTrue(debug_g1.is_file())
+        self.assertTrue(debug_g2.is_file())
+        debug_g1_reopen = port.inspect_native(debug_g1, case_root / "debug-g1-independent-reopen")
+        debug_g2_reopen = port.inspect_native(debug_g2, case_root / "debug-g2-independent-reopen")
+        self.assertEqual(compare_boards(authored, debug_g1_reopen.board), ())
+        self.assertEqual(compare_boards(authored, debug_g2_reopen.board), ())
+
+        def canonical_drc_facts(facts):
+            self.assertEqual(facts[0], "task171-route-region-drc/1")
+            net_rows = []
+            for net_name, route_count, path_rows in facts[6:]:
+                normalized_paths = []
+                for same_width, segments, item_count, markers in path_rows:
+                    normalized_markers = tuple(sorted(markers or (), key=repr))
+                    normalized_paths.append(
+                        (same_width, tuple(segments), item_count, normalized_markers)
+                    )
+                net_rows.append(
+                    (net_name, route_count, tuple(sorted(normalized_paths, key=repr)))
+                )
+            return (
+                facts[0],
+                facts[1],
+                facts[2],
+                facts[3],
+                facts[4],
+                facts[5],
+                tuple(sorted(net_rows, key=lambda item: item[0])),
+            )
+
+        def observe_drc(native_path: Path, label: str):
+            result = runtime.run(
+                case_root / f"task172-drc-{label}",
+                _TASK171_ROUTE_DRC,
+                source=native_path,
+                new_kind="BOARD",
+                required=(
+                    *BASE_FUNCTIONS,
+                    "axlCNSPhysicalModeGet",
+                    "axlCNSGetPhysical",
+                    "axlDBFindByName",
+                    "axlDBRefreshId",
+                    "axlDRCUpdate",
+                    "axlDRCItem",
+                ),
+            )
+            self.assertEqual(result.errors, ())
+            facts = parse(
+                (result.directory / "task171-route-region-facts.sexp").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(
+                canonical_drc_facts(facts),
+                canonical_drc_facts(drc_facts),
+                f"DRC facts differ for {label}",
+            )
+            return {
+                "path": str(result.directory / "task171-route-region-facts.sexp"),
+                "sha256": _sha256(result.directory / "task171-route-region-facts.sexp"),
+                "same_semantic_multiset_as_input_g1": True,
+            }
+
+        debug_g1_drc = observe_drc(debug_g1, "debug-g1")
+        debug_g2_drc = observe_drc(debug_g2, "debug-g2")
 
         self.assertEqual(_stable_sha256(native_g1), g1_sha256)
         self.assertEqual(_stable_sha256(native_g2), g2_sha256)
@@ -1365,7 +1454,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         self._save_evidence(
             {
-                "task": "Task171-repeated-master-multinet-second-topology",
+                "task": "Task172-public-debug-Task171-second-topology-regression",
                 "cadence": "Allegro 25.1 S010",
                 "authored_manifest": str(manifest),
                 "authored_source_hashes": authored_hashes,
@@ -1401,6 +1490,13 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                     "observed_vias": len(g1_reopen.board.routing.vias),
                 },
                 "refreshed_drc_facts": _native_evidence_json(drc_facts),
+                "public_debug_drc_comparison": {
+                    "input_g1": _native_evidence_json(drc_facts),
+                    "debug_generation_1": debug_g1_drc,
+                    "debug_generation_2": debug_g2_drc,
+                    "comparison": "semantic_multisets_equal_after_native_refresh",
+                    "nine_facts_are_markers": False,
+                },
                 "source_only_g2": {
                     "manifest": str(g2_manifest),
                     "source_hashes": g2_source_hashes,
@@ -1419,11 +1515,13 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                     "debug": {
                         "report_path": str(debug_report_path),
                         "report_sha256": debug_report_sha256,
-                        "error": debug_report["error_code"],
-                        "failed_stage": debug_report["failed_stage"],
-                        "canonical_source_published": False,
+                        "source_hashes": debug_source_hashes,
+                        "stages": debug_report["stages"],
+                        "canonical_source_published": True,
                         "input_unchanged": debug_report["input_unchanged"],
-                        "reason": debug_report["error_message"],
+                        "semantic_match_to_authored_source": True,
+                        "generation_1_reopen": "PASS",
+                        "generation_2_reopen": "PASS",
                     },
                 },
                 "native_inputs_unchanged": True,
@@ -1431,7 +1529,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 "g1_build": g1_build,
                 "g2_build": g2_build,
             },
-            task=171,
+            task=172,
         )
 
     def test_task169_package_b_rebuilds_connected_routing_under_region_override(self) -> None:
