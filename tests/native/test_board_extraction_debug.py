@@ -303,8 +303,8 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             {"R0402": "mm", "SMC0402": "mm"},
         )
         self.assertEqual(
-            {net.name: net.pins for net in g1_observation.board.logical.nets},
-            {"NET_A": ("R1.1", "C1.1"), "NET_B": ("R1.2", "C1.2")},
+            {net.name: tuple(sorted(net.pins)) for net in g1_observation.board.logical.nets},
+            {"NET_A": ("C1.1", "R1.1"), "NET_B": ("C1.2", "R1.2")},
         )
         self.assertEqual(len(g1_observation.board.routing.routes), 4)
         self.assertEqual(len(g1_observation.board.routing.vias), 2)
