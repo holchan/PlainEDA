@@ -211,7 +211,7 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
     sources = Sources.resolved(footprint)
     blank = Sources.empty(footprint.id, footprint.name, footprint.units)
     if (
-        sources.design.without("source") != blank.design.without("source")
+        sources.design.get("design_type") != blank.design.get("design_type")
         or any(
             getattr(sources, field) != getattr(blank, field)
             for field in (
@@ -443,8 +443,13 @@ def definition_sources(value: Sources) -> Sources:
     package members and their used text blocks belong to this definition.
     """
     used = {text.block for text in value.texts}
+    empty = Sources.empty(value.id, value.name, value.units)
+    # Units, accuracy, and extents describe this package's native local design
+    # space. Reset private source provenance, but keep those source-owned facts
+    # so text, pad, and boundary geometry outside generic blank extents can build.
     return replace(
-        Sources.empty(value.id, value.name, value.units),
+        empty,
+        design=value.design.without("source"),
         padstacks=value.padstacks,
         pins=value.pins,
         texts=value.texts,
