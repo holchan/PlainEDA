@@ -1,0 +1,34 @@
+schema = "plaineda/artwork/1"
+
+accuracy = 1
+layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+units = "mil"
+
+[[entities]]
+filled = true
+kind = "SHAPE"
+
+[entities.geometry]
+closed = true
+start = [-27, -27]
+type = "path"
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [70, -27]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [70, 27.2]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-27, 27.2]
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-27, -27]
+
+[entities.properties]
+PACKAGE_HEIGHT_MAX = 1
+PACKAGE_HEIGHT_MIN = 0

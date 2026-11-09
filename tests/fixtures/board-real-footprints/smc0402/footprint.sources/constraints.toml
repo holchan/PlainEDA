@@ -1,0 +1,83 @@
+schema = "plaineda/footprint-constraints/1"
+
+assignments = []
+
+[[modes]]
+family = "Electrical"
+name = "Propagation_Delay"
+value = "on"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_bbvia"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_bondpad"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_line"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_shape"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_smdpin"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_testpin"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_testvia"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_thrupin"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_uvia"
+value = "off"
+
+[[modes]]
+family = "Spacing"
+name = "uvia_via"
+value = "off"
+
+[[sets]]
+family = "SameNet"
+id = "constraint:samenet:DEFAULT"
+name = "DEFAULT"
+
+[[sets.values]]
+layer = "BOTTOM"
+name = "same_net"
+value = false
+
+[[sets.values]]
+layer = "INNER"
+name = "same_net"
+value = false
+
+[[sets.values]]
+layer = "PLANE"
+name = "same_net"
+value = false
+
+[[sets.values]]
+layer = "TOP"
+name = "same_net"
+value = false

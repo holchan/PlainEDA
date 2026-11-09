@@ -1,0 +1,53 @@
+schema = "plaineda/artwork/1"
+
+accuracy = 1
+layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+units = "mil"
+
+[[entities]]
+kind = "LINE"
+width = 6
+
+[entities.geometry]
+start = [-24, 24.2]
+type = "path"
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-24, -24]
+
+[[entities]]
+kind = "LINE"
+width = 6
+
+[entities.geometry]
+start = [67, 24.2]
+type = "path"
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [-24, 24.2]
+
+[[entities]]
+kind = "LINE"
+width = 6
+
+[entities.geometry]
+start = [-24, -24]
+type = "path"
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [67, -24]
+
+[[entities]]
+kind = "LINE"
+width = 6
+
+[entities.geometry]
+start = [67, -24]
+type = "path"
+
+[[entities.geometry.segments]]
+kind = "line"
+to = [67, 24.2]

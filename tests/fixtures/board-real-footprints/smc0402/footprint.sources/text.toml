@@ -1,0 +1,31 @@
+schema = "plaineda/footprint-text/1"
+
+[[texts]]
+justify = "LEFT"
+layer = "REF DES/ASSEMBLY_TOP"
+mirrored = false
+rotation = 0
+text_block = 5
+value = "#REFDES"
+x = -27
+y = -112
+
+[[texts]]
+justify = "LEFT"
+layer = "REF DES/DISPLAY_TOP"
+mirrored = false
+rotation = 0
+text_block = 5
+value = "#REFDES"
+x = -27
+y = -112
+
+[[texts]]
+justify = "LEFT"
+layer = "REF DES/SILKSCREEN_TOP"
+mirrored = false
+rotation = 0
+text_block = 5
+value = "#REFDES"
+x = -27
+y = -112
