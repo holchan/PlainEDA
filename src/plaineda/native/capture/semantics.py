@@ -28,7 +28,7 @@ from plaineda.schematic.model import (
     wire_data,
 )
 from plaineda.schematic.spans import merged
-from plaineda.symbol.model import Label, Symbol, data
+from plaineda.symbol.model import Label, Symbol, data, label_data
 
 
 def _without_ids(rows: tuple[Value, ...]) -> tuple[Table, ...]:
@@ -132,22 +132,50 @@ def _wires(
     return tuple(sorted(rows, key=canonical_json)), authored
 
 
-def symbol_state(value: Symbol) -> Table:
-    """Local pin/graphic selectors have no native field; their typed relations stay explicit."""
+def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
+    """Local selectors stay typed while vendor-generated text bounds stay contextual."""
     document = data(value).without("id")
+
+    def selectors(symbol: Symbol) -> dict[str, str]:
+        return {
+            unit.id: next(
+                (
+                    mapping.designator or "main"
+                    for mapping in symbol.mappings
+                    if mapping.unit == unit.id
+                ),
+                "main",
+            )
+            for unit in symbol.units
+        }
+
+    selected = selectors(value)
+    expected_units = (
+        {selectors(expected)[unit.id]: unit for unit in expected.units}
+        if expected is not None
+        else {}
+    )
+    actual_units = {unit.id: unit for unit in value.units}
     units: list[Table] = []
-    selectors = {
-        unit.id: next(
-            (mapping.designator or "main" for mapping in value.mappings if mapping.unit == unit.id),
-            "main",
-        )
-        for unit in value.units
-    }
     for raw in sequence(document.require("units")):
         unit = table(raw)
+        unit_id = str(unit.require("id"))
+        actual_unit = actual_units[unit_id]
+        expected_unit = expected_units.get(selected[unit_id])
+        expected_views = (
+            {view.name: view for view in expected_unit.views} if expected_unit is not None else {}
+        )
+        actual_views = {view.name: view for view in actual_unit.views}
         views: list[Table] = []
         for item in sequence(unit.require("views")):
             view = table(item)
+            view_name = str(view.require("name"))
+            if view_name in expected_views and view_name in actual_views:
+                labels = symbol_labels(
+                    expected_views[view_name].labels,
+                    actual_views[view_name].labels,
+                )
+                view = view.with_field("labels", tuple(label_data(label) for label in labels))
             for field in ("pins", "graphics", "labels"):
                 view = view.with_field(field, _without_ids(sequence(view.require(field))))
             if view.get("groups"):
@@ -173,16 +201,14 @@ def symbol_state(value: Symbol) -> Table:
             )
             views.append(view)
         units.append(
-            unit.with_field("id", selectors[str(unit.require("id"))]).with_field(
-                "views", tuple(views)
-            )
+            unit.with_field("id", selected[unit_id]).with_field("views", tuple(views))
         )
     return table(
         _presentation(
             document.with_field("units", tuple(units)).with_field(
                 "mappings",
                 tuple(
-                    table(row).with_field("unit", selectors[str(table(row).require("unit"))])
+                    table(row).with_field("unit", selected[str(table(row).require("unit"))])
                     for row in sequence(document.require("mappings"))
                 ),
             )
@@ -213,7 +239,31 @@ def page_labels(expected: tuple[Label, ...], observed: tuple[Label, ...]) -> tup
     return tuple(result)
 
 
+def symbol_labels(expected: tuple[Label, ...], observed: tuple[Label, ...]) -> tuple[Label, ...]:
+    """Normalize only extents generated for source labels with no authored bounds."""
+    explicit = Counter(label for label in expected if label.bounds is not None)
+    generated = Counter(label for label in expected if label.bounds is None)
+    reserved: set[int] = set()
+    for index, label in enumerate(observed):
+        if explicit[label]:
+            explicit[label] -= 1
+            reserved.add(index)
+    result: list[Label] = []
+    for index, label in enumerate(observed):
+        unbounded = replace(label, bounds=None)
+        if index not in reserved and generated[unbounded]:
+            generated[unbounded] -= 1
+            label = unbounded
+        result.append(label)
+    return tuple(result)
+
+
 def schematic_state(value: Schematic, *, expected: Schematic | None = None) -> Table:
+    expected_symbols = (
+        {(str(symbol.role), symbol.name): symbol for symbol in expected.definitions}
+        if expected is not None
+        else {}
+    )
     if expected is not None:
         expected_pages = {page.id: page for page in expected.pages}
         scopes = {
@@ -398,7 +448,10 @@ def schematic_state(value: Schematic, *, expected: Schematic | None = None) -> T
             .with_field(
                 "symbols",
                 tuple(
-                    symbol_state(symbol)
+                    symbol_state(
+                        symbol,
+                        expected=expected_symbols.get((str(symbol.role), symbol.name)),
+                    )
                     for symbol in sorted(
                         value.definitions, key=lambda symbol: canonical_json(symbol_state(symbol))
                     )

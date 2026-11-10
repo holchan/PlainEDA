@@ -4,9 +4,14 @@ import unittest
 from dataclasses import replace
 
 from plaineda.core.geometry import Point
-from plaineda.native.capture.semantics import page_labels, schematic_state
+from plaineda.native.capture.semantics import (
+    page_labels,
+    schematic_state,
+    symbol_labels,
+    symbol_state,
+)
 from plaineda.schematic.model import Page, Schematic
-from plaineda.symbol.model import Label
+from plaineda.symbol.model import Label, Symbol, Unit, View
 
 
 class LabelBoundsTests(unittest.TestCase):
@@ -90,3 +95,49 @@ class LabelBoundsTests(unittest.TestCase):
         self.assertEqual(page_labels((label, explicit), (explicit, generated)), (explicit, label))
         self.assertNotEqual(page_labels((explicit,), (generated,)), (explicit,))
         self.assertEqual(len(page_labels((label,), (generated, generated))), 2)
+
+    def test_symbol_generated_bounds_are_contextual_but_authored_bounds_stay_exact(self):
+        label = Label("AMP", Point(10, 20))
+        authored = Symbol("amp", "Amp", (Unit("main", (View("normal", labels=(label,)),)),))
+
+        def with_labels(value, labels):
+            unit = value.units[0]
+            view = unit.views[0]
+            return replace(value, units=(replace(unit, views=(replace(view, labels=labels),)),))
+
+        generated = replace(label, bounds=(Point(10, 20), Point(10, 20)))
+        observed = with_labels(authored, (generated,))
+
+        self.assertNotEqual(symbol_state(authored), symbol_state(observed))
+        self.assertEqual(symbol_state(authored), symbol_state(observed, expected=authored))
+
+        for changed in (
+            replace(generated, content="CHANGED"),
+            replace(generated, at=Point(11, 20)),
+            replace(generated, rotation=90),
+            replace(generated, color=7),
+            replace(generated, font=replace(generated.font, weight=700)),
+        ):
+            with self.subTest(changed=changed):
+                candidate = with_labels(observed, (changed,))
+                self.assertNotEqual(
+                    symbol_state(authored), symbol_state(candidate, expected=authored)
+                )
+
+        explicit = replace(label, bounds=(Point(1, 2), Point(30, 40)))
+        explicit_source = with_labels(authored, (explicit,))
+        changed_extent = replace(explicit, bounds=(Point(1, 2), Point(31, 40)))
+        explicit_observed = with_labels(explicit_source, (changed_extent,))
+        self.assertNotEqual(
+            symbol_state(explicit_source),
+            symbol_state(explicit_observed, expected=explicit_source),
+        )
+
+    def test_symbol_duplicate_labels_reserve_explicit_extents(self):
+        label = Label("Text", Point(10, 20))
+        explicit = replace(label, bounds=(Point(10, 20), Point(40, 30)))
+        generated = replace(label, bounds=(Point(10, 20), Point(50, 40)))
+        self.assertEqual(symbol_labels((label, explicit), (explicit, generated)), (explicit, label))
+        self.assertEqual(len(symbol_labels((label,), (generated, generated))), 2)
+        self.assertEqual(symbol_labels((explicit,), (explicit,)), (explicit,))
+        self.assertEqual(symbol_labels((explicit,), (generated,)), (generated,))
