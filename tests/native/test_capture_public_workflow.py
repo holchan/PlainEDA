@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.document import Table, dumps, loads, sequence, table
-from plaineda.core.geometry import Point
+from plaineda.core.geometry import Point, Rectangle
 from plaineda.schematic.connectivity import compile as compile_connectivity
 from plaineda.schematic.engine import load as load_schematic
 from plaineda.schematic.model import Alias, Instance, Page, Schematic, Wire
@@ -25,6 +25,7 @@ from plaineda.symbol.engine import load_collection, write_collection
 from plaineda.symbol.model import SCHEMA as SYMBOL_SCHEMA
 from plaineda.symbol.model import (
     ElectricalType,
+    Graphic,
     Library,
     PhysicalMapping,
     Pin,
@@ -43,7 +44,7 @@ def point(x: int, y: int = 0) -> Point:
 def symbol_library() -> tuple[Symbol, ...]:
     return (
         Symbol(
-            "driver",
+            "Driver",
             "Driver",
             (
                 Unit(
@@ -53,7 +54,7 @@ def symbol_library() -> tuple[Symbol, ...]:
                             "normal",
                             (
                                 Pin(
-                                    "out",
+                                    "OUT",
                                     "OUT",
                                     0,
                                     point(20),
@@ -61,6 +62,7 @@ def symbol_library() -> tuple[Symbol, ...]:
                                     electrical=ElectricalType.OUTPUT,
                                 ),
                             ),
+                            graphics=(Graphic(Rectangle(point(-10, -10), point(30, 10))),),
                         ),
                     ),
                 ),
@@ -70,7 +72,7 @@ def symbol_library() -> tuple[Symbol, ...]:
             properties=Table((("Value", "Driver"),)),
         ),
         Symbol(
-            "load",
+            "Load",
             "Load",
             (
                 Unit(
@@ -80,7 +82,7 @@ def symbol_library() -> tuple[Symbol, ...]:
                             "normal",
                             (
                                 Pin(
-                                    "in",
+                                    "IN",
                                     "IN",
                                     0,
                                     point(-20),
@@ -88,6 +90,7 @@ def symbol_library() -> tuple[Symbol, ...]:
                                     electrical=ElectricalType.INPUT,
                                 ),
                             ),
+                            graphics=(Graphic(Rectangle(point(-30, -10), point(10, 10))),),
                         ),
                     ),
                 ),
@@ -97,7 +100,7 @@ def symbol_library() -> tuple[Symbol, ...]:
             properties=Table((("Value", "Load"),)),
         ),
         Symbol(
-            "resistor",
+            "Resistor",
             "Resistor",
             (
                 Unit(
@@ -107,7 +110,7 @@ def symbol_library() -> tuple[Symbol, ...]:
                             "normal",
                             (
                                 Pin(
-                                    "left",
+                                    "1",
                                     "1",
                                     0,
                                     point(-20),
@@ -115,7 +118,7 @@ def symbol_library() -> tuple[Symbol, ...]:
                                     electrical=ElectricalType.PASSIVE,
                                 ),
                                 Pin(
-                                    "right",
+                                    "2",
                                     "2",
                                     1,
                                     point(40),
@@ -123,6 +126,7 @@ def symbol_library() -> tuple[Symbol, ...]:
                                     electrical=ElectricalType.PASSIVE,
                                 ),
                             ),
+                            graphics=(Graphic(Rectangle(point(-30, -10), point(50, 30))),),
                         ),
                     ),
                 ),
@@ -209,6 +213,9 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         )
         self.assertTrue(output.is_file())
         self.assertGreater(output.stat().st_size, 0)
+        native_bytes = output.read_bytes()
+        for marker in (b"PLAINEDA_ENTITY_ID", b"PLAINEDA_STATE_V1"):
+            self.assertNotIn(marker, native_bytes)
 
     def extract(self, native: Path, output: Path) -> Path:
         self.run_cli(
@@ -243,6 +250,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         native_hash = self.digest(g1)
         source_1 = self.extract(g1, extracted_1)
         self.assertEqual(self.digest(g1), native_hash)
+        self.run_cli("diff", str(self.library_source), str(source_1))
         observed = load_collection(source_1).value
         self.assertEqual({item.name for item in observed.symbols}, {"Driver", "Load", "Resistor"})
         electrical = {
@@ -268,6 +276,10 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             self.assertNotIn("PLAINEDA_ENTITY_ID", contents)
             self.assertNotIn("PLAINEDA_STATE_V1", contents)
 
+        for symbol in observed.symbols:
+            view = symbol.units[0].views[0]
+            self.assertEqual(len(view.graphics), 1)
+            self.assertIsInstance(view.graphics[0].geometry, Rectangle)
         driver = next(item for item in observed.symbols if item.name == "Driver")
         driver_unit = driver.units[0]
         driver_view = driver_unit.views[0]
@@ -282,6 +294,18 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             tuple(
                 changed_geometry if item.name == driver.name else item for item in observed.symbols
             ),
+        )
+        changed_graphic = replace(
+            driver_view.graphics[0],
+            geometry=Rectangle(point(-10, -10), point(31, 10)),
+        )
+        changed_view = replace(driver_view, graphics=(changed_graphic,))
+        changed_unit = replace(driver_unit, views=(changed_view,))
+        changed_shape = replace(driver, units=(changed_unit,))
+        self.assert_symbol_diff_detects(
+            source_1,
+            "symbol-graphic-geometry",
+            tuple(changed_shape if item.name == driver.name else item for item in observed.symbols),
         )
         changed_pin = replace(driver_pin, electrical=ElectricalType.PASSIVE)
         changed_view = replace(driver_view, pins=(changed_pin,))
@@ -352,19 +376,24 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             instances=(
                 Instance(
                     "U1",
-                    "driver",
+                    "Driver",
                     "main",
                     point(100, 100),
                     properties=Table((("Value", "Source"),)),
                 ),
                 Instance(
-                    "R1", "resistor", "main", point(200, 100), properties=Table((("Value", "1k"),))
+                    "R1", "Resistor", "main", point(200, 100), properties=Table((("Value", "1k"),))
                 ),
                 Instance(
-                    "U2", "load", "main", point(320, 100), properties=Table((("Value", "Load"),))
+                    "U2", "Load", "main", point(320, 100), properties=Table((("Value", "Load"),))
                 ),
                 Instance(
-                    "U3", "load", "main", point(150, 200), properties=Table((("Value", "Branch"),))
+                    "U3",
+                    "Load",
+                    "main",
+                    point(150, 200),
+                    rotation=90,
+                    properties=Table((("Value", "Branch"),)),
                 ),
             ),
             wires=(
@@ -432,6 +461,19 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         connectivity = compile_connectivity(observed)
         self.assertEqual(len(observed.definitions), 3)
         self.assertEqual(sum(len(page.instances) for page in observed.pages), 4)
+        self.assertEqual(
+            {
+                instance.reference: (instance.definition, instance.at, instance.rotation)
+                for page in observed.pages
+                for instance in page.instances
+            },
+            {
+                "U1": ("Driver", point(100, 100), 0),
+                "R1": ("Resistor", point(200, 100), 0),
+                "U2": ("Load", point(320, 100), 0),
+                "U3": ("Load", point(150, 200), 90),
+            },
+        )
         self.assertEqual(len(connectivity.nets), 2)
         memberships = {
             name: {(pin.instance, pin.pin) for pin in net.pins}
@@ -522,7 +564,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         self.assertTrue(failure.stderr or failure.stdout)
         self.assertFalse(missing_output.exists())
 
-        driver_source = loads(self.symbol_sources["driver"].read_text(encoding="utf-8"))
+        driver_source = loads(self.symbol_sources["Driver"].read_text(encoding="utf-8"))
         conflicting_source = self.authored / "library" / "conflicting-driver.toml"
         conflicting_source.write_text(
             dumps(driver_source.with_field("name", "Conflicting Driver")),
@@ -531,7 +573,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         )
         conflicting_reference = Table(
             (
-                ("id", "driver"),
+                ("id", "Driver"),
                 (
                     "ref",
                     os.path.relpath(conflicting_source, source.parent).replace("\\", "/"),
@@ -630,6 +672,19 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         connectivity = compile_connectivity(observed)
         self.assertEqual(len(observed.definitions), 3)
         self.assertEqual(sum(len(page.instances) for page in observed.pages), 4)
+        self.assertEqual(
+            {
+                instance.reference: (instance.definition, instance.at, instance.rotation)
+                for page in observed.pages
+                for instance in page.instances
+            },
+            {
+                "U1": ("Driver", point(100, 100), 0),
+                "R1": ("Resistor", point(200, 100), 0),
+                "U2": ("Load", point(320, 100), 0),
+                "U3": ("Load", point(150, 200), 90),
+            },
+        )
         self.assertEqual(len(connectivity.nets), 2)
         memberships = {
             name: {(pin.instance, pin.pin) for pin in net.pins}
