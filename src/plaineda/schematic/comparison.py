@@ -1,4 +1,4 @@
-"""Authoring equivalence preserves Page/vertex order and normalizes keyed scene records."""
+"""Authoring equivalence treats junctions as Page locations and normalizes keyed records."""
 
 from plaineda.core.document import Table, canonical_json, sequence, table
 from plaineda.schematic.model import Schematic, data
@@ -10,6 +10,12 @@ def state(value: Schematic) -> Table:
     pages: list[Table] = []
     for raw in sequence(document.require("pages")):
         page = table(raw)
+        wires = tuple(table(item) for item in sequence(page.require("wires")))
+        junctions = {point for wire in wires for point in sequence(wire.require("junctions"))}
+        page = page.with_field(
+            "wires",
+            tuple(wire.with_field("junctions", ()) for wire in wires),
+        ).with_field("wire_junctions", tuple(sorted(junctions, key=canonical_json)))
         for field in (
             "instances",
             "wires",
