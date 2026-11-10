@@ -26,7 +26,7 @@ from plaineda.core.geometry import (
 )
 from plaineda.schematic.connectivity import compile as compile_connectivity
 from plaineda.schematic.engine import load as load_schematic
-from plaineda.schematic.model import Alias, Instance, Page, Schematic, Wire
+from plaineda.schematic.model import Alias, ConnectionRole, Instance, Page, Schematic, Wire
 from plaineda.schematic.source import source_data as schematic_source_data
 from plaineda.symbol.engine import load_collection, write_collection
 from plaineda.symbol.engine import semantic_state as symbol_semantic_state
@@ -43,6 +43,7 @@ from plaineda.symbol.model import (
     Unit,
     View,
 )
+from tests.fixtures.capture_global_scope import scenario as global_scope_scenario
 
 CADENCE_ROOT = Path(r"C:\Cadence\SPB_25.1")
 
@@ -888,3 +889,408 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             contents = path.read_text(encoding="utf-8")
             self.assertNotIn("PLAINEDA_ENTITY_ID", contents)
             self.assertNotIn("PLAINEDA_STATE_V1", contents)
+
+    def test_05_package_e_public_multipage_hierarchical_scoped_connectivity_g1_g2(self):
+        value = global_scope_scenario(
+            ConnectionRole.PORT,
+            name="BACKUP",
+            second_page=True,
+            alias=True,
+        )
+        p = point
+        capacitor = Symbol(
+            "cap",
+            "Capacitor",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin("1", "1", 0, p(0, 0), p(0, 0), ElectricalType.PASSIVE),
+                                Pin("2", "2", 1, p(20, 0), p(20, 0), ElectricalType.PASSIVE),
+                            ),
+                            graphics=(Graphic(DrawingLine(p(2, 5), p(18, 5))),),
+                            bounds=(p(0, 0), p(20, 10)),
+                        ),
+                    ),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"), (1, "2"))),),
+            reference="C",
+            properties=Table((("Value", "Capacitor"),)),
+        )
+        parent, child, second = value.pages
+        parent_instances = tuple(
+            replace(
+                instance,
+                at=p(50, 50) if instance.reference == "R1" else instance.at,
+                rotation=90 if instance.reference == "R2" else instance.rotation,
+                properties=Table((("Tolerance", "1%"), ("Value", instance.reference))),
+            )
+            for instance in parent.instances
+        ) + (
+            Instance(
+                "R0",
+                "leaf",
+                "main",
+                p(0, 0),
+                properties=Table((("Value", "R0"),)),
+            ),
+        )
+        parent = replace(
+            parent,
+            instances=parent_instances,
+            wires=(
+                Wire(
+                    (p(50, 50), p(80, 50)),
+                    aliases=(Alias("ROOT_SIGNAL", p(50, 50)),),
+                    junctions=(p(60, 50),),
+                ),
+                Wire((p(60, 50), p(60, 80))),
+            ),
+        )
+        child = replace(
+            child,
+            instances=tuple(
+                replace(instance, properties=Table((("Value", "R3"),)))
+                for instance in child.instances
+            ),
+            wires=(
+                Wire(
+                    (p(0, 0), p(20, 0)),
+                    aliases=(Alias("BACKUP", p(20, 0)),),
+                ),
+            ),
+        )
+        second = replace(
+            second,
+            instances=(
+                replace(
+                    second.instances[0],
+                    rotation=180,
+                    properties=Table((("Value", "R4"),)),
+                ),
+                Instance(
+                    "C1",
+                    "cap",
+                    "main",
+                    p(100, 100),
+                    properties=Table((("Tolerance", "5%"), ("Value", "10uF"))),
+                ),
+            ),
+            wires=(
+                Wire(
+                    (p(100, 100), p(120, 100)),
+                    aliases=(Alias("PAGE_SIGNAL", p(120, 100)),),
+                ),
+            ),
+        )
+        value = replace(value, pages=(parent, child, second), symbols=(*value.symbols, capacitor))
+
+        authoring = self.root / "multipage-authoring"
+        device_library = write_collection(
+            Library((value.symbols[0], capacitor)),
+            authoring / "libraries" / "devices" / "collection.toml",
+        )
+        connector_library = write_collection(
+            Library(value.symbols[1:]),
+            authoring / "libraries" / "connectors" / "collection.toml",
+        )
+
+        def library_sources(manifest: Path) -> dict[str, Path]:
+            return {
+                str(
+                    loads(
+                        (
+                            manifest.parent / str(table(row).require("file"))
+                        ).read_text(encoding="utf-8")
+                    ).require("id")
+                ): (manifest.parent / str(table(row).require("file"))).resolve()
+                for row in sequence(loads(manifest.read_text(encoding="utf-8")).require("symbols"))
+            }
+
+        symbol_sources = library_sources(device_library) | library_sources(connector_library)
+        self.assertEqual(set(symbol_sources), {symbol.id for symbol in value.definitions})
+        source = authoring / "schematic" / "schematic.toml"
+        source.parent.mkdir(parents=True)
+        root = schematic_source_data(value).with_field(
+            "symbols",
+            tuple(
+                Table(
+                    (
+                        ("id", symbol.id),
+                        (
+                            "ref",
+                            os.path.relpath(symbol_sources[symbol.id], source.parent).replace(
+                                "\\", "/"
+                            ),
+                        ),
+                        ("schema", SYMBOL_SCHEMA),
+                    )
+                )
+                for symbol in value.definitions
+            ),
+        )
+        source.write_text(dumps(root), encoding="utf-8", newline="\n")
+        authored_hashes = {
+            path.relative_to(authoring): self.digest(path)
+            for path in authoring.rglob("*.toml")
+        }
+
+        relocated_authoring = self.root / "relocated-multipage-authoring"
+        authoring.rename(relocated_authoring)
+        source = relocated_authoring / "schematic" / "schematic.toml"
+        root_document = loads(source.read_text(encoding="utf-8"))
+        relative_refs = {
+            str(table(row).require("ref")) for row in sequence(root_document.require("symbols"))
+        }
+        self.assertTrue(any("/devices/" in ref for ref in relative_refs))
+        self.assertTrue(any("/connectors/" in ref for ref in relative_refs))
+
+        missing_reference = root_document.with_field(
+            "symbols",
+            tuple(
+                table(row).with_field("ref", "../libraries/missing/Unknown.toml")
+                if str(table(row).require("id")) == "cap"
+                else table(row)
+                for row in sequence(root_document.require("symbols"))
+            ),
+        )
+        missing_source = relocated_authoring / "schematic" / "missing-library.toml"
+        missing_source.write_text(dumps(missing_reference), encoding="utf-8", newline="\n")
+        missing_library = self.run_cli(
+            "build",
+            str(missing_source),
+            "--output",
+            str(self.root / "package-e" / "missing-library.dsn"),
+            "--cadence-root",
+            str(CADENCE_ROOT),
+            expected=1,
+        )
+        self.assertIn("A declared input is missing.", missing_library.stderr)
+        missing_source.unlink()
+
+        g1 = self.root / "package-e" / "generation-1" / "Scope.dsn"
+        self.build(source, g1)
+        g1_hash = self.digest(g1)
+        extracted_1 = self.extract(g1, self.root / "package-e-extracted-1")
+        self.assertEqual(self.digest(g1), g1_hash)
+
+        observed = load_schematic(extracted_1).value
+        self.assertEqual(
+            {(page.id, page.name) for page in observed.pages},
+            {
+                ("main/Parent", "Parent"),
+                ("child/Child", "Child"),
+                ("child/Second", "Second"),
+            },
+        )
+        observed_pages = {page.id: page for page in observed.pages}
+        connectivity = compile_connectivity(observed)
+        self.assertIsNotNone(connectivity.flat)
+        assert connectivity.flat is not None
+        flattened = {
+            tuple(sorted((pin.page, pin.instance) for pin in net.pins))
+            for net in connectivity.flat.nets
+        }
+        self.assertEqual(
+            flattened,
+            {
+                (("main/Parent", "R0"),),
+                (("main/Parent", "R1"),),
+                (("child/Child", "R3"), ("child/Second", "R4"), ("main/Parent", "R2")),
+                (("child/Second", "C1"), ("child/Second", "C1")),
+            },
+        )
+        cross_page = next(
+            net
+            for net in connectivity.flat.nets
+            if {pin.instance for pin in net.pins} == {"R2", "R3", "R4"}
+        )
+        self.assertEqual(cross_page.names, ("BACKUP", "VDD"))
+        self.assertEqual(cross_page.global_names, ())
+        self.assertEqual(
+            {pin.page for pin in cross_page.pins},
+            {"main/Parent", "child/Child", "child/Second"},
+        )
+        root_vdd = next(
+            net
+            for net in connectivity.flat.nets
+            if net.names == ("VDD",) and {pin.instance for pin in net.pins} == {"R0"}
+        )
+        self.assertEqual(root_vdd.global_names, ("VDD",))
+        self.assertTrue(
+            {pin.instance for pin in root_vdd.pins}.isdisjoint(
+                {pin.instance for pin in cross_page.pins}
+            )
+        )
+        page_net = next(net for net in connectivity.flat.nets if net.names == ("PAGE_SIGNAL",))
+        self.assertEqual(
+            {(pin.instance, pin.pin) for pin in page_net.pins},
+            {("C1", "1"), ("C1", "2")},
+        )
+        root_net = next(net for net in connectivity.flat.nets if net.names == ("ROOT_SIGNAL",))
+        self.assertEqual(
+            {(pin.page, pin.instance) for pin in root_net.pins}, {("main/Parent", "R1")}
+        )
+        self.assertGreaterEqual(len(connectivity.nets), 3)
+        parent_segments = {
+            frozenset(wire.points) for wire in observed_pages["main/Parent"].wires
+        }
+        self.assertEqual(
+            parent_segments,
+            {
+                frozenset((p(50, 50), p(60, 50))),
+                frozenset((p(60, 50), p(80, 50))),
+                frozenset((p(60, 50), p(60, 80))),
+            },
+        )
+        self.assertEqual(
+            {at for wire in observed_pages["main/Parent"].wires for at in wire.junctions},
+            {p(60, 50)},
+        )
+        self.assertEqual(observed_pages["child/Child"].wires[0].junctions, ())
+        self.assertEqual(observed_pages["child/Second"].wires[0].junctions, ())
+        instances = {
+            (page.id, instance.reference): instance
+            for page in observed.pages
+            for instance in page.instances
+        }
+        self.assertEqual(instances[("main/Parent", "R1")].at, p(50, 50))
+        self.assertEqual(instances[("main/Parent", "R2")].rotation, 90)
+        self.assertEqual(instances[("child/Second", "R4")].rotation, 180)
+        self.assertEqual(instances[("child/Second", "C1")].properties.get("Value"), "10uF")
+        self.assertEqual(instances[("main/Parent", "R1")].properties.get("Tolerance"), "1%")
+        self.assertEqual(instances[("child/Second", "C1")].properties.get("Tolerance"), "5%")
+        self.assertEqual(
+            {
+                (page.id, instance.reference)
+                for page in observed.pages
+                for instance in page.instances
+            },
+            {
+                ("main/Parent", "R1"),
+                ("main/Parent", "R2"),
+                ("main/Parent", "R0"),
+                ("main/Parent", "X1"),
+                ("child/Child", "R3"),
+                ("child/Second", "R4"),
+                ("child/Second", "C1"),
+            },
+        )
+
+        changed_pages = tuple(
+            table(raw).with_field(
+                "connections",
+                tuple(
+                    table(connection).with_field("role", "offpage").with_field(
+                        "definition", "offpage"
+                    )
+                    if str(table(connection).get("role", "")) == "port"
+                    else table(connection)
+                    for connection in sequence(table(raw).require("connections"))
+                ),
+            )
+            if str(table(raw).require("id")) == child.id
+            else table(raw)
+            for raw in sequence(root_document.require("pages"))
+        )
+        variant_document = root_document.with_field("pages", changed_pages)
+        variant = source.with_name("multipage-offpage.toml")
+        variant.write_text(dumps(variant_document), encoding="utf-8", newline="\n")
+        self.run_cli("diff", str(source), str(variant), expected=2)
+        variant.unlink()
+
+        missing_port_pages = tuple(
+            table(raw).with_field(
+                "connections",
+                tuple(
+                    table(connection).with_field("definition", "missing-port")
+                    if str(table(connection).get("role", "")) == "port"
+                    else table(connection)
+                    for connection in sequence(table(raw).require("connections"))
+                ),
+            )
+            if str(table(raw).require("id")) == child.id
+            else table(raw)
+            for raw in sequence(root_document.require("pages"))
+        )
+        missing_port = source.with_name("multipage-missing-port.toml")
+        missing_port.write_text(
+            dumps(root_document.with_field("pages", missing_port_pages)),
+            encoding="utf-8",
+            newline="\n",
+        )
+        missing_port_result = self.run_cli(
+            "build",
+            str(missing_port),
+            "--output",
+            str(self.root / "package-e" / "missing-port.dsn"),
+            "--cadence-root",
+            str(CADENCE_ROOT),
+            expected=1,
+        )
+        self.assertIn("Missing connection Symbol.", missing_port_result.stderr)
+        missing_port.unlink()
+
+        changed_child = replace(
+            value.pages[1],
+            connections=tuple(
+                replace(connection, role=ConnectionRole.OFFPAGE, definition="offpage")
+                if connection.role is ConnectionRole.PORT
+                else connection
+                for connection in value.pages[1].connections
+            ),
+        )
+        changed_value = replace(
+            value,
+            pages=(value.pages[0], changed_child, value.pages[2]),
+        )
+        changed_connectivity = compile_connectivity(changed_value)
+        assert changed_connectivity.flat is not None
+        self.assertNotEqual(
+            {
+                tuple(sorted((pin.page, pin.instance) for pin in net.pins))
+                for net in changed_connectivity.flat.nets
+            },
+            flattened,
+        )
+
+        unavailable_source = relocated_authoring.with_name("multipage-source-unavailable")
+        unavailable_native = self.root / "package-e" / "generation-1-unavailable" / "Scope.dsn"
+        relocated_authoring.rename(unavailable_source)
+        unavailable_native.parent.mkdir(parents=True)
+        g1.rename(unavailable_native)
+        self.assertEqual(
+            {
+                relative: self.digest(unavailable_source / relative)
+                for relative in authored_hashes
+            },
+            authored_hashes,
+        )
+        self.assertEqual(self.digest(unavailable_native), g1_hash)
+
+        g2 = self.root / "package-e" / "generation-2" / "Scope.dsn"
+        self.build(extracted_1, g2)
+        extracted_2 = self.extract(g2, self.root / "package-e-extracted-2")
+        self.run_cli("diff", str(extracted_1), str(extracted_2))
+        second = load_schematic(extracted_2).value
+        second_connectivity = compile_connectivity(second)
+        assert second_connectivity.flat is not None
+        self.assertEqual(
+            {
+                tuple(sorted((pin.page, pin.instance) for pin in net.pins))
+                for net in second_connectivity.flat.nets
+            },
+            flattened,
+        )
+        self.assertEqual(
+            {
+                relative: self.digest(unavailable_source / relative)
+                for relative in authored_hashes
+            },
+            authored_hashes,
+        )
+        self.assertEqual(self.digest(unavailable_native), g1_hash)
