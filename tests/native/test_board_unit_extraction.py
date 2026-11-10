@@ -71,6 +71,41 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         self.assertEqual((document["units"], document["accuracy"]), ("mm", 4))
         self.assertEqual(content_digest(native), native_digest)
 
+    def test_unit_flag_preserves_native_accuracy_when_project_only_sets_units(self):
+        root = ROOT / ".plaineda/native-tests" / f"project-unit-only-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Project units-only extraction evidence: {root}", flush=True)
+
+        authored = replace(
+            from_data(blank("Project unit only", "board:project-unit-only", "mil", 3)),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+        )
+        source = write_source(authored, root / "authored" / "board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        native = engine.build(source, root / "original.brd", root / "state", port)
+        native_digest = content_digest(native)
+        project_path = root / "xeon-project.toml"
+        project_path.write_text(
+            'schema = "plaineda/project/1"\n'
+            'name = "Xeon Board"\n'
+            'units = "mm"\n',
+            encoding="utf-8",
+        )
+        project = load_project(project_path)
+        self.assertIsNone(project.accuracy)
+
+        result = board_extract(
+            ExtractRequest(native, root / "unit-override", unit="mm"),
+            Context(EMPTY_RESOLVER, project=project),
+        )
+        extracted = result.path
+        self.assertEqual(load(extracted).value.units, Units("mm", 3))
+        with extracted.open("rb") as stream:
+            document = tomllib.load(stream)
+        self.assertEqual((document["units"], document["accuracy"]), ("mm", 3))
+        self.assertEqual(content_digest(native), native_digest)
+
     def test_no_flags_preserve_native_mil2_units_on_board_extraction(self):
         root = ROOT / ".plaineda/native-tests" / f"default-board-units-{uuid4()}"
         root.mkdir(parents=True)
