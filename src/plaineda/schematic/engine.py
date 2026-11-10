@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 from dataclasses import replace as replaced
 from pathlib import Path
+from typing import Literal
 
+from plaineda.capture.report import CaptureExtractionReport
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, digest, dumps, sequence, table
 from plaineda.core.source_encoding import filenames
@@ -219,33 +222,178 @@ def extract(
     *,
     replace: bool = False,
     keep_previous: bool = False,
+    mode: Literal["normal", "debug"] = "normal",
+    report_output: Path | None = None,
 ) -> Path:
     native = native.resolve()
-    if native.suffix.lower() != ".dsn" or not native.is_file():
-        raise PlainEDAError("CAPTURE_NATIVE_TYPE", "Select an existing DSN.", str(native))
-    with Publication(
+    report = CaptureExtractionReport(
+        report_output or CaptureExtractionReport.path_for(state),
+        native,
         destination,
-        state,
+        "schematic",
+        mode,
         replace=replace,
-        inputs=((native, content_digest(native)),),
         keep_previous=keep_previous,
-    ) as publication:
-        isolated = publication.directory / "observe"
-        isolated.mkdir()
-        copied = isolated / native.name
-        shutil.copyfile(native, copied)
-        observed = capture.observe_schematic(copied, isolated / "observation")
-        value = observed.value
-        capture.verify_topology(value, observed)
-        capture.verify_flat(value, copied, isolated / "flat")
-        source = write_sources(value, publication.staged)
-        loaded = load(source)
-        if schematic_state(loaded.value) != schematic_state(value):
-            raise PlainEDAError(
-                "CANONICAL_ROUNDTRIP_MISMATCH", "Schematic source serialization changed state."
+    )
+    report.write()
+    try:
+        destination_before = content_digest(destination)
+    except (OSError, PlainEDAError):
+        destination_before = "unavailable"
+    try:
+        report.begin("capture_runtime_resolution")
+        report.complete("capture_runtime_resolution")
+        report.begin("native_input_validation")
+        if native.suffix.lower() != ".dsn" or not native.is_file():
+            raise PlainEDAError("CAPTURE_NATIVE_TYPE", "Select an existing DSN.", str(native))
+        input_digest = content_digest(native)
+        report.complete("native_input_validation")
+        with Publication(
+            destination,
+            state,
+            replace=replace,
+            inputs=((native, input_digest),),
+            keep_previous=keep_previous,
+        ) as publication:
+            isolated = publication.directory / "observe"
+            isolated.mkdir()
+            copied = isolated / native.name
+            shutil.copyfile(native, copied)
+            report.begin("native_observation")
+            observed = capture.observe_schematic(copied, isolated / "observation")
+            value = observed.value
+            report.value(
+                "observed_counts",
+                {
+                    "pages": len(value.pages),
+                    "symbol_definitions": len(value.definitions),
+                    "instances": sum(len(page.instances) for page in value.pages),
+                    "wires": sum(len(page.wires) for page in value.pages),
+                    "connections": sum(len(page.connections) for page in value.pages),
+                    "bus_entries": sum(len(page.bus_entries) for page in value.pages),
+                },
             )
-        publication.commit(lambda candidate: load(candidate / "schematic.toml"))
+            report.complete("native_observation")
+            report.begin("native_topology_verification")
+            capture.verify_topology(value, observed)
+            report.complete("native_topology_verification")
+            report.begin("native_flat_verification")
+            capture.verify_flat(value, copied, isolated / "flat")
+            report.complete("native_flat_verification")
+            report.begin("canonical_source_serialization")
+            source = write_sources(value, publication.staged)
+            report.complete("canonical_source_serialization")
+            report.begin("canonical_source_validation")
+            loaded = load(source)
+            if schematic_state(loaded.value) != schematic_state(value):
+                raise PlainEDAError(
+                    "CANONICAL_ROUNDTRIP_MISMATCH", "Schematic source serialization changed state."
+                )
+            report.complete("canonical_source_validation")
+
+            if mode == "debug":
+                proof = publication.directory / "debug-proof"
+                proof.mkdir()
+                source_0 = publication.staged / "schematic.toml"
+                generation_1 = proof / "generation-1.dsn"
+                report.begin("generation_1_source_only_build_reopen")
+                _build_native(
+                    load(source_0),
+                    generation_1,
+                    proof / "generation-1-build",
+                    capture,
+                )
+                report.complete("generation_1_source_only_build_reopen")
+
+                report.begin("generation_1_independent_extract")
+                schematic_1, source_1 = _extract_candidate(
+                    generation_1,
+                    proof / "generation-1-source",
+                    proof / "generation-1-extract",
+                    capture,
+                )
+                report.complete("generation_1_independent_extract")
+                report.begin("generation_1_source_comparison")
+                if schematic_state(schematic_1) != schematic_state(value):
+                    raise PlainEDAError(
+                        "CAPTURE_GENERATION_1_MISMATCH",
+                        "Generation one extracted source differs from the original observation.",
+                    )
+                report.complete("generation_1_source_comparison")
+
+                generation_2 = proof / "generation-2.dsn"
+                report.begin("generation_2_source_only_build_reopen")
+                _build_native(
+                    load(source_1),
+                    generation_2,
+                    proof / "generation-2-build",
+                    capture,
+                )
+                report.complete("generation_2_source_only_build_reopen")
+                report.begin("generation_2_independent_extract")
+                schematic_2, _ = _extract_candidate(
+                    generation_2,
+                    proof / "generation-2-source",
+                    proof / "generation-2-extract",
+                    capture,
+                )
+                report.complete("generation_2_independent_extract")
+                report.begin("generation_2_source_comparison")
+                if schematic_state(schematic_2) != schematic_state(schematic_1):
+                    raise PlainEDAError(
+                        "CAPTURE_GENERATION_2_MISMATCH",
+                        "Generation two extracted source differs from generation one.",
+                    )
+                report.complete("generation_2_source_comparison")
+
+            report.begin("input_integrity")
+            input_after = _raw_file_sha256(native)
+            if input_after != report.fields["input_sha256_before"]:
+                raise PlainEDAError(
+                    "INPUT_CHANGED", "The original DSN changed during extraction.", str(native)
+                )
+            report.complete("input_integrity")
+            report.begin("canonical_source_publication")
+            publication.commit(lambda candidate: load(candidate / "schematic.toml"))
+            report.complete("canonical_source_publication")
+        report.finish(
+            input_after=_raw_file_sha256(native),
+            destination_digest=content_digest(destination),
+        )
+    except BaseException as error:
+        try:
+            input_after = _raw_file_sha256(native)
+        except OSError:
+            input_after = "unavailable"
+        try:
+            destination_after = content_digest(destination)
+        except (OSError, PlainEDAError):
+            destination_after = "unavailable"
+        report.fail(
+            error,
+            input_after=input_after,
+            destination_before=destination_before,
+            destination_after=destination_after,
+        )
+        if isinstance(error, PlainEDAError):
+            diagnostic = error.diagnostic
+            raise PlainEDAError(
+                diagnostic.code,
+                diagnostic.message,
+                diagnostic.location,
+                diagnostic.remedy,
+                str(report.path),
+            ) from error
+        raise
     return destination / "schematic.toml"
+
+
+def _raw_file_sha256(path: Path) -> str:
+    digest_value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest_value.update(chunk)
+    return digest_value.hexdigest()
 
 
 def build(
@@ -264,25 +412,65 @@ def build(
         destination, state, replace=replace, inputs=resolved.snapshot.publication_inputs
     ) as publication:
         staging = publication.directory / "materialize"
-        staging.mkdir()
-        planned_xml, native = staging / "plan.xml", staging / "design.dsn"
-        planned = capture.plan_schematic(resolved.value, planned_xml)
-        if schematic_state(planned, expected=resolved.value) != schematic_state(resolved.value):
-            raise PlainEDAError(
-                "BUILD_PLAN_MISMATCH", "The native plan changed authored Schematic state."
-            )
-        capture.materialize_schematic(resolved.value, planned_xml, native, staging)
-        observed = capture.observe_schematic(native, staging / "observer")
-        actual = observed.value
-        capture.verify_topology(resolved.value, observed)
-        capture.verify_flat(resolved.value, native, staging / "flat")
-        if schematic_state(actual, expected=planned) != schematic_state(planned):
-            raise PlainEDAError(
-                "NATIVE_SEMANTIC_MISMATCH",
-                "Reopened DSN differs from authored Schematic state.",
-                str(native),
-            )
-        resolved.snapshot.verify()
+        native = publication.directory / "design.dsn"
+        _build_native(resolved, native, staging, capture)
         shutil.copyfile(native, publication.staged)
         publication.commit(lambda candidate: content_digest(candidate))
     return destination
+
+
+def _build_native(
+    resolved: Resolved[Schematic],
+    destination: Path,
+    staging: Path,
+    capture: CapturePort,
+) -> None:
+    """Run the production plan, materialize, independent reopen and topology checks."""
+    if destination.suffix.lower() != ".dsn":
+        raise PlainEDAError("CAPTURE_NATIVE_TYPE", "Schematic build output must be a DSN.")
+    staging.mkdir(parents=True, exist_ok=True)
+    planned_xml, native = staging / "plan.xml", staging / "design.dsn"
+    planned = capture.plan_schematic(resolved.value, planned_xml)
+    if schematic_state(planned, expected=resolved.value) != schematic_state(resolved.value):
+        raise PlainEDAError(
+            "BUILD_PLAN_MISMATCH", "The native plan changed authored Schematic state."
+        )
+    capture.materialize_schematic(resolved.value, planned_xml, native, staging)
+    observed = capture.observe_schematic(native, staging / "observer")
+    capture.verify_topology(resolved.value, observed)
+    capture.verify_flat(resolved.value, native, staging / "flat")
+    if schematic_state(observed.value, expected=planned) != schematic_state(planned):
+        raise PlainEDAError(
+            "NATIVE_SEMANTIC_MISMATCH",
+            "Reopened DSN differs from authored Schematic state.",
+            str(native),
+        )
+    resolved.snapshot.verify()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(native, destination)
+
+
+def _extract_candidate(
+    native: Path,
+    destination: Path,
+    staging: Path,
+    capture: CapturePort,
+) -> tuple[Schematic, Path]:
+    """Observe native topology, serialize sources and validate their semantic fixed point."""
+    staging.mkdir(parents=True, exist_ok=True)
+    isolated = staging / "observe"
+    isolated.mkdir()
+    copied = isolated / native.name
+    shutil.copyfile(native, copied)
+    observed = capture.observe_schematic(copied, isolated / "observation")
+    value = observed.value
+    capture.verify_topology(value, observed)
+    capture.verify_flat(value, copied, isolated / "flat")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    source_path = write_sources(value, destination)
+    loaded = load(source_path)
+    if schematic_state(loaded.value) != schematic_state(value):
+        raise PlainEDAError(
+            "CANONICAL_ROUNDTRIP_MISMATCH", "Schematic source serialization changed state."
+        )
+    return value, source_path

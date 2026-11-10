@@ -15,7 +15,7 @@ from plaineda.native.capture.semantics import schematic_state
 from plaineda.native.capture.topology import NativeMember, NativeWire, Observation, verify
 from plaineda.schematic.comparison import state as source_state
 from plaineda.schematic.connectivity import compile, split_wires
-from plaineda.schematic.model import Alias, Bus, Page, Schematic, Wire
+from plaineda.schematic.model import Alias, Bus, Page, Scene, Schematic, Wire
 from plaineda.schematic.spans import merged, overlap
 
 
@@ -138,6 +138,31 @@ class WireRulesTests(unittest.TestCase):
 
 
 class NativeBusComparisonTests(unittest.TestCase):
+    def test_same_named_bus_on_pages_in_one_scene_stays_page_local(self):
+        bus = Wire(
+            (point(0, 0), point(100, 0)),
+            True,
+            aliases=(Alias("D[1..0]", point(0, 0)),),
+        )
+        value = Schematic(
+            "scope",
+            "Scope",
+            (Page("first", "First", wires=(bus,)), Page("second", "Second", wires=(bus,))),
+            root="same",
+            scenes=(Scene("same", ("first", "second")),),
+        )
+
+        nets = compile(value).nets
+        buses = tuple(net for net in nets if net.bus_members)
+        member_names = tuple(net.names[0] for net in nets if not net.bus_members and net.names)
+
+        self.assertEqual(len(buses), 2)
+        self.assertEqual(
+            {net.wires[0][0] for net in buses}, {"first", "second"}
+        )
+        self.assertEqual(len(nets), 6)
+        self.assertCountEqual(member_names, ("D1", "D0", "D1", "D0"))
+
     def setUp(self):
         self.value = scene(
             (

@@ -15,7 +15,7 @@ from plaineda.core.geometry import Point
 from plaineda.native.capture.schematics import read_design, write_design
 from plaineda.native.capture.topology import NativePin, NativeWire, Observation, decode, verify
 from plaineda.schematic.connectivity import compile, resolve_pins, transform
-from plaineda.schematic.model import Instance, Page, Schematic, Wire
+from plaineda.schematic.model import Alias, Instance, Page, Scene, Schematic, Wire
 from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View
 from tests.support import temporary_directory
 
@@ -105,6 +105,62 @@ class NativeTopologyTests(unittest.TestCase):
         ):
             with self.assertRaises(PlainEDAError):
                 verify(self.schematic, replace(self.observation, pins=(pin,)))
+
+    def test_wrong_page_or_instance_owner_is_not_accepted_as_the_same_pin(self):
+        for pin in (
+            replace(self.pin, page="OtherPage"),
+            replace(self.pin, reference="U2"),
+            replace(self.pin, scene="other"),
+        ):
+            with self.subTest(pin=pin), self.assertRaises(PlainEDAError):
+                verify(self.schematic, replace(self.observation, pins=(pin,)))
+
+    def test_plain_named_alias_scope_is_page_local_even_within_scene(self):
+        pages = (
+            Page(
+                "first",
+                "first",
+                wires=(
+                    Wire(
+                        (Point(D(0), D(0)), Point(D(10), D(0))),
+                        aliases=(Alias("LOCAL_SIGNAL", Point(D(0), D(0))),),
+                    ),
+                    Wire(
+                        (Point(D(0), D(20)), Point(D(10), D(20))),
+                        aliases=(Alias("LOCAL_SIGNAL", Point(D(0), D(20))),),
+                    ),
+                ),
+            ),
+            Page(
+                "second",
+                "second",
+                wires=(
+                    Wire(
+                        (Point(D(0), D(40)), Point(D(10), D(40))),
+                        aliases=(Alias("LOCAL_SIGNAL", Point(D(0), D(40))),),
+                    ),
+                ),
+            ),
+        )
+        same_scene = Schematic(
+            "scope",
+            "Scope",
+            pages,
+            root="same",
+            scenes=(Scene("same", ("first", "second")),),
+        )
+        distinct_scenes = replace(
+            same_scene,
+            scenes=(Scene("same", ("first",)), Scene("other", ("second",))),
+        )
+        joined = compile(same_scene)
+        separate = compile(distinct_scenes)
+        self.assertEqual(len(joined.nets), 2)
+        self.assertEqual(
+            sorted(len(net.wires) for net in joined.nets), [1, 2]
+        )
+        self.assertEqual(len(separate.nets), 2)
+        self.assertEqual({net.names for net in separate.nets}, {("LOCAL_SIGNAL",)})
 
     def test_native_wire_gap_fails_even_with_correct_endpoints(self):
         pieces = (

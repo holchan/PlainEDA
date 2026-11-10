@@ -85,12 +85,18 @@ See xref:reference/capture-sources.adoc[source relationships].
 ----
 plaineda extract parts.olb
 plaineda extract amplifier.dsn
+plaineda extract parts.olb --mode debug --json
+plaineda extract amplifier.dsn --mode debug --json
 ----
 
 Symbol extraction returns `extracted-parts/collection.toml`, with its declared Symbol files.
 Schematic extraction returns `extracted-amplifier/schematic.toml`, with declared Page and private Symbol sources.
 These names are useful defaults; references establish the actual ownership.
 Private Symbol snapshots preserve the definition used by the design instead of silently substituting a similarly named library part.
+
+`normal` performs the supported native observation, topology checks where applicable, and canonical-source validation. `debug` is available for characterized OLB collections and DSNs: it rebuilds the extracted source as G1, reopens and extracts G1 independently, compares the semantic source, rebuilds G2 from that extracted source alone, and repeats the reopen and comparison before publishing. Both modes preserve the input file. `--json` returns the operation report path; reports distinguish stages that passed, failed, were blocked, or were not run. Unobserved Capture profile, license, and warning details are reported as unavailable rather than inferred.
+
+Debug availability does not make every native Capture structure supported. Unknown or unrepresented required data continues to fail closed before source publication. The implementation support matrix records the bounded native profiles and remaining refusals.
 
 Review the extracted source before committing it.
 Keep native working files until their edits are accounted for.

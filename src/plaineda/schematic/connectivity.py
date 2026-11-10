@@ -232,6 +232,8 @@ def compile(schematic: Schematic) -> Connectivity:
     names: dict[str, set[str]] = {}
     buses: dict[str, tuple[str, ...]] = {}
     named: dict[tuple[str, str], str] = {}
+    typed_connections: dict[tuple[str, ConnectionRole, str], str] = {}
+    bus_entry_links: list[tuple[str, tuple[str, ...], str]] = []
     no_connect: list[ResolvedPin] = []
     connection_pages: dict[str, str] = {}
     global_pins: list[tuple[str, ResolvedPin]] = []
@@ -256,10 +258,11 @@ def compile(schematic: Schematic) -> Connectivity:
             union.root(node)
             for alias in wire.aliases:
                 # The enclosing Wire owns the alias. Its location is authored
-                # text presentation and need not lie on the conductor.
-                named_join(node, alias.name, page_groups[page.id])
+                # text presentation and need not lie on the conductor. Plain
+                # names are local to one Page; cross-page links are typed below.
+                named_join(node, alias.name, page.id)
             if wire.name:
-                named_join(node, wire.name, page_groups[page.id])
+                named_join(node, wire.name, page.id)
             if wire.bus:
                 buses[node] = ()
                 expression = wire.name or next((alias.name for alias in wire.aliases), "")
@@ -297,7 +300,7 @@ def compile(schematic: Schematic) -> Connectivity:
                 if pin.global_:
                     global_pins.append((node, pin))
                 elif pin.bus:
-                    named_join(node, pin.name, page_groups[page.id])
+                    named_join(node, pin.name, page.id)
                 if pin.bus:
                     buses[node] = Bus.parse(pin.name).members
         # Coincident electrical pins connect without a drawn wire; graphics never enter this map.
@@ -343,8 +346,24 @@ def compile(schematic: Schematic) -> Connectivity:
             for pin_node, pin in local_pins:
                 if pin.bus == is_bus and pin.at == at:
                     union.join(node, pin_node)
-            scope = page_groups[page.id]
-            named_join(node, connection.name, scope)
+            named_join(node, connection.name, page.id)
+            if connection.role in {
+                ConnectionRole.GLOBAL,
+                ConnectionRole.OFFPAGE,
+                ConnectionRole.PORT,
+            }:
+                # These names are explicitly typed electrical interfaces. A
+                # plain wire label remains Page-local, while matching typed
+                # connectors join only inside their enclosing Scene.
+                typed_key = (
+                    page_groups[page.id],
+                    connection.role,
+                    connection.name.casefold(),
+                )
+                if typed_key in typed_connections:
+                    union.join(node, typed_connections[typed_key])
+                else:
+                    typed_connections[typed_key] = node
             if connection.role == ConnectionRole.GLOBAL:
                 global_names.setdefault(node, set()).add(connection.name)
 
@@ -370,7 +389,11 @@ def compile(schematic: Schematic) -> Connectivity:
                         f"{page.id}/bus_entries[{index}]",
                     )
                 for name in matching:
-                    named_join(scalar_node, name, page_groups[page.id])
+                    associated_buses = tuple(
+                        bus_node for bus_node in bus_nodes if name in buses.get(bus_node, ())
+                    )
+                    if associated_buses:
+                        bus_entry_links.append((scalar_node, associated_buses, name))
 
     for node, pin in global_pins:
         physically_connected = pin.physical and any(
@@ -392,9 +415,12 @@ def compile(schematic: Schematic) -> Connectivity:
     for node in union.parents:
         preliminary.setdefault(union.root(node), []).append(node)
     member_order: dict[str, tuple[str, ...]] = {}
+    bus_root_by_node: dict[str, str] = {}
+    member_anchors_by_root: dict[str, dict[str, str]] = {}
     for root, nodes in preliminary.items():
         if not any(node in buses for node in nodes):
             continue
+        bus_root_by_node.update((node, root) for node in nodes if node in buses)
         expressions = tuple(
             Bus.parse(name) for name in sorted({n for node in nodes for n in names.get(node, ())})
         )
@@ -419,10 +445,23 @@ def compile(schematic: Schematic) -> Connectivity:
             if node in wire_nodes or node in pin_nodes or node in connection_pages
         )
         scope = page_groups[page_key]
+        group_pages = {
+            wire_nodes[node][0]
+            if node in wire_nodes
+            else pin_nodes[node].page
+            if node in pin_nodes
+            else connection_pages[node]
+            for node in nodes
+            if node in wire_nodes or node in pin_nodes or node in connection_pages
+        }
 
-        def member_node(name: str, scope: str = scope) -> str:
-            node = f"{scope}/member/{name.casefold()}"
-            named_join(node, name, scope)
+        def member_node(name: str, scope: str = scope, root: str = root) -> str:
+            # A bus member belongs to this connected bus group. Page-local names
+            # attach only on participating pages or through an explicit BusEntry;
+            # equal names elsewhere must not merge otherwise unrelated bus groups.
+            node = f"{scope}/member/{root}/{name.casefold()}"
+            union.root(node)
+            names.setdefault(node, set()).add(name)
             return node
 
         for bus in expressions:
@@ -438,7 +477,27 @@ def compile(schematic: Schematic) -> Connectivity:
                 for left, right in zip(bus.members, other.members, strict=False):
                     union.join(member_node(left), member_node(right))
         selected = min(expressions, key=lambda bus: (-len(bus.indices), bus.name.casefold()))
-        member_order[root] = tuple(member_node(member) for member in selected.members)
+        anchors = tuple(member_node(member) for member in selected.members)
+        member_anchors_by_root[root] = {
+            member.casefold(): node for member, node in zip(selected.members, anchors, strict=True)
+        }
+        for node in nodes:
+            member_order[node] = anchors
+        for node, member in zip(anchors, selected.members, strict=True):
+            for page_id in group_pages:
+                named_join(node, member, page_id)
+
+    for scalar_node, bus_nodes, name in bus_entry_links:
+        for bus_node in bus_nodes:
+            root = bus_root_by_node.get(bus_node)
+            if root is None:
+                continue
+            anchors = member_anchors_by_root.get(root)
+            if anchors is None:
+                continue
+            anchor = anchors.get(name.casefold())
+            if anchor is not None:
+                union.join(scalar_node, anchor)
 
     groups: dict[str, list[str]] = {}
     for node in union.parents:
@@ -453,9 +512,8 @@ def compile(schematic: Schematic) -> Connectivity:
         connected_pins = tuple(pin_nodes[node] for node in sorted(group) if node in pin_nodes)
         connected_wires = tuple(wire_nodes[node] for node in sorted(group) if node in wire_nodes)
         net_names = tuple(sorted({name for node in group for name in names.get(node, ())}))
-        members = tuple(
-            member_names[union.root(node)][0] for node in member_order.get(union.root(group[0]), ())
-        )
+        order = next((member_order[node] for node in group if node in member_order), ())
+        members = tuple(member_names[union.root(node)][0] for node in order)
         if not connected_wires and not net_names and len(connected_pins) <= 1:
             dangling.extend(connected_pins)
             continue

@@ -1,6 +1,7 @@
 """Exercise guarded engine workflows through a fake Capture port, without Cadence."""
 
 import sys
+import tomllib
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.capture.report import record_runtime_failure
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.native.capture.port import NativeCapture, SchematicObservation, connect
 from plaineda.schematic import engine as schematic
@@ -123,6 +125,117 @@ class CapturePortTests(unittest.TestCase):
             self.assertTrue(extracted.is_file())
             self.assertEqual(native.read_bytes(), b"original native work")
         self.assertEqual(port.events, ["observe-schematic", "verify-topology", "verify-flat"])
+
+    def test_symbol_debug_runs_two_source_only_generations_before_publication(self):
+        source = ROOT / "docs/examples/symbol/dual-amplifier/symbol.toml"
+        expected = symbol.load_collection(source).value
+        port = FakeCapture(expected)
+        with temporary_directory() as root:
+            native = root / "source.olb"
+            native.write_bytes(b"original OLB")
+            original = native.read_bytes()
+            result = symbol.extract(
+                native, root / "sources", root / "state", port, mode="debug"
+            )
+            self.assertTrue(result.is_file())
+            self.assertEqual(native.read_bytes(), original)
+            reports = tuple((root / "state" / "extraction-reports").glob("*.toml"))
+            self.assertEqual(len(reports), 1)
+            report = tomllib.loads(reports[0].read_text(encoding="utf-8"))
+            self.assertEqual(report["mode"], "debug")
+            self.assertEqual(report["operation_status"], "COMPLETED")
+            self.assertTrue(report["canonical_source_published"])
+            self.assertTrue(report["input_unchanged"])
+            stages = {row["name"]: row["status"] for row in report["stages"]}
+            for name in (
+                "generation_1_source_only_build_reopen",
+                "generation_1_independent_extract",
+                "generation_1_source_comparison",
+                "generation_2_source_only_build_reopen",
+                "generation_2_independent_extract",
+                "generation_2_source_comparison",
+            ):
+                self.assertEqual(stages[name], "PASS")
+
+    def test_schematic_debug_runs_topology_checked_generations_before_publication(self):
+        source = ROOT / "docs/examples/schematic/two-channels/schematic.toml"
+        expected = schematic.load(source).value
+        port = FakeCapture(expected)
+        with temporary_directory() as root:
+            native = root / "source.dsn"
+            native.write_bytes(b"original DSN")
+            original = native.read_bytes()
+            result = schematic.extract(
+                native, root / "sources", root / "state", port, mode="debug"
+            )
+            self.assertTrue(result.is_file())
+            self.assertEqual(native.read_bytes(), original)
+            report = tomllib.loads(
+                next((root / "state" / "extraction-reports").glob("*.toml")).read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(report["operation_status"], "COMPLETED")
+            stages = {row["name"]: row["status"] for row in report["stages"]}
+            for name in (
+                "native_topology_verification",
+                "native_flat_verification",
+                "generation_1_source_comparison",
+                "generation_2_source_comparison",
+            ):
+                self.assertEqual(stages[name], "PASS")
+
+    def test_capture_debug_failure_keeps_source_unpublished_and_reports_stage(self):
+        source = ROOT / "docs/examples/symbol/blank/symbol.toml"
+        expected = symbol.load_collection(source).value
+        port = FakeCapture(expected, failure="plan-symbols")
+        with temporary_directory() as root:
+            native = root / "source.olb"
+            native.write_bytes(b"original OLB")
+            with self.assertRaises(PlainEDAError) as caught:
+                symbol.extract(native, root / "sources", root / "state", port, mode="debug")
+            self.assertFalse((root / "sources").exists())
+            self.assertEqual(native.read_bytes(), b"original OLB")
+            report_path = Path(caught.exception.diagnostic.report_path)
+            report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["operation_status"], "FAILED")
+            failed = [row for row in report["stages"] if row["status"] == "FAIL"]
+            self.assertEqual(
+                [row["name"] for row in failed], ["generation_1_source_only_build_reopen"]
+            )
+
+    def test_capture_runtime_timeout_report_measures_and_preserves_existing_output(self):
+        with temporary_directory() as root:
+            native = root / "source.olb"
+            native.write_bytes(b"original OLB")
+            destination = root / "sources"
+            destination.mkdir()
+            (destination / "collection.toml").write_text("previous", encoding="utf-8")
+            report_path = root / "state" / "extraction-reports" / "timeout.toml"
+            error = PlainEDAError("NATIVE_TIMEOUT", "Capture exceeded the selected timeout.")
+            record_runtime_failure(
+                report_path,
+                native,
+                destination,
+                "symbol",
+                "debug",
+                error,
+                replace=True,
+                keep_previous=True,
+            )
+            report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+            stages = {row["name"]: row for row in report["stages"]}
+            self.assertEqual(report["operation_status"], "BLOCKED")
+            self.assertEqual(report["publication_status"], "PREVIOUS_GENERATION_PRESERVED")
+            self.assertTrue(report["input_unchanged"])
+            self.assertEqual(
+                report["flags"], {"keep_previous": True, "replace": True}
+            )
+            self.assertEqual(stages["capture_runtime_resolution"]["status"], "BLOCKED")
+            self.assertEqual(stages["native_input_validation"]["status"], "NOT_RUN")
+            self.assertEqual(
+                (destination / "collection.toml").read_text(encoding="utf-8"), "previous"
+            )
 
     def test_a_native_semantic_mismatch_preserves_the_previous_symbol_output(self):
         source = ROOT / "docs/examples/symbol/blank/symbol.toml"

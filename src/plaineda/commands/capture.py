@@ -58,6 +58,12 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
                             "extraction replaces it"
                         ),
                     )
+                    parser.add_argument(
+                        "--mode",
+                        choices=("normal", "debug"),
+                        default="normal",
+                        help="Select a supported normal or deep debug extraction proof",
+                    )
                 parser.add_argument("--cadence-root", type=Path)
                 parser.add_argument("--timeout", type=int, default=120)
             parsers.append(parser)
@@ -103,6 +109,7 @@ def run(
                 cadence_root=args.cadence_root,
                 timeout=args.timeout,
                 keep=getattr(args, "keep", False),
+                mode=getattr(args, "mode", "normal"),
             ),
             context,
             args.json,
