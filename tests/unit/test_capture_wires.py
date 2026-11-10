@@ -13,6 +13,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
 from plaineda.native.capture.semantics import schematic_state
 from plaineda.native.capture.topology import NativeMember, NativeWire, Observation, verify
+from plaineda.schematic.comparison import state as source_state
 from plaineda.schematic.connectivity import compile, split_wires
 from plaineda.schematic.model import Alias, Bus, Page, Schematic, Wire
 from plaineda.schematic.spans import merged, overlap
@@ -66,6 +67,47 @@ class WireRulesTests(unittest.TestCase):
         self.assertNotEqual(schematic_state(crossing), schematic_state(joined))
         dot = scene((replace(first, junctions=(first.points[0],)),))
         self.assertNotEqual(schematic_state(scene((first,))), schematic_state(dot))
+
+    def test_source_comparison_tracks_junction_location_not_wire_storage_owner(self):
+        location = point(200, 100)
+        horizontal_left = Wire((point(100, 100), location), junctions=(location,))
+        horizontal_right = Wire((location, point(300, 100)))
+        branch = Wire((location, point(200, 200)))
+        authored = scene((horizontal_left, horizontal_right, branch))
+        observed = scene(
+            (
+                replace(horizontal_left, junctions=()),
+                horizontal_right,
+                replace(branch, junctions=(location,)),
+            )
+        )
+        native_g1 = scene(
+            (
+                horizontal_left,
+                replace(horizontal_right, junctions=(location,)),
+                branch,
+            )
+        )
+        native_g2 = scene(
+            (
+                horizontal_left,
+                horizontal_right,
+                replace(branch, junctions=(location,)),
+            )
+        )
+
+        self.assertEqual(source_state(authored), source_state(observed))
+        self.assertEqual(source_state(native_g1), source_state(native_g2))
+        moved = scene(
+            (
+                replace(horizontal_left, junctions=()),
+                horizontal_right,
+                replace(branch, junctions=(point(200, 150),)),
+            )
+        )
+        self.assertNotEqual(source_state(authored), source_state(moved))
+        removed = scene((replace(horizontal_left, junctions=()), horizontal_right, branch))
+        self.assertNotEqual(source_state(authored), source_state(removed))
 
     def test_bus_lexeme_is_preserved_and_range_order_is_explicit(self):
         for name in ("DATA[3:0]", "DATA[3..0]"):
