@@ -13,6 +13,7 @@ from plaineda.application import (
     SourceType,
     create_source,
 )
+from plaineda.capture.report import CaptureExtractionReport, record_runtime_failure
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, sequence, table
 from plaineda.core.source_graph import SourceGraph
@@ -75,15 +76,59 @@ def extract(request: ExtractRequest, context: Context) -> Result:
     from plaineda.native.capture.port import connect
     from plaineda.schematic.engine import extract as native_extract
 
+    report_output = CaptureExtractionReport.path_for(context.state(request.destination))
+    try:
+        capture = connect(request.cadence_root, request.timeout)
+    except BaseException as error:
+        record_runtime_failure(
+            report_output,
+            request.native,
+            request.destination,
+            "schematic",
+            request.mode,
+            error,
+            replace=request.replace,
+            keep_previous=request.keep,
+        )
+        if isinstance(error, PlainEDAError):
+            diagnostic = error.diagnostic
+            raise PlainEDAError(
+                diagnostic.code,
+                diagnostic.message,
+                diagnostic.location,
+                diagnostic.remedy,
+                str(report_output),
+            ) from error
+        raise PlainEDAError(
+            "NATIVE_RUNTIME_UNAVAILABLE",
+            "The Capture runtime could not be initialized; see the operation report.",
+            str(request.native),
+            str(error),
+            str(report_output),
+        ) from error
     path = native_extract(
         request.native,
         request.destination,
         context.state(request.destination),
-        connect(request.cadence_root, request.timeout),
+        capture,
         replace=request.replace,
         keep_previous=request.keep,
+        mode=request.mode,
+        report_output=report_output,
     )
-    return Result(path, table(freeze({"path": str(path.resolve()), "verified": True})))
+    return Result(
+        path,
+        table(
+            freeze(
+                {
+                    "path": str(path.resolve()),
+                    "verified": True,
+                    "mode": request.mode,
+                    "report_path": str(report_output),
+                }
+            )
+        ),
+    )
 
 
 def inspect_summary(value: Loaded) -> tuple[tuple[str, str], ...]:
@@ -142,6 +187,7 @@ def descriptors() -> tuple[Descriptor, ...]:
             native_inputs=(".dsn",),
             native_outputs=(".dsn",),
             manifests=("schematic.toml",),
+            debug_extraction=True,
         ),
         Descriptor(
             "page",

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 import sys
+import tomllib
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
@@ -26,6 +28,7 @@ from plaineda.core.geometry import (
 )
 from plaineda.schematic.connectivity import compile as compile_connectivity
 from plaineda.schematic.engine import load as load_schematic
+from plaineda.schematic.engine import write_sources as write_schematic_sources
 from plaineda.schematic.model import Alias, ConnectionRole, Instance, Page, Schematic, Wire
 from plaineda.schematic.source import source_data as schematic_source_data
 from plaineda.symbol.engine import load_collection, write_collection
@@ -228,17 +231,38 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         for marker in (b"PLAINEDA_ENTITY_ID", b"PLAINEDA_STATE_V1"):
             self.assertNotIn(marker, native_bytes)
 
-    def extract(self, native: Path, output: Path) -> Path:
-        self.run_cli(
+    def extract(self, native: Path, output: Path, *, mode: str = "normal") -> Path:
+        process = self.run_cli(
             "extract",
             str(native),
             "--output",
             str(output),
+            "--mode",
+            mode,
             "--cadence-root",
             str(CADENCE_ROOT),
             "--timeout",
             "300",
+            "--json",
         )
+        result = json.loads(process.stdout)
+        report_path = Path(result["report_path"])
+        report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+        self.assertEqual(report["mode"], mode)
+        self.assertEqual(report["operation_status"], "COMPLETED")
+        self.assertTrue(report["input_unchanged"])
+        stages = {row["name"]: row["status"] for row in report["stages"]}
+        debug_stages = (
+            "generation_1_source_only_build_reopen",
+            "generation_1_independent_extract",
+            "generation_1_source_comparison",
+            "generation_2_source_only_build_reopen",
+            "generation_2_independent_extract",
+            "generation_2_source_comparison",
+        )
+        expected = "PASS" if mode == "debug" else "NOT_RUN"
+        for name in debug_stages:
+            self.assertEqual(stages[name], expected)
         manifest = output / (
             "collection.toml" if native.suffix.lower() == ".olb" else "schematic.toml"
         )
@@ -814,6 +838,12 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         extracted_1 = self.extract(g1, self.root / "package-d-extracted-1")
         self.assertEqual(self.digest(g1), g1_hash)
 
+        debug_source = self.extract(
+            g1, self.root / "package-d-debug", mode="debug"
+        )
+        self.run_cli("diff", str(extracted_1), str(debug_source))
+        self.assertEqual(self.digest(g1), g1_hash)
+
         observed = load_collection(extracted_1).value
         authored = Library((symbol,))
         self.assertEqual(
@@ -1078,6 +1108,12 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         extracted_1 = self.extract(g1, self.root / "package-e-extracted-1")
         self.assertEqual(self.digest(g1), g1_hash)
 
+        debug_source = self.extract(
+            g1, self.root / "package-e-debug", mode="debug"
+        )
+        self.run_cli("diff", str(extracted_1), str(debug_source))
+        self.assertEqual(self.digest(g1), g1_hash)
+
         observed = load_schematic(extracted_1).value
         self.assertEqual(
             {(page.id, page.name) for page in observed.pages},
@@ -1294,3 +1330,56 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             authored_hashes,
         )
         self.assertEqual(self.digest(unavailable_native), g1_hash)
+
+    def test_06_public_debug_preserves_page_local_named_net_scope(self):
+        value = global_scope_scenario(None, second_page=True, alias=False)
+        named_pages = []
+        for page in value.pages:
+            local = Wire(
+                (point(0, 0), point(20, 0)),
+                aliases=(Alias("LOCAL_SIGNAL", point(0, 0)),),
+            )
+            named_pages.append(replace(page, connections=(), wires=(local,)))
+        value = replace(value, pages=tuple(named_pages))
+
+        source = write_schematic_sources(value, self.authored / "scoped-pages")
+        original_sources = {
+            path.relative_to(source.parent): self.digest(path)
+            for path in source.parent.rglob("*.toml")
+        }
+        relocated = self.root / "relocated-scoped-pages"
+        source.parent.rename(relocated)
+        source = relocated / "schematic.toml"
+        native = self.root / "package-f" / "generation-1.dsn"
+        self.build(source, native)
+        original_hash = self.digest(native)
+
+        extracted = self.extract(
+            native, self.root / "package-f-debug", mode="debug"
+        )
+        self.assertEqual(self.digest(native), original_hash)
+        observed = load_schematic(extracted).value
+        flat = compile_connectivity(observed).flat
+        self.assertIsNotNone(flat)
+        assert flat is not None
+        membership = {
+            frozenset((pin.page, pin.instance) for pin in net.pins)
+            for net in flat.nets
+        }
+        for page, instance in (
+            ("main/Parent", "R1"),
+            ("child/Child", "R3"),
+            ("child/Second", "R4"),
+        ):
+            self.assertIn(frozenset({(page, instance)}), membership)
+        local_nets = [
+            net for net in flat.nets if net.names == ("LOCAL_SIGNAL",)
+        ]
+        self.assertEqual(len(local_nets), 3)
+        self.assertTrue(all(net.global_names == () for net in local_nets))
+        self.assertTrue(
+            all(
+                self.digest(relocated / relative) == expected
+                for relative, expected in original_sources.items()
+            )
+        )

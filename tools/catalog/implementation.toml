@@ -61,13 +61,13 @@ path = "src/plaineda/native/allegro/extraction.py"
 status = "available"
 
 [[areas]]
-description = "Supports typed Symbol, Unit, and collection sources, templates, validation, inspection, and profile-gated OLB extraction and build. Required native semantics outside characterized routes refuse publication."
+description = "Supports typed Symbol, Unit, and collection sources, templates, validation, inspection, and profile-gated OLB extraction and build. Public normal extraction writes canonical sources and an operation report; debug performs two source-only OLB builds with independent reopen, extraction and semantic comparisons before transactional publication. Eligibility remains bounded by typed reader/builder refusals and characterized native profiles. Required native semantics outside characterized routes refuse publication."
 id = "symbol"
 path = "src/plaineda/symbol/"
 status = "partial"
 
 [[areas]]
-description = "Supports typed Page and Schematic sources, hierarchy, connectivity, templates, validation, inspection, and profile-gated DSN extraction and build. Original-corpus coverage remains a separate gate."
+description = "Supports typed Page and Schematic sources, hierarchy, connectivity, templates, validation, inspection, and profile-gated DSN extraction and build. Public normal extraction checks native topology and flat connectivity and writes an operation report; debug performs two source-only DSN builds, independent reopens, topology/flat checks, extraction and semantic comparisons before transactional publication. Eligibility remains bounded by typed reader/builder refusals and characterized native profiles. Original-corpus coverage remains a separate gate."
 id = "schematic"
 path = "src/plaineda/schematic/"
 status = "partial"

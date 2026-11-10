@@ -889,6 +889,31 @@ class ApplicationTests(unittest.TestCase):
                 "EXTRACTION_ARTIFACT_TIER_UNSUPPORTED",
             )
 
+    def test_capture_debug_is_public_only_for_the_characterized_typed_descriptors(self):
+        from plaineda.schematic.application import descriptors as schematic_descriptors
+        from plaineda.symbol.application import descriptors as symbol_descriptors
+
+        symbols = {item.id: item for item in symbol_descriptors()}
+        schematics = {item.id: item for item in schematic_descriptors()}
+        self.assertTrue(symbols["symbol-collection"].debug_extraction)
+        self.assertFalse(symbols["symbol"].debug_extraction)
+        self.assertTrue(schematics["schematic"].debug_extraction)
+        self.assertFalse(schematics["page"].debug_extraction)
+
+        parser = command_interface().root
+        for arguments in (
+            ["symbol", "extract", "input.olb", "--mode", "normal"],
+            ["schematic", "extract", "input.dsn", "--mode", "normal"],
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertEqual(parser.parse_args(arguments).mode, "normal")
+        for arguments in (
+            ["symbol", "extract", "input.olb", "--mode", "debug"],
+            ["schematic", "extract", "input.dsn", "--mode", "debug"],
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertEqual(parser.parse_args(arguments).mode, "debug")
+
     def test_board_extraction_unit_overrides_are_forwarded(self):
         with temporary_directory() as root:
             calls = []
