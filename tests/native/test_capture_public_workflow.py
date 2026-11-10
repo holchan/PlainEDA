@@ -16,19 +16,29 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.document import Table, dumps, loads, sequence, table
-from plaineda.core.geometry import Point, Rectangle
+from plaineda.core.geometry import (
+    DrawingArc,
+    DrawingLine,
+    DrawingPolyline,
+    Ellipse,
+    Point,
+    Rectangle,
+)
 from plaineda.schematic.connectivity import compile as compile_connectivity
 from plaineda.schematic.engine import load as load_schematic
 from plaineda.schematic.model import Alias, Instance, Page, Schematic, Wire
 from plaineda.schematic.source import source_data as schematic_source_data
 from plaineda.symbol.engine import load_collection, write_collection
+from plaineda.symbol.engine import semantic_state as symbol_semantic_state
 from plaineda.symbol.model import SCHEMA as SYMBOL_SCHEMA
 from plaineda.symbol.model import (
     ElectricalType,
     Graphic,
+    Label,
     Library,
     PhysicalMapping,
     Pin,
+    Stroke,
     Symbol,
     Unit,
     View,
@@ -149,7 +159,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         )
         self.root = base / uuid4().hex[:10]
         self.root.mkdir(parents=True)
-        print(f"Task173 public Capture evidence: {self.root}", flush=True)
+        print(f"Public Capture workflow evidence: {self.root}", flush=True)
         self.authored = self.root / "authored"
         self.symbols = symbol_library()
         self.library_source = write_collection(
@@ -738,3 +748,143 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             },
             authored_hashes,
         )
+
+    def test_04_package_d_public_heterogeneous_multipart_symbol_g1_g2(self):
+        p = point
+        analog = View(
+            "normal",
+            (
+                Pin("IN+", "IN+", 0, p(0, 20), p(18, 20), ElectricalType.INPUT),
+                Pin("IN-", "IN-", 1, p(0, 40), p(18, 40), ElectricalType.INPUT),
+                Pin("OUT", "OUT", 2, p(80, 30), p(62, 30), ElectricalType.OUTPUT),
+            ),
+            graphics=(
+                Graphic(DrawingPolyline((p(18, 8), p(62, 30), p(18, 52)), True)),
+                Graphic(Ellipse(p(40, 30), D(6), D(6)), Stroke("solid", 1)),
+                Graphic(
+                    DrawingArc(p(80, 30), p(50, 5), (p(20, 0), p(80, 60))),
+                    Stroke("dash", 1),
+                ),
+            ),
+            labels=(Label("AMP A", p(40, 30)),),
+            properties=Table((("Function", "Amplifier input/output"),)),
+            bounds=(p(0, 0), p(90, 60)),
+            reference="U",
+        )
+        power = View(
+            "normal",
+            (
+                Pin("VCC", "VCC", 0, p(0, 15), p(10, 15), ElectricalType.POWER, global_=True),
+                Pin("GND", "GND", 1, p(0, 45), p(10, 45), ElectricalType.POWER, global_=True),
+            ),
+            graphics=(
+                Graphic(DrawingLine(p(0, 15), p(24, 15)), Stroke("solid", 2)),
+                Graphic(Ellipse(p(35, 30), D(14), D(20)), Stroke("dot", 1)),
+                Graphic(DrawingPolyline((p(24, 15), p(48, 30), p(24, 45)), True)),
+            ),
+            labels=(Label("SUPPLY B", p(36, 30)),),
+            properties=Table((("Function", "Power section"),)),
+            bounds=(p(0, 0), p(60, 60)),
+            reference="U",
+        )
+        symbol = Symbol(
+            "DualAmp",
+            "DualAmp",
+            (Unit("A", (analog,)), Unit("B", (power,))),
+            mappings=(
+                PhysicalMapping("A", ((0, "1"), (1, "2"), (2, "3")), "A"),
+                PhysicalMapping("B", ((0, "4"), (1, "5")), "B"),
+            ),
+            reference="U",
+            homogeneous=False,
+            numbering=1,
+            aliases=("DA-2",),
+            properties=Table((("Technology", "CMOS"), ("Value", "DualAmp"))),
+        )
+        authored_root = self.authored / "multipart-symbol"
+        source = write_collection(Library((symbol,)), authored_root / "collection.toml")
+        original_hashes = {
+            path.relative_to(source.parent): self.digest(path)
+            for path in source.parent.rglob("*.toml")
+        }
+        g1 = self.root / "package-d" / "generation-1.olb"
+        self.build(source, g1)
+        g1_hash = self.digest(g1)
+        extracted_1 = self.extract(g1, self.root / "package-d-extracted-1")
+        self.assertEqual(self.digest(g1), g1_hash)
+
+        observed = load_collection(extracted_1).value
+        authored = Library((symbol,))
+        self.assertEqual(
+            symbol_semantic_state(authored),
+            symbol_semantic_state(observed, expected=authored),
+        )
+        self.assertEqual(len(observed.symbols), 1)
+        actual = observed.symbols[0]
+        self.assertEqual(tuple(unit.id for unit in actual.units), ("A", "B"))
+        self.assertFalse(actual.homogeneous)
+        self.assertEqual(tuple(len(unit.views[0].pins) for unit in actual.units), (3, 2))
+        self.assertEqual(
+            {mapping.unit: (mapping.designator, mapping.numbers) for mapping in actual.mappings},
+            {"A": ("A", ((0, "1"), (1, "2"), (2, "3")),), "B": ("B", ((0, "4"), (1, "5")),)},
+        )
+        self.assertEqual(actual.properties, symbol.properties)
+        self.assertEqual(
+            {pin.electrical for unit in actual.units for pin in unit.views[0].pins},
+            {ElectricalType.INPUT, ElectricalType.OUTPUT, ElectricalType.POWER},
+        )
+        self.assertEqual(
+            {
+                (pin.start.x - pin.hotspot.x, pin.start.y - pin.hotspot.y)
+                for unit in actual.units
+                for pin in unit.views[0].pins
+            },
+            {(D(-18), D(0)), (D(18), D(0)), (D(-10), D(0))},
+        )
+        geometry_types = {
+            type(graphic.geometry)
+            for unit in actual.units
+            for graphic in unit.views[0].graphics
+        }
+        self.assertTrue({DrawingArc, DrawingLine, DrawingPolyline, Ellipse} <= geometry_types)
+        self.assertEqual(
+            {label.content for unit in actual.units for label in unit.views[0].labels},
+            {"AMP A", "SUPPLY B"},
+        )
+
+        changed_b_pin = replace(power.pins[1], electrical=ElectricalType.PASSIVE)
+        changed_b_view = replace(power, pins=(power.pins[0], changed_b_pin))
+        changed_unit_b = replace(symbol.units[1], views=(changed_b_view,))
+        changed_b = replace(symbol, units=(symbol.units[0], changed_unit_b))
+        self.assert_symbol_diff_detects(source, "unit-b-electrical-type", (changed_b,))
+        changed_mapping = replace(symbol.mappings[1], numbers=((0, "4"), (1, "9")))
+        self.assert_symbol_diff_detects(
+            source,
+            "unit-b-physical-number",
+            (replace(symbol, mappings=(symbol.mappings[0], changed_mapping)),),
+        )
+        shortened_power = replace(power, pins=(power.pins[0],))
+        shortened = replace(
+            symbol,
+            units=(symbol.units[0], replace(symbol.units[1], views=(shortened_power,))),
+            mappings=(symbol.mappings[0], replace(symbol.mappings[1], numbers=((0, "4"),))),
+        )
+        self.assert_symbol_diff_detects(source, "unit-b-cardinality", (shortened,))
+
+        unavailable_native = self.root / "package-d-generation-1-unavailable.olb"
+        unavailable_source = self.root / "package-d-authored-unavailable"
+        g1.rename(unavailable_native)
+        source.parent.rename(unavailable_source)
+        self.assertEqual(self.digest(unavailable_native), g1_hash)
+        g2 = self.root / "package-d" / "generation-2.olb"
+        self.build(extracted_1, g2)
+        extracted_2 = self.extract(g2, self.root / "package-d-extracted-2")
+        self.run_cli("diff", str(extracted_1), str(extracted_2))
+        self.assertEqual(
+            {relative: self.digest(unavailable_source / relative) for relative in original_hashes},
+            original_hashes,
+        )
+        for path in self.root.glob("package-d-extracted-*/**/*.toml"):
+            contents = path.read_text(encoding="utf-8")
+            self.assertNotIn("PLAINEDA_ENTITY_ID", contents)
+            self.assertNotIn("PLAINEDA_STATE_V1", contents)

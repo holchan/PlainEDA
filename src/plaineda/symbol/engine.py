@@ -122,15 +122,23 @@ def collection_data(value: Library) -> Table:
     )
 
 
-def semantic_state(value: Library) -> Table:
+def semantic_state(value: Library, *, expected: Library | None = None) -> Table:
     # Native collection ordering is not semantic; Unit and pin mappings preserve their order.
+    expected_symbols = (
+        {(str(symbol.role), symbol.name): symbol for symbol in expected.symbols}
+        if expected is not None
+        else {}
+    )
     return Table(
         (
             ("defaults", value.defaults),
             (
                 "symbols",
                 tuple(
-                    symbol_state(symbol)
+                    symbol_state(
+                        symbol,
+                        expected=expected_symbols.get((str(symbol.role), symbol.name)),
+                    )
                     for symbol in sorted(
                         value.symbols, key=lambda item: (str(item.role), item.name)
                     )
@@ -256,7 +264,7 @@ def extract(
         publication.staged.mkdir()
         write_collection(library, publication.staged / "collection.toml")
         reconstructed = load_collection(publication.staged / "collection.toml")
-        if semantic_state(reconstructed.value) != semantic_state(library):
+        if semantic_state(reconstructed.value, expected=library) != semantic_state(library):
             raise PlainEDAError(
                 "CANONICAL_ROUNDTRIP_MISMATCH",
                 "Symbol source serialization changed semantic state.",
@@ -286,12 +294,13 @@ def build(
         native = staging / "library.olb"
         # Decode constructed XML before vendor invocation; no original-native payload participates.
         planned = capture.plan_symbols(resolved.value, planned_xml)
-        if semantic_state(planned) != semantic_state(resolved.value):
+        planned_state = semantic_state(planned, expected=resolved.value)
+        if planned_state != semantic_state(resolved.value):
             raise PlainEDAError("BUILD_PLAN_MISMATCH", "The native plan changed Symbol state.")
         capture.materialize_symbols(resolved.value, planned_xml, native, staging)
         observed = capture.observe_symbols(native, staging / "observer")
-        expected = semantic_state(planned)
-        if expected != semantic_state(observed):
+        expected_state = planned_state
+        if expected_state != semantic_state(observed, expected=resolved.value):
             raise PlainEDAError(
                 "NATIVE_SEMANTIC_MISMATCH",
                 "Reopened OLB differs from resolved Symbol semantics.",
