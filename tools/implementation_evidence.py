@@ -403,8 +403,30 @@ def _verify_native_artifacts(
         test_result = test_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         test_result = ""
-    if "4 passed" not in test_result:
-        errors.append(f"{location}: linked native test run does not record its 4/4 result")
+    summary = re.search(
+        r"(?m)^(\d+) passed; unittest reported Ran (\d+) tests and OK\.$",
+        test_result,
+    )
+    listed_tests = re.search(r"(?m)^Tests: (.+)$", test_result)
+    if summary is None or listed_tests is None:
+        errors.append(
+            f"{location}: linked native test run lacks a structured passing result and test list"
+        )
+    else:
+        passed_count, ran_count = (int(value) for value in summary.groups())
+        test_ids = [item.strip() for item in listed_tests.group(1).split(";")]
+        if (
+            passed_count != ran_count
+            or ran_count != len(test_ids)
+            or len(set(test_ids)) != len(test_ids)
+        ):
+            errors.append(
+                f"{location}: linked native test count does not match its distinct listed test IDs"
+            )
+        if reference.get("test_id") not in test_ids:
+            errors.append(
+                f"{location}: linked native test run does not list the referenced Product test ID"
+            )
     limits = native_report.get("limits")
     if not isinstance(limits, list) or not any("S010" in str(limit) for limit in limits):
         errors.append(

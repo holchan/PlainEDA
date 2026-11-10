@@ -106,7 +106,15 @@ class ImplementationEvidenceTests(unittest.TestCase):
         bundle_path.write_bytes(bundle_tmp.read_bytes())
         native_revision = "native-product-head"
         test_run = records / "native-test.log"
-        test_run.write_text("4 passed in 1.0s\n", encoding="utf-8")
+        native_test_ids = [
+            row["proofs"][role][0]["test_id"]
+            for role in ("positive", "reopen", "regression")
+        ]
+        test_run.write_text(
+            "3 passed; unittest reported Ran 3 tests and OK.\n"
+            "Tests: " + "; ".join(native_test_ids) + "\n",
+            encoding="utf-8",
+        )
         negative_run = records / "negative-test.log"
         negative_run.write_text(
             row["proofs"]["negative"][0]["test_id"] + "\nRan 1 test in 0.01s\n\nOK\n",
@@ -303,6 +311,45 @@ class ImplementationEvidenceTests(unittest.TestCase):
             self.assertEqual(result.gaps, ())
             self.assertEqual(result.promoted, ("board-demo",))
             self.assertEqual(result.complete, ("board-demo",))
+
+    def test_native_result_accepts_three_exact_native_role_tests(self):
+        with temporary_directory() as root:
+            row = self._promoted_row(root)
+            control_state, _, product_head = self._control_context(root, row)
+            result = self._audit_with_control(row, root, control_state, product_head)
+            self.assertEqual(result.errors, ())
+            self.assertEqual(result.complete, ("board-demo",))
+
+    def test_native_result_rejects_unrelated_or_inconsistent_test_ids(self):
+        with temporary_directory() as root:
+            row = self._promoted_row(root)
+            control_state, _, product_head = self._control_context(root, row)
+            control = json.loads(control_state.read_text(encoding="utf-8"))
+            native_record = control["evidence"]["EVID-NATIVE-TEST-RUN"]
+            native_path = Path(native_record["path"])
+            wrong_ids = [
+                row["proofs"]["reopen"][0]["test_id"],
+                row["proofs"]["regression"][0]["test_id"],
+                "tests.native.test_gate_demo.GateCases.test_wrong_role",
+            ]
+            native_path.write_text(
+                "4 passed; unittest reported Ran 4 tests and OK.\n"
+                "Tests: " + "; ".join(wrong_ids) + "\n",
+                encoding="utf-8",
+            )
+            native_record["sha256"] = hashlib.sha256(native_path.read_bytes()).hexdigest()
+            control_state.write_text(json.dumps(control, sort_keys=True), encoding="utf-8")
+            result = self._audit_with_control(row, root, control_state, product_head)
+            self.assertTrue(
+                any("test count does not match" in error for error in result.errors)
+            )
+            self.assertTrue(
+                any(
+                    "does not list the referenced Product test ID" in error
+                    for error in result.errors
+                )
+            )
+            self.assertEqual(result.complete, ())
 
     def test_each_missing_proof_role_is_reported_without_lexical_inference(self):
         with temporary_directory() as root:

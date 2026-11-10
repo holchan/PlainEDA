@@ -354,6 +354,7 @@ id = "board-nonquarter-rotation"
 area = "board"
 scope = "Allegro 25.1 component rotations use 0.001-degree increments. Asymmetric off-axis pins characterize 15, 37.5, 123 and 225.5 degrees on TOP and BOTTOM; high-precision inputs quantify native angle canonicalization. Physical pin origins project to the 0.0001 mm grid in the tested mm/4 Board, with exact half-grid ties refused. TOP 37.5 and BOTTOM 123 connected pin/via/copper routes pass full source-isolated generation two, and a native rotation edit is extracted and rebuilt after original inputs are retired. Other native mirror modes and unmeasured Board unit grids remain gated."
 tests = ["tests.unit.test_board_placement.BoardPlacementTests.test_exact_transform_converts_units_and_projects_nonquarter_angles_to_native_grid", "tests.unit.test_board_placement.BoardPlacementTests.test_nonquarter_pin_projection_mirrors_before_rotation_and_refuses_grid_ties", "tests.unit.test_board_placement.BoardPlacementTests.test_native_component_writer_limits_angles_to_characterized_millidegrees", "tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_rotation_persistence_and_exact_pin_projection_probe", "tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_transformed_pin_route_source_only_generations", "tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_native_rotation_edit_extract_and_source_only_generation"]
+profile = "Allegro 25.1-2025 S010"
 model = "verified"
 source_read = "verified"
 source_write = "verified"
@@ -365,6 +366,15 @@ causal_edit = "verified"
 gen2 = "verified"
 source_isolation = "verified"
 corpus = "not-run"
+
+[verification.proofs]
+capability = "board-nonquarter-rotation"
+area = "board"
+profile = "Allegro 25.1-2025 S010"
+positive = [{ capability = "board-nonquarter-rotation", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_rotation_persistence_and_exact_pin_projection_probe", test_file = "tests/native/test_board_transforms.py", sha256 = "65c9fb089db3a2a32660c0940ef9d4db07100ee84a341e49025b17a036767518", control_evidence_id = "EVID-OPS-0177-BOARD-NONQUARTER-ROLE-REVIEW" }]
+negative = [{ capability = "board-nonquarter-rotation", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.unit.test_board_placement.BoardPlacementTests.test_native_component_writer_limits_angles_to_characterized_millidegrees", test_file = "tests/unit/test_board_placement.py", sha256 = "8063ea922bd7116135a191e6d816518cb25df1df2a79444741659bdb80c6e8f4", control_evidence_id = "EVID-OPS-0177-BOARD-NONQUARTER-ROLE-REVIEW" }]
+reopen = [{ capability = "board-nonquarter-rotation", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_transformed_pin_route_source_only_generations", test_file = "tests/native/test_board_transforms.py", sha256 = "65c9fb089db3a2a32660c0940ef9d4db07100ee84a341e49025b17a036767518", control_evidence_id = "EVID-OPS-0177-BOARD-NONQUARTER-ROLE-REVIEW" }]
+regression = [{ capability = "board-nonquarter-rotation", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.native.test_board_transforms.NativeBoardTransformTests.test_nonquarter_native_rotation_edit_extract_and_source_only_generation", test_file = "tests/native/test_board_transforms.py", sha256 = "65c9fb089db3a2a32660c0940ef9d4db07100ee84a341e49025b17a036767518", control_evidence_id = "EVID-OPS-0177-BOARD-NONQUARTER-ROLE-REVIEW" }]
 
 [[verification]]
 id = "board-property-dictionary"
