@@ -19,6 +19,20 @@ from tests.support import temporary_directory
 
 
 class ImplementationEvidenceTests(unittest.TestCase):
+    def test_symbol_hash_ignores_checkout_line_endings_but_detects_content_changes(self):
+        lf = b"class Owner:\n    def build(self):\n        return 'same'\n"
+        crlf = lf.replace(b"\n", b"\r\n")
+        hash_lf = implementation_evidence._symbol_sha256(lf, "Owner.build")
+        hash_crlf = implementation_evidence._symbol_sha256(crlf, "Owner.build")
+        changed = crlf.replace(b"same", b"other")
+
+        self.assertIsNotNone(hash_lf)
+        self.assertEqual(hash_lf, hash_crlf)
+        self.assertNotEqual(
+            hash_crlf,
+            implementation_evidence._symbol_sha256(changed, "Owner.build"),
+        )
+
     def _promoted_row(self, root: Path, identity: str = "board-demo") -> dict:
         relative = "tests/native/test_gate_demo.py"
         path = root / relative

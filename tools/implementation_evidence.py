@@ -420,6 +420,7 @@ def _symbol_sha256(source_bytes: bytes, symbol: str) -> str | None:
     """Hash one reviewed Python class/function body when unrelated file lines changed."""
     try:
         source = source_bytes.decode("utf-8")
+        source = source.replace("\r\n", "\n").replace("\r", "\n")
         tree = ast.parse(source)
     except (UnicodeError, SyntaxError):
         return None
