@@ -472,6 +472,31 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             path.relative_to(self.authored): self.digest(path)
             for path in self.authored.rglob("*.toml")
         }
+        original_source_root = self.authored
+        relocated_source_root = self.root / "relocated-source-layout"
+        original_source_relative = source.relative_to(original_source_root)
+        library_relative = self.library_source.relative_to(original_source_root)
+        symbol_relatives = {
+            symbol_id: path.relative_to(original_source_root)
+            for symbol_id, path in self.symbol_sources.items()
+        }
+        original_source_root.rename(relocated_source_root)
+        source = relocated_source_root / original_source_relative
+        self.authored = relocated_source_root
+        self.library_source = relocated_source_root / library_relative
+        self.symbol_sources = {
+            symbol_id: relocated_source_root / relative
+            for symbol_id, relative in symbol_relatives.items()
+        }
+        self.assertFalse(original_source_root.exists())
+        self.assertTrue(source.is_file())
+        relocated_document = loads(source.read_text(encoding="utf-8"))
+        for raw_reference in sequence(relocated_document.require("symbols")):
+            reference = table(raw_reference)
+            relative = Path(str(reference.require("ref")))
+            self.assertFalse(relative.is_absolute())
+            self.assertTrue((source.parent / relative).resolve().is_file())
+
         olb = self.root / "native" / "symbol-library.olb"
         self.build(self.library_source, olb)
         olb_hash = self.digest(olb)
