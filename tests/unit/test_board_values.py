@@ -14,6 +14,28 @@ from tests.support import temporary_directory
 
 
 class BoardValueTests(unittest.TestCase):
+    def test_valid_component_reassociation_to_another_embedded_master_is_semantic(self) -> None:
+        with temporary_directory() as root:
+            authored = real_component_region_board(root)
+            component = next(
+                item for item in authored.placement.components if item.refdes == "C1"
+            )
+            self.assertEqual(component.footprint, "SMC0402")
+            self.assertIn("R0402", {item.id.value for item in authored.footprints})
+
+            reassigned = replace(
+                authored,
+                placement=replace(
+                    authored.placement,
+                    components=tuple(
+                        replace(item, footprint="R0402") if item.refdes == "C1" else item
+                        for item in authored.placement.components
+                    ),
+                ),
+            )
+
+        self.assertTrue(compare(authored, reassigned))
+
     def test_embedded_package_comparison_normalizes_units_but_keeps_geometry(self):
         with temporary_directory() as root:
             authored = real_component_region_board(root)
