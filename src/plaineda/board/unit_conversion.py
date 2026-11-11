@@ -212,17 +212,6 @@ def convert_footprint(
         )
     source = Sources.resolved(footprint)
     converted = convert_sources_units(source, target, default_quantization=POLICY_A)
-    target_defaults = Sources.empty(footprint.id, footprint.name, target)
-    if not source_only and converted.sources.design.without(
-        "source"
-    ) != target_defaults.design.without("source"):
-        raise PlainEDAError(
-            "NATIVE_CAPABILITY_UNAVAILABLE",
-            "Board unit conversion changes embedded Footprint design extents, which this native "
-            "Board package route does not yet reconstruct.",
-            f"footprints[id={definition.id.value}].design.extents",
-            "Keep the observed Board units or use a Board with no embedded Footprint definitions.",
-        )
     documents = dict(converted.sources.documents())
     section_values = tuple(
         replace(section, document=documents[section.name]) if section.name in documents else section
@@ -261,8 +250,8 @@ def convert_board_units(
     """Convert classified Board lengths, retaining loss rows and rejecting unknown owners.
 
     Source-only conversion may rewrite Board-owned File Footprints as canonical
-    owned sources. Native extraction keeps the stricter default because that route
-    additionally needs native reconstruction evidence for embedded extents.
+    owned sources. Native extraction also converts owned embedded Footprints; shared
+    Footprint references and unclassified nested owners remain fail-closed.
     """
     source = board.units
     if source == target:

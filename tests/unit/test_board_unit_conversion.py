@@ -1058,15 +1058,34 @@ class BoardUnitConversionTests(unittest.TestCase):
         report = converted.report_document(source.units, board.units)
         self.assertEqual(report.get("quantized_fields"), 7)
 
-    def test_unit_conversion_refuses_unreconstructed_embedded_package_extents(self) -> None:
+    def test_unit_conversion_converts_owned_embedded_package_extents(self) -> None:
         with temporary_directory() as temporary:
             source = component_board(temporary)
+            original = source.footprints[0].footprint
+            target = Units("mil", 3)
 
-            with self.assertRaises(PlainEDAError) as caught:
-                convert_board_units(source, Units("mil", 3))
+            converted = convert_board_units(source, target)
 
-        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
-        self.assertIn("design.extents", caught.exception.diagnostic.location)
+        result = converted.board.footprints[0].footprint
+        self.assertEqual(result.units, target)
+        before = table(original.section("design").require("extents"))
+        after = table(result.section("design").require("extents"))
+        expected_extents = {
+            "min_x": Decimal("-393.701"),
+            "min_y": Decimal("-393.701"),
+            "max_x": Decimal("393.701"),
+            "max_y": Decimal("393.701"),
+        }
+        for field, expected in expected_extents.items():
+            with self.subTest(field=field):
+                self.assertEqual(after.require(field), expected)
+        self.assertTrue(
+            any(
+                row.owner == f"footprints[id={source.footprints[0].id.value}].design"
+                and row.field.startswith("extents.")
+                for row in converted.report
+            )
+        )
 
     def test_nested_module_and_via_structure_dimensions_refuse_conversion(self) -> None:
         for field, update in (
