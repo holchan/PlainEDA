@@ -58,9 +58,9 @@ def resolve_document(
     if len(active) > 128:
         raise PlainEDAError("DEPENDENCY_DEPTH", "Document source chain exceeds 128 levels.")
     path: Path | None = None
-    entry_path = graph.physical(selected.resolve()) if isinstance(selected, Path) else None
+    entry_path = graph.physical(selected) if isinstance(selected, Path) else None
     if isinstance(selected, Path):
-        selected = Ref(str(selected.resolve()))
+        selected = Ref(str(entry_path))
     if isinstance(selected, File | Ref):
         path = entry_path if entry_path is not None else graph.locator(selected.locator, owner)
         graph.record(

@@ -6,7 +6,7 @@ import hashlib
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from plaineda.core.composition import relationship
 from plaineda.core.diagnostics import PlainEDAError
@@ -28,6 +28,26 @@ class Rewritten:
 type DocumentRewriter = Callable[[Table, Relocate, Visit], Rewritten]
 
 
+def staging_member_path(root: Path, relative: str) -> Path:
+    """Return one confined package member, refusing traversal through links."""
+    canonical = CanonicalPath(relative).value
+    root = Path(os.path.abspath(root))
+    path = root.joinpath(*PurePosixPath(canonical).parts)
+    for candidate in reversed((path, *path.parents)):
+        if candidate.is_symlink() or candidate.is_junction():
+            raise PlainEDAError(
+                "SYMLINK_NOT_ALLOWED",
+                "A staged package cannot write through a symlink or junction.",
+                str(candidate),
+            )
+    resolved_root = root.resolve()
+    if not path.resolve().is_relative_to(resolved_root):
+        raise PlainEDAError(
+            "PATH_ESCAPE", "A package member resolves outside its staging directory.", relative
+        )
+    return path
+
+
 @dataclass(frozen=True)
 class Clone:
     """A guarded package candidate, ready for the caller's publication transaction."""
@@ -38,9 +58,53 @@ class Clone:
 
     def write(self, target: Path) -> None:
         self.snapshot.verify()
+        root = Path(os.path.abspath(target))
+        if not self.files:
+            raise PlainEDAError("INVALID_CLONE", "A clone must contain at least one file.")
+        root_name = CanonicalPath(self.root).value
+        if "/" in root_name:
+            raise PlainEDAError("INVALID_CLONE", "A clone root must be a file name.", self.root)
+        names: set[str] = set()
+        paths: list[Path] = []
+        root_members = 0
         for relative, payload in self.files:
-            path = target / CanonicalPath(relative).value
+            path = staging_member_path(root, relative)
+            canonical = CanonicalPath(relative).value
+            folded = canonical.casefold()
+            if folded in names:
+                raise PlainEDAError(
+                    "CLONE_PATH_COLLISION", "Clone members select the same package path.", relative
+                )
+            if type(payload) is not bytes:
+                raise PlainEDAError(
+                    "INVALID_CLONE", "Clone member payloads must be bytes.", relative
+                )
+            if path.exists():
+                raise PlainEDAError(
+                    "DESTINATION_EXISTS",
+                    "A clone cannot overwrite an existing staged member.",
+                    str(path),
+                )
+            names.add(folded)
+            paths.append(path)
+            if canonical == root_name:
+                root_members += 1
+        if root_members != 1:
+            raise PlainEDAError(
+                "INVALID_CLONE", "A clone must contain exactly one file matching its root name."
+            )
+        for name in names:
+            parts = name.split("/")
+            if any("/".join(parts[:index]) in names for index in range(1, len(parts))):
+                raise PlainEDAError(
+                    "CLONE_PATH_COLLISION",
+                    "A clone file cannot also be a parent directory.",
+                    name,
+                )
+        root.mkdir(parents=True, exist_ok=True)
+        for (relative, payload), path in zip(self.files, paths, strict=True):
             path.parent.mkdir(parents=True, exist_ok=True)
+            path = staging_member_path(root, relative)
             path.write_bytes(payload)
         self.snapshot.verify()
 
