@@ -65,6 +65,40 @@ class PresentationReaderTests(unittest.TestCase):
                 expected, native, {"pin:first": "first-owner", "pin:second": "second-owner"}
             )
 
+    def test_pin_owner_matching_normalizes_native_name_case_and_equivalent_angles(self):
+        authored = Pin(
+            EntityId("pin:authored"),
+            0,
+            "NUMBERED",
+            "1",
+            "",
+            PadstackRef("SMD_1_0x1_2"),
+            Point(D(0), D(0)),
+            D(-90),
+            False,
+            PinText(21, Point(D(0), D(1)), D(-270), True, "LEFT"),
+        )
+        observed = replace(
+            authored,
+            id=EntityId("pin:native"),
+            index=None,
+            padstack=PadstackRef("SMD_1_0X1_2"),
+            rotation=D(270),
+            presentation=replace(authored.presentation, rotation=D(90)),
+        )
+        native = presentation_reader.Presentation(
+            (observed,), (), (), ((observed.id, "dbid:pin"),)
+        )
+
+        self.assertEqual(
+            presentation_reader.match_pin_owners((authored,), native),
+            ((authored.id, "dbid:pin"),),
+        )
+        with self.assertRaisesRegex(PlainEDAError, "Physical pin semantics differ"):
+            presentation_reader.match_pin_owners(
+                (authored,), replace(native, pins=(replace(observed, rotation=D(269)),))
+            )
+
     def test_text_targets_match_by_public_semantics_and_emit_no_private_id(self):
         block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(0))
 
@@ -109,6 +143,55 @@ class PresentationReaderTests(unittest.TestCase):
         )
         self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn('(setarray pedaEntities "text:first" pedaObject)', program)
+
+    def test_text_owner_matching_uses_block_numbers_and_normalized_rotation(self):
+        source_block = TextBlock(
+            EntityId("textblock:notes"), 20, D(1), D(2), D("0.1"), D("0.2"), D(3)
+        )
+        native_block = replace(source_block, id=EntityId("text-block:21"))
+
+        def text(identity, index, value, rotation, owner, x):
+            return Text(
+                EntityId(identity),
+                index,
+                value,
+                Point(D(x), D(0)),
+                D(rotation),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                owner,
+            )
+
+        expected = (
+            text("text:authored-a", 0, "A", -90, source_block.id, 0),
+            text("text:authored-b", 1, "B", 0, source_block.id, 1),
+        )
+        observed = (
+            replace(
+                text("text:native-b", 0, "B", 0, native_block.id, 1), block_number=21
+            ),
+            replace(
+                text("text:native-a", 1, "A", 270, native_block.id, 0), block_number=21
+            ),
+        )
+        native = presentation_reader.Presentation(
+            (),
+            observed,
+            (native_block,),
+            (
+                (observed[0].id, "dbid:text-b"),
+                (observed[1].id, "dbid:text-a"),
+            ),
+        )
+
+        matched = presentation_reader.match_text_owners(expected, native, (source_block,))
+        self.assertEqual(len(matched), 2)
+        with self.assertRaisesRegex(PlainEDAError, "Standalone text semantics differ"):
+            presentation_reader.match_text_owners(
+                expected,
+                replace(native, texts=(replace(observed[0], rotation=D(1)), observed[1])),
+                (source_block,),
+            )
 
     def test_physical_contacts_preserve_number_ownership_without_synthetic_order(self):
         observation = read(ROOT / "tests/fixtures/native/pin-presentation.sexp")

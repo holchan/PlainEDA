@@ -2090,17 +2090,21 @@ class AllegroPersistenceTests(unittest.TestCase):
             )
             for pin in Pin.read_all(footprint.section("pins"))
         )
-        self.assertEqual(live.pins, expected_pins)
         self.assertEqual(
-            live.texts,
-            tuple(
-                replace(item, rotation=angle(item.rotation))
-                for item in Text.read_all(footprint.section("text"))
-            ),
+            len(presentation_reader.match_pin_owners(expected_pins, live)), len(expected_pins)
         )
-        by_id = {block.id: block for block in live.blocks}
-        for block in TextBlock.read_all(footprint.section("parameters")):
-            self.assertEqual(by_id[block.id], block)
+        expected_blocks = TextBlock.read_all(footprint.section("parameters"))
+        expected_texts = tuple(
+            replace(item, rotation=angle(item.rotation))
+            for item in Text.read_all(footprint.section("text"))
+        )
+        self.assertEqual(
+            len(presentation_reader.match_text_owners(expected_texts, live, expected_blocks)),
+            len(expected_texts),
+        )
+        actual_blocks = {block.index + 1: block for block in live.blocks}
+        for block in expected_blocks:
+            self.assertEqual(actual_blocks[block.index + 1].document(), block.document())
         self.assertEqual(
             tuple(recipe.document(compact=False) for recipe in recipes.padstacks),
             tuple(

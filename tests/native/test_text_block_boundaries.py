@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from collections import Counter
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
@@ -11,6 +12,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.core.document import canonical_json
 from plaineda.core.values import EntityId
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.package import read as read_package
@@ -18,10 +20,32 @@ from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.text import Text
 from plaineda.native.allegro.build import build
+from plaineda.native.allegro.contacts import angle
 from plaineda.native.allegro.observation import observe
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_comparator import verify
 from plaineda.native.allegro.source_reader import read as read_native
+
+
+def text_facts(values, blocks):
+    """Compare text as a multiset of public facts, not transient reader IDs."""
+    numbers = {block.id: block.index + 1 for block in blocks}
+    facts = []
+    for item in values:
+        document = item.document().without("id", "index").with_field(
+            "rotation", angle(item.rotation)
+        )
+        if item.font_style is None:
+            number = (
+                item.block_number
+                if item.block_number is not None
+                else numbers.get(item.block)
+            )
+            if number is None:
+                raise AssertionError("A numeric Text Block reference was not observed.")
+            document = document.with_field("text_block", number)
+        facts.append(canonical_json(document))
+    return Counter(facts)
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
@@ -47,9 +71,11 @@ class NativeTextBlockBoundaryTests(unittest.TestCase):
             )
             for index, number in enumerate(selected)
         )
-        first_pin = replace(base.pins[0], presentation=replace(base.pins[0].presentation, block=64))
+        first_pin = replace(
+            base.pins[1], presentation=replace(base.pins[1].presentation, block=64)
+        )
         second_pin = replace(
-            base.pins[1], presentation=replace(base.pins[1].presentation, block=65)
+            base.pins[2], presentation=replace(base.pins[2].presentation, block=65)
         )
         third_pin = replace(
             base.pins[1], id=EntityId("pin:3"), index=3, number="3", position=Point(D(4), D(-4)),
@@ -57,7 +83,7 @@ class NativeTextBlockBoundaryTests(unittest.TestCase):
         )
         source = replace(
             base, text_blocks=blocks, texts=texts,
-            pins=(first_pin, second_pin, base.pins[2], third_pin),
+            pins=(base.pins[0], first_pin, second_pin, third_pin),
         )
         first_package = source.write(root / "source-1", root / "state-1")
         first = build(first_package, root / "first.dra", root / "state-1", runtime)
@@ -79,7 +105,10 @@ class NativeTextBlockBoundaryTests(unittest.TestCase):
             for item in texts
         )
         self.assertEqual(first_source.text_blocks, canonical_blocks)
-        self.assertEqual(first_source.texts, canonical_texts)
+        self.assertEqual(
+            text_facts(first_source.texts, first_source.text_blocks),
+            text_facts(canonical_texts, canonical_blocks),
+        )
         self.assertEqual(
             {pin.number: pin.presentation.block for pin in first_source.pins if pin.number},
             {"1": 64, "2": 65, "3": 128},
