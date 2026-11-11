@@ -83,7 +83,7 @@ Planned:: The listed audit or feature is not implemented.
 |`board-unit-conversion`
 |partial
 |`src/plaineda/board/unit_conversion.py`
-|Traverses classified typed Board lengths including contact recipes, routes, copper, drawings, manufacturing and unit-declared properties, applies Policy A, and emits external physical-loss rows. Allegro 25.1 evidence proves only a no-embedded-Footprint Board converting mil/3 to mm/4 with a TOP width loss row, fresh reopen and two source-only generations. Embedded Footprint design extents, shared Footprint mutation, nested Module/ViaStructure definitions and area-valued policies refuse; broad Board native families remain unproven.
+|Traverses classified typed Board lengths including contact recipes, routes, copper, drawings, manufacturing and unit-declared properties, applies Policy A, and emits external physical-loss rows. Allegro 25.1 S010 evidence proves a no-embedded-Footprint Board converting mil/3 to mm/4, plus public extraction converting one owned embedded Footprint definition from mm to mil/3 with its four design extents reported, independent reopen and two source-only generations. Shared Footprint references, nested Module/ViaStructure definitions and area-valued policies remain fail-closed; broad Board native families remain unproven.
 |`artwork-unit-conversion`
 |partial
 |`src/plaineda/footprint/artwork.py`
@@ -214,7 +214,7 @@ Each row names the exact fixture scope. *Characterized* means observed, not supp
 |verified: model, source read, source write, validation
 |verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
 |`board-unit-conversion`
-|One no-embedded-Footprint Board converts from mil/3 to mm/4 with a quantized TOP width loss row, fresh independent observation and two source-only generations. No causal native edit or Board corpus claim.
+|Two bounded Allegro 25.1 S010 routes: (1) no-embedded-Footprint Board conversion mil/3 to mm/4 with quantized TOP width loss row; (2) public extraction converts one owned embedded Footprint design extent set mm/4 to mil/3. Both include independent reopen and two source-only generations. No shared Footprint mutation or Board corpus claim.
 |verified: model, source read, source write, validation
 |verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
 |`board-placement-scale`

@@ -13,9 +13,9 @@ from uuid import uuid4
 
 from plaineda.application import Context, ExtractRequest
 from plaineda.board import engine
-from plaineda.board.comparison import compare as compare_boards
 from plaineda.board import model as board_model
 from plaineda.board.application import extract as board_extract
+from plaineda.board.comparison import compare as compare_boards
 from plaineda.board.model import BoardTechnology, Layer
 from plaineda.board.source import blank, from_data, load, write_source
 from plaineda.board.unit_conversion import convert_board_units
@@ -30,8 +30,8 @@ from plaineda.native.allegro.board.routing import read as read_board
 from plaineda.native.allegro.board.technology import layers as read_technology_layers
 from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
-from tests.fixtures.board_vias import unit_conversion_via_board
 from tests.fixtures.board_component import component_board
+from tests.fixtures.board_vias import unit_conversion_via_board
 
 ROOT = Path(__file__).resolve().parents[2]
 

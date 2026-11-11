@@ -1061,14 +1061,12 @@ class BoardUnitConversionTests(unittest.TestCase):
     def test_unit_conversion_converts_owned_embedded_package_extents(self) -> None:
         with temporary_directory() as temporary:
             source = component_board(temporary)
-            original = source.footprints[0].footprint
             target = Units("mil", 3)
 
             converted = convert_board_units(source, target)
 
         result = converted.board.footprints[0].footprint
         self.assertEqual(result.units, target)
-        before = table(original.section("design").require("extents"))
         after = table(result.section("design").require("extents"))
         expected_extents = {
             "min_x": Decimal("-393.701"),
