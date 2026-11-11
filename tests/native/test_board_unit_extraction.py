@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from plaineda.application import Context, ExtractRequest
 from plaineda.board import engine
+from plaineda.board.comparison import compare as compare_boards
 from plaineda.board import model as board_model
 from plaineda.board.application import extract as board_extract
 from plaineda.board.model import BoardTechnology, Layer
@@ -30,6 +31,7 @@ from plaineda.native.allegro.board.technology import layers as read_technology_l
 from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_vias import unit_conversion_via_board
+from tests.fixtures.board_component import component_board
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -105,6 +107,50 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
             document = tomllib.load(stream)
         self.assertEqual((document["units"], document["accuracy"]), ("mm", 3))
         self.assertEqual(content_digest(native), native_digest)
+
+    def test_owned_embedded_footprint_extents_convert_through_public_extraction(self):
+        root = ROOT / ".plaineda/native-tests" / f"embedded-footprint-units-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Board embedded Footprint unit conversion evidence: {root}", flush=True)
+
+        authored = component_board(root)
+        source = write_source(authored, root / "authored" / "board.toml")
+        original_source_digest = content_digest(source.parent)
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        native = engine.build(source, root / "original.brd", root / "state", port)
+        native_digest = content_digest(native)
+        report_path = root / "state" / "extraction-reports" / "embedded-footprint-units.toml"
+        extracted = engine.extract(
+            native,
+            root / "converted-source",
+            root / "state",
+            port,
+            unit="mil",
+            accuracy=3,
+            report_output=report_path,
+        )
+
+        expected = convert_board_units(authored, Units("mil", 3)).board
+        actual = load(extracted).value
+        self.assertEqual(compare_boards(expected, actual), ())
+        self.assertEqual(actual.units, Units("mil", 3))
+        self.assertEqual(len(actual.footprints), 1)
+        self.assertEqual(actual.footprints[0].footprint.units, Units("mil", 3))
+        self.assertEqual(content_digest(native), native_digest)
+        self.assertEqual(content_digest(source.parent), original_source_digest)
+        self.assertTrue(report_path.is_file())
+        with report_path.open("rb") as stream:
+            report = tomllib.load(stream)
+        self.assertEqual((report["source_units"], report["target_units"]), ("mm", "mil"))
+        extent_rows = [
+            row for row in report["conversions"]
+            if row["owner"] == "footprints[id=R0402].design"
+            and row["field"].startswith("extents.")
+        ]
+        self.assertEqual({row["field"] for row in extent_rows}, {
+            "extents.min_x", "extents.min_y", "extents.max_x", "extents.max_y"
+        })
 
     def test_no_flags_preserve_native_mil2_units_on_board_extraction(self):
         root = ROOT / ".plaineda/native-tests" / f"default-board-units-{uuid4()}"
