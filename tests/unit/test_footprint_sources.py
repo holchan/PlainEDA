@@ -617,6 +617,47 @@ class SourceSetTests(unittest.TestCase):
             verify_sources(expected, replace(reopened, vias=(changed, reopened.vias[1])))
         self.assertEqual(altered.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
 
+    def test_pin_comparison_ignores_runtime_ids_and_preserves_mechanical_multiplicity(self):
+        expected = self.sources
+        reopened = replace(
+            expected,
+            pins=tuple(
+                replace(
+                    pin,
+                    id=(
+                        EntityId("pin:runtime:dbid:reopened-mechanical")
+                        if pin.kind == "MECHANICAL"
+                        else pin.id
+                    ),
+                    index=18 if pin.kind == "MECHANICAL" else pin.index,
+                )
+                for pin in expected.pins
+            ),
+        )
+
+        self.assertEqual(verify_sources(expected, reopened), ())
+
+        mechanical = next(pin for pin in reopened.pins if pin.kind == "MECHANICAL")
+        duplicate = replace(mechanical, id=EntityId("pin:runtime:dbid:duplicate"))
+        with self.assertRaises(PlainEDAError) as missing:
+            verify_sources(
+                expected,
+                replace(
+                    reopened,
+                    pins=tuple(pin for pin in reopened.pins if pin.kind != "MECHANICAL"),
+                ),
+            )
+        self.assertEqual(missing.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+        with self.assertRaises(PlainEDAError) as extra:
+            verify_sources(expected, replace(reopened, pins=(*reopened.pins, duplicate)))
+        self.assertEqual(extra.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+
+        changed = replace(mechanical, position=Point(D(8), D(8)))
+        changed_pins = tuple(changed if pin.id == mechanical.id else pin for pin in reopened.pins)
+        with self.assertRaises(PlainEDAError) as altered:
+            verify_sources(expected, replace(reopened, pins=changed_pins))
+        self.assertEqual(altered.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+
     def test_via_assignment_uses_factual_owner_and_rejects_ambiguous_duplicates(self):
         from plaineda.footprint.properties import Assignment as PropertyAssignment
 

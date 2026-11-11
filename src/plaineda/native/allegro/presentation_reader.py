@@ -46,7 +46,18 @@ def match_pin_owners(
     actual_groups: dict[str, list[Pin]] = {}
 
     def signature(pin: Pin) -> str:
-        return canonical_json(pin.document().without("id", "index"))
+        # Allegro persists padstack names case-insensitively and angles in
+        # canonical [0, 360) form. Match the same physical pin facts even when
+        # an authored source uses a case alias or an equivalent signed angle.
+        normalized = replace(
+            pin,
+            padstack=PadstackRef(pin.padstack.value.casefold()),
+            rotation=angle(pin.rotation),
+            presentation=replace(
+                pin.presentation, rotation=angle(pin.presentation.rotation)
+            ),
+        )
+        return canonical_json(normalized.document().without("id", "index"))
 
     for pin in expected:
         expected_groups.setdefault(signature(pin), []).append(pin)
@@ -99,8 +110,11 @@ def match_text_owners(
     actual_groups: dict[str, list[Text]] = {}
 
     def signature(value: Text, numbers: dict[EntityId, int]) -> str:
+        document = value.document().without("id", "index").with_field(
+            "rotation", angle(value.rotation)
+        )
         if value.font_style is not None:
-            return canonical_json(value.document().without("id", "index"))
+            return canonical_json(document)
         if value.block is None:
             raise PlainEDAError(
                 "NATIVE_TEXT_BLOCK_MISSING", "Text Block owner is not represented.", value.id.value
@@ -108,7 +122,7 @@ def match_text_owners(
         number = value.block_number or numbers.get(value.block)
         if number is None:
             raise PlainEDAError("NATIVE_TEXT_BLOCK_MISSING", "Text block number is unobserved.")
-        document = value.document().without("id", "index").with_field("text_block", number)
+        document = document.with_field("text_block", number)
         return canonical_json(document)
 
     for value in expected:

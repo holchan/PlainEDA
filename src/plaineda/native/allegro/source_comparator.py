@@ -484,15 +484,29 @@ def verify(
                 key=lambda item: canonical_json(item.document()),
             )
         )
+        pins = tuple(
+            sorted(
+                (
+                    replace(
+                        pin,
+                        id=EntityId("pin:comparison"),
+                        index=None,
+                        padstack=name(pin.padstack.value),
+                    )
+                    for pin in value.pins
+                ),
+                key=lambda item: canonical_json(item.document()),
+            )
+        )
         return replace(
             value,
             design=design,
             texts=texts,
             vias=vias,
+            pins=pins,
             padstacks=tuple(
                 replace(recipe, id=padstack_identity(recipe.name)) for recipe in value.padstacks
             ),
-            pins=tuple(replace(pin, padstack=name(pin.padstack.value)) for pin in value.pins),
             assignments=assignments,
             settings=Settings.read(parameters),
             technology=stackup,
