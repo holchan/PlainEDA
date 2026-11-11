@@ -8,16 +8,76 @@ from unittest.mock import patch
 from plaineda.core.composition import Composition, Edit, EditKind, field_path, lookup, resolve
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, load, table
+from plaineda.core.library import Entry, Index
 from plaineda.core.resolution import Provider, Reference, Resolver
 from plaineda.core.source_documents import resolve_document
 from plaineda.core.source_graph import DeclaredSource, Ref, SourceGraph, source
 from plaineda.core.values import EntityId
 from plaineda.footprint.package import blank
 from plaineda.footprint.step import Model, Step
-from tests.support import temporary_directory
+from tests.support import directory_junction, temporary_directory
 
 
 class SourceGraphTests(unittest.TestCase):
+    def test_provider_junction_retarget_between_logical_selections_is_rejected(self):
+        with temporary_directory() as root:
+            libraries = (root / "library-a", root / "library-b")
+            for library, payload in zip(libraries, (b"A", b"B"), strict=True):
+                library.mkdir()
+                (library / "part.toml").write_bytes(payload)
+                (library / "plaineda-library.toml").write_text(
+                    dumps(Index((Entry("symbol:part", "part.toml"),)).document()),
+                    encoding="utf-8",
+                )
+            provider = root / "provider"
+            try:
+                directory_junction(provider, libraries[0])
+            except OSError as exc:
+                self.skipTest(f"Creating a directory junction is unavailable: {exc}")
+            try:
+                resolver = Resolver((Provider("parts", provider),))
+                graph = resolver.source_graph()
+                self.assertEqual(
+                    resolver.select("symbol@parts:part", graph), libraries[0] / "part.toml"
+                )
+                provider.rmdir()
+                directory_junction(provider, libraries[1])
+                with self.assertRaises(PlainEDAError) as caught:
+                    resolver.select("symbol@parts:part", graph)
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            finally:
+                if provider.is_junction():
+                    provider.rmdir()
+
+    def test_snapshot_detects_same_content_provider_junction_retarget(self):
+        with temporary_directory() as root:
+            libraries = (root / "library-a", root / "library-b")
+            for library in libraries:
+                library.mkdir()
+                (library / "part.toml").write_bytes(b"identical artifact bytes")
+                (library / "plaineda-library.toml").write_text(
+                    dumps(Index((Entry("symbol:part", "part.toml"),)).document()),
+                    encoding="utf-8",
+                )
+            provider = root / "provider"
+            try:
+                directory_junction(provider, libraries[0])
+            except OSError as exc:
+                self.skipTest(f"Creating a directory junction is unavailable: {exc}")
+            try:
+                resolver = Resolver((Provider("parts", provider),))
+                graph = resolver.source_graph()
+                resolver.select("symbol@parts:part", graph)
+                snapshot = graph.snapshot()
+                provider.rmdir()
+                directory_junction(provider, libraries[1])
+                with self.assertRaises(PlainEDAError) as caught:
+                    snapshot.verify()
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            finally:
+                if provider.is_junction():
+                    provider.rmdir()
+
     def test_empty_edit_markers_do_not_infer_owners_from_unrelated_empty_tables(self):
         with temporary_directory() as root:
             graph = SourceGraph()

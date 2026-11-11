@@ -90,7 +90,7 @@ class Resolver:
                     "ARTIFACT_REFERENCE_REQUIRED", "Select a complete artifact, without #section."
                 )
             return self.artifact(reference, graph)
-        return graph.physical(Path(value).resolve())
+        return graph.physical(Path(value))
 
     def source_graph(
         self, *, portable: bool = False, locations: tuple[tuple[Path, Path], ...] = ()
@@ -167,13 +167,15 @@ class Resolver:
                     candidate = locator if locator.is_absolute() else index.parent / locator
                     if graph is not None:
                         candidate = graph.physical(candidate)
+                    else:
+                        candidate = candidate.resolve()
                     if not candidate.is_file():
                         raise PlainEDAError(
                             "REFERENCE_NOT_FOUND", "Declared artifact is missing.", str(candidate)
                         )
-                    matches.append(candidate.resolve())
+                    matches.append(candidate)
                     if graph is not None:
-                        graph.record(str(index), str(candidate.resolve()), "library")
+                        graph.record(str(graph.physical(index)), str(candidate), "library")
         if not matches:
             raise PlainEDAError(
                 "REFERENCE_NOT_FOUND",

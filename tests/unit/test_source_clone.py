@@ -12,8 +12,9 @@ from plaineda.commands.capture_copy import publish
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, load, sequence, table
 from plaineda.core.resolution import EMPTY_RESOLVER, Provider, Resolver
-from plaineda.core.source_clone import clone
-from plaineda.core.source_graph import File, SourceGraph, source
+from plaineda.core.source_clone import Clone, clone
+from plaineda.core.source_graph import File, Snapshot, SourceGraph, source
+from plaineda.core.source_publication import publish as publish_candidate
 from plaineda.footprint.operations import create
 from plaineda.footprint.package import blank, read
 from plaineda.schematic.authoring import blank as blank_schematic
@@ -22,7 +23,7 @@ from plaineda.schematic.engine import load as load_schematic
 from plaineda.symbol.authoring import blank as blank_symbol
 from plaineda.symbol.engine import load as load_symbol
 from plaineda.symbol.model import Unit, View, unit_data
-from tests.support import temporary_directory
+from tests.support import directory_junction, temporary_directory
 
 
 def write(path: Path, document: Table) -> None:
@@ -36,6 +37,117 @@ class SourceCloneTests(unittest.TestCase):
         with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
             status = main(arguments)
         self.assertEqual(status, 0, stream.getvalue())
+
+    def test_clone_write_preflights_paths_and_case_collisions_before_writing(self):
+        with temporary_directory() as root:
+            outside = root / "outside.txt"
+            outside.write_bytes(b"sentinel")
+            candidates = (
+                Clone(
+                    "design.toml",
+                    (("design.toml", b"root"), ("nested/../../outside.txt", b"escaped")),
+                    Snapshot((), ()),
+                ),
+                Clone(
+                    "design.toml",
+                    (("design.toml", b"root"), (str(outside), b"escaped")),
+                    Snapshot((), ()),
+                ),
+                Clone(
+                    "design.toml",
+                    (("design.toml", b"root"), ("child.txt", b"a"), ("CHILD.txt", b"b")),
+                    Snapshot((), ()),
+                ),
+                Clone(
+                    "design.toml",
+                    (("design.toml", b"root"), ("owned", b"file"), ("owned/child.txt", b"x")),
+                    Snapshot((), ()),
+                ),
+            )
+            for index, candidate in enumerate(candidates):
+                target = root / f"candidate-{index}"
+                with self.subTest(index=index), self.assertRaises(PlainEDAError):
+                    candidate.write(target)
+                self.assertFalse(target.exists())
+                self.assertEqual(outside.read_bytes(), b"sentinel")
+
+    def test_clone_write_refuses_junction_escape(self):
+        with temporary_directory() as root:
+            target = root / "candidate"
+            target.mkdir()
+            outside = root / "outside"
+            outside.mkdir()
+            link = target / "owned"
+            try:
+                directory_junction(link, outside)
+            except OSError as exc:
+                self.skipTest(f"Creating a directory junction is unavailable: {exc}")
+            try:
+                candidate = Clone(
+                    "design.toml",
+                    (("owned/escaped.txt", b"must not escape"),),
+                    Snapshot((), ()),
+                )
+                with self.assertRaises(PlainEDAError) as caught:
+                    candidate.write(target)
+                self.assertEqual(caught.exception.diagnostic.code, "SYMLINK_NOT_ALLOWED")
+                self.assertFalse((outside / "escaped.txt").exists())
+            finally:
+                if link.is_junction():
+                    link.rmdir()
+
+    def test_source_publication_rejects_unsafe_clone_members_before_transaction(self):
+        with temporary_directory() as root:
+            destination = root / "design.toml"
+            destination.write_bytes(b"previous source")
+            state = root / "state"
+            children = "design.sources"
+            candidates = (
+                Clone(
+                    destination.name,
+                    (
+                        (destination.name, b"new source"),
+                        (children + "/../../escaped.txt", b"escaped"),
+                    ),
+                    Snapshot((), ()),
+                ),
+                Clone(
+                    destination.name,
+                    ((destination.name, b"new source"), (str(root / "absolute.txt"), b"x")),
+                    Snapshot((), ()),
+                ),
+                Clone(
+                    destination.name,
+                    ((destination.name, b"new source"), (destination.name, b"duplicate")),
+                    Snapshot((), ()),
+                ),
+                Clone(
+                    destination.name,
+                    (
+                        (destination.name, b"new source"),
+                        (children + "/Child.toml", b"a"),
+                        (children + "/child.toml", b"b"),
+                    ),
+                    Snapshot((), ()),
+                ),
+                Clone(
+                    destination.name,
+                    (
+                        (destination.name, b"new source"),
+                        (children + "/dir", b"file"),
+                        (children + "/dir/child.toml", b"x"),
+                    ),
+                    Snapshot((), ()),
+                ),
+                Clone("wrong.toml", (("wrong.toml", b"new source"),), Snapshot((), ())),
+            )
+            for index, candidate in enumerate(candidates):
+                with self.subTest(index=index), self.assertRaises(PlainEDAError):
+                    publish_candidate(
+                        candidate, destination, state, EMPTY_RESOLVER, lambda *_: None
+                    )
+                self.assertEqual(destination.read_bytes(), b"previous source")
+                self.assertFalse(state.exists())
 
     def test_symbol_owned_unit_is_copied_but_nearby_ref_remains_shared(self):
         with temporary_directory() as root:

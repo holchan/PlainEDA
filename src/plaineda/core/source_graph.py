@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -127,6 +128,14 @@ class Input:
 
 
 @dataclass(frozen=True)
+class PathBinding:
+    """A logical path whose filesystem alias selected a physical target."""
+
+    alias: Path
+    target: Path
+
+
+@dataclass(frozen=True)
 class Edge:
     owner: str
     target: str
@@ -139,12 +148,16 @@ class SourceScope:
 
     inputs: dict[Path, str] = data_field(default_factory=lambda: dict[Path, str]())
     edges: set[Edge] = data_field(default_factory=lambda: set[Edge]())
+    path_bindings: dict[str, PathBinding] = data_field(
+        default_factory=lambda: dict[str, PathBinding]()
+    )
 
 
 @dataclass(frozen=True)
 class Snapshot:
     inputs: tuple[Input, ...]
     edges: tuple[Edge, ...]
+    path_bindings: tuple[PathBinding, ...] = ()
 
     def owned_sources(self, root: Path) -> frozenset[Path]:
         """Follow File edges only; sharing and folder placement never imply ownership."""
@@ -172,16 +185,34 @@ class Snapshot:
                 data = field.encode("utf-8")
                 value.update(len(data).to_bytes(8, "big"))
                 value.update(data)
+        for binding in self.path_bindings:
+            for field in (str(binding.alias), str(binding.target)):
+                data = field.encode("utf-8")
+                value.update(len(data).to_bytes(8, "big"))
+                value.update(data)
         return value.hexdigest()
 
     def verify(self) -> None:
         for item in self.inputs:
             if content_digest(item.path) != item.digest:
                 raise PlainEDAError("INPUT_CHANGED", "A resolved input changed.", str(item.path))
+        for binding in self.path_bindings:
+            if _path_key(binding.alias.resolve()) != _path_key(binding.target):
+                raise PlainEDAError(
+                    "INPUT_CHANGED",
+                    "A source path now selects a different filesystem target.",
+                    str(binding.alias),
+                    "Restore the original link target or resolve the source again.",
+                )
 
     @property
     def publication_inputs(self) -> tuple[tuple[Path, str], ...]:
         return tuple((item.path, item.digest) for item in self.inputs)
+
+
+def _path_key(path: Path) -> str:
+    """Compare resolved filesystem paths using the host platform's path rules."""
+    return os.path.normcase(os.path.abspath(path))
 
 
 @dataclass(frozen=True)
@@ -206,7 +237,7 @@ class SourceGraph:
     ):
         if len({item.identity for item in declared}) != len(declared):
             raise PlainEDAError("REFERENCE_AMBIGUOUS", "Declared source identities must be unique.")
-        self.declared = {item.identity: item.path.resolve() for item in declared}
+        self.declared = {item.identity: Path(os.path.abspath(item.path)) for item in declared}
         self.portable = portable
         self.references = references
         # A staged tree is read where it physically exists, but relative references
@@ -226,6 +257,7 @@ class SourceGraph:
                 raise PlainEDAError("SOURCE_LOCATION_CONFLICT", "Staged source locations overlap.")
         self._documents: dict[Path, Table] = {}
         self._inputs: dict[Path, str] = {}
+        self._path_bindings: dict[str, PathBinding] = {}
         self._edges: list[Edge] = []
         self._edge_set: set[Edge] = set()
         self._scopes: list[SourceScope] = []
@@ -437,7 +469,7 @@ class SourceGraph:
         if path.is_absolute():
             if self.portable:
                 raise PlainEDAError("NONPORTABLE_REFERENCE", "Absolute source locator.", value)
-            return self.physical(path.resolve())
+            return self.physical(path)
         prefix, separator, _ = value.partition(":")
         if separator and len(prefix) > 1:
             if self.references is None:
@@ -448,7 +480,7 @@ class SourceGraph:
                 )
             return self.physical(self.references(value, self))
         base = self.location(owner).parent if owner is not None else Path.cwd()
-        return self.physical((base / path).resolve())
+        return self.physical(base / path)
 
     def location(self, path: Path) -> Path:
         """The declared location of a staged file, used only to resolve its locators."""
@@ -460,14 +492,34 @@ class SourceGraph:
 
     def physical(self, path: Path) -> Path:
         """Read candidate-owned inputs from staging and external inputs in place."""
-        path = path.resolve()
+        alias = Path(os.path.abspath(path))
+        target = alias.resolve()
+        self._record_path_binding(alias, target)
+        path = target
         for physical, logical in self.locations:
             if path.is_relative_to(logical):
                 return physical / path.relative_to(logical)
         return path
 
+    def _record_path_binding(self, alias: Path, target: Path) -> None:
+        """Remember filesystem aliases so retargeting cannot change a graph selection."""
+        key = _path_key(alias)
+        previous = self._path_bindings.get(key)
+        if previous is not None and _path_key(previous.target) != _path_key(target):
+            raise PlainEDAError(
+                "INPUT_CHANGED",
+                "A source path selected a different filesystem target during resolution.",
+                str(alias),
+                "Restore the original link target or resolve the source again.",
+            )
+        if target != alias or previous is not None:
+            binding = previous or PathBinding(alias, target)
+            self._path_bindings[key] = binding
+            for scope in self._scopes:
+                scope.path_bindings[key] = binding
+
     def observe(self, path: Path, *, allow_absent: bool = False) -> str:
-        path = path.resolve()
+        path = self.physical(path)
         current = content_digest(path)
         if current == "absent" and not allow_absent:
             raise PlainEDAError("SOURCE_NOT_FOUND", "A declared input is missing.", str(path))
@@ -494,7 +546,7 @@ class SourceGraph:
         Resolution caches remain shared. Input verification still rechecks each
         actual read; a later full snapshot guards the complete parent closure.
         """
-        scope = SourceScope()
+        scope = SourceScope(path_bindings=dict(self._path_bindings))
         self._scopes.append(scope)
         try:
             yield scope
@@ -502,7 +554,7 @@ class SourceGraph:
             self._scopes.pop()
 
     def document(self, path: Path) -> Table:
-        path = self.physical(path.resolve())
+        path = self.physical(path)
         if path not in self._documents:
             payload = self.read_bytes(path)
             try:
@@ -515,7 +567,7 @@ class SourceGraph:
 
     def read_bytes(self, path: Path, *, limit: int | None = None) -> bytes:
         """Bind the consumed bytes of a declared source or asset to its input digest."""
-        path = self.physical(path.resolve())
+        path = self.physical(path)
         if path.exists() and not path.is_file():
             raise PlainEDAError("SOURCE_NOT_FILE", "Select a declared regular file.", str(path))
         before = self.observe(path)
@@ -533,6 +585,7 @@ class SourceGraph:
     def snapshot(self, scope: SourceScope | None = None) -> Snapshot:
         inputs = self._inputs if scope is None else scope.inputs
         edges = self._edges if scope is None else scope.edges
+        path_bindings = self._path_bindings if scope is None else scope.path_bindings
         result = Snapshot(
             tuple(
                 Input(path, value)
@@ -540,6 +593,12 @@ class SourceGraph:
             ),
             tuple(
                 sorted(set(edges), key=lambda edge: (edge.owner, edge.relationship, edge.target))
+            ),
+            tuple(
+                sorted(
+                    path_bindings.values(),
+                    key=lambda binding: (_path_key(binding.alias), _path_key(binding.target)),
+                )
             ),
         )
         result.verify()
@@ -565,9 +624,9 @@ class SourceGraph:
         ) -> Table:
             if len(active) > 128:
                 raise PlainEDAError("DEPENDENCY_DEPTH", "Source graph exceeds 128 levels.")
-            entry_path = self.physical(item.resolve()) if isinstance(item, Path) else None
+            entry_path = self.physical(item) if isinstance(item, Path) else None
             if isinstance(item, Path):
-                item = Ref(str(item.resolve()))
+                item = Ref(str(entry_path))
             if isinstance(item, Inline):
                 if parent is not None and id(item.document) not in self._owners:
                     self._bind(item.document, parent)
