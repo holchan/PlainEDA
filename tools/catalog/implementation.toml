@@ -1,7 +1,7 @@
 schema = "plaineda/implementation-support/1"
 
 [[areas]]
-description = "Extraction preserves this PSpice pin-name display, but the characterized Capture writer does not always persist it. Independent comparison rejects an output that omits it."
+description = "On Allegro Capture 25.1 S010, the characterized PSpiceModelingAppType=PwlComparator profile preserves FLOAT/Name pin displays, including italic font, through native save/reopen and two source-only generations (Task178). Other profiles and display combinations remain uncharacterized; independent comparison rejects mismatches."
 id = "capture-pin-name-default-display"
 path = "tests/native/test_capture_symbols.py"
 status = "partial"
