@@ -465,6 +465,15 @@ gen2 = "verified"
 source_isolation = "verified"
 corpus = "not-run"
 
+[verification.proofs]
+capability = "board-diff-pairs"
+area = "board"
+profile = "Allegro 25.1-2025 S010"
+positive = [{ capability = "board-diff-pairs", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.native.test_board_diff_pairs.NativeBoardDiffPairTests.test_user_defined_pair_builds_directed_native_members", test_file = "tests/native/test_board_diff_pairs.py", sha256 = "080a7177a693bf6af822f73c858cb1073f94c9d018aa75d3702605637a29cbf9", control_evidence_id = "EVID-OPS-0179-BOARD-DIFF-PAIRS-ROLE-REVIEW-91D7886" }]
+negative = [{ capability = "board-diff-pairs", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.unit.test_board_connections.BoardConnectionTests.test_diff_pair_plan_keeps_native_polarity_and_refuses_authored_gap_preflight", test_file = "tests/unit/test_board_connections.py", sha256 = "e1335e930ef370c1b81f195100ea27aa093e453325ba7509f376bccbac2c7ff7", control_evidence_id = "EVID-OPS-0179-BOARD-DIFF-PAIRS-ROLE-REVIEW-91D7886" }]
+reopen = [{ capability = "board-diff-pairs", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.native.test_board_diff_pairs.NativeBoardDiffPairTests.test_user_defined_pair_reopens_and_rebuilds_source_only", test_file = "tests/native/test_board_diff_pairs.py", sha256 = "080a7177a693bf6af822f73c858cb1073f94c9d018aa75d3702605637a29cbf9", control_evidence_id = "EVID-OPS-0179-BOARD-DIFF-PAIRS-ROLE-REVIEW-91D7886" }]
+regression = [{ capability = "board-diff-pairs", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.native.test_board_diff_pairs.NativeBoardDiffPairTests.test_native_polarity_reversal_is_extracted_as_semantic_change", test_file = "tests/native/test_board_diff_pairs.py", sha256 = "080a7177a693bf6af822f73c858cb1073f94c9d018aa75d3702605637a29cbf9", control_evidence_id = "EVID-OPS-0179-BOARD-DIFF-PAIRS-ROLE-REVIEW-91D7886" }]
+
 [[verification]]
 id = "board-net-groups"
 area = "board"
