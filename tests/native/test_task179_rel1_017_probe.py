@@ -231,5 +231,78 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         self.assertTrue(all(path.is_file() for path in (inherited, equal, different, removed)))
 
 
+    def test_max_line_width_builtin_net_property_survives_independent_reopen(self):
+        configured_root = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = configured_root / f"task179-max-line-width-probe-{uuid4()}"
+        root.mkdir(parents=True)
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "NET_A",
+                        classes=m.NetClassMemberships(physical="POWER_RAILS"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "CLASS_POWER",
+                        "physical",
+                        (ConstraintRule("width_min", Decimal("0.2")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
+                ),
+            ),
+        )
+        source = write_source(authored, root / "authored" / "board.toml")
+        self.assertNotIn("MAX_LINE_WIDTH", source.read_text(encoding="utf-8"))
+        runtime = Runtime.discover(timeout=240)
+        base = engine.build(
+            source, root / "base.brd", root / "base-state", AllegroBoardPort(runtime)
+        )
+        print(
+            f"Task179 MAX_LINE_WIDTH probe: version={runtime.release}; "
+            f"product={runtime.product}; root={runtime.root}; directory={root}",
+            flush=True,
+        )
+        add_directory = root / "add-max-width"
+        runtime.run(
+            add_directory,
+            "\n".join(
+                (
+                    "(setq selected nil)",
+                    "(foreach net (axlDBGetDesign)->nets "
+                    '(when (equal net->name "NET_A") (setq selected net)))',
+                    '(unless selected (error "NET_A_MISSING"))',
+                    '(setq affected (axlDBAddProp (list selected) '
+                    '(list (list "MAX_LINE_WIDTH" 0.45))))',
+                    '(unless (and affected (= (length affected) 1)) '
+                    '(error "MAX_LINE_WIDTH_OWNER_OR_ADD_FAILED"))',
+                    '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
+                    '(error "SAVE_FAILED"))',
+                )
+            ),
+            source=base,
+            required=(*BASE_FUNCTIONS, "axlDBAddProp"),
+        )
+        result = add_directory / "result.brd"
+        observed = observe(result, root / "independent-reopen", runtime)
+        net = net_observation(observed, "NET_A")
+        rows = property_rows(net, "MAX_LINE_WIDTH")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(design_value(rows[0]), Decimal("0.45"))
+        classes, memberships = connections.read_net_classes(observed)
+        self.assertIn(
+            m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"), classes
+        )
+        self.assertEqual(memberships["NET_A"].physical, "POWER_RAILS")
+        self.assertTrue(result.is_file())
+
 if __name__ == "__main__":
     unittest.main()
