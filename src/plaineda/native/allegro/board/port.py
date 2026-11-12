@@ -78,8 +78,9 @@ SUPPORTED = {
     ),
     Feature.CONSTRAINT_MODES: (
         "Global per-check on/off Analysis Modes for profile-enumerated Physical, Spacing and "
-        "SameNet checks, read and written through their native mode owners. Electrical modes, "
-        "batch values and unrelated Board constraint owners remain gated."
+        "SameNet checks. The documented Electrical Impedance and Maximum_Via_Count checks accept "
+        "on, off or batch through their native Electrical mode owner. Other Electrical checks and "
+        "unrelated Board constraint owners remain gated."
     ),
     Feature.CONSTRAINT_ASSIGNMENTS: (
         "A Net owns at most one direct Physical, Spacing and SameNet CSet association per family, "
