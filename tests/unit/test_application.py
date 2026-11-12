@@ -984,7 +984,7 @@ class ApplicationTests(unittest.TestCase):
                         (SourceType("test/1"),),
                         fake_load,
                         extract=extract,
-                        native_inputs=(".fake",),
+                        native_inputs=(".brd",),
                     ),
                 )
             )
@@ -992,7 +992,7 @@ class ApplicationTests(unittest.TestCase):
                 status, _ = invoke(
                     [
                         "extract",
-                        "source.fake",
+                        "source.brd",
                         "--output",
                         str(root / "output"),
                         "--workspace",
@@ -1004,7 +1004,7 @@ class ApplicationTests(unittest.TestCase):
                 override_status, _ = invoke(
                     [
                         "extract",
-                        "source.fake",
+                        "source.brd",
                         "--output",
                         str(root / "override-output"),
                         "--workspace",
@@ -1056,7 +1056,7 @@ class ApplicationTests(unittest.TestCase):
                         (SourceType("test/1"),),
                         fake_load,
                         extract=extract,
-                        native_inputs=(".fake",),
+                        native_inputs=(".brd",),
                     ),
                 )
             )
@@ -1064,7 +1064,7 @@ class ApplicationTests(unittest.TestCase):
                 status, output = invoke(
                     [
                         "extract",
-                        "source.fake",
+                        "source.brd",
                         "--output",
                         str(root / "output"),
                         "--project",
@@ -1087,6 +1087,128 @@ class ApplicationTests(unittest.TestCase):
 
         self.assertEqual(status, 1)
         self.assertEqual(output["error"], "PROJECT_CONTEXT_UNSUPPORTED")
+
+    def test_project_is_rejected_for_symbol_and_schematic_extraction(self):
+        with temporary_directory() as root:
+            project = root / "project.toml"
+            project.write_text(
+                'schema = "plaineda/project/1"\nname = "Xeon"\n', encoding="utf-8"
+            )
+            for domain, native in (("symbol", "input.olb"), ("schematic", "input.dsn")):
+                with (
+                    self.subTest(domain=domain),
+                    patch("plaineda.cli.capture_commands.run", return_value=0) as capture_run,
+                ):
+                    with redirect_stdout(io.StringIO()) as output:
+                        status = main(
+                            [
+                                domain,
+                                "extract",
+                                native,
+                                "--output",
+                                str(root / f"{domain}-out"),
+                                "--project",
+                                str(project),
+                                "--json",
+                            ]
+                        )
+                    self.assertEqual(status, 1)
+                    self.assertEqual(
+                        json.loads(output.getvalue())["error"], "PROJECT_CONTEXT_UNSUPPORTED"
+                    )
+                    capture_run.assert_not_called()
+
+    def test_capture_extraction_ignores_automatic_project_discovery(self):
+        with temporary_directory() as root:
+            workspace = initialize_workspace(root / "workspace", "Capture workspace")[0]
+            project_directory = workspace.root / workspace.paths.project
+            project_directory.mkdir(parents=True, exist_ok=True)
+            for name in ("one.toml", "two.toml"):
+                (project_directory / name).write_text(
+                    'schema = "plaineda/project/1"\nname = "Project"\n', encoding="utf-8"
+                )
+
+            for domain, native in (("symbol", "input.olb"), ("schematic", "input.dsn")):
+                with (
+                    self.subTest(domain=domain),
+                    patch("plaineda.cli.capture_commands.run", return_value=0) as capture_run,
+                ):
+                    with redirect_stdout(io.StringIO()):
+                        status = main(
+                            [
+                                domain,
+                                "extract",
+                                native,
+                                "--workspace",
+                                str(workspace.root),
+                                "--output",
+                                str(root / f"{domain}-out"),
+                            ]
+                        )
+                    self.assertEqual(status, 0)
+                    self.assertEqual(capture_run.call_count, 1)
+                    self.assertEqual(capture_run.call_args.args[0].capture_domain, domain)
+                    self.assertEqual(capture_run.call_args.args[1].root, workspace.root)
+
+    def test_generic_capture_extraction_ignores_automatic_project_discovery(self):
+        with temporary_directory() as root:
+            workspace = initialize_workspace(root / "workspace", "Capture workspace")[0]
+            project_directory = workspace.root / workspace.paths.project
+            project_directory.mkdir(parents=True, exist_ok=True)
+            for name in ("one.toml", "two.toml"):
+                (project_directory / name).write_text(
+                    'schema = "plaineda/project/1"\nname = "Project"\n', encoding="utf-8"
+                )
+
+            for native in ("input.olb", "input.dsn"):
+                with (
+                    self.subTest(native=native),
+                    patch("plaineda.cli.artifact_commands.run", return_value=0) as artifact_run,
+                ):
+                    with redirect_stdout(io.StringIO()):
+                        status = main(
+                            [
+                                "extract",
+                                native,
+                                "--workspace",
+                                str(workspace.root),
+                                "--output",
+                                str(root / f"{native}.out"),
+                            ]
+                        )
+                    self.assertEqual(status, 0)
+                    self.assertEqual(artifact_run.call_count, 1)
+                    self.assertEqual(artifact_run.call_args.args[1].root, workspace.root)
+                    self.assertIsNone(artifact_run.call_args.kwargs["project"])
+
+    def test_generic_capture_extraction_rejects_explicit_project(self):
+        with temporary_directory() as root:
+            project = root / "project.toml"
+            project.write_text(
+                'schema = "plaineda/project/1"\nname = "Xeon"\n', encoding="utf-8"
+            )
+            for native in ("input.olb", "input.dsn"):
+                with (
+                    self.subTest(native=native),
+                    patch("plaineda.cli.artifact_commands.run", return_value=0) as artifact_run,
+                ):
+                    with redirect_stdout(io.StringIO()) as output:
+                        status = main(
+                            [
+                                "extract",
+                                native,
+                                "--output",
+                                str(root / f"{native}.out"),
+                                "--project",
+                                str(project),
+                                "--json",
+                            ]
+                        )
+                    self.assertEqual(status, 1)
+                    self.assertEqual(
+                        json.loads(output.getvalue())["error"], "PROJECT_CONTEXT_UNSUPPORTED"
+                    )
+                    artifact_run.assert_not_called()
 
     def test_project_preferences_reach_both_extraction_adapters(self):
         with temporary_directory() as root:
