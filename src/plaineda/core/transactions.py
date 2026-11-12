@@ -378,6 +378,11 @@ class Publication(AbstractContextManager["Publication"]):
 
 def copy_package(source: Path, destination: Path) -> None:
     """Copy an already checked package into an owned empty candidate directory."""
-    content_digest(source)
+    before = content_digest(source)
     shutil.copytree(source, destination, symlinks=True)
-    content_digest(destination)
+    copied = content_digest(destination)
+    after = content_digest(source)
+    if before != copied or before != after:
+        raise PlainEDAError(
+            "INPUT_CHANGED", "The package changed while it was being copied.", str(source)
+        )
