@@ -113,6 +113,7 @@ class Publication(AbstractContextManager["Publication"]):
         *,
         replace: bool = False,
         inputs: tuple[tuple[Path, str], ...] = (),
+        input_guard: Callable[[], None] | None = None,
         checkpoint: Callable[[str], None] | None = None,
         keep_previous: bool = True,
     ):
@@ -121,6 +122,7 @@ class Publication(AbstractContextManager["Publication"]):
         self.replace = replace
         self.keep_previous = keep_previous
         self.inputs = inputs
+        self.input_guard = input_guard
         self.checkpoint: Callable[[str], None] = checkpoint or _noop
         self.identity = str(uuid4())
         self.directory = self.state / "transactions" / self.identity
@@ -223,6 +225,8 @@ class Publication(AbstractContextManager["Publication"]):
                 raise PlainEDAError(
                     "INPUT_CHANGED", "An input changed during the operation.", str(source)
                 )
+        if self.input_guard is not None:
+            self.input_guard()
 
     def commit(
         self,

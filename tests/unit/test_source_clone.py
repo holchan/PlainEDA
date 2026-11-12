@@ -6,11 +6,13 @@ import shutil
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from plaineda.cli import main
 from plaineda.commands.capture_copy import publish
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, load, sequence, table
+from plaineda.core.library import Entry, Index
 from plaineda.core.resolution import EMPTY_RESOLVER, Provider, Resolver
 from plaineda.core.source_clone import Clone, clone
 from plaineda.core.source_graph import File, Snapshot, SourceGraph, source
@@ -148,6 +150,53 @@ class SourceCloneTests(unittest.TestCase):
                     )
                 self.assertEqual(destination.read_bytes(), b"previous source")
                 self.assertFalse(state.exists())
+
+    def test_source_publication_rechecks_provider_binding_before_commit(self):
+        with temporary_directory() as root:
+            libraries = (root / "library-a", root / "library-b")
+            for library in libraries:
+                library.mkdir()
+                (library / "part.toml").write_bytes(b"same provider artifact")
+                write(
+                    library / "plaineda-library.toml",
+                    Index((Entry("symbol:part", "part.toml"),)).document(),
+                )
+            provider = root / "provider"
+            try:
+                directory_junction(provider, libraries[0])
+            except OSError as exc:
+                self.skipTest(f"Creating a directory junction is unavailable: {exc}")
+            try:
+                resolver = Resolver((Provider("parts", provider),))
+                graph = resolver.source_graph()
+                selected = resolver.select("symbol@parts:part", graph)
+                graph.read_bytes(selected)
+                snapshot = graph.snapshot()
+                destination = root / "output" / "design.toml"
+                state = root / "state"
+                candidate = Clone(destination.name, ((destination.name, b"candidate"),), snapshot)
+
+                verify = Snapshot.verify
+                retargeted = False
+
+                def verify_then_retarget(value: Snapshot) -> None:
+                    nonlocal retargeted
+                    verify(value)
+                    if not retargeted:
+                        retargeted = True
+                        provider.rmdir()
+                        directory_junction(provider, libraries[1])
+
+                with (
+                    patch.object(Snapshot, "verify", verify_then_retarget),
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    publish_candidate(candidate, destination, state, resolver, lambda *_: None)
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+                self.assertFalse(destination.exists())
+            finally:
+                if provider.is_junction():
+                    provider.rmdir()
 
     def test_symbol_owned_unit_is_copied_but_nearby_ref_remains_shared(self):
         with temporary_directory() as root:
