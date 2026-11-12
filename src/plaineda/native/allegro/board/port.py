@@ -247,6 +247,7 @@ class AllegroBoardPort:
             new_kind="BOARD",
             required=(
                 *BASE_FUNCTIONS,
+                "axlDBChangeDesignExtents",
                 *FUNCTIONS,
                 *(('axlDiffPair',) if plan.board.logical.diff_pairs else ()),
                 *(
