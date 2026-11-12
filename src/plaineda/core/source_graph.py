@@ -196,6 +196,10 @@ class Snapshot:
         for item in self.inputs:
             if content_digest(item.path) != item.digest:
                 raise PlainEDAError("INPUT_CHANGED", "A resolved input changed.", str(item.path))
+        self.verify_bindings()
+
+    def verify_bindings(self) -> None:
+        """Ensure every selected alias still resolves to its captured target."""
         for binding in self.path_bindings:
             if _path_key(binding.alias.resolve()) != _path_key(binding.target):
                 raise PlainEDAError(

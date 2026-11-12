@@ -83,15 +83,27 @@ def publish(
     children = PackageLayout.source(destination).bundle
     candidate_files = _candidate_members(candidate, destination, children)
     payloads = dict(candidate_files)
-    publication = Publication(destination, state, inputs=candidate.snapshot.publication_inputs)
+    publication = Publication(
+        destination,
+        state,
+        inputs=candidate.snapshot.publication_inputs,
+        input_guard=candidate.snapshot.verify_bindings,
+    )
     owned = (
         Publication(
-            destination.parent / children, state, inputs=candidate.snapshot.publication_inputs
+            destination.parent / children,
+            state,
+            inputs=candidate.snapshot.publication_inputs,
+            input_guard=candidate.snapshot.verify_bindings,
         )
         if len(payloads) > 1
         else None
     )
-    membership = registration.publication(state) if registration else None
+    membership = (
+        registration.publication(state, input_guard=candidate.snapshot.verify_bindings)
+        if registration
+        else None
+    )
     members = (publication, *((owned,) if owned else ()), *((membership,) if membership else ()))
     with PublicationGroup(members) as group:
         publication.staged.write_bytes(payloads.pop(candidate.root))

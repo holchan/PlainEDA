@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -74,12 +75,15 @@ class Registration:
     initial: str
     changed: bool
 
-    def publication(self, state: Path) -> Publication:
+    def publication(
+        self, state: Path, *, input_guard: Callable[[], None] | None = None
+    ) -> Publication:
         return Publication(
             self.path,
             state,
             replace=self.initial != "absent",
             inputs=((self.path, self.initial),),
+            input_guard=input_guard,
         )
 
     def stage(self, candidate: Path) -> None:
