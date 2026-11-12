@@ -307,15 +307,7 @@ class AllegroBoardPort:
                     if plan.board.constraints.csets
                     else ()
                 ),
-                *(
-                    (
-                        "axlCNSPhysicalModeSet",
-                        "axlCNSSpacingModeSet",
-                        "axlCNSSameNetModeSet",
-                    )
-                    if plan.board.constraints.modes
-                    else ()
-                ),
+                *constraints.required_mode_apis(plan.board.constraints.modes),
             ),
             resources=resources,
         )

@@ -1034,6 +1034,63 @@ class BoardNativeAuditTests(unittest.TestCase):
                     "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
                 )
 
+    def test_materialization_requires_only_apis_emitted_for_selected_modes(self):
+        cases = (
+            (
+                (m.ConstraintMode("Electrical", "Impedance", "batch"),),
+                {"axlCNSEcsetModeSet"},
+            ),
+            (
+                (m.ConstraintMode("Physical", "allow_ts", "off"),),
+                {"axlCNSPhysicalModeSet"},
+            ),
+            (
+                (m.ConstraintMode("SameNet", "shape_shape", "on"),),
+                {"axlCNSSameNetModeSet"},
+            ),
+            (
+                (
+                    m.ConstraintMode("Electrical", "Maximum_Via_Count", "on"),
+                    m.ConstraintMode("Spacing", "shape_shape", "off"),
+                ),
+                {"axlCNSEcsetModeSet", "axlCNSSpacingModeSet"},
+            ),
+        )
+        mode_api_names = {
+            "axlCNSEcsetModeSet",
+            "axlCNSPhysicalModeSet",
+            "axlCNSSpacingModeSet",
+            "axlCNSSameNetModeSet",
+        }
+        for modes, expected in cases:
+            with self.subTest(modes=modes):
+                authored = replace(
+                    from_data(blank(unit="mm", accuracy=4)),
+                    constraints=m.BoardConstraints(modes=modes),
+                )
+                captured: dict[str, object] = {}
+
+                def run(output: Path, code: str, _captured=captured, **kwargs) -> None:
+                    _captured.update(kwargs)
+                    _captured["code"] = code
+                    result = output / "result.brd"
+                    result.parent.mkdir(parents=True, exist_ok=True)
+                    result.write_bytes(b"fixture")
+
+                port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+                with temporary_directory() as staging, patch.object(
+                    Runtime, "run", side_effect=run
+                ):
+                    port.materialize(
+                        BoardBuildPlan(authored, "source-digest", required_features(authored)),
+                        staging,
+                    )
+
+                required = set(captured["required"])
+                emitted = {name for name in mode_api_names if name in str(captured["code"])}
+                self.assertEqual(emitted, expected)
+                self.assertEqual(required & mode_api_names, expected)
+
     def test_board_mode_plan_rejects_unknown_and_uncharacterized_values(self):
         for mode in (
             m.ConstraintMode("Electrical", "Not_A_Documented_Check", "off"),
