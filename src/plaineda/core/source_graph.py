@@ -512,11 +512,13 @@ class SourceGraph:
                 str(alias),
                 "Restore the original link target or resolve the source again.",
             )
-        if target != alias or previous is not None:
-            binding = previous or PathBinding(alias, target)
-            self._path_bindings[key] = binding
-            for scope in self._scopes:
-                scope.path_bindings[key] = binding
+        # Record ordinary paths too. A later reparse point can replace a directory
+        # that was initially traversed as a normal path, including with byte-identical
+        # content; its first physical selection is still part of this graph snapshot.
+        binding = previous or PathBinding(alias, target)
+        self._path_bindings[key] = binding
+        for scope in self._scopes:
+            scope.path_bindings[key] = binding
 
     def observe(self, path: Path, *, allow_absent: bool = False) -> str:
         path = self.physical(path)

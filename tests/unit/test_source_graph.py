@@ -78,6 +78,38 @@ class SourceGraphTests(unittest.TestCase):
                 if provider.is_junction():
                     provider.rmdir()
 
+    def test_provider_directory_replaced_by_same_content_junction_is_rejected(self):
+        with temporary_directory() as root:
+            provider = root / "provider"
+            replacement = root / "library-b"
+            provider.mkdir()
+            replacement.mkdir()
+            for library in (provider, replacement):
+                (library / "part.toml").write_bytes(b"identical artifact bytes")
+                (library / "plaineda-library.toml").write_text(
+                    dumps(Index((Entry("symbol:part", "part.toml"),)).document()),
+                    encoding="utf-8",
+                )
+            resolver = Resolver((Provider("parts", provider),))
+            graph = resolver.source_graph()
+            original = resolver.select("symbol@parts:part", graph)
+            self.assertEqual(original, provider / "part.toml")
+
+            retired = root / "provider-original"
+            provider.rename(retired)
+            try:
+                directory_junction(provider, replacement)
+            except OSError as exc:
+                retired.rename(provider)
+                self.skipTest(f"Creating a directory junction is unavailable: {exc}")
+            try:
+                with self.assertRaises(PlainEDAError) as caught:
+                    resolver.select("symbol@parts:part", graph)
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            finally:
+                if provider.is_junction():
+                    provider.rmdir()
+
     def test_empty_edit_markers_do_not_infer_owners_from_unrelated_empty_tables(self):
         with temporary_directory() as root:
             graph = SourceGraph()
