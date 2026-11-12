@@ -328,26 +328,33 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
     args = command_interface().root.parse_args(argv)
     try:
         project: Project | None = None
-        is_extract = (
+        generic_project_supported_extract = (
             args.command == "extract"
+            and Path(args.file).suffix.lower() in {".dra", ".brd"}
+        )
+        project_supported_extract = (
+            generic_project_supported_extract
             or (args.command == "footprint" and args.footprint_command == "extract")
             or (args.command == "board" and args.board_command == "extract")
-            or (
-                args.command in {"symbol", "schematic"}
-                and args.capture_command == "extract"
-            )
         )
-        supports_project = is_extract or args.command == "convert"
+        capture_extract = (
+            (args.command in {"symbol", "schematic"} and args.capture_command == "extract")
+            or (args.command == "extract" and Path(args.file).suffix.lower() in {".olb", ".dsn"})
+        )
+        is_extract = project_supported_extract or capture_extract
+        supports_project = project_supported_extract or args.command == "convert"
         workspace_context: Workspace | None = None
         if args.project is not None and not supports_project:
             raise PlainEDAError(
                 "PROJECT_CONTEXT_UNSUPPORTED",
-                "--project supplies unit and accuracy preferences to extraction and conversion.",
+                "--project supplies unit and accuracy preferences only to Footprint/Board "
+                "extraction and source conversion.",
                 str(args.project),
             )
-        if supports_project:
+        if is_extract or supports_project:
             workspace_context = discover_workspace(Path.cwd(), args.workspace, checkout)
-            project = resolve_project(args.project, workspace_context)
+            if supports_project:
+                project = resolve_project(args.project, workspace_context)
             if is_extract and getattr(args, "output", None) is None and workspace_context is None:
                 if checkout is None:
                     raise PlainEDAError(

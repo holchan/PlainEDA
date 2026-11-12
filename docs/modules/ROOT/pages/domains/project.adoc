@@ -21,10 +21,11 @@ accuracy = 4
 `units` and `accuracy` can be omitted independently.
 The format does not accept storage paths or require a list of designs.
 You can use the Project preferences for an operation without registering that operation's input design in the Project.
-The Project file may live in a Workspace's configured `project` directory. For extraction and `convert`, PlainEDA uses that file automatically when the resolved Workspace contains exactly one top-level TOML file in that directory. No file means standalone operation. Multiple files are ambiguous and require `--project`.
+The Project file may live in a Workspace's configured `project` directory. For Footprint and Board extraction and `convert`, PlainEDA uses that file automatically when the resolved Workspace contains exactly one top-level TOML file in that directory. No file means standalone operation. Multiple files are ambiguous and require `--project`.
 
 An explicit `--project PATH` always selects that file and overrides automatic selection.
 For Footprint and Board extraction, each explicit CLI flag overrides that Project preference for its dimension. If a dimension has no CLI flag or Project preference, extraction keeps the independently observed native input value.
+Symbol and Schematic extraction use the Workspace for storage and dependency resolution, but do not consume Project unit or accuracy preferences. Passing `--project` to either extraction command is rejected; automatic Project discovery does not affect those commands.
 For source-package conversion, each explicit CLI flag overrides the Project preference for that dimension. A dimension without either value keeps the source profile. At least one target dimension must be supplied by a flag or Project preference. For native `.dra` and `.brd` conversion, omitted dimensions keep the profile observed in the native design.
 An invalid explicit or automatically selected `--project` file fails before the operation; it never falls through to another Project.
 `--workspace` and `--project` are independent options and can be supplied together.
