@@ -236,6 +236,18 @@ def plan(board: m.Board) -> tuple[str, ...]:
     return tuple(result)
 
 
+def required_mode_apis(modes: tuple[m.ConstraintMode, ...]) -> tuple[str, ...]:
+    """Return exactly the Allegro setters emitted for the selected mode families."""
+    profiled = _profiled_modes(modes)
+    setters = tuple(
+        native.GENERIC_FAMILIES[mode.family][2]
+        if mode.family in native.GENERIC_FAMILIES
+        else "axlCNSEcsetModeSet"
+        for mode in profiled
+    )
+    return tuple(dict.fromkeys(setters))
+
+
 def _profiled_modes(modes: tuple[m.ConstraintMode, ...]) -> tuple[m.ConstraintMode, ...]:
     known = native.generic_modes()
     for mode in modes:
