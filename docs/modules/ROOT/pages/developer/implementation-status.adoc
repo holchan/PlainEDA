@@ -206,7 +206,7 @@ Each row names the exact fixture scope. *Characterized* means observed, not supp
 |===
 |Capability |Fixture scope |Source checks |Native checks
 |`board-static-copper-arcs`
-|One mm/4 TOP/INNER1/BOTTOM Board uses a closed mixed Line/Arc INNER1 copper boundary, one closed curved void and a same-net route endpoint inside copper and outside the void. Build, independent reopen, public extraction/source comparison, and source-only generation two preserve exact geometry and declared stackup ownership. Arc radii must match exactly; dynamic policy, shape properties and installed-corpus certification remain gated.
+|One mm/4 TOP/INNER1/BOTTOM Board uses a closed mixed Line/Arc INNER1 copper boundary, one closed curved void and a same-net route endpoint inside copper and outside the void. Build, independent reopen, public extraction/source comparison, and source-only generation two preserve exact geometry and declared stackup ownership. A changed curved void is distinguished from the baseline and preserved through generation two. Arc radii must match exactly; dynamic policy, shape properties and installed-corpus certification remain gated.
 |verified: model, source read, source write, validation
 |verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
 |`board-component-fixed`
