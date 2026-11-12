@@ -871,6 +871,7 @@ def read_net_classes(
 
 def diff_pairs_plan(board: m.Board) -> tuple[str, ...]:
     """Construct directed user-defined pairs only when their gap is inherited."""
+    require_unique_native_group_names(board)
     lines: list[str] = []
     native_group_names = {
         *(group.name.casefold() for group in board.logical.net_groups),
@@ -900,6 +901,7 @@ def diff_pairs_plan(board: m.Board) -> tuple[str, ...]:
 
 def net_groups_plan(board: m.Board) -> tuple[str, ...]:
     """Construct named, non-overlapping groups of directly named nets."""
+    require_unique_native_group_names(board)
     if not board.logical.net_groups:
         return ()
     native_group_names = {
@@ -944,6 +946,7 @@ def net_groups_plan(board: m.Board) -> tuple[str, ...]:
 
 def buses_plan(board: m.Board) -> tuple[str, ...]:
     """Construct ordered Bus groups over directly named nets."""
+    require_unique_native_group_names(board)
     if not board.logical.buses:
         return ()
     native_group_names = {
@@ -982,6 +985,28 @@ def buses_plan(board: m.Board) -> tuple[str, ...]:
             '(error "BOARD_BUS_CREATE_FAILED"))'
         )
     return tuple(lines)
+
+
+def require_unique_native_group_names(board: m.Board) -> None:
+    """Refuse case-insensitive collisions among native DiffPair, NetGroup and Bus names."""
+    declarations = (
+        ("diff_pairs", board.logical.diff_pairs),
+        ("net_groups", board.logical.net_groups),
+        ("buses", board.logical.buses),
+    )
+    seen: dict[str, str] = {}
+    for collection, groups in declarations:
+        for group in groups:
+            folded = group.name.casefold()
+            previous = seen.get(folded)
+            if previous is not None:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_GROUP_NAME_CONFLICT",
+                    "PlainEDA refuses case-insensitive name collisions among NetGroup, Bus and "
+                    "DiffPair declarations before native work.",
+                    f"logical.{collection}[{group.name}].name",
+                )
+            seen[folded] = f"logical.{collection}[{group.name}].name"
 
 
 def pin_pairs_plan(board: m.Board) -> tuple[str, ...]:
