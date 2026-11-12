@@ -114,6 +114,8 @@ Use another named entry when a second text needs different typography; style nam
 
 The Allegro 25.1 route reads and writes these named definitions through the public style API and resolves each text's live reference against the named owners observed in that same open drawing. The live database handle is temporary and never enters TOML. In Allegro 25.1 S010, creating a text without either selector reopens with numeric Text Block 1 and no `textStyle`; extraction writes `text_block = 1`, no Font Style reference, and source-only generation two reproduces that observation for this fixture. This is the characterized No Style case, not a general rule for every native file. Direct per-text font settings remain outside this route.
 
+The native probe also tried textStyle with the string Arial without an Arial Font Style owner. Allegro persisted that text exactly like the no-selector control: Text Block 1, no named style reference and no direct font fields. This is not direct-font support. The public TOML schema rejects a font field on a text row. No imported DRA fixture with independently observed per-text direct-font metadata has been characterized, so that native case remains unsupported and fail-closed.
+
 A package reference designator is a text entity on a `REF DES` layer, commonly `REF DES/ASSEMBLY_TOP`.
 Use `REF*` as the reusable label and reference a text-block definition by its native number.
 The label remains part of the editable source and is checked after reconstruction.
