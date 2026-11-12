@@ -390,6 +390,37 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             copy_package(self.target, self.root / "candidate")
 
+    def test_copy_package_refuses_a_source_changed_and_restored_during_copy(self):
+        initial = self.original()
+        source_file = self.target / "authored.brd"
+        original_bytes = source_file.read_bytes()
+        real_copytree = shutil.copytree
+
+        def transient_change(source, target, **kwargs):
+            source_file.write_bytes(b"transient source generation")
+            try:
+                return real_copytree(source, target, **kwargs)
+            finally:
+                source_file.write_bytes(original_bytes)
+
+        with (
+            patch("plaineda.core.transactions.shutil.copytree", side_effect=transient_change),
+            self.assertRaises(PlainEDAError) as caught,
+            Publication(
+                self.target, self.state, replace=True, inputs=((self.target, initial),)
+            ) as transaction,
+        ):
+            copy_package(self.target, transaction.staged)
+            transaction.commit(lambda _: None)
+
+        self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+        self.assertEqual(transaction.phase, "aborted")
+        self.assertEqual(content_digest(self.target), initial)
+        self.assertEqual(source_file.read_bytes(), original_bytes)
+        self.assertEqual(
+            (transaction.staged / "authored.brd").read_bytes(), b"transient source generation"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
