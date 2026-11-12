@@ -1091,6 +1091,27 @@ class BoardNativeAuditTests(unittest.TestCase):
                 self.assertEqual(emitted, expected)
                 self.assertEqual(required & mode_api_names, expected)
 
+    def test_materialization_attests_unconditional_bootstrap_apis(self):
+        authored = from_data(blank(unit="mm", accuracy=4))
+        captured: dict[str, object] = {}
+
+        def run(output: Path, code: str, _captured=captured, **kwargs) -> None:
+            _captured.update(kwargs)
+            _captured["code"] = code
+            result = output / "result.brd"
+            result.parent.mkdir(parents=True, exist_ok=True)
+            result.write_bytes(b"fixture")
+
+        port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+        with temporary_directory() as staging, patch.object(Runtime, "run", side_effect=run):
+            port.materialize(
+                BoardBuildPlan(authored, "source-digest", required_features(authored)), staging
+            )
+
+        api = "axlDBChangeDesignExtents"
+        self.assertIn(api, str(captured["code"]))
+        self.assertIn(api, set(captured["required"]))
+
     def test_board_mode_plan_rejects_unknown_and_uncharacterized_values(self):
         for mode in (
             m.ConstraintMode("Electrical", "Not_A_Documented_Check", "off"),
