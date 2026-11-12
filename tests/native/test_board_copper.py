@@ -162,3 +162,59 @@ class NativeBoardCopperTests(unittest.TestCase):
         self.assertEqual(compare(authored, load(repeated).value), ())
         self.assertEqual(content_digest(second), second_digest)
         retire(root, second, "retired-second.brd")
+
+    def test_multilayer_static_arc_boundary_independent_reopen(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Board multilayer arc independent reopen evidence: {root}", flush=True)
+        authored = multilayer_arc_copper_board()
+        source = write_source(authored, root / "authored/board.toml")
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        first_digest = content_digest(first)
+        reopened = engine.extract(first, root / "reopened", root / "state", port)
+
+        self.assertEqual(compare(authored, load(reopened).value), ())
+        self.assertEqual(content_digest(first), first_digest)
+
+    def test_multilayer_static_arc_void_change_is_observed_through_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Board multilayer arc semantic-change evidence: {root}", flush=True)
+        baseline = multilayer_arc_copper_board()
+        original_shape = baseline.copper.shapes[0]
+        left, right = Point(D(9), D(11)), Point(D(11), D(11))
+        changed_void = GeometryPath(
+            (
+                Arc(left, right, Point(D(10), D(11)), clockwise=True),
+                Line(right, left),
+            ),
+            closed=True,
+        )
+        changed_shape = replace(original_shape, voids=(changed_void,))
+        changed = replace(
+            baseline,
+            copper=replace(baseline.copper, shapes=(changed_shape,)),
+        )
+        self.assertNotEqual(compare(baseline, changed), ())
+
+        source = write_source(changed, root / "authored/board.toml")
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        first_digest = content_digest(first)
+        extracted = engine.extract(first, root / "extracted", root / "state", port)
+        generation_one = load(extracted).value
+
+        self.assertEqual(compare(changed, generation_one), ())
+        self.assertNotEqual(compare(baseline, generation_one), ())
+        self.assertEqual(content_digest(first), first_digest)
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source.parent, "retired-authored")
+        second = engine.build(extracted, root / "second.brd", root / "state", port)
+        second_digest = content_digest(second)
+        repeated = engine.extract(second, root / "repeated", root / "state", port)
+
+        self.assertEqual(compare(changed, load(repeated).value), ())
+        self.assertEqual(content_digest(second), second_digest)
