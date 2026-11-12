@@ -29,8 +29,117 @@ def pair_members(observed, pair: NativeObject):
     return tuple(observed.object(value.representation).attributes.get("name") for value in raw)
 
 
+def authored_pair_board(root: Path) -> m.Board:
+    base = routed_component_board(root)
+    return replace(
+        base,
+        logical=replace(
+            base.logical,
+            nets=(*base.logical.nets, m.Net("NET_OTHER")),
+            diff_pairs=(m.DiffPair("DP_AB", "NET_A", "NET_B"),),
+        ),
+    )
+
+
+def native_pair(observed):
+    pairs = [
+        item
+        for item in observed.objects
+        if item.attributes.get("objType") == "group"
+        and item.attributes.get("type") == "DIFF_PAIR"
+    ]
+    if len(pairs) != 1:
+        raise AssertionError(f"Expected one native DiffPair, got {len(pairs)}.")
+    return pairs[0]
+
+
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardDiffPairTests(unittest.TestCase):
+    def test_user_defined_pair_builds_directed_native_members(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Board differential-pair positive evidence: {root}", flush=True)
+        authored = authored_pair_board(root)
+        source = write_source(authored, root / "authored/board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        built = engine.build(source, root / "built.brd", root / "state", port)
+        observed = observe(built, root / "independent", runtime)
+
+        pair = native_pair(observed)
+        self.assertEqual(pair.attributes.get("name"), "DP_AB")
+        self.assertIs(pair.attributes.get("userDefined"), True)
+        self.assertEqual(pair_members(observed, pair), ("NET_A", "NET_B"))
+        self.assertEqual(read_diff_pairs(observed), (m.DiffPair("DP_AB", "NET_A", "NET_B"),))
+
+    def test_user_defined_pair_reopens_and_rebuilds_source_only(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Board differential-pair reopen evidence: {root}", flush=True)
+        authored = authored_pair_board(root)
+        source = write_source(authored, root / "authored/board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        extracted = engine.extract(first, root / "extracted", root / "state", port)
+        self.assertEqual(compare(authored, load(extracted).value), ())
+
+        source_guard = content_digest(extracted.parent)
+        for path, name in (
+            (source.parent, "retired-authored"),
+            (root / "definition-source", "retired-definition"),
+            (root / "source-state", "retired-source-state"),
+            (root / "state", "retired-native-state"),
+            (first, "retired-first.brd"),
+        ):
+            retire(root, path, name)
+
+        second = engine.build(extracted, root / "second.brd", root / "second-state", port)
+        reopened = observe(second, root / "second-independent", runtime)
+        self.assertEqual(compare(authored, load(engine.extract(
+            second, root / "second-extracted", root / "second-state", port
+        )).value), ())
+        self.assertEqual(content_digest(extracted.parent), source_guard)
+        self.assertEqual(pair_members(reopened, native_pair(reopened)), ("NET_A", "NET_B"))
+
+    def test_native_polarity_reversal_is_extracted_as_semantic_change(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Board differential-pair polarity regression evidence: {root}", flush=True)
+        authored = authored_pair_board(root)
+        source = write_source(authored, root / "authored/board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        first = engine.build(source, root / "first.brd", root / "state", port)
+
+        runtime.run(
+            root / "polarity-edit",
+            "\n".join(
+                (
+                    "(setq targetPair nil)",
+                    "(foreach pair (axlDBGetDesign)->diffpair "
+                    '(when (equal pair->name "DP_AB") (setq targetPair pair)))',
+                    '(unless targetPair (error "PAIR_MISSING"))',
+                    '(unless (axlDiffPair targetPair "NET_B" "NET_A") '
+                    '(error "PAIR_POLARITY_EDIT_FAILED"))',
+                    '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
+                    '(error "SAVE_FAILED"))',
+                )
+            ),
+            source=first,
+            required=("axlDiffPair",),
+        )
+        edited = root / "polarity-edit/result.brd"
+        changed = observe(edited, root / "edited-independent", runtime)
+        pair = native_pair(changed)
+        self.assertEqual(pair_members(changed, pair), ("NET_B", "NET_A"))
+        extracted = engine.extract(edited, root / "extracted", root / "state", port)
+        expected = replace(
+            authored,
+            logical=replace(
+                authored.logical,
+                diff_pairs=(m.DiffPair("DP_AB", "NET_B", "NET_A"),),
+            ),
+        )
+        self.assertEqual(compare(expected, load(extracted).value), ())
+
     def test_directed_pair_native_edit_extract_and_source_only_second_generation(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Board differential-pair evidence: {root}", flush=True)
