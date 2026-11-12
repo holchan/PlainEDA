@@ -748,9 +748,11 @@ class Schematic:
         for page in self.pages:
             validate_definitions(page, self.definitions)
         properties(self.properties)
-        unique(
-            tuple("/".join(item.path) for item in self.occurrence_overrides), "occurrence overrides"
-        )
+        occurrence_paths = tuple(item.path for item in self.occurrence_overrides)
+        if len(set(occurrence_paths)) != len(occurrence_paths):
+            raise PlainEDAError(
+                "DUPLICATE_ID", "Semantic keys must be unique.", "occurrence overrides"
+            )
 
 
 def validate_definitions(page: Page, definitions: tuple[Symbol, ...]) -> None:
