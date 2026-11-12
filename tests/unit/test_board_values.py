@@ -21,7 +21,9 @@ class BoardValueTests(unittest.TestCase):
                 item for item in authored.placement.components if item.refdes == "C1"
             )
             self.assertEqual(component.footprint, "SMC0402")
-            self.assertIn("R0402", {item.id.value for item in authored.footprints})
+            masters = {item.id.value for item in authored.footprints}
+            self.assertIn("SMC0402", masters)
+            self.assertIn("R0402", masters)
 
             reassigned = replace(
                 authored,
@@ -34,7 +36,19 @@ class BoardValueTests(unittest.TestCase):
                 ),
             )
 
-        self.assertTrue(compare(authored, reassigned))
+        changes = compare(authored, reassigned)
+        self.assertEqual(len(changes), 1)
+        self.assertTrue(changes[0].path.startswith("placement.components["))
+        self.assertTrue(changes[0].path.endswith(".footprint"))
+        self.assertEqual((changes[0].before, changes[0].after), ("SMC0402", "R0402"))
+
+        reversed_changes = compare(reassigned, authored)
+        self.assertEqual(len(reversed_changes), 1)
+        self.assertEqual(reversed_changes[0].path, changes[0].path)
+        self.assertEqual(
+            (reversed_changes[0].before, reversed_changes[0].after),
+            ("R0402", "SMC0402"),
+        )
 
     def test_embedded_package_comparison_normalizes_units_but_keeps_geometry(self):
         with temporary_directory() as root:
