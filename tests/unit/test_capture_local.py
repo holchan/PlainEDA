@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+import plaineda.schematic.model as schematic_model
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps
 from plaineda.core.geometry import Point
@@ -20,6 +21,7 @@ from plaineda.native.capture.xml import element
 from plaineda.schematic.engine import load_page
 from plaineda.schematic.model import (
     Instance,
+    OccurrenceOverride,
     Page,
     Scene,
     Schematic,
@@ -125,6 +127,23 @@ class ScopedOccurrenceTests(unittest.TestCase):
             ),
             scenes=(Scene("main", ("p",)), Scene("child", ("c",))),
         )
+
+    def test_occurrence_override_paths_compare_components_without_delimiter_collision(self):
+        first = OccurrenceOverride(("page/a", "c"), Table())
+        second = OccurrenceOverride(("page", "a/c"), Table())
+        self.assertEqual("/".join(first.path), "/".join(second.path))
+
+        value = replace(self.value, occurrence_overrides=(first, second))
+
+        self.assertEqual(schematic_model.from_data(schematic_model.data(value)), value)
+
+    def test_duplicate_occurrence_override_component_paths_are_rejected(self):
+        override = OccurrenceOverride(("page/a", "c"), Table())
+
+        with self.assertRaises(PlainEDAError) as error:
+            replace(self.value, occurrence_overrides=(override, override))
+
+        self.assertEqual(error.exception.diagnostic.code, "DUPLICATE_ID")
 
     def test_repeated_native_id_selects_the_current_hierarchy_scene(self):
         root = ET.Element("Occurrences")
