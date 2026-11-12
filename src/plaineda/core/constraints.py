@@ -194,6 +194,18 @@ class ConstraintRuleValue:
 ConstraintRule = ConstraintRuleValue
 
 
+def _require_unique_rule_names(
+    rules: tuple[ConstraintRuleValue, ...], location: str
+) -> None:
+    names = tuple(rule.name for rule in rules)
+    if len(set(names)) != len(names):
+        raise PlainEDAError(
+            "DUPLICATE_CONSTRAINT_RULE",
+            "A constraint scope cannot assign the same rule more than once.",
+            location,
+        )
+
+
 @dataclass(frozen=True)
 class AnalysisMode:
     """A named checker state, separate from an authored CSet rule value."""
@@ -218,6 +230,7 @@ class CSetLayerGroup:
     rules: tuple[ConstraintRuleValue, ...]
 
     def __post_init__(self) -> None:
+        _require_unique_rule_names(self.rules, "CSet layer rules")
         object.__setattr__(self, "rules", tuple(sorted(self.rules, key=lambda rule: rule.name)))
 
     def document(self) -> Table:
@@ -237,6 +250,7 @@ class CSet:
     def __post_init__(self) -> None:
         if type(self.locked) is not bool:
             raise PlainEDAError("INVALID_CSET_LOCK", "CSet locked must be a boolean.")
+        _require_unique_rule_names(self.rules, "CSet rules")
         object.__setattr__(self, "rules", tuple(sorted(self.rules, key=lambda rule: rule.name)))
 
     def document(self) -> Table:

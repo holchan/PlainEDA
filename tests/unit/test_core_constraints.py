@@ -57,6 +57,29 @@ class CSetSourceTests(unittest.TestCase):
             AnalysisMode("Physical", "", "on")
         self.assertEqual(caught.exception.diagnostic.code, "INVALID_ANALYSIS_MODE")
 
+    def test_typed_cset_scopes_reject_repeated_rule_slots_before_serialization(self):
+        for values in (
+            (D("0.20"), D("0.30")),
+            (D("0.30"), D("0.20")),
+            (D("0.20"), D("0.20")),
+        ):
+            with self.subTest(scope="common", values=values):
+                with self.assertRaises(PlainEDAError) as caught:
+                    CSet(
+                        "POWER",
+                        "physical",
+                        tuple(ConstraintRule("width_min", value) for value in values),
+                    )
+                self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_CONSTRAINT_RULE")
+
+            with self.subTest(scope="layer", values=values):
+                with self.assertRaises(PlainEDAError) as caught:
+                    CSetLayerGroup(
+                        ("TOP",),
+                        tuple(ConstraintRule("width_min", value) for value in values),
+                    )
+                self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_CONSTRAINT_RULE")
+
     def test_cset_lock_is_typed_optional_and_preserved_by_canonicalization(self):
         default = CSet("POWER", "physical")
         self.assertIs(default.locked, False)
