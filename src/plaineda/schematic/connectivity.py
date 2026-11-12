@@ -16,6 +16,7 @@ from plaineda.schematic.model import (
     Page,
     Schematic,
     Wire,
+    physical_mapping_for,
     symbol_for,
     wire_selector,
 )
@@ -105,23 +106,7 @@ def resolve_pins(
 ) -> tuple[ResolvedPin, ...]:
     unit = next(unit for unit in symbol.units if unit.id == instance.unit)
     view = next(view for view in unit.views if view.name == instance.view)
-    mapping = next(
-        (
-            mapping
-            for mapping in symbol.mappings
-            if mapping.unit == unit.id and mapping.designator == instance.device
-        ),
-        None,
-    )
-    if mapping is None:
-        candidates = [mapping for mapping in symbol.mappings if mapping.unit == unit.id]
-        if len(candidates) > 1:
-            raise PlainEDAError(
-                "PHYSICAL_MAPPING_AMBIGUOUS",
-                "Select the instance's device mapping.",
-                instance.key,
-            )
-        mapping = candidates[0] if candidates else None
+    mapping = physical_mapping_for(instance, symbol)
     numbers = dict(mapping.numbers) if mapping is not None else {}
     excluded: set[int] = set(mapping.excluded) if mapping is not None else set()
     overrides = {override.pin: override for override in instance.pins}

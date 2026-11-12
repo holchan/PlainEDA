@@ -22,6 +22,7 @@ from plaineda.symbol.model import (
     Font,
     Graphic,
     Label,
+    PhysicalMapping,
     Symbol,
     Unit,
     boolean,
@@ -762,6 +763,7 @@ def validate_definitions(page: Page, definitions: tuple[Symbol, ...]) -> None:
         unit = next((unit for unit in definition.units if unit.id == instance.unit), None)
         if unit is None or instance.view not in {view.name for view in unit.views}:
             raise PlainEDAError("REFERENCE_NOT_FOUND", "Missing Unit/view.", instance.reference)
+        physical_mapping_for(instance, definition)
         view = next(view for view in unit.views if view.name == instance.view)
         if any(override.pin not in {pin.id for pin in view.pins} for override in instance.pins):
             raise PlainEDAError(
@@ -776,6 +778,31 @@ def validate_definitions(page: Page, definitions: tuple[Symbol, ...]) -> None:
                 "Missing connection Symbol.",
                 f"{page.id}/connections[{index}]",
             )
+
+
+def physical_mapping_for(instance: Instance, symbol: Symbol) -> PhysicalMapping | None:
+    """Resolve the selected device or the sole authored mapping for this Unit."""
+    candidates = tuple(mapping for mapping in symbol.mappings if mapping.unit == instance.unit)
+    if instance.device:
+        selected = next(
+            (mapping for mapping in candidates if mapping.designator == instance.device), None
+        )
+        if selected is not None:
+            return selected
+        if candidates:
+            raise PlainEDAError(
+                "INVALID_PHYSICAL_MAPPING",
+                "Instance device conflicts with its logical part.",
+                instance.key,
+            )
+        return None
+    if len(candidates) > 1:
+        raise PlainEDAError(
+            "PHYSICAL_MAPPING_AMBIGUOUS",
+            "Select the instance's device mapping.",
+            instance.key,
+        )
+    return candidates[0] if candidates else None
 
 
 def symbol_for(instance: Instance, symbols: tuple[Symbol, ...]) -> Symbol:
