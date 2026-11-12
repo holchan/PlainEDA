@@ -23,6 +23,14 @@ from tests.native.test_board import retire
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def native_test_root(name: str) -> Path:
+    configured = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
+    parent = Path(configured) if configured else ROOT / ".plaineda/native-tests"
+    root = parent / name / str(uuid4())
+    root.mkdir(parents=True)
+    return root
+
+
 def multilayer_arc_copper_board():
     def point(x, y):
         return Point(D(x), D(y))
@@ -142,7 +150,7 @@ class NativeBoardCopperTests(unittest.TestCase):
         self.assertEqual(compare(expected, load(repeated).value), ())
 
     def test_multilayer_static_arc_boundary_and_void_two_generations(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root = native_test_root("static-arc-positive")
         print(f"Board multilayer arc copper evidence: {root}", flush=True)
         authored = multilayer_arc_copper_board()
         source = write_source(authored, root / "authored/board.toml")
@@ -164,7 +172,7 @@ class NativeBoardCopperTests(unittest.TestCase):
         retire(root, second, "retired-second.brd")
 
     def test_multilayer_static_arc_boundary_independent_reopen(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root = native_test_root("static-arc-reopen")
         print(f"Board multilayer arc independent reopen evidence: {root}", flush=True)
         authored = multilayer_arc_copper_board()
         source = write_source(authored, root / "authored/board.toml")
@@ -179,7 +187,7 @@ class NativeBoardCopperTests(unittest.TestCase):
         self.assertEqual(content_digest(first), first_digest)
 
     def test_multilayer_static_arc_void_change_is_observed_through_generation_two(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root = native_test_root("static-arc-semantic-change")
         print(f"Board multilayer arc semantic-change evidence: {root}", flush=True)
         baseline = multilayer_arc_copper_board()
         original_shape = baseline.copper.shapes[0]
