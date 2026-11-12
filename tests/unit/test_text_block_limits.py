@@ -78,6 +78,22 @@ class TextBlockLimitTests(unittest.TestCase):
         self.assertEqual((first.index, second.index), (0, 1))
         self.assertEqual(first.id, Text.read_all(document)[0].id)
 
+    def test_direct_font_source_field_is_refused_at_schema_boundary(self):
+        from plaineda.footprint.text import Text
+
+        document = table(freeze({
+            "schema": "plaineda/footprint-text/1",
+            "texts": [{
+                "value": "DIRECT_FONT", "x": D(0), "y": D(0), "rotation": D(0),
+                "mirrored": False, "layer": "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                "font": "Arial",
+            }],
+        }))
+        with self.assertRaises(PlainEDAError) as failure:
+            Text.read_all(document)
+        self.assertEqual(failure.exception.diagnostic.code, "SCHEMA_VIOLATION")
+        self.assertEqual(failure.exception.diagnostic.location, "texts[0].font")
+
     def test_pin_presentation_accepts_128_and_rejects_129(self):
         row = table(freeze({
             "id": "pin:1", "index": 0, "kind": "NUMBERED", "number": "1",
