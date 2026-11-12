@@ -320,6 +320,43 @@ class ImplementationEvidenceTests(unittest.TestCase):
             self.assertEqual(result.errors, ())
             self.assertEqual(result.complete, ("board-demo",))
 
+    def test_native_result_accepts_pytest_summary_and_rejects_nonzero_exit(self):
+        with temporary_directory() as root:
+            row = self._promoted_row(root)
+            control_state, _, product_head = self._control_context(root, row)
+            control = json.loads(control_state.read_text(encoding="utf-8"))
+            native_record = control["evidence"]["EVID-NATIVE-TEST-RUN"]
+            native_path = Path(native_record["path"])
+            native_ids = [
+                row["proofs"][role][0]["test_id"]
+                for role in ("positive", "reopen", "regression")
+            ]
+            native_path.write_text(
+                "pytest reported 3 passed; exit code 0.\n"
+                "Tests: " + "; ".join(native_ids) + "\n",
+                encoding="utf-8",
+            )
+            native_record["sha256"] = hashlib.sha256(native_path.read_bytes()).hexdigest()
+            control_state.write_text(json.dumps(control, sort_keys=True), encoding="utf-8")
+            result = self._audit_with_control(row, root, control_state, product_head)
+            self.assertEqual(result.errors, ())
+            self.assertEqual(result.complete, ("board-demo",))
+
+            native_path.write_text(
+                "pytest reported 3 passed; exit code 1.\n"
+                "Tests: " + "; ".join(native_ids) + "\n",
+                encoding="utf-8",
+            )
+            control["evidence"]["EVID-NATIVE-TEST-RUN"]["sha256"] = hashlib.sha256(
+                native_path.read_bytes()
+            ).hexdigest()
+            control_state.write_text(json.dumps(control, sort_keys=True), encoding="utf-8")
+            result = self._audit_with_control(row, root, control_state, product_head)
+            self.assertEqual(result.complete, ())
+            self.assertTrue(
+                any("lacks a structured passing result" in error for error in result.errors)
+            )
+
     def test_native_result_rejects_unrelated_or_inconsistent_test_ids(self):
         with temporary_directory() as root:
             row = self._promoted_row(root)
