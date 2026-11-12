@@ -12,7 +12,10 @@ from plaineda.native.allegro.property_values import decode
 
 SUPPORTED_TYPES = frozenset({"INTEGER", "STRING"})
 SUPPORTED_OBJECT_SCOPES = frozenset({("symbols",), ("pins",), ("nets",)})
-BUILTIN_NET_PROPERTY_TYPES = {"max_via_count": "INTEGER"}
+BUILTIN_NET_PROPERTY_TYPES = {
+    "max_via_count": "INTEGER",
+    "min_line_width": "DESIGN_UNITS",
+}
 
 
 def _names(value: object, location: str) -> tuple[str, ...]:
@@ -41,8 +44,8 @@ def plan(definitions: tuple[m.PropertyDefinition, ...]) -> tuple[str, ...]:
         if definition.name.casefold() in BUILTIN_NET_PROPERTY_TYPES:
             raise PlainEDAError(
                 "BOARD_PROPERTY_DEFINITION_UNSUPPORTED",
-                "MAX_VIA_COUNT is an Allegro built-in Net property, not a user dictionary; "
-                "author the value on the Net without redeclaring its native owner.",
+                f"{definition.name} is an Allegro built-in Net property, not a user dictionary; "
+                "use its characterized semantic owner without redeclaring it.",
                 definition.name,
             )
         if (
