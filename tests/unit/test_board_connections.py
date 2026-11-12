@@ -367,6 +367,75 @@ class BoardConnectionTests(unittest.TestCase):
             run.assert_not_called()
             self.assertEqual(caught.exception.diagnostic.code, "BOARD_DIFF_PAIR_GAP_UNSUPPORTED")
 
+    def test_case_insensitive_diff_pair_name_collision_fails_before_native_runtime(self):
+        with temporary_directory() as root:
+            board = routed_component_board(root)
+            authored = replace(
+                board,
+                logical=replace(
+                    board.logical,
+                    diff_pairs=(
+                        m.DiffPair("DP_SIGNAL", "NET_A", "NET_B"),
+                        m.DiffPair("dp_signal", "NET_B", "NET_A"),
+                    ),
+                ),
+            )
+            port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+            with patch.object(Runtime, "run") as run, self.assertRaises(PlainEDAError) as caught:
+                port.materialize(
+                    BoardBuildPlan(authored, "digest", required_features(authored)),
+                    root / "unused",
+                )
+            run.assert_not_called()
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_GROUP_NAME_CONFLICT")
+
+    def test_case_insensitive_net_group_and_bus_collisions_fail_before_native_runtime(self):
+        with temporary_directory() as root:
+            board = routed_component_board(root)
+            candidates = (
+                (
+                    "net-groups",
+                    replace(
+                        board,
+                        logical=replace(
+                            board.logical,
+                            net_groups=(
+                                m.NetGroup("NG_SIGNAL", ("NET_A",)),
+                                m.NetGroup("ng_signal", ("NET_B",)),
+                            ),
+                        ),
+                    ),
+                ),
+                (
+                    "buses",
+                    replace(
+                        board,
+                        logical=replace(
+                            board.logical,
+                            buses=(
+                                m.Bus("BUS_SIGNAL", ("NET_A",)),
+                                m.Bus("bus_signal", ("NET_B",)),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+            for label, candidate in candidates:
+                with (
+                    self.subTest(label=label),
+                    patch.object(Runtime, "run") as run,
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    port.materialize(
+                        BoardBuildPlan(candidate, "digest", required_features(candidate)),
+                        root / label,
+                    )
+                run.assert_not_called()
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "BOARD_NATIVE_GROUP_NAME_CONFLICT"
+                )
+
     def test_net_group_membership_is_unordered_and_exactly_named(self):
         group = NativeObject(
             "net-group",
