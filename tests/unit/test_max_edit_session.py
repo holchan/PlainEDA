@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, digest, dumps, freeze, load, sequence, table
+from plaineda.core.document import Table, digest, dumps, freeze, load, table
 from plaineda.core.resolution import Provider, Resolver
 from plaineda.core.source_graph import SourceGraph
 from plaineda.core.transactions import Publication, content_digest
@@ -334,7 +334,7 @@ class GeometryEditSessionTests(unittest.TestCase):
         self.assertEqual(result.baseline, replacement)
         self.assertEqual(semantic_data(self.resolve()), semantic_data(replacement))
 
-    def test_real_edit_commits_atomic_text_and_refreshes_baseline_for_repeat_save(self):
+    def test_curved_geometry_edit_refuses_before_publication(self):
         self.open()
         changed = replace(
             self.artwork,
@@ -343,11 +343,12 @@ class GeometryEditSessionTests(unittest.TestCase):
                 self.other,
             ),
         )
-        result = save(self.transport, changed, self.state)
-        self.assertEqual(semantic_data(self.resolve()), semantic_data(changed))
-        self.assertEqual(result.baseline, changed)
-        self.assertEqual(save(self.transport, changed, self.state).baseline, changed)
-        self.assertEqual(list(self.root.rglob(".plaineda-*.lock")), [])
+        before = self.source.read_bytes()
+        with self.assertRaises(PlainEDAError) as failure:
+            save(self.transport, changed, self.state)
+        self.assertEqual(failure.exception.diagnostic.code, "MAX_TOPOLOGY_UNPROVEN")
+        self.assertEqual(self.source.read_bytes(), before)
+        self.assertFalse(self.state.exists())
 
     def test_concurrent_editor_changes_are_preserved_and_save_refuses(self):
         self.open()
@@ -379,19 +380,11 @@ class GeometryEditSessionTests(unittest.TestCase):
         )
         changed_circle = replace(self.circle, width=D("0.25"))
         candidate = replace(self.artwork, entities=(changed_circle, added))
-        save(self.transport, candidate, self.state)
+        with self.assertRaises(PlainEDAError) as failure:
+            save(self.transport, candidate, self.state)
+        self.assertEqual(failure.exception.diagnostic.code, "MAX_TOPOLOGY_UNPROVEN")
         self.assertEqual(base.read_bytes(), base_bytes)
-        self.assertEqual(semantic_data(self.resolve()), semantic_data(candidate))
-        raw = self.source.read_text()
-        self.assertIn('source = "shared.toml"', raw)
-        replacement = next(
-            table(row).require("set")
-            for row in sequence(load(self.source).require("compose"))
-            if table(table(row).get("set", Table())).get("entities") is not None
-        )
-        self.assertEqual(set(dict(table(replacement).entries)), {"entities"})
-        self.assertNotIn("delete =", raw)
-        self.assertNotIn('id = "art:new"', raw)
+        self.assertEqual(load(self.source), Table((("ref", "shared.toml"),)))
 
     def test_composed_artwork_refuses_field_selector_without_source_identity(self):
         base = self.root / "shared.toml"
@@ -549,7 +542,7 @@ class GeometryEditSessionTests(unittest.TestCase):
         candidate = replace(
             session.baseline,
             layer="",
-            entities=(replace(entity, geometry=Circle(Point(D("1.25"), D("-0.75")), D("2.5"))),),
+            entities=(replace(entity, width=D("0.25")),),
         )
 
         saved = save(self.transport, candidate, self.state)

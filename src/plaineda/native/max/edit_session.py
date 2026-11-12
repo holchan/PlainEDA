@@ -56,6 +56,7 @@ from plaineda.footprint.package import read as read_package
 from plaineda.footprint.technology import Technology
 from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.max.projection import project
+from plaineda.native.max.topology import validate_edit as validate_topology
 
 SCHEMA = "plaineda/geometry-edit-session/1"
 
@@ -158,7 +159,7 @@ class GeometryEditSession:
                 "SOURCE_CHANGED_DURING_EDIT", "The resolved geometry baseline changed."
             )
 
-    def validate(self, candidate: Artwork) -> None:
+    def validate(self, candidate: Artwork) -> Artwork:
         if candidate.id != self.baseline.id or candidate.units != self.baseline.units:
             raise PlainEDAError(
                 "MAX_SCOPE_CHANGED", "The edit session cannot change its identity or units."
@@ -167,6 +168,7 @@ class GeometryEditSession:
             entity.layer != self.baseline.layer for entity in candidate.entities
         ):
             raise PlainEDAError("MAX_SCOPE_CHANGED", "Edit one declared artwork layer per session.")
+        candidate = validate_topology(self.baseline, candidate)
         validate_role(
             candidate,
             text(self.context.require("role")),
@@ -184,6 +186,8 @@ class GeometryEditSession:
                     "tolerance cannot establish routing invariants.",
                     entity.id.value if entity.id is not None else entity.layer,
                 )
+
+        return candidate
 
 
 def _helpers(package: Footprint, artwork: Artwork) -> tuple[Table, ...]:
@@ -816,7 +820,7 @@ def save(
     # document-level layer from the Max header, so retain that owner fact from
     # the engine-validated baseline before comparing or publishing the edit.
     candidate = replace(candidate, layer=session.baseline.layer)
-    session.validate(candidate)
+    candidate = session.validate(candidate)
     # Save uses the context that produced this baseline. A different library
     # selection becomes a new baseline through an explicit Reload.
     resolver = session.resolver if session.resolver.providers else resolver
