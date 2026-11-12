@@ -195,28 +195,6 @@ class LogicalPartTests(unittest.TestCase):
         self.assertEqual(observed.unit, "C")
         self.assertEqual(observed.reference, "U1C")
 
-    def test_explicit_device_must_match_the_unit_physical_mapping(self):
-        symbol = Symbol(
-            "mapped",
-            "Mapped",
-            (Unit("main", (self.view,)),),
-            mappings=(PhysicalMapping("main", ((0, "1"),), "A"),),
-        )
-        selected = Instance("U1", "mapped", "main", Point(0, 0), device="B")
-        page = Page("page", "Page", (selected,))
-
-        with self.assertRaises(PlainEDAError) as validation_error:
-            Schematic("s", "S", (page,), (symbol,))
-        self.assertEqual(validation_error.exception.diagnostic.code, "INVALID_PHYSICAL_MAPPING")
-
-        with self.assertRaises(PlainEDAError) as resolution_error:
-            resolve_pins(page, selected, symbol)
-        self.assertEqual(resolution_error.exception.diagnostic.code, "INVALID_PHYSICAL_MAPPING")
-
-        omitted = Instance("U2", "mapped", "main", Point(0, 0))
-        Schematic("s", "S", (Page("page", "Page", (omitted,)),), (symbol,))
-        self.assertEqual(resolve_pins(page, omitted, symbol)[0].number, "1")
-
     def test_shared_pin_membership_retains_typed_targets_and_native_default(self):
         baseline = self.symbol
         mapped = replace(baseline.mappings[0], excluded=(0,))

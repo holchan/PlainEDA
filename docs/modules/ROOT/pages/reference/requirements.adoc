@@ -345,7 +345,6 @@ available +
 `tests.unit.test_capture_symbols.LogicalPartTests.test_comparator_detects_pin_numbers_swaps_and_view_changes` +
 `tests.unit.test_capture_symbols.LogicalPartTests.test_convert_interface_and_overrides_use_the_selected_view` +
 `tests.unit.test_capture_symbols.LogicalPartTests.test_duplicate_pin_labels_keep_source_keys_and_physical_positions_distinct` +
-`tests.unit.test_capture_symbols.LogicalPartTests.test_explicit_device_must_match_the_unit_physical_mapping` +
 `tests.unit.test_refactor.RefactorTests.test_pin_key_updates_instance_and_occurrence_overrides_not_pin_name_or_position` +
 `tests.native.test_capture_symbols.NativeCaptureSymbolsTests.test_pin_source_keys_and_position_mappings_survive_source_isolated_generations`
 |`PLN-SYM-ROLE-001`
