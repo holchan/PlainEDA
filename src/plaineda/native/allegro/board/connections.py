@@ -1,6 +1,7 @@
 """Explicit component terminal membership, acquired independently of geometry."""
 
 from dataclasses import replace
+from decimal import Decimal
 from typing import cast
 
 from plaineda.board import constraints as board_constraints
@@ -14,6 +15,7 @@ from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.electrical import inventory
 from plaineda.native.allegro.geometry_reader import read as read_geometry
 from plaineda.native.allegro.observation import Foreign, NativeObject, NativeValue, Observation
+from plaineda.native.allegro.property_values import decode as decode_property
 from plaineda.native.allegro.skill import literal, string
 from plaineda.native.allegro.source_reader import read_units
 
@@ -23,6 +25,7 @@ CONSTRAINT_ASSIGNMENT_PROPERTIES = frozenset(
         "PHYSICAL_CONSTRAINT_SET",
         "SPACING_CONSTRAINT_SET",
         "SAME_NET_SPACING_CONSTRAINT_SET",
+        "MIN_LINE_WIDTH",
     }
 )
 _NET_CSET_PROPERTIES = {
@@ -115,6 +118,98 @@ def net_csets_plan(board: m.Board) -> tuple[str, ...]:
             f'(list {" ".join(properties)})) (error "BOARD_NET_CSET_ASSIGNMENT_FAILED"))'
         )
     return tuple(lines)
+
+
+def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
+    """Write the characterized local Physical minimum-width owner on a named Net."""
+    if any(not override.target.net for override in board.constraints.overrides):
+        raise PlainEDAError(
+            "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+            "The native Net override writer cannot accept a different owner type.",
+            "constraints.overrides",
+        )
+    selected = tuple(
+        override for override in board.constraints.overrides
+    )
+    if not selected:
+        return ()
+    lines: list[str] = list(NET_LOOKUP)
+    for override in sorted(selected, key=lambda item: item.target.net.casefold()):
+        value = override.values.minimum_width
+        if (
+            override.family is not m.ConstraintFamily.PHYSICAL
+            or value is None
+            or value <= 0
+        ):
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+                "Only a positive Physical minimum_width override on a named Net is characterized.",
+                f"constraints.overrides[{override.target.net}]",
+            )
+        lines.append(
+            f"(unless (axlDBAddProp (list (pedaBoardNet {string(override.target.net)})) "
+            f'(list (list "MIN_LINE_WIDTH" {decimal_text(value)}))) '
+            '(error "BOARD_NET_OVERRIDE_FAILED"))'
+        )
+    return tuple(lines)
+
+
+def read_net_overrides(
+    observed: Observation, units: Units
+) -> tuple[m.ConstraintOverride, ...]:
+    """Read local MIN_LINE_WIDTH presence without collapsing equal inherited values."""
+    result: list[m.ConstraintOverride] = []
+    owners: set[str] = set()
+    for net in observed.objects:
+        if net.attributes.get("objType") != "net":
+            continue
+        raw = net.properties
+        if raw is None:
+            continue
+        if not isinstance(raw, tuple):
+            raise PlainEDAError(
+                "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
+                "A Net's native property collection is malformed.",
+            )
+        matches = tuple(
+            row
+            for row in raw
+            if isinstance(row, tuple)
+            and len(row) == 2
+            and isinstance(row[0], str)
+            and row[0].casefold() == "min_line_width"
+        )
+        if not matches:
+            continue
+        name = net.attributes.get("name")
+        if not isinstance(name, str) or not name:
+            raise PlainEDAError(
+                "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
+                "A local MIN_LINE_WIDTH owner must be a named Net.",
+            )
+        key = name.casefold()
+        if key in owners or len(matches) != 1:
+            raise PlainEDAError(
+                "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
+                "Native local minimum-width override ownership is ambiguous.",
+                name,
+            )
+        owners.add(key)
+        decoded = decode_property(matches[0][1], "DESIGN_UNITS", units)
+        if not isinstance(decoded, Decimal) or decoded <= 0:
+            raise PlainEDAError(
+                "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
+                "A native Net MIN_LINE_WIDTH must be a positive design-unit value.",
+                name,
+            )
+        result.append(
+            m.ConstraintOverride(
+                m.Target(net=name),
+                m.ConstraintValues(minimum_width=decoded),
+                m.ConstraintFamily.PHYSICAL,
+            )
+        )
+    return tuple(sorted(result, key=lambda item: item.target.net.casefold()))
 
 
 def net_classes_plan(board: m.Board) -> tuple[str, ...]:

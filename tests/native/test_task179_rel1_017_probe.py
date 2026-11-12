@@ -1,0 +1,235 @@
+"""One bounded Allegro probe for native equality-preserving Net overrides."""
+
+import os
+import unittest
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+from plaineda.board import engine
+from plaineda.board import model as m
+from plaineda.board.comparison import compare
+from plaineda.board.source import blank, from_data, load, write_source
+from plaineda.core.constraints import ConstraintRule, CSet
+from plaineda.core.transactions import content_digest
+from plaineda.native.allegro.board import connections
+from plaineda.native.allegro.board.observation import observe
+from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.profile import BASE_FUNCTIONS
+from plaineda.native.allegro.runtime import Runtime
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def net_observation(observed, name: str):
+    matches = [
+        item
+        for item in observed.objects
+        if item.attributes.get("objType") == "net" and item.attributes.get("name") == name
+    ]
+    if len(matches) != 1:
+        raise AssertionError(f"Expected one observed net {name!r}, got {len(matches)}")
+    return matches[0]
+
+
+def property_rows(item, name: str):
+    raw = item.properties
+    if raw is None:
+        return ()
+    if not isinstance(raw, tuple):
+        raise AssertionError(f"Native properties for {item.locator} are not an observed tuple")
+    return tuple(row for row in raw if isinstance(row, tuple) and row and row[0] == name)
+
+
+def design_value(row) -> Decimal:
+    value = row[1]
+    if not isinstance(value, str):
+        raise AssertionError(f"Expected a unit-bearing native property, got {value!r}")
+    fields = value.split()
+    if len(fields) != 2 or fields[1].upper() != "MM":
+        raise AssertionError(f"Expected millimeter design units, got {value!r}")
+    return Decimal(fields[0])
+
+
+@unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
+class Task179Rel1017ProbeTests(unittest.TestCase):
+    def test_product_source_build_extract_and_source_only_generation_two(self):
+        configured_root = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = configured_root / f"task179-rel1-017-product-{uuid4()}"
+        root.mkdir(parents=True)
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "NET_A",
+                        classes=m.NetClassMemberships(physical="POWER_RAILS"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "CLASS_POWER",
+                        "physical",
+                        (ConstraintRule("width_min", Decimal("0.2")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
+                ),
+                overrides=(
+                    m.ConstraintOverride(
+                        m.Target(net="NET_A"),
+                        m.ConstraintValues(minimum_width=Decimal("0.2")),
+                        m.ConstraintFamily.PHYSICAL,
+                    ),
+                ),
+            ),
+        )
+        source = write_source(authored, root / "authored" / "board.toml")
+        source_guard = content_digest(source.parent)
+        runtime = Runtime.discover(timeout=240)
+        print(
+            f"Task179 REL1-017 Product roundtrip: Allegro {runtime.release}; "
+            f"{runtime.product}; {root}",
+            flush=True,
+        )
+        port = AllegroBoardPort(runtime)
+        first = engine.build(source, root / "first.brd", root / "first-state", port)
+        extracted = engine.extract(first, root / "generation-one", root / "first-state", port)
+        first_source = load(extracted).value
+        self.assertEqual(first_source.constraints.overrides, authored.constraints.overrides)
+        self.assertEqual(compare(authored, first_source), ())
+        self.assertEqual(content_digest(source.parent), source_guard)
+
+        second = engine.build(extracted, root / "second.brd", root / "second-state", port)
+        repeated = engine.extract(second, root / "generation-two", root / "second-state", port)
+        second_source = load(repeated).value
+        self.assertEqual(second_source.constraints.overrides, authored.constraints.overrides)
+        self.assertEqual(compare(authored, second_source), ())
+
+    def test_min_line_width_presence_is_independent_of_inherited_equal_value(self):
+        configured_root = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = configured_root / f"task179-rel1-017-{uuid4()}"
+        root.mkdir(parents=True)
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "NET_A",
+                        classes=m.NetClassMemberships(physical="POWER_RAILS"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "CLASS_POWER",
+                        "physical",
+                        (ConstraintRule("width_min", Decimal("0.2")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
+                ),
+            ),
+        )
+        source = write_source(authored, root / "authored" / "board.toml")
+        runtime = Runtime.discover(timeout=240)
+        print(
+            f"Task179 REL1-017 Allegro probe: version={runtime.release}; "
+            f"product={runtime.product}; root={runtime.root}; directory={root}",
+            flush=True,
+        )
+        port = AllegroBoardPort(runtime)
+        inherited = engine.build(source, root / "inherited-only.brd", root / "state", port)
+        inherited_observation = observe(inherited, root / "inherited-reopen", runtime)
+        inherited_net = net_observation(inherited_observation, "NET_A")
+        self.assertEqual(property_rows(inherited_net, "MIN_LINE_WIDTH"), ())
+
+        add_template = "\n".join(
+            (
+                "(setq selected nil)",
+                "(foreach net (axlDBGetDesign)->nets "
+                '(when (equal net->name "NET_A") (setq selected net)))',
+                '(unless selected (error "NET_A_MISSING"))',
+                '(unless (axlDBAddProp (list selected) '
+                '(list (list "MIN_LINE_WIDTH" {value}))) '
+                '(error "MIN_LINE_WIDTH_ADD_FAILED"))',
+                '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
+                '(error "SAVE_FAILED"))',
+            )
+        )
+
+        def save_override(label: str, value: str, input_board: Path):
+            directory = root / label
+            runtime.run(
+                directory,
+                add_template.format(value=value),
+                source=input_board,
+                required=(*BASE_FUNCTIONS, "axlDBAddProp"),
+            )
+            result = directory / "result.brd"
+            return result, observe(result, root / f"{label}-independent-reopen", runtime)
+
+        equal, equal_observation = save_override("equal-override", "0.2", inherited)
+        equal_net = net_observation(equal_observation, "NET_A")
+        equal_rows = property_rows(equal_net, "MIN_LINE_WIDTH")
+        self.assertEqual(len(equal_rows), 1)
+        self.assertEqual(design_value(equal_rows[0]), Decimal("0.2"))
+
+        different, different_observation = save_override("different-override", "0.35", inherited)
+        different_net = net_observation(different_observation, "NET_A")
+        different_rows = property_rows(different_net, "MIN_LINE_WIDTH")
+        self.assertEqual(len(different_rows), 1)
+        self.assertEqual(design_value(different_rows[0]), Decimal("0.35"))
+
+        removal_dir = root / "remove-override"
+        runtime.run(
+            removal_dir,
+            "\n".join(
+                (
+                    "(setq selected nil)",
+                    "(foreach net (axlDBGetDesign)->nets "
+                    '(when (equal net->name "NET_A") (setq selected net)))',
+                    '(unless selected (error "NET_A_MISSING"))',
+                    '(unless (axlDBDeleteProp selected "MIN_LINE_WIDTH") '
+                    '(error "MIN_LINE_WIDTH_DELETE_FAILED"))',
+                    '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
+                    '(error "SAVE_FAILED"))',
+                )
+            ),
+            source=equal,
+            required=(*BASE_FUNCTIONS, "axlDBDeleteProp"),
+        )
+        removed = removal_dir / "result.brd"
+        removed_observation = observe(removed, root / "removed-independent-reopen", runtime)
+        removed_net = net_observation(removed_observation, "NET_A")
+        self.assertEqual(property_rows(removed_net, "MIN_LINE_WIDTH"), ())
+
+        observations = (
+            inherited_observation,
+            equal_observation,
+            different_observation,
+            removed_observation,
+        )
+        expected_class = m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER")
+        for observed in observations:
+            classes, memberships = connections.read_net_classes(observed)
+            self.assertIn(expected_class, classes)
+            self.assertEqual(memberships["NET_A"].physical, "POWER_RAILS")
+        repeated = observe(inherited, root / "inherited-repeat", runtime)
+        repeated_net = net_observation(repeated, "NET_A")
+        self.assertEqual(property_rows(repeated_net, "MIN_LINE_WIDTH"), ())
+        self.assertTrue(all(path.is_file() for path in (inherited, equal, different, removed)))
+
+
+if __name__ == "__main__":
+    unittest.main()

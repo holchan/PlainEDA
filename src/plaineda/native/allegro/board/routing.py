@@ -62,6 +62,95 @@ def canonical(board: m.Board) -> m.Board:
     return from_data(data(board).without("footprints"), footprints=board.footprints)
 
 
+def _validate_net_minimum_width_overrides(board: m.Board) -> None:
+    """Constrain local overrides to the one independently characterized native owner."""
+    if not board.constraints.overrides:
+        return
+    if board.constraints.regions:
+        raise unsupported(
+            "Local minimum-width overrides with Region rules have uncharacterized precedence.",
+            "constraints.overrides",
+        )
+    folded_nets = [net.name.casefold() for net in board.logical.nets]
+    folded_classes = [item.name.casefold() for item in board.constraints.net_classes]
+    if len(folded_nets) != len(set(folded_nets)) or len(folded_classes) != len(set(folded_classes)):
+        raise unsupported(
+            "Local override owners have ambiguous native names.", "constraints.overrides"
+        )
+    nets = {net.name.casefold(): net for net in board.logical.nets}
+    classes = {item.name.casefold(): item for item in board.constraints.net_classes}
+    seen: set[tuple[str, m.ConstraintFamily]] = set()
+    for index, override in enumerate(board.constraints.overrides):
+        location = f"constraints.overrides[{index}]"
+        values = override.values
+        if (
+            override.family is not m.ConstraintFamily.PHYSICAL
+            or not override.target.net
+            or values.minimum_width is None
+            or values.minimum_width <= 0
+            or any(
+                value is not None
+                for value in (
+                    values.maximum_width,
+                    values.minimum_spacing,
+                    values.minimum_line_to_pad,
+                    values.maximum_length,
+                    values.minimum_length,
+                    values.maximum_delay,
+                    values.relative_delay,
+                    values.impedance,
+                    values.vias,
+                )
+            )
+        ):
+            raise unsupported(
+                "Only a positive local Physical minimum_width override on a named Net is "
+                "characterized.",
+                location,
+            )
+        key = (override.target.net.casefold(), override.family)
+        if key in seen:
+            raise unsupported("A Net can have only one characterized local override.", location)
+        seen.add(key)
+        net = nets.get(key[0])
+        if net is None:
+            raise unsupported("The local override target is not a declared named Net.", location)
+        if any((net.csets.physical, net.csets.spacing, net.csets.same_net)):
+            raise unsupported(
+                "Local override with direct Net CSet assignments has uncharacterized precedence.",
+                location,
+            )
+        if not net.classes.physical:
+            raise unsupported(
+                "A local override requires a Physical NetClass owner in this profile.", location
+            )
+        net_class = classes.get(net.classes.physical.casefold())
+        if (
+            net_class is None
+            or net_class.domain is not m.NetClassDomain.PHYSICAL
+            or not net_class.cset
+        ):
+            raise unsupported(
+                "The Physical NetClass must own a Physical CSet for inherited comparison.",
+                location,
+            )
+        csets = tuple(
+            cset
+            for cset in board.constraints.csets
+            if cset.name == net_class.cset and cset.family == "physical"
+        )
+        if (
+            len(csets) != 1
+            or csets[0].layers
+            or len(csets[0].rules) != 1
+            or csets[0].rules[0].name != "width_min"
+        ):
+            raise unsupported(
+                "The inherited Physical CSet must contain only one global width_min rule.",
+                f"{location}.target.net={net.name}",
+            )
+
+
 def validate(board: m.Board) -> m.Board:
     board = canonical(board)
     board_constraints.require_supported_relations(board)
@@ -87,12 +176,19 @@ def validate(board: m.Board) -> m.Board:
             "This native slice cannot materialize the authored sections.", ", ".join(sorted(extra))
         )
     if replace(
-        board.constraints, csets=(), net_classes=(), class_pairs=(), modes=(), regions=()
+        board.constraints,
+        csets=(),
+        net_classes=(),
+        class_pairs=(),
+        modes=(),
+        regions=(),
+        overrides=(),
     ) != m.BoardConstraints():
         raise unsupported(
-            "Typed Board constraint values, assignments and overrides remain gated.",
+            "Typed Board constraint values and assignments remain gated.",
             "constraints",
         )
+    _validate_net_minimum_width_overrides(board)
     if board.properties.values or board.properties.assignments or board.properties.groups:
         raise unsupported(
             "Property assignments and groups remain outside this dictionary-only native slice.",
@@ -118,7 +214,7 @@ def validate(board: m.Board) -> m.Board:
     for definition in board.properties.definitions:
         if definition.name.casefold() in property_dictionary.BUILTIN_NET_PROPERTY_TYPES:
             raise unsupported(
-                "MAX_VIA_COUNT is an Allegro built-in Net property and cannot be redeclared "
+                f"{definition.name} is an Allegro built-in Net property and cannot be redeclared "
                 "as a user dictionary.",
                 f"properties.definitions[{definition.name}]",
             )
@@ -132,8 +228,14 @@ def validate(board: m.Board) -> m.Board:
             if built_in_type is not None:
                 if definition is not None:
                     raise unsupported(
-                        "MAX_VIA_COUNT is an Allegro built-in Net property and cannot be "
+                        f"{prop.name} is an Allegro built-in Net property and cannot be "
                         "redeclared as a user dictionary.",
+                        location,
+                    )
+                if built_in_type == "DESIGN_UNITS":
+                    raise unsupported(
+                        "MIN_LINE_WIDTH must be authored as a typed local constraint override, "
+                        "not as a generic Net property.",
                         location,
                     )
                 if not isinstance(prop.value, int) or isinstance(prop.value, bool):
@@ -247,6 +349,7 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
     lines.extend(connections.buses_plan(board))
     lines.extend(connections.net_properties_plan(board))
     lines.extend(connections.net_csets_plan(board))
+    lines.extend(connections.net_overrides_plan(board))
     lines.extend(connections.net_classes_plan(board))
     lines.extend(connections.regions_plan(board))
     lines.extend(connections.class_pairs_plan(board))

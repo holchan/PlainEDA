@@ -70,6 +70,12 @@ SUPPORTED = {
         "separately feature-gated; optional CSet/1 locks are supported for Physical, Spacing and "
         "SameNet definitions. Electrical locks and typed Board target overrides remain gated."
     ),
+    Feature.CONSTRAINT_OVERRIDES: (
+        "One local Physical minimum_width override on a named Net that belongs to a populated "
+        "Physical NetClass with one global width_min CSet value. The native MIN_LINE_WIDTH "
+        "property is read and written separately, including when its value equals the inherited "
+        "value. Other owners, rules and effective-precedence combinations remain gated."
+    ),
     Feature.CONSTRAINT_MODES: (
         "Global per-check on/off Analysis Modes for profile-enumerated Physical, Spacing and "
         "SameNet checks, read and written through their native mode owners. Electrical modes, "
@@ -266,6 +272,7 @@ class AllegroBoardPort:
                         for net in plan.board.logical.nets
                     )
                     or any(value.cset for value in plan.board.constraints.net_classes)
+                    or plan.board.constraints.overrides
                     else ()
                 ),
                 *(
@@ -374,7 +381,12 @@ class AllegroBoardPort:
                 ),
             )
             observed_nets = connections.read(observed, property_definitions, class_memberships)
-            board = replace(board, logical=replace(board.logical, nets=observed_nets))
+            observed_overrides = connections.read_net_overrides(observed, units)
+            board = replace(
+                board,
+                logical=replace(board.logical, nets=observed_nets),
+                constraints=replace(board.constraints, overrides=observed_overrides),
+            )
             regions = connections.read_regions(observed, units, board)
             board = replace(
                 board,
