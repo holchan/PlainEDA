@@ -81,7 +81,7 @@ Text rows do not need an `id` or an `index`; source array order is sufficient fo
 `value = ""` preserves an empty text object and its presentation.
 Removing the text record deletes the object.
 Empty content and an absent object are different states.
-Each record represents one line; embedded line breaks require a multiline model rather than implicit creation of extra native objects.
+Each canonical record represents one native text object and contains one line. Cadence axlDBCreateText accepts embedded newlines by creating one separate database object per line. After save and independent reopen, PlainEDA extracts those objects as separate canonical text records; it does not infer that they share a persistent multiline group. Authored TOML therefore uses one row per line.
 
 The native presentation check compares content, text-block number, layer, alignment, mirror, rotation and position as a multiset. Two identical text records remain two occurrences even when native object handles change.
 

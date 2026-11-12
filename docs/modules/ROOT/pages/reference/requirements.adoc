@@ -251,7 +251,7 @@ partial +
 `tests.native.test_legacy_zero_drills.NativeLegacyZeroDrillTests.test_zero_drill_and_empty_text_in_four_units_and_two_generations`
 |`PLN-FOOT-TEXT-IDENTITY-FREE-MATCH-001`
 |Standalone text presentation is compared by observable facts and multiplicity without pairing native objects by private IDs. xref:developer/semantic-keys.adoc[Specification] +
-The comparator covers standalone text content bytes, numeric text block, layer, alignment, mirror, rotation, position and multiplicity. Allegro 25.1 independently reopens two and three equal texts; the test removes private properties and replaces handles in the comparison observation. Current build and extraction paths additionally verify the legacy identity-to-presentation mapping to preserve text target ownership. Construction, extraction, text property and constraint ownership still use private identity transport; direct font, No Style and broader text models remain gated.
+The comparator covers standalone text content bytes, numeric text block, layer, alignment, mirror, rotation, position and multiplicity. Allegro 25.1 independently reopens two and three equal texts; the test removes private properties and replaces handles in the comparison observation. Current build and extraction paths additionally verify the legacy identity-to-presentation mapping to preserve text target ownership. A native multiline input is observed after independent reopen as separate text objects and reconstructs source-only as separate canonical records; no original multiline group is inferred. Construction, extraction, text property and constraint ownership still use private identity transport; direct font, No Style and broader text models remain gated.
 |`standalone-text-identity-free-match` +
 partial +
 `tests.unit.test_native_text_identity_free.NativeTextIdentityFreeTests.test_two_identical_texts_match_without_ids_and_keep_multiplicity` +
@@ -259,7 +259,8 @@ partial +
 `tests.unit.test_native_text_identity_free.NativeTextIdentityFreeTests.test_changed_content_block_transform_and_layer_fail` +
 `tests.unit.test_native_text_identity_free.NativeTextIdentityFreeTests.test_legacy_owner_mapping_rejects_swapped_text_presentations` +
 `tests.unit.test_native_text_identity_free.NativeTextIdentityFreeTests.test_non_utf8_text_compares_exact_octets` +
-`tests.native.test_text_identity_free.NativeTextIdentityFreeTests.test_duplicate_text_survives_reopen_without_matching_native_ids`
+`tests.native.test_text_identity_free.NativeTextIdentityFreeTests.test_duplicate_text_survives_reopen_without_matching_native_ids` +
+`tests.native.test_text_multiline.NativeTextMultilineTests.test_multiline_dbids_extract_as_independent_source_only_texts`
 |`PLN-FOOT-TEXT-BLOCK-128-001`
 |Allegro Footprint text blocks 1 through 128 can be created and independently reopened; block 129 is refused. xref:footprint/pins-text.adoc[Specification] +
 Allegro 25.1 S010: standalone texts use blocks 1, 64, 65, 127 and 128; numbered pins use 64, 65 and 128. Canonical source writes one-based block numbers and numeric standalone text references; legacy ID/index references remain readable. A fixture declaring all 128 blocks preserves named blocks, metrics and associations through independent reopen and two source-only generations. The native API rejects creation and text use at 129. A separate source with only block 128 extracts 128 block records and does not compare equal to its original source; compact sparse roundtrip remains incomplete. Standalone text entity identity/index and the broader Font Style, direct font and No Style routes remain incomplete. Board native text-block boundaries are not established by this gate.
