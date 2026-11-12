@@ -10,6 +10,19 @@ from pathlib import PurePosixPath
 
 from plaineda.core.diagnostics import PlainEDAError
 
+_WINDOWS_RESERVED_PATH_STEMS = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+        *(f"COM{digit}" for digit in "¹²³"),
+        *(f"LPT{digit}" for digit in "¹²³"),
+    }
+)
+
 
 def number(value: object) -> Decimal:
     """Read a finite decimal without accepting boolean or binary float input."""
@@ -269,23 +282,26 @@ class CanonicalPath:
     def __post_init__(self) -> None:
         path = PurePosixPath(self.value)
         parts = self.value.split("/")
-        reserved = {
-            "CON",
-            "PRN",
-            "AUX",
-            "NUL",
-            *(f"COM{i}" for i in range(1, 10)),
-            *(f"LPT{i}" for i in range(1, 10)),
-        }
         if (
             not self.value
             or path.is_absolute()
             or any(p in {"", ".", ".."} for p in parts)
             or any(
-                any(ord(c) < 32 or ord(c) == 127 or c in '\\:*?"<>|' for c in p)
+                not _portable_path_component(p)
                 or p.endswith((".", " "))
-                or p.split(".")[0].upper() in reserved
+                or p.split(".")[0].upper() in _WINDOWS_RESERVED_PATH_STEMS
                 for p in parts
             )
         ):
             raise PlainEDAError("INVALID_PATH", f"Invalid canonical path {self.value!r}.")
+
+
+def _portable_path_component(value: str) -> bool:
+    """Check one component against common Windows and POSIX filename limits."""
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return len(encoded) <= 255 and not any(
+        ord(char) < 32 or ord(char) == 127 or char in '\\:*?"<>|' for char in value
+    )
