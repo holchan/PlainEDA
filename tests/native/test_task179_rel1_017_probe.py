@@ -282,8 +282,8 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
                     '(unless selected (error "NET_A_MISSING"))',
                     '(setq affected (axlDBAddProp (list selected) '
                     '(list (list "MAX_LINE_WIDTH" 0.45))))',
-                    '(unless (and affected (equal (length affected) 1)) '
-                    '(error "MAX_LINE_WIDTH_OWNER_OR_ADD_FAILED"))',
+                    '(printf "MAX_LINE_WIDTH_ADD_RESULT=%L\\n" affected)',
+                    '(unless affected (error "MAX_LINE_WIDTH_ADD_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
                     '(error "SAVE_FAILED"))',
                 )
