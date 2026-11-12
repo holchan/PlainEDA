@@ -259,6 +259,26 @@ def _line_ring(entity: Entity) -> tuple[Line, ...]:
     return geometry.segments  # type: ignore[return-value]
 
 
+def _trivial_circle_addition(
+    baseline: Artwork, candidate: Artwork, entity: Entity, original: Entity | None
+) -> bool:
+    """Allow a lone new Circle when there is no existing area topology to affect.
+
+    A single Circle has one simple closed boundary by construction. Once another owner
+    or void participates, the interaction is no longer covered by this trivial oracle.
+    """
+    if (
+        original is not None
+        or entity.kind is not Kind.CIRCLE
+        or not isinstance(entity.geometry, Circle)
+    ):
+        return False
+    if any(item.kind in _AREA_KINDS for item in baseline.entities):
+        return False
+    area_items = [item for item in candidate.entities if item.kind in _AREA_KINDS]
+    return len(area_items) == 1 and area_items[0] is entity
+
+
 def _ring_failure(entity: Entity, message: str, *, baseline: bool) -> PlainEDAError:
     error = _unproven if baseline else _changed
     return error(message, _key(entity) or entity.layer)
@@ -373,6 +393,8 @@ def validate_edit(baseline: Artwork, candidate: Artwork) -> Artwork:
         if not geometry_changed:
             continue
         if entity.kind in _OWNER_KINDS:
+            if _trivial_circle_addition(baseline, candidate, entity, original):
+                continue
             before_orientation = 0
             if original is not None:
                 _, before_orientation = _validate_ring(original, baseline.units, baseline=True)

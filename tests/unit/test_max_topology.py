@@ -160,6 +160,33 @@ class MaxTopologyGuardTests(unittest.TestCase):
             "MAX_TOPOLOGY_UNPROVEN",
         )
 
+    def test_one_circle_can_be_added_when_no_area_topology_exists(self):
+        circle = Entity(
+            EntityId("new-circle"),
+            Kind.CIRCLE,
+            LAYER,
+            Circle(Point(D(0), D(0)), D(5)),
+        )
+        self.assertEqual(validate_edit(artwork(), artwork(circle)).entities, (circle,))
+
+    def test_circle_addition_with_existing_or_multiple_area_items_fails_closed(self):
+        circle = Entity(
+            EntityId("new-circle"),
+            Kind.CIRCLE,
+            LAYER,
+            Circle(Point(D(30), D(0)), D(5)),
+        )
+        self.error_code(
+            lambda: validate_edit(self.baseline, artwork(self.square, circle)),
+            "MAX_TOPOLOGY_UNPROVEN",
+        )
+        first = replace(circle, id=EntityId("first-circle"))
+        second = replace(circle, id=EntityId("second-circle"))
+        self.error_code(
+            lambda: validate_edit(artwork(), artwork(first, second)),
+            "MAX_TOPOLOGY_UNPROVEN",
+        )
+
     def test_void_requires_unchanged_owner_and_strict_containment(self):
         outer = ring("outer", ((0, 0), (20, 0), (20, 20), (0, 20)))
         other = ring("other", ((30, 0), (50, 0), (50, 20), (30, 20)))
