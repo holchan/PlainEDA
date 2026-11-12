@@ -403,17 +403,22 @@ def _verify_native_artifacts(
         test_result = test_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         test_result = ""
-    summary = re.search(
+    unittest_summary = re.search(
         r"(?m)^(\d+) passed; unittest reported Ran (\d+) tests and OK\.$",
         test_result,
     )
+    pytest_summary = re.search(r"(?m)^pytest reported (\d+) passed; exit code 0\.$", test_result)
     listed_tests = re.search(r"(?m)^Tests: (.+)$", test_result)
-    if summary is None or listed_tests is None:
+    if (unittest_summary is None and pytest_summary is None) or listed_tests is None:
         errors.append(
             f"{location}: linked native test run lacks a structured passing result and test list"
         )
     else:
-        passed_count, ran_count = (int(value) for value in summary.groups())
+        if unittest_summary is not None:
+            passed_count, ran_count = (int(value) for value in unittest_summary.groups())
+        else:
+            assert pytest_summary is not None
+            passed_count = ran_count = int(pytest_summary.group(1))
         test_ids = [item.strip() for item in listed_tests.group(1).split(";")]
         if (
             passed_count != ran_count
