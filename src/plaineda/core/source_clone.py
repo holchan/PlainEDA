@@ -85,6 +85,15 @@ class Clone:
                     "A clone cannot overwrite an existing staged member.",
                     str(path),
                 )
+            for parent in path.parents:
+                if parent == root.parent:
+                    break
+                if parent.exists() and not parent.is_dir():
+                    raise PlainEDAError(
+                        "DESTINATION_EXISTS",
+                        "A clone member parent is occupied by a file.",
+                        str(parent),
+                    )
             names.add(folded)
             paths.append(path)
             if canonical == root_name:
