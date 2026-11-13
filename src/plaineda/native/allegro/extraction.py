@@ -305,7 +305,12 @@ def _verify_normal_via_geometry(
     reporter.begin("via_geometry_verification")
     package = authored.write(diagnostics / "via-proof-canonical", proof_state)
     first = build(package, diagnostics / "via-proof.dra", proof_state, runtime)
-    reopened = observe(first.output, diagnostics / "via-proof-independent", runtime)
+    reopened = observe(
+        first.output,
+        diagnostics / "via-proof-independent",
+        runtime,
+        supplement_string_property_ranges=True,
+    )
     actual = _decode(
         first.output,
         reopened,
@@ -390,7 +395,12 @@ def _regenerate_quickview_graph(
     if regenerated is None or regenerated.file is None:
         return False, "UNPROVEN: native save did not materialize _QuickViewJson", None
 
-    saved_observation = observe(saved, directory / "quickview-regeneration-observation", runtime)
+    saved_observation = observe(
+        saved,
+        directory / "quickview-regeneration-observation",
+        runtime,
+        supplement_string_property_ranges=True,
+    )
     saved_decoded = _decode(
         saved,
         saved_observation,
@@ -713,7 +723,12 @@ def _extract(
     # state for destinations below diagnostics.
     proof_state = diagnostics / "proof-state"
     reporter.begin("native_observation")
-    observed = observe(source, diagnostics / "original", runtime)
+    observed = observe(
+        source,
+        diagnostics / "original",
+        runtime,
+        supplement_string_property_ranges=True,
+    )
     _record_property_dictionary_completeness(observed, reporter)
     reporter.complete("native_observation")
     reporter.begin("source_decode")
@@ -875,7 +890,12 @@ def _extract(
     first = build(package, diagnostics / "first.dra", proof_state, runtime)
     reporter.complete("generation_1_build")
     reporter.begin("generation_1_reopen")
-    reopened = observe(first.output, diagnostics / "first-independent", runtime)
+    reopened = observe(
+        first.output,
+        diagnostics / "first-independent",
+        runtime,
+        supplement_string_property_ranges=True,
+    )
     actual = _decode(first.output, reopened, diagnostics / "first-step", runtime, artifact, name)
     reporter.complete("generation_1_reopen")
     reporter.begin("generation_1_comparison")
@@ -936,7 +956,12 @@ def _extract(
     second = build(relocated, diagnostics / "second.dra", proof_state, runtime)
     reporter.complete("generation_2_build")
     reporter.begin("generation_2_reopen")
-    second_observed = observe(second.output, diagnostics / "second-independent", runtime)
+    second_observed = observe(
+        second.output,
+        diagnostics / "second-independent",
+        runtime,
+        supplement_string_property_ranges=True,
+    )
     after = _decode(
         second.output,
         second_observed,

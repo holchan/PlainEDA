@@ -73,6 +73,7 @@ from plaineda.native.allegro.observation import Foreign, observe
 from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_comparator import verify as verify_sources
+from plaineda.native.allegro.techfile_properties import parse_user_property_definitions
 from tests.fixtures.board_component import component_sources
 from tests.fixtures.legacy_footprint import create
 
@@ -3393,7 +3394,7 @@ class AllegroPersistenceTests(unittest.TestCase):
         self.assertEqual({item.name: item for item in final_properties.definitions}, by_name)
         self.assertEqual(final_properties.assignments, live.assignments)
 
-    def test_string_property_numeric_range_fails_closed_when_allegro_drops_it(self):
+    def test_string_property_range_roundtrips_through_techfile_xml(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Native STRING property range evidence: {root}", flush=True)
         package = root / "package"
@@ -3402,7 +3403,7 @@ class AllegroPersistenceTests(unittest.TestCase):
             "PEDA_STRING_RANGE",
             "STRING",
             ("designs",),
-            True,
+            False,
             "",
             D("-2.5"),
             D("8.75"),
@@ -3425,24 +3426,12 @@ class AllegroPersistenceTests(unittest.TestCase):
             dumps(footprint.manifest.with_field("domains", domains)), encoding="utf-8"
         )
         source_digest = content_digest(properties_path)
-        destination = root / "result.dra"
-
-        with self.assertRaises(PlainEDAError) as caught:
-            build(
-                read(package),
-                destination,
-                root / "state",
-                Runtime.discover(timeout=90),
-            )
-
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_PROPERTY_DEFINITION_MISMATCH"
-        )
-        self.assertEqual(caught.exception.diagnostic.location, "PEDA_STRING_RANGE")
-        self.assertFalse(destination.exists())
+        runtime = Runtime.discover(timeout=120)
+        built = build(read(package), root / "result.dra", root / "build-state", runtime)
+        self.assertTrue(built.output.is_file())
         self.assertEqual(content_digest(properties_path), source_digest)
         reopened_paths = tuple(
-            (root / "state" / "transactions").glob("*/reopen/observation.sexp")
+            (root / "build-state" / "transactions").glob("*/reopen/observation.sexp")
         )
         self.assertEqual(len(reopened_paths), 1)
         reopened = read_observation(reopened_paths[0])
@@ -3454,6 +3443,47 @@ class AllegroPersistenceTests(unittest.TestCase):
         )
         self.assertEqual(native_record["dataType"], "STRING")
         self.assertEqual(native_record["range"], None)
+
+        report_path = root / "debug-report.toml"
+        original_digest = content_digest(built.output)
+        extracted = extract(
+            built.output,
+            root / "debug-source",
+            root / "debug-state",
+            runtime,
+            mode="debug",
+            report_output=report_path,
+        )
+        self.assertTrue((extracted.root / "footprint.toml").is_file())
+        self.assertEqual(content_digest(built.output), original_digest)
+        recovered = Definition.read_all(read(root / "debug-source").section("properties"))
+        self.assertEqual(
+            {item.name: item for item in recovered},
+            {definition.name: definition},
+        )
+        report = load(report_path)
+        self.assertEqual(report.require("operation_status"), "SUCCEEDED")
+        self.assertTrue(report.require("canonical_source_published"))
+        stages = {row.require("name"): row.require("status") for row in report.require("stages")}
+        for stage in (
+            "generation_1_build",
+            "generation_1_reopen",
+            "generation_1_comparison",
+            "generation_2_build",
+            "generation_2_reopen",
+            "generation_2_comparison",
+            "canonical_source_publication",
+        ):
+            self.assertEqual(stages[stage], "COMPLETED")
+        techfiles = tuple((root / "debug-state" / "extractions").rglob("technology.tcf"))
+        self.assertGreaterEqual(len(techfiles), 3)
+        for techfile_path in techfiles:
+            self.assertEqual(
+                parse_user_property_definitions(techfile_path.read_bytes())[
+                    "peda_string_range"
+                ].bounds,
+                (D("-2.5"), D("8.75")),
+            )
 
     def test_standalone_text_preserves_content_block_alignment_and_transform(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
