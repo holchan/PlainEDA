@@ -6,6 +6,7 @@ The independent observer is followed by the full residual-state audit.
 """
 
 from dataclasses import replace
+from decimal import Decimal
 
 from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
@@ -62,13 +63,18 @@ def canonical(board: m.Board) -> m.Board:
     return from_data(data(board).without("footprints"), footprints=board.footprints)
 
 
-def _validate_net_minimum_width_overrides(board: m.Board) -> None:
+def _validate_net_width_overrides(board: m.Board) -> None:
     """Constrain local overrides to the one independently characterized native owner."""
     if not board.constraints.overrides:
         return
+    if len(board.constraints.overrides) != 1:
+        raise unsupported(
+            "Only one total local Physical width override on one named Net is characterized.",
+            "constraints.overrides",
+        )
     if board.constraints.regions:
         raise unsupported(
-            "Local minimum-width overrides with Region rules have uncharacterized precedence.",
+            "Local Net width overrides with Region rules have uncharacterized precedence.",
             "constraints.overrides",
         )
     folded_nets = [net.name.casefold() for net in board.logical.nets]
@@ -83,15 +89,17 @@ def _validate_net_minimum_width_overrides(board: m.Board) -> None:
     for index, override in enumerate(board.constraints.overrides):
         location = f"constraints.overrides[{index}]"
         values = override.values
+        width_values = tuple(
+            value for value in (values.minimum_width, values.maximum_width) if value is not None
+        )
         if (
             override.family is not m.ConstraintFamily.PHYSICAL
             or not override.target.net
-            or values.minimum_width is None
-            or values.minimum_width <= 0
+            or len(width_values) != 1
+            or width_values[0] <= 0
             or any(
                 value is not None
                 for value in (
-                    values.maximum_width,
                     values.minimum_spacing,
                     values.minimum_line_to_pad,
                     values.maximum_length,
@@ -104,8 +112,8 @@ def _validate_net_minimum_width_overrides(board: m.Board) -> None:
             )
         ):
             raise unsupported(
-                "Only a positive local Physical minimum_width override on a named Net is "
-                "characterized.",
+                "Exactly one positive local Physical minimum_width or maximum_width override "
+                "on a named Net is characterized.",
                 location,
             )
         key = (override.target.net.casefold(), override.family)
@@ -149,6 +157,17 @@ def _validate_net_minimum_width_overrides(board: m.Board) -> None:
                 "The inherited Physical CSet must contain only one global width_min rule.",
                 f"{location}.target.net={net.name}",
             )
+        if values.maximum_width is not None:
+            inherited_minimum = csets[0].rules[0].value
+            if (
+                not isinstance(inherited_minimum, Decimal)
+                or values.maximum_width <= inherited_minimum
+            ):
+                raise unsupported(
+                    "A local MAX_LINE_WIDTH must be greater than the inherited Physical "
+                    "width_min value.",
+                    f"{location}.target.net={net.name}",
+                )
 
 
 def validate(board: m.Board) -> m.Board:
@@ -188,7 +207,7 @@ def validate(board: m.Board) -> m.Board:
             "Typed Board constraint values and assignments remain gated.",
             "constraints",
         )
-    _validate_net_minimum_width_overrides(board)
+    _validate_net_width_overrides(board)
     if board.properties.values or board.properties.assignments or board.properties.groups:
         raise unsupported(
             "Property assignments and groups remain outside this dictionary-only native slice.",
@@ -234,7 +253,8 @@ def validate(board: m.Board) -> m.Board:
                     )
                 if built_in_type == "DESIGN_UNITS":
                     raise unsupported(
-                        "MIN_LINE_WIDTH must be authored as a typed local constraint override, "
+                        "MIN_LINE_WIDTH and MAX_LINE_WIDTH must be authored as typed local "
+                        "constraint overrides, "
                         "not as a generic Net property.",
                         location,
                     )

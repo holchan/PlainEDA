@@ -15,6 +15,7 @@ SUPPORTED_OBJECT_SCOPES = frozenset({("symbols",), ("pins",), ("nets",)})
 BUILTIN_NET_PROPERTY_TYPES = {
     "max_via_count": "INTEGER",
     "min_line_width": "DESIGN_UNITS",
+    "max_line_width": "DESIGN_UNITS",
 }
 
 
@@ -219,6 +220,13 @@ def read_assignments(
             data_type = BUILTIN_NET_PROPERTY_TYPES.get(key)
             if data_type is None:
                 continue
+            if data_type == "DESIGN_UNITS":
+                raise PlainEDAError(
+                    "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED",
+                    "MIN_LINE_WIDTH and MAX_LINE_WIDTH must be decoded as typed constraint "
+                    "overrides, not generic Net properties.",
+                    f"{location}.{name}",
+                )
             if target_scope != "nets":
                 raise PlainEDAError(
                     "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED",

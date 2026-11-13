@@ -71,10 +71,12 @@ SUPPORTED = {
         "SameNet definitions. Electrical locks and typed Board target overrides remain gated."
     ),
     Feature.CONSTRAINT_OVERRIDES: (
-        "One local Physical minimum_width override on a named Net that belongs to a populated "
-        "Physical NetClass with one global width_min CSet value. The native MIN_LINE_WIDTH "
-        "property is read and written separately, including when its value equals the inherited "
-        "value. Other owners, rules and effective-precedence combinations remain gated."
+        "Exactly one local Physical minimum_width or maximum_width override in total on one "
+        "named Net that belongs "
+        "to a populated Physical NetClass with one global width_min CSet value. Native "
+        "MIN_LINE_WIDTH and MAX_LINE_WIDTH properties are read and written separately; "
+        "maximum_width must exceed inherited width_min. Combined min/max values, other owners, "
+        "Region precedence, rules and other effective-precedence combinations remain gated."
     ),
     Feature.CONSTRAINT_MODES: (
         "Global per-check on/off Analysis Modes for profile-enumerated Physical, Spacing and "

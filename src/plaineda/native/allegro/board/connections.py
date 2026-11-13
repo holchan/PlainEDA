@@ -26,6 +26,7 @@ CONSTRAINT_ASSIGNMENT_PROPERTIES = frozenset(
         "SPACING_CONSTRAINT_SET",
         "SAME_NET_SPACING_CONSTRAINT_SET",
         "MIN_LINE_WIDTH",
+        "MAX_LINE_WIDTH",
     }
 )
 _NET_CSET_PROPERTIES = {
@@ -121,7 +122,7 @@ def net_csets_plan(board: m.Board) -> tuple[str, ...]:
 
 
 def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
-    """Write the characterized local Physical minimum-width owner on a named Net."""
+    """Write the single characterized local Physical width owner on a named Net."""
     if any(not override.target.net for override in board.constraints.overrides):
         raise PlainEDAError(
             "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
@@ -133,22 +134,46 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
     )
     if not selected:
         return ()
+    if len(selected) != 1:
+        raise PlainEDAError(
+            "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+            "Only one total local Physical width override on one named Net is characterized.",
+            "constraints.overrides",
+        )
     lines: list[str] = list(NET_LOOKUP)
     for override in sorted(selected, key=lambda item: item.target.net.casefold()):
-        value = override.values.minimum_width
+        minimum = override.values.minimum_width
+        maximum = override.values.maximum_width
         if (
             override.family is not m.ConstraintFamily.PHYSICAL
-            or value is None
-            or value <= 0
+            or (minimum is None) == (maximum is None)
+            or any(
+                value is not None and value <= 0
+                for value in (minimum, maximum)
+            )
         ):
             raise PlainEDAError(
                 "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
-                "Only a positive Physical minimum_width override on a named Net is characterized.",
+                "Exactly one positive Physical minimum_width or maximum_width override on a "
+                "named Net is characterized.",
+                f"constraints.overrides[{override.target.net}]",
+            )
+        if minimum is not None:
+            native_name = "MIN_LINE_WIDTH"
+            value = minimum
+        elif maximum is not None:
+            native_name = "MAX_LINE_WIDTH"
+            value = maximum
+        else:
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+                "Exactly one positive Physical minimum_width or maximum_width override on a "
+                "named Net is characterized.",
                 f"constraints.overrides[{override.target.net}]",
             )
         lines.append(
             f"(unless (axlDBAddProp (list (pedaBoardNet {string(override.target.net)})) "
-            f'(list (list "MIN_LINE_WIDTH" {decimal_text(value)}))) '
+            f'(list (list {string(native_name)} {decimal_text(value)}))) '
             '(error "BOARD_NET_OVERRIDE_FAILED"))'
         )
     return tuple(lines)
@@ -157,7 +182,7 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
 def read_net_overrides(
     observed: Observation, units: Units
 ) -> tuple[m.ConstraintOverride, ...]:
-    """Read local MIN_LINE_WIDTH presence without collapsing equal inherited values."""
+    """Read local min/max width owners without collapsing equal inherited values."""
     result: list[m.ConstraintOverride] = []
     owners: set[str] = set()
     for net in observed.objects:
@@ -177,10 +202,12 @@ def read_net_overrides(
             if isinstance(row, tuple)
             and len(row) == 2
             and isinstance(row[0], str)
-            and row[0].casefold() == "min_line_width"
+            and row[0].casefold() in {"min_line_width", "max_line_width"}
         )
         if not matches:
             continue
+        minimum_width: Decimal | None = None
+        maximum_width: Decimal | None = None
         name = net.attributes.get("name")
         if not isinstance(name, str) or not name:
             raise PlainEDAError(
@@ -188,24 +215,45 @@ def read_net_overrides(
                 "A local MIN_LINE_WIDTH owner must be a named Net.",
             )
         key = name.casefold()
-        if key in owners or len(matches) != 1:
+        if key in owners:
             raise PlainEDAError(
                 "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
-                "Native local minimum-width override ownership is ambiguous.",
+                "Native local width override ownership is ambiguous.",
                 name,
             )
         owners.add(key)
-        decoded = decode_property(matches[0][1], "DESIGN_UNITS", units)
-        if not isinstance(decoded, Decimal) or decoded <= 0:
-            raise PlainEDAError(
-                "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
-                "A native Net MIN_LINE_WIDTH must be a positive design-unit value.",
-                name,
+        for property_name in ("min_line_width", "max_line_width"):
+            property_rows = tuple(
+                row
+                for row in matches
+                if isinstance(row[0], str) and row[0].casefold() == property_name
             )
+            if len(property_rows) > 1:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
+                    f"A native Net has duplicate {property_name.upper()} properties.",
+                    name,
+                )
+            if not property_rows:
+                continue
+            decoded = decode_property(property_rows[0][1], "DESIGN_UNITS", units)
+            if not isinstance(decoded, Decimal) or decoded <= 0:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
+                    f"A native Net {property_name.upper()} must be a positive design-unit value.",
+                    name,
+                )
+            if property_name == "min_line_width":
+                minimum_width = decoded
+            else:
+                maximum_width = decoded
         result.append(
             m.ConstraintOverride(
                 m.Target(net=name),
-                m.ConstraintValues(minimum_width=decoded),
+                m.ConstraintValues(
+                    minimum_width=minimum_width,
+                    maximum_width=maximum_width,
+                ),
                 m.ConstraintFamily.PHYSICAL,
             )
         )

@@ -3,11 +3,13 @@
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from plaineda.board import model as m
 from plaineda.board.capabilities import Feature
 from plaineda.board.comparison import compare
-from plaineda.board.source import blank, from_data, required_features
+from plaineda.board.source import blank, from_data, load, required_features, write_source
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units
@@ -50,6 +52,23 @@ def override_board(value: D = D("0.2")) -> m.Board:
     )
 
 
+def maximum_override_board(value: D = D("0.45")) -> m.Board:
+    board = override_board()
+    return replace(
+        board,
+        constraints=replace(
+            board.constraints,
+            overrides=(
+                m.ConstraintOverride(
+                    m.Target(net="NET_A"),
+                    m.ConstraintValues(maximum_width=value),
+                    m.ConstraintFamily.PHYSICAL,
+                ),
+            ),
+        ),
+    )
+
+
 class BoardLocalConstraintOverrideTests(unittest.TestCase):
     def test_equal_local_value_remains_present_in_source_comparison_and_native_plan(self):
         value = override_board()
@@ -80,9 +99,8 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
             (),
             (),
         )
-        overrides = connections.read_net_overrides(observed, Units("mm", 4))
         self.assertEqual(
-            overrides,
+            connections.read_net_overrides(observed, Units("mm", 4)),
             (
                 m.ConstraintOverride(
                     m.Target(net="NET_A"),
@@ -91,6 +109,109 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
                 ),
             ),
         )
+
+    def test_maximum_width_override_roundtrips_source_and_writes_native_property(self):
+        value = maximum_override_board()
+        features = required_features(value)
+        self.assertIn(Feature.CONSTRAINT_OVERRIDES, features)
+        PROFILE.require(features)
+
+        code = "\n".join(plan(value, include_setup=False))
+        self.assertIn('(list "MAX_LINE_WIDTH" 0.45)', code)
+        self.assertNotIn('(list "MIN_LINE_WIDTH"', code)
+        self.assertNotEqual(
+            compare(value, replace(value, constraints=replace(value.constraints, overrides=()))),
+            (),
+        )
+
+        with TemporaryDirectory() as temporary:
+            source = write_source(value, Path(temporary) / "source" / "board.toml")
+            loaded = load(source).value
+        self.assertEqual(loaded.constraints.overrides, value.constraints.overrides)
+        self.assertEqual(compare(value, loaded), ())
+
+    def test_native_read_preserves_maximum_width_with_design_units(self):
+        observed = Observation(
+            "net",
+            ("LAYOUT", "BOARD"),
+            (
+                NativeObject(
+                    "net",
+                    Fields((("name", "NET_A"), ("objType", "net"))),
+                    (("MAX_LINE_WIDTH", "0.45 MM"),),
+                ),
+            ),
+            (),
+            (),
+        )
+        self.assertEqual(
+            connections.read_net_overrides(observed, Units("mm", 4)),
+            (
+                m.ConstraintOverride(
+                    m.Target(net="NET_A"),
+                    m.ConstraintValues(maximum_width=D("0.45")),
+                    m.ConstraintFamily.PHYSICAL,
+                ),
+            ),
+        )
+
+    def test_native_read_preserves_both_observed_width_properties(self):
+        observed = Observation(
+            "net",
+            ("LAYOUT", "BOARD"),
+            (
+                NativeObject(
+                    "net",
+                    Fields((("name", "NET_A"), ("objType", "net"))),
+                    (("MIN_LINE_WIDTH", "0.2 MM"), ("MAX_LINE_WIDTH", "0.45 MM")),
+                ),
+            ),
+            (),
+            (),
+        )
+        self.assertEqual(
+            connections.read_net_overrides(observed, Units("mm", 4)),
+            (
+                m.ConstraintOverride(
+                    m.Target(net="NET_A"),
+                    m.ConstraintValues(minimum_width=D("0.2"), maximum_width=D("0.45")),
+                    m.ConstraintFamily.PHYSICAL,
+                ),
+            ),
+        )
+
+    def test_native_read_does_not_leak_width_owners_between_nets(self):
+        min_net = NativeObject(
+            "net:NET_A",
+            Fields((("name", "NET_A"), ("objType", "net"))),
+            (("MIN_LINE_WIDTH", "0.2 MM"),),
+        )
+        max_net = NativeObject(
+            "net:NET_B",
+            Fields((("name", "NET_B"), ("objType", "net"))),
+            (("MAX_LINE_WIDTH", "0.45 MM"),),
+        )
+        for objects in ((min_net, max_net), (max_net, min_net)):
+            observed = Observation("net", ("LAYOUT", "BOARD"), objects, (), ())
+            expected_by_locator = {
+                min_net.locator: m.ConstraintOverride(
+                    m.Target(net="NET_A"),
+                    m.ConstraintValues(minimum_width=D("0.2")),
+                    m.ConstraintFamily.PHYSICAL,
+                ),
+                max_net.locator: m.ConstraintOverride(
+                    m.Target(net="NET_B"),
+                    m.ConstraintValues(maximum_width=D("0.45")),
+                    m.ConstraintFamily.PHYSICAL,
+                ),
+            }
+            expected = tuple(
+                sorted(expected_by_locator.values(), key=lambda item: item.target.net.casefold())
+            )
+            self.assertEqual(
+                connections.read_net_overrides(observed, Units("mm", 4)),
+                expected,
+            )
 
     def test_unsupported_family_or_rule_fails_before_native_materialization(self):
         board = override_board()
@@ -103,7 +224,10 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError) as caught:
             connections.net_overrides_plan(rejected)
-        self.assertIn("positive Physical minimum_width", caught.exception.diagnostic.message)
+        self.assertIn(
+            "positive Physical minimum_width or maximum_width",
+            caught.exception.diagnostic.message,
+        )
 
         multiple_values = replace(
             board.constraints.overrides[0],
@@ -115,7 +239,58 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError) as caught:
             plan(rejected, include_setup=False)
-        self.assertIn("Only a positive local Physical", caught.exception.diagnostic.message)
+        self.assertIn("Exactly one positive local Physical", caught.exception.diagnostic.message)
+
+    def test_maximum_width_must_exceed_inherited_minimum_and_remains_typed(self):
+        too_small = maximum_override_board(D("0.2"))
+        with self.assertRaises(PlainEDAError) as caught:
+            plan(too_small, include_setup=False)
+        self.assertIn(
+            "greater than the inherited Physical width_min",
+            caught.exception.diagnostic.message,
+        )
+
+        board = maximum_override_board()
+        net = replace(
+            board.logical.nets[0],
+            properties=(m.Property("MAX_LINE_WIDTH", "0.45"),),
+        )
+        generic_property = replace(board, logical=replace(board.logical, nets=(net,)))
+        with self.assertRaises(PlainEDAError) as caught:
+            plan(generic_property, include_setup=False)
+        self.assertIn("typed local constraint overrides", caught.exception.diagnostic.message)
+
+    def test_multiple_net_width_overrides_remain_outside_the_characterized_profile(self):
+        board = maximum_override_board()
+        second_net = m.Net(
+            "NET_B",
+            classes=m.NetClassMemberships(physical="POWER_RAILS"),
+        )
+        second_override = m.ConstraintOverride(
+            m.Target(net="NET_B"),
+            m.ConstraintValues(maximum_width=D("0.6")),
+            m.ConstraintFamily.PHYSICAL,
+        )
+        multiple = replace(
+            board,
+            logical=replace(board.logical, nets=(*board.logical.nets, second_net)),
+            constraints=replace(
+                board.constraints,
+                overrides=(*board.constraints.overrides, second_override),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            plan(multiple, include_setup=False)
+        self.assertIn(
+            "Only one total local Physical width override",
+            caught.exception.diagnostic.message,
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            connections.net_overrides_plan(multiple)
+        self.assertIn(
+            "Only one total local Physical width override",
+            caught.exception.diagnostic.message,
+        )
 
 
 if __name__ == "__main__":
