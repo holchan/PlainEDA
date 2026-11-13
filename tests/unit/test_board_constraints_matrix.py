@@ -120,6 +120,23 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             "RegionClassRule.class_name",
             "RegionClassRule.cset",
         }
+        support_only = {
+            ("physical", "ConstraintValues.minimum_width"): (
+                ("EVID-OPS-0179-REL1-017-BUNDLE",),
+                "tests.native.test_task179_rel1_017_probe.Task179Rel1017ProbeTests.test_min_line_width_presence_is_independent_of_inherited_equal_value",
+            ),
+            ("physical", "ConstraintValues.maximum_width"): (
+                ("EVID-OPS-0179-BOARD-MAX-LINE-WIDTH-ROUNDTRIP-1CFBE922",),
+                "tests.native.test_task179_rel1_017_probe.Task179Rel1017ProbeTests.test_maximum_width_typed_source_build_reopen_extract_source_only_generation_two",
+            ),
+            ("collection", "BoardConstraints.overrides"): (
+                (
+                    "EVID-OPS-0179-REL1-017-BUNDLE",
+                    "EVID-OPS-0179-BOARD-MAX-LINE-WIDTH-ROUNDTRIP-1CFBE922",
+                ),
+                None,
+            ),
+        }
         for row in rows:
             with self.subTest(source_field=row["source field"], family=row["ConstraintFamily"]):
                 self.assertTrue(all(row[column].strip() for column in COLUMNS))
@@ -140,6 +157,24 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
                         else "tests/native/test_board_constraints.py"
                     )
                     self.assertIn(native_test, row["evidence"])
+                elif (row["ConstraintFamily"], row["source field"]) in support_only:
+                    evidence_ids, test_reference = support_only[
+                        (row["ConstraintFamily"], row["source field"])
+                    ]
+                    self.assertEqual(
+                        row["transport TCFX|DCFX|PRM|direct API|unsupported"], "direct API"
+                    )
+                    if test_reference is not None:
+                        self.assertIn(test_reference, row["evidence"])
+                    if len(evidence_ids) == 1:
+                        self.assertIn("SUPPORT_ONLY; no V1 PASS", row["evidence"])
+                    else:
+                        self.assertIn(
+                            "do not qualify unrelated override fields or V1 acceptance",
+                            row["evidence"],
+                        )
+                    for evidence_id in evidence_ids:
+                        self.assertIn(evidence_id, row["evidence"])
                 else:
                     self.assertEqual(
                         row["transport TCFX|DCFX|PRM|direct API|unsupported"], "unsupported"
