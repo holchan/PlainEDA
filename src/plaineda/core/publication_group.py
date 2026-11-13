@@ -62,10 +62,15 @@ class PublicationGroup(AbstractContextManager["PublicationGroup"]):
         for publication in self.publications:
             publication.commit(lambda _: None, relocations=tuple(relocations))
             relocations.append((publication.destination, publication.backup))
+        for publication in self.publications:
+            publication.guard_destination_bindings()
         if validate is not None:
             validate()
         for publication in self.publications:
+            publication.guard_destination_bindings()
             publication.verify_inputs(tuple(relocations))
+        for publication in self.publications:
+            publication.guard_destination_bindings()
         self._journal("committed")
 
     def __exit__(
@@ -78,6 +83,13 @@ class PublicationGroup(AbstractContextManager["PublicationGroup"]):
         try:
             if self.phase != "committed":
                 for publication in reversed(self.publications):
+                    if publication.phase == "rollback_conflict":
+                        failure = failure or (
+                            exc
+                            if isinstance(exc, Exception)
+                            else RuntimeError("A publication member is in rollback conflict.")
+                        )
+                        continue
                     if publication.phase == "committed":
                         try:
                             publication.rollback()
@@ -86,5 +98,5 @@ class PublicationGroup(AbstractContextManager["PublicationGroup"]):
                 self._journal("conflict" if failure else "aborted")
         finally:
             self.stack.__exit__(exc_type, exc, traceback)
-        if failure is not None:
+        if failure is not None and failure is not exc:
             raise failure from exc
