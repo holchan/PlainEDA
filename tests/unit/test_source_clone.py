@@ -73,6 +73,25 @@ class SourceCloneTests(unittest.TestCase):
                 self.assertFalse(target.exists())
                 self.assertEqual(outside.read_bytes(), b"sentinel")
 
+    def test_clone_write_preflights_existing_file_parent_before_writing_any_member(self):
+        with temporary_directory() as root:
+            target = root / "candidate"
+            target.mkdir()
+            blocker = target / "owned"
+            blocker.write_bytes(b"preserve existing file")
+            candidate = Clone(
+                "design.toml",
+                (("design.toml", b"root"), ("owned/child.toml", b"child")),
+                Snapshot((), ()),
+            )
+
+            with self.assertRaises(PlainEDAError) as caught:
+                candidate.write(target)
+
+            self.assertEqual(caught.exception.diagnostic.code, "DESTINATION_EXISTS")
+            self.assertEqual(blocker.read_bytes(), b"preserve existing file")
+            self.assertFalse((target / "design.toml").exists())
+
     def test_clone_write_refuses_junction_escape(self):
         with temporary_directory() as root:
             target = root / "candidate"
