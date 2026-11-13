@@ -63,6 +63,23 @@ def bytes_digest(content: bytes) -> str:
     return digest.hexdigest()
 
 
+def _destination_parent_bindings(
+    destination: Path,
+) -> tuple[tuple[Path, str, tuple[int, int] | None], ...]:
+    """Capture existing destination-parent identities before acquiring its writer lock."""
+    bindings: list[tuple[Path, str, tuple[int, int] | None]] = []
+    for alias in (destination.parent, *destination.parent.parents):
+        resolved = os.path.normcase(str(alias.resolve(strict=False)))
+        try:
+            info = alias.stat()
+        except FileNotFoundError:
+            identity = None
+        else:
+            identity = (info.st_dev, info.st_ino)
+        bindings.append((alias, resolved, identity))
+    return tuple(bindings)
+
+
 def _nested_writer_lock(destination: Path) -> Path | None:
     """Find an owned-looking descendant lock without opening or following links."""
     if not destination.is_dir():
@@ -135,6 +152,11 @@ class Publication(AbstractContextManager["Publication"]):
         self.writer: WriterLock | None = None
         self.group: str | None = None
         self.owner = Owner.current(self.identity)
+        self.destination_bindings: tuple[
+            tuple[Path, str, tuple[int, int] | None], ...
+        ] = ()
+        self.previous_retained = False
+        self.destination_mutated = False
 
     def _journal(self, phase: str) -> None:
         atomic_json(
@@ -162,6 +184,7 @@ class Publication(AbstractContextManager["Publication"]):
             raise PlainEDAError(
                 "STATE_DESTINATION_OVERLAP", "Transaction state must be outside the destination."
             )
+        self.destination_bindings = _destination_parent_bindings(self.destination)
         for path in (self.state, self.destination):
             for item in (path, *path.parents):
                 if item.is_symlink() or item.is_junction():
@@ -201,6 +224,8 @@ class Publication(AbstractContextManager["Publication"]):
             self.writer = WriterLock.create(
                 self.lock, self.identity, self.destination, lease=lease, owner=self.owner
             )
+            self._bind_created_destination_parents()
+            self._guard_destination_bindings()
             self._journal("staging")
             return self
         except BaseException:
@@ -228,6 +253,97 @@ class Publication(AbstractContextManager["Publication"]):
         if self.input_guard is not None:
             self.input_guard()
 
+    def _verify_destination_bindings(self) -> None:
+        """Refuse a destination path whose parent alias changed after preflight."""
+        for alias, expected_resolved, expected_identity in self.destination_bindings:
+            if alias.is_symlink() or alias.is_junction():
+                raise PlainEDAError(
+                    "DESTINATION_CHANGED",
+                    "The destination path changed during the operation.",
+                    str(self.destination),
+                    "Restore the original destination path and retry the operation.",
+                )
+            try:
+                resolved = os.path.normcase(str(alias.resolve(strict=False)))
+                info = alias.stat()
+            except FileNotFoundError:
+                resolved = os.path.normcase(str(alias.resolve(strict=False)))
+                identity = None
+            except OSError as exc:
+                raise PlainEDAError(
+                    "DESTINATION_CHANGED",
+                    "The destination path could not be verified during the operation.",
+                    str(self.destination),
+                    "Restore access to the original destination path and retry.",
+                ) from exc
+            else:
+                identity = (info.st_dev, info.st_ino)
+            if resolved != expected_resolved or (
+                expected_identity is not None and identity != expected_identity
+            ):
+                raise PlainEDAError(
+                    "DESTINATION_CHANGED",
+                    "The destination path changed during the operation.",
+                    str(self.destination),
+                    "Restore the original destination path and retry the operation.",
+                )
+
+    def _bind_created_destination_parents(self) -> None:
+        """Bind parent directories that the writer-lock setup had to create."""
+        self._verify_destination_bindings()
+        bindings: list[tuple[Path, str, tuple[int, int] | None]] = []
+        for alias, expected_resolved, expected_identity in self.destination_bindings:
+            if expected_identity is not None:
+                bindings.append((alias, expected_resolved, expected_identity))
+                continue
+            if alias.is_symlink() or alias.is_junction():
+                raise PlainEDAError(
+                    "DESTINATION_CHANGED",
+                    "The destination path changed during the operation.",
+                    str(self.destination),
+                    "Restore the original destination path and retry the operation.",
+                )
+            try:
+                resolved = os.path.normcase(str(alias.resolve(strict=False)))
+                info = alias.stat()
+            except FileNotFoundError:
+                bindings.append((alias, expected_resolved, None))
+                continue
+            except OSError as exc:
+                raise PlainEDAError(
+                    "DESTINATION_CHANGED",
+                    "The destination path could not be verified during the operation.",
+                    str(self.destination),
+                    "Restore access to the original destination path and retry.",
+                ) from exc
+            if resolved != expected_resolved:
+                raise PlainEDAError(
+                    "DESTINATION_CHANGED",
+                    "The destination path changed during the operation.",
+                    str(self.destination),
+                    "Restore the original destination path and retry the operation.",
+                )
+            bindings.append((alias, expected_resolved, (info.st_dev, info.st_ino)))
+        self.destination_bindings = tuple(bindings)
+
+    def guard_destination_bindings(self) -> None:
+        """Public internal guard shared with grouped publication."""
+        self._guard_destination_bindings()
+
+    def _guard_destination_bindings(self) -> None:
+        """Journal an abort or conflict before refusing a changed destination path."""
+        try:
+            self._verify_destination_bindings()
+        except PlainEDAError:
+            phase = (
+                "rollback_conflict"
+                if self.previous_retained or self.destination_mutated
+                else "aborted"
+            )
+            if self.phase != phase:
+                self._journal(phase)
+            raise
+
     def commit(
         self,
         validate: Callable[[Path], object],
@@ -240,6 +356,7 @@ class Publication(AbstractContextManager["Publication"]):
         if self.published == "absent":
             raise PlainEDAError("CANDIDATE_MISSING", "The candidate was not created.")
         self._journal("validated")
+        self.guard_destination_bindings()
         self.verify_inputs(relocations)
         if content_digest(self.destination) != self.initial:
             raise PlainEDAError(
@@ -253,31 +370,44 @@ class Publication(AbstractContextManager["Publication"]):
                 "CROSS_VOLUME_PUBLICATION", "Staging and destination must share a volume."
             )
         self._journal("publishing")
+        self._guard_destination_bindings()
         if content_digest(self.staged) != self.published:
             raise PlainEDAError("CANDIDATE_CHANGED", "The validated candidate changed.")
         if self.destination.exists():
+            self._guard_destination_bindings()
             os.replace(self.destination, self.backup)
+            self.previous_retained = True
             self._journal("previous_retained")
+            self._guard_destination_bindings()
             if content_digest(self.backup) != self.initial:
+                self._guard_destination_bindings()
                 os.replace(self.backup, self.destination)
+                self.previous_retained = False
                 raise PlainEDAError(
                     "DESTINATION_CHANGED", "Concurrent edits were preserved; retry the operation."
                 )
         try:
+            self._guard_destination_bindings()
             os.replace(self.staged, self.destination)
+            self.destination_mutated = True
         except BaseException:
             if self.backup.exists() and not self.destination.exists():
+                self._guard_destination_bindings()
                 os.replace(self.backup, self.destination)
+                self.previous_retained = False
             raise
+        self._guard_destination_bindings()
         if content_digest(self.destination) != self.published:
             self._journal("rollback_conflict")
             raise PlainEDAError("CANDIDATE_CHANGED", "Published content changed during the rename.")
         self.verify_inputs((*relocations, (self.destination, self.backup)))
         self._journal("committed")
+        self._guard_destination_bindings()
         if not self.keep_previous:
             self._discard_previous_after_commit()
 
     def _discard_previous_after_commit(self) -> None:
+        self._guard_destination_bindings()
         if not self.backup.exists():
             return
         try:
@@ -287,11 +417,18 @@ class Publication(AbstractContextManager["Publication"]):
                     "The previous generation changed after the destination was replaced.",
                     str(self.backup),
                 )
+            self._guard_destination_bindings()
             if self.backup.is_dir():
                 shutil.rmtree(self.backup)
             else:
                 self.backup.unlink()
+            self.previous_retained = False
         except (OSError, PlainEDAError) as error:
+            if (
+                isinstance(error, PlainEDAError)
+                and error.diagnostic.code == "DESTINATION_CHANGED"
+            ):
+                raise
             raise PlainEDAError(
                 "POST_COMMIT_PREVIOUS_CLEANUP_FAILED",
                 "The new generation is durably published, but cleanup of the previous "
@@ -320,7 +457,10 @@ class Publication(AbstractContextManager["Publication"]):
         self._restore_published()
 
     def _restore_published(self) -> None:
-        if self.published is None or self.writer is None or not self.writer.owns():
+        if self.published is None or self.writer is None:
+            raise PlainEDAError("ROLLBACK_NOT_OWNED", "This publication cannot be rolled back.")
+        self._guard_destination_bindings()
+        if not self.writer.owns():
             raise PlainEDAError("ROLLBACK_NOT_OWNED", "This publication cannot be rolled back.")
         if (
             content_digest(self.destination) != self.published
@@ -334,18 +474,27 @@ class Publication(AbstractContextManager["Publication"]):
                 "Inspect the retained previous and candidate generations.",
             )
         self._journal("rollback_pending")
+        self._guard_destination_bindings()
         os.replace(self.destination, self.staged)
+        self._guard_destination_bindings()
         if content_digest(self.staged) != self.published:
             if not self.destination.exists():
+                self._guard_destination_bindings()
                 os.replace(self.staged, self.destination)
+                self.destination_mutated = True
             self._journal("rollback_conflict")
             raise PlainEDAError("ROLLBACK_CONFLICT", "Concurrent destination edits were preserved.")
         if self.backup.exists():
             if self.destination.exists():
                 self._journal("rollback_conflict")
                 raise PlainEDAError("ROLLBACK_CONFLICT", "A new destination was preserved.")
+            self._guard_destination_bindings()
             os.rename(self.backup, self.destination)
+            self.previous_retained = False
+        self._guard_destination_bindings()
+        self.destination_mutated = False
         self._journal("rolled_back")
+        self._guard_destination_bindings()
 
     def __exit__(
         self,
@@ -356,6 +505,7 @@ class Publication(AbstractContextManager["Publication"]):
         completed = False
         try:
             if self.phase not in {"committed", "rolled_back", "rollback_conflict"}:
+                self._guard_destination_bindings()
                 if (
                     self.published is not None
                     and not self.staged.exists()
@@ -368,7 +518,10 @@ class Publication(AbstractContextManager["Publication"]):
                         raise PlainEDAError(
                             "ROLLBACK_CONFLICT", "Changed previous content was kept."
                         )
+                    self._guard_destination_bindings()
                     os.rename(self.backup, self.destination)
+                    self.previous_retained = False
+                self._guard_destination_bindings()
                 self._journal("aborted")
             completed = True
         finally:

@@ -1,10 +1,12 @@
 """Exercise failures and concurrent changes around publication, not just the happy path."""
 
+import json
 import os
 import shutil
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import UUID
 
@@ -14,7 +16,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.publication_group import PublicationGroup
 from plaineda.core.transactions import Publication, atomic_json, content_digest, copy_package
-from tests.support import temporary_directory
+from plaineda.core.writer_lock import WriterLock
+from tests.support import directory_junction, temporary_directory
 
 
 class PublicationTests(unittest.TestCase):
@@ -251,6 +254,169 @@ class PublicationTests(unittest.TestCase):
             (self.target / "authored.brd").write_bytes(b"new user edits")
             transaction.commit(lambda _: None)
         self.assertEqual((self.target / "authored.brd").read_bytes(), b"new user edits")
+
+    def test_destination_parent_retargeted_to_junction_is_rejected(self):
+        with TemporaryDirectory(prefix="plaineda-publication-junction-") as temporary:
+            root = Path(temporary)
+            destination_parent = root / "destination-parent"
+            alternate_parent = root / "alternate-parent"
+            retired_parent = root / "retired-destination-parent"
+            state = root / ".plaineda"
+            destination_parent.mkdir()
+            alternate_parent.mkdir()
+            destination = destination_parent / "design"
+
+            original_create = WriterLock.create
+
+            def retarget_before_lock(path, transaction, locked_destination, *, lease, owner):
+                destination_parent.rename(retired_parent)
+                try:
+                    directory_junction(destination_parent, alternate_parent)
+                except OSError as exc:
+                    retired_parent.rename(destination_parent)
+                    self.skipTest(f"Creating a directory junction is unavailable: {exc}")
+                return original_create(
+                    path, transaction, locked_destination, lease=lease, owner=owner
+                )
+
+            try:
+                try:
+                    with (
+                        patch(
+                            "plaineda.core.transactions.WriterLock.create",
+                            side_effect=retarget_before_lock,
+                        ),
+                        Publication(destination, state) as transaction,
+                    ):
+                        self.candidate(transaction)
+                        transaction.commit(lambda _: None)
+                except PlainEDAError as caught:
+                    self.assertEqual(caught.diagnostic.code, "DESTINATION_CHANGED")
+                else:
+                    redirected = alternate_parent / "design" / "new.toml"
+                    self.fail(
+                        "publication passed through the retargeted parent; "
+                        f"alternate output exists={redirected.exists()}"
+                    )
+                self.assertFalse((alternate_parent / "design").exists())
+                self.assertEqual(tuple(alternate_parent.glob(".plaineda-*.lock")), ())
+            finally:
+                if destination_parent.is_junction():
+                    destination_parent.rmdir()
+                if retired_parent.exists() and not destination_parent.exists():
+                    retired_parent.rename(destination_parent)
+
+    def test_new_destination_parent_is_bound_after_lock_setup(self):
+        with TemporaryDirectory(prefix="plaineda-publication-new-parent-") as temporary:
+            root = Path(temporary)
+            destination = root / "new-parent" / "nested" / "design"
+            publication = Publication(destination, root / ".plaineda")
+            with publication:
+                first_alias, _, identity = publication.destination_bindings[0]
+                stat = first_alias.stat()
+                self.assertEqual(identity, (stat.st_dev, stat.st_ino))
+                self.candidate(publication)
+                publication.commit(lambda _: None)
+
+    def test_replace_refuses_changed_binding_after_previous_retained(self):
+        with TemporaryDirectory(prefix="plaineda-publication-replace-binding-") as temporary:
+            root = Path(temporary)
+            destination_parent = root / "destination-parent"
+            state = root / ".plaineda"
+            destination_parent.mkdir()
+            destination = destination_parent / "design"
+            destination.mkdir()
+            (destination / "authored.brd").write_bytes(b"original generation")
+            original = content_digest(destination)
+
+            publication = None
+
+            def invalidate_binding_after_previous(phase):
+                nonlocal publication
+                if phase == "previous_retained":
+                    assert publication is not None
+                    bindings = list(publication.destination_bindings)
+                    alias, resolved, identity = bindings[0]
+                    bindings[0] = (alias, resolved + ".changed", identity)
+                    publication.destination_bindings = tuple(bindings)
+
+            publication = Publication(
+                destination,
+                state,
+                replace=True,
+                checkpoint=invalidate_binding_after_previous,
+            )
+            with self.assertRaises(PlainEDAError) as caught, publication:
+                self.candidate(publication)
+                publication.commit(lambda _: None)
+            self.assertEqual(caught.exception.diagnostic.code, "DESTINATION_CHANGED")
+            self.assertEqual(content_digest(publication.backup), original)
+            self.assertNotEqual(content_digest(publication.staged), "absent")
+            journal_path = publication.directory / "journal.json"
+            journal = json.loads(journal_path.read_text(encoding="utf-8"))
+            self.assertEqual(journal["phase"], "rollback_conflict")
+
+    def test_group_rollback_refuses_changed_member_binding(self):
+        with TemporaryDirectory(prefix="plaineda-publication-group-binding-") as temporary:
+            root = Path(temporary)
+            destination_parent = root / "destination-parent"
+            state = root / ".plaineda"
+            destination_parent.mkdir()
+            destination = destination_parent / "design"
+            destination.mkdir()
+            (destination / "authored.brd").write_bytes(b"original generation")
+            original = content_digest(destination)
+            publication = Publication(destination, state, replace=True)
+            group = PublicationGroup((publication,))
+
+            def invalidate_binding_after_publication():
+                bindings = list(publication.destination_bindings)
+                alias, resolved, identity = bindings[0]
+                bindings[0] = (alias, resolved + ".changed", identity)
+                publication.destination_bindings = tuple(bindings)
+                raise RuntimeError("injected failure after member publication")
+
+            with self.assertRaises(PlainEDAError) as caught, group:
+                self.candidate(publication)
+                group.commit(invalidate_binding_after_publication)
+            self.assertEqual(caught.exception.diagnostic.code, "DESTINATION_CHANGED")
+            self.assertEqual(content_digest(publication.backup), original)
+            self.assertNotEqual(content_digest(destination), original)
+            group_record = json.loads(group.path.read_text(encoding="utf-8"))
+            self.assertEqual(group_record["phase"], "conflict")
+
+    def test_group_does_not_commit_after_member_binding_changes_in_validation(self):
+        with TemporaryDirectory(prefix="plaineda-publication-group-finalize-") as temporary:
+            root = Path(temporary)
+            state = root / ".plaineda"
+            destinations = (root / "first", root / "second")
+            publications = tuple(
+                Publication(destination, state, replace=True)
+                for destination in destinations
+            )
+            originals: list[str] = []
+            for destination in destinations:
+                destination.mkdir()
+                (destination / "authored.brd").write_bytes(f"original {destination.name}".encode())
+                originals.append(content_digest(destination))
+            group = PublicationGroup(publications)
+
+            def invalidate_first_binding():
+                bindings = list(publications[0].destination_bindings)
+                alias, resolved, identity = bindings[0]
+                bindings[0] = (alias, resolved + ".changed", identity)
+                publications[0].destination_bindings = tuple(bindings)
+
+            with self.assertRaises(PlainEDAError) as caught, group:
+                for publication in publications:
+                    self.candidate(publication)
+                group.commit(invalidate_first_binding)
+            self.assertEqual(caught.exception.diagnostic.code, "DESTINATION_CHANGED")
+            self.assertEqual(content_digest(publications[0].backup), originals[0])
+            self.assertNotEqual(content_digest(destinations[0]), originals[0])
+            self.assertEqual(content_digest(destinations[1]), originals[1])
+            group_record = json.loads(group.path.read_text(encoding="utf-8"))
+            self.assertEqual(group_record["phase"], "conflict")
 
     def test_only_one_writer_can_own_a_destination(self):
         with Publication(self.target, self.state) as first:
