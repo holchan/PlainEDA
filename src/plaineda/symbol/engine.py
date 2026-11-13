@@ -447,7 +447,11 @@ def build(
     if destination.suffix.lower() != ".olb":
         raise PlainEDAError("CAPTURE_NATIVE_TYPE", "Symbol build output must be an .olb file.")
     with Publication(
-        destination, state, replace=replace, inputs=resolved.snapshot.publication_inputs
+        destination,
+        state,
+        replace=replace,
+        inputs=resolved.snapshot.publication_inputs,
+        input_guard=resolved.snapshot.verify_bindings,
     ) as publication:
         staging = publication.directory / "materialize"
         native = publication.directory / "library.olb"

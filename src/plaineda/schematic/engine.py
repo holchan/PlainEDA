@@ -409,7 +409,11 @@ def build(
     if destination.suffix.lower() != ".dsn":
         raise PlainEDAError("CAPTURE_NATIVE_TYPE", "Schematic build output must be a DSN.")
     with Publication(
-        destination, state, replace=replace, inputs=resolved.snapshot.publication_inputs
+        destination,
+        state,
+        replace=replace,
+        inputs=resolved.snapshot.publication_inputs,
+        input_guard=resolved.snapshot.verify_bindings,
     ) as publication:
         staging = publication.directory / "materialize"
         native = publication.directory / "design.dsn"

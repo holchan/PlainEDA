@@ -710,7 +710,11 @@ def build(
     port.profile.require(features)
     plan = BoardBuildPlan(resolved.value, resolved.semantic_digest, features)
     with Publication(
-        destination, state, replace=replace, inputs=resolved.snapshot.publication_inputs
+        destination,
+        state,
+        replace=replace,
+        inputs=resolved.snapshot.publication_inputs,
+        input_guard=resolved.snapshot.verify_bindings,
     ) as publication:
         staging = publication.directory / "materialize"
         staging.mkdir()
