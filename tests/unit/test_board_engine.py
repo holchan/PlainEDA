@@ -686,6 +686,32 @@ class BoardEngineTests(unittest.TestCase):
                 "BOARD_CONTRADICTORY_PIN_NET",
             )
 
+    def test_debug_scope_allows_only_static_minimum_island_area(self):
+        with temporary_directory() as root:
+            candidate = two_component_routed_region_board(root)
+            policy_board = replace(
+                candidate,
+                technology=replace(
+                    candidate.technology,
+                    shape_static=m.ShapePolicy(minimum_island_area=Decimal("0.25")),
+                ),
+            )
+            port = FakePort(policy_board)
+            port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(policy_board, port)
+
+            unsupported = replace(
+                policy_board,
+                technology=replace(
+                    policy_board.technology,
+                    shape_static=m.ShapePolicy(remove_islands=True),
+                ),
+            )
+            self.assert_debug_scope_refuses(
+                unsupported,
+                "routing_technology=additional_technology_owners_unsupported",
+            )
+
     def test_debug_scope_admits_variable_route_via_and_rule_cardinalities(self):
         with temporary_directory() as root:
             candidate = two_component_routed_region_board(root)

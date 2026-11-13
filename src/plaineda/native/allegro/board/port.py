@@ -235,6 +235,7 @@ class AllegroBoardPort:
                         or plan.board.routing.routes
                         or plan.board.routing.vias
                     ),
+                    units=plan.board.units,
                 ),
                 *stackups.plan(plan.board.technology, plan.board.units),
                 *constraint_plan,
@@ -364,7 +365,14 @@ class AllegroBoardPort:
             )
             defaults = technology.layers(baseline)
             overrides = technology.read(observed, baseline)
-            board = replace(board, technology=replace(board.technology, layers=overrides.layers))
+            board = replace(
+                board,
+                technology=replace(
+                    board.technology,
+                    layers=overrides.layers,
+                    shape_static=overrides.shape_static,
+                ),
+            )
             decoded_constraints = constraints.read_state(observed, units, board)
             observed_classes, class_memberships = connections.read_net_classes(observed)
             board = replace(

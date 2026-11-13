@@ -598,7 +598,14 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn("?etchFactor 84", code)
         self.assertNotIn("Attachment", code)
         self.assertEqual(
-            set(technology.FUNCTIONS), {"axlXSectionGet", "axlXSectionSet", "axlXSectionModify"}
+            set(technology.FUNCTIONS),
+            {
+                "axlXSectionGet",
+                "axlXSectionSet",
+                "axlXSectionModify",
+                "axlGetParam",
+                "axlSetParam",
+            },
         )
 
     def test_fractional_conductivity_is_refused_before_native_mutation(self):
