@@ -520,6 +520,7 @@ class NativeExtractionTests(unittest.TestCase):
                     *args,
                     selected_failure=failure_point,
                     selected_observed=observed,
+                    **_options,
                 ):
                     nonlocal observe_count
                     observe_count += 1
