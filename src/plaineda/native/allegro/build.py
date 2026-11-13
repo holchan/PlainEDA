@@ -1081,6 +1081,13 @@ def build(
             result,
             publication.directory / "reopen",
             runtime,
+            supplement_string_property_ranges=True,
+            required_string_property_ranges=tuple(
+                item.name
+                for item in Definition.read_all(footprint.section("properties"))
+                if item.data_type == "STRING"
+                and (item.minimum is not None or item.maximum is not None)
+            ),
             property_names=tuple(
                 item.name for item in Definition.read_all(footprint.section("properties"))
             ),

@@ -248,6 +248,8 @@ def observe(
     runtime: Runtime,
     *,
     property_names: tuple[str, ...] = (),
+    supplement_string_property_ranges: bool = False,
+    required_string_property_ranges: tuple[str, ...] = (),
 ) -> Observation:
     fingerprint = content_digest(source)
     code, required = program(property_names)
@@ -284,5 +286,15 @@ def observe(
     if content_digest(source) != fingerprint:
         raise PlainEDAError(
             "INPUT_CHANGED", "The native source changed during observation.", str(source)
+        )
+    if supplement_string_property_ranges:
+        from plaineda.native.allegro.techfile_properties import observe_string_ranges
+
+        result = observe_string_ranges(
+            source,
+            directory / "techfile-string-properties",
+            runtime,
+            result,
+            required_names=required_string_property_ranges,
         )
     return result
