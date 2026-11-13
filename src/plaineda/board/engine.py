@@ -14,7 +14,7 @@ from uuid import uuid4
 from plaineda.board import constraints as board_constraints
 from plaineda.board.capabilities import Feature
 from plaineda.board.comparison import compare
-from plaineda.board.model import Board
+from plaineda.board.model import Board, ShapePolicy
 from plaineda.board.ports import BoardBuildPlan, BoardObservation, BoardPort
 from plaineda.board.source import load, required_features, write_source
 from plaineda.board.unit_conversion import ConvertedBoard, convert_board_units
@@ -551,7 +551,16 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
             or board.technology.stackups
             or board.technology.zones
             or board.technology.shape_dynamic
-            or board.technology.shape_static
+            or (
+                board.technology.shape_static is not None
+                and (
+                    board.technology.shape_static.minimum_island_area is None
+                    or board.technology.shape_static
+                    != ShapePolicy(
+                        minimum_island_area=board.technology.shape_static.minimum_island_area
+                    )
+                )
+            )
             or board.technology.dynamic_fillet
             or board.technology.custom_smooth
         ):

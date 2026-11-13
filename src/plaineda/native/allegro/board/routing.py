@@ -291,7 +291,7 @@ def validate(board: m.Board) -> m.Board:
     vias.plan(board)
     components.validate(board)
     copper_or_routes = bool(board.copper.shapes or board.routing.routes or board.routing.vias)
-    technology.validate(board.technology, geometry=copper_or_routes)
+    technology.validate(board.technology, geometry=copper_or_routes, units=board.units)
     conductor_layers = copper.conductor_layers(board.technology)
     for shape in board.copper.shapes:
         copper.validate(shape, conductor_layers)
@@ -359,6 +359,7 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
             technology.plan(
                 board.technology,
                 geometry=bool(board.copper.shapes or board.routing.routes or board.routing.vias),
+                units=board.units,
             )
         )
         lines.extend(stackups.plan(board.technology, board.units))

@@ -2,13 +2,16 @@
 
 from dataclasses import replace
 from decimal import Decimal
+from fractions import Fraction
+from math import isqrt
 
 from plaineda.board import model as m
 from plaineda.board.comparison import technology_state
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.values import EntityId, decimal_text
+from plaineda.core.values import EntityId, Units, decimal_text, number
 from plaineda.native.allegro import technology as physical
 from plaineda.native.allegro.board import stackups
+from plaineda.native.allegro.contacts import numeric
 from plaineda.native.allegro.observation import Observation
 from plaineda.native.allegro.skill import literal, string
 from plaineda.native.allegro.source_reader import read_units
@@ -20,7 +23,13 @@ NATIVE_FIELDS = {
     "si_ignore": "siIgnore",
     "etch_factor": "etchFactor",
 }
-FUNCTIONS = ("axlXSectionGet", "axlXSectionSet", "axlXSectionModify")
+FUNCTIONS = (
+    "axlXSectionGet",
+    "axlXSectionSet",
+    "axlXSectionModify",
+    "axlGetParam",
+    "axlSetParam",
+)
 
 
 def invalid(message: str) -> PlainEDAError:
@@ -46,7 +55,57 @@ def _native_value(name: str, value: Decimal | bool) -> str:
     return literal(value)
 
 
-def validate(technology: m.BoardTechnology, *, geometry: bool) -> None:
+def area_suppress_length(area: Decimal, units: Units) -> Decimal:
+    """Map square source units to the exact native areaSuppress length.
+
+    Allegro squares this native length. Do not approximate irrational roots or
+    round a root that falls between the selected Board's native grid points.
+    """
+    area = number(area)
+    ratio = Fraction(area)
+    numerator_root = isqrt(ratio.numerator)
+    denominator_root = isqrt(ratio.denominator)
+    if (
+        numerator_root * numerator_root != ratio.numerator
+        or denominator_root * denominator_root != ratio.denominator
+    ):
+        raise PlainEDAError(
+            "BOARD_AREA_SUPPRESS_UNREPRESENTABLE",
+            "minimum_island_area must have an exact rational square root for Allegro's "
+            "length-valued areaSuppress parameter.",
+            "technology.shape_static.minimum_island_area",
+        )
+    root = Fraction(numerator_root, denominator_root)
+    native_steps = root / Fraction(units.quantum)
+    if native_steps.denominator != 1:
+        raise PlainEDAError(
+            "BOARD_AREA_SUPPRESS_UNREPRESENTABLE",
+            "The exact square root of minimum_island_area is outside the selected native "
+            "design grid.",
+            "technology.shape_static.minimum_island_area",
+        )
+    return Decimal(native_steps.numerator) * units.quantum
+
+
+def area_suppress(observed: Observation, units: Units) -> Decimal:
+    """Read the static owner value as a native length on the selected grid."""
+    record = dict(observed.parameters).get("shapeStatic")
+    if record is None or record.get("objType") != "shapeStatic":
+        raise invalid("Missing or unclassified shapeStatic parameter owner.")
+    try:
+        return numeric(record.get("areaSuppress"), units)
+    except PlainEDAError as exc:
+        raise invalid(
+            "The native shapeStatic.areaSuppress value is unavailable or unclassified."
+        ) from exc
+
+
+def validate(
+    technology: m.BoardTechnology,
+    *,
+    geometry: bool,
+    units: Units | None = None,
+) -> None:
     stackups.validate(technology)
     primary = next(stack for stack in technology.effective_stackups if stack.name == "PRIMARY")
     primary_layers = set(primary.layers)
@@ -88,9 +147,29 @@ def validate(technology: m.BoardTechnology, *, geometry: bool) -> None:
             "or from 225 to 315.",
             "technology.layers.etch_factor",
         )
+    static_policy = technology.shape_static
+    if static_policy is not None and (
+        static_policy.minimum_island_area is None
+        or static_policy
+        != m.ShapePolicy(minimum_island_area=static_policy.minimum_island_area)
+    ):
+        raise invalid(
+            "Only technology.shape_static.minimum_island_area is characterized; dynamic and "
+            "other shape-policy fields remain unsupported."
+        )
+    if static_policy is not None:
+        area = static_policy.minimum_island_area
+        if area is None:
+            raise invalid(
+                "technology.shape_static.minimum_island_area is required for this profile."
+            )
+        if units is None:
+            raise invalid("Board design units are required for minimum_island_area.")
+        area_suppress_length(area, units)
     if (
         {layer.name for layer in technology.effective_layers} != primary_layers
-        or replace(technology, layers=(), stackups=(), zones=()) != m.BoardTechnology()
+        or replace(technology, layers=(), stackups=(), zones=(), shape_static=None)
+        != m.BoardTechnology()
         or any(
             (
                 layer.name not in {"TOP", "BOTTOM"}
@@ -116,10 +195,13 @@ def validate(technology: m.BoardTechnology, *, geometry: bool) -> None:
         )
 
 
-def plan(technology: m.BoardTechnology, *, geometry: bool) -> tuple[str, ...]:
-    validate(technology, geometry=geometry)
-    if not any(values(layer) for layer in technology.layers):
-        return ()
+def plan(
+    technology: m.BoardTechnology,
+    *,
+    geometry: bool,
+    units: Units | None = None,
+) -> tuple[str, ...]:
+    validate(technology, geometry=geometry, units=units)
     lines: list[str] = []
     for layer in technology.layers:
         explicit = values(layer)
@@ -138,6 +220,26 @@ def plan(technology: m.BoardTechnology, *, geometry: bool) -> tuple[str, ...]:
                     for name, value in explicit
                 )
                 + ')) (error "BOARD_PHYSICAL_LAYER_FAILED"))',
+            )
+        )
+    if technology.shape_static is not None:
+        area = technology.shape_static.minimum_island_area
+        if area is None or units is None:
+            raise invalid(
+                "Board design units and minimum_island_area are required for this profile."
+            )
+        length = area_suppress_length(area, units)
+        encoded = decimal_text(length)
+        if "." not in encoded:
+            encoded += ".0"
+        lines.extend(
+            (
+                '(setq pedaStaticShapeParam (axlGetParam "shapeStatic"))',
+                '(unless pedaStaticShapeParam (error "STATIC_SHAPE_PARAMETER_MISSING"))',
+                f"(unless (equal pedaStaticShapeParam->areaSuppress {encoded})",
+                f" pedaStaticShapeParam->areaSuppress = {encoded}",
+                " (unless (axlSetParam pedaStaticShapeParam)",
+                '  (error "STATIC_SHAPE_PARAMETER_WRITE_FAILED")))',
             )
         )
     return tuple(lines)
@@ -192,4 +294,12 @@ def read(observed: Observation, bootstrap: Observation) -> m.BoardTechnology:
     """One snapshot decoder regardless of who created the native Board."""
     if read_units(bootstrap) != read_units(observed):
         raise invalid("Bootstrap units differ from the observed Board.")
-    return technology_state(layers(observed), layers(bootstrap))
+    selected = technology_state(layers(observed), layers(bootstrap))
+    actual_suppress = area_suppress(observed, read_units(observed))
+    default_suppress = area_suppress(bootstrap, read_units(bootstrap))
+    if actual_suppress == default_suppress:
+        return selected
+    return replace(
+        selected,
+        shape_static=m.ShapePolicy(minimum_island_area=actual_suppress * actual_suppress),
+    )
