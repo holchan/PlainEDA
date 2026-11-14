@@ -869,7 +869,10 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         self.assertEqual(load(repeated).value.constraints.csets, csets)
 
     def test_isolated_physical_mode_change_preserves_native_cset_owner(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        native_root = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = native_root / str(uuid4())
         root.mkdir(parents=True)
         print(f"Board isolated Analysis Mode/CSet owner evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=120)
