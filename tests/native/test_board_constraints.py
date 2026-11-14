@@ -880,13 +880,23 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         native_mode_by_mode = {}
         readback_by_mode = {}
 
-        for label, value in (("off", "off"), ("on", "on")):
+        # `allow_ts=on` is Allegro's native default and is omitted by the
+        # typed reader. Compare that implicit default with one explicit mode
+        # change so the CSet owner is isolated without a default-value mismatch.
+        for label, authored_value, native_value in (
+            ("default-on", None, "on"),
+            ("explicit-off", "off", "off"),
+        ):
             case_root = root / label
             case_root.mkdir(parents=True)
-            mode = m.ConstraintMode("Physical", "allow_ts", value)
+            modes = (
+                (m.ConstraintMode("Physical", "allow_ts", authored_value),)
+                if authored_value is not None
+                else ()
+            )
             authored = replace(
                 from_data(blank(unit="mm", accuracy=4)),
-                constraints=m.BoardConstraints(csets=(cset,), modes=(mode,)),
+                constraints=m.BoardConstraints(csets=(cset,), modes=modes),
             )
             source = write_source(authored, case_root / "authored/board.toml")
             source_guard = content_digest(source.parent)
@@ -909,31 +919,37 @@ class NativeBoardConstraintsTests(unittest.TestCase):
             self.assertIn("generic_constraints", inventory)
             self.assertIn("generic_constraint_modes", inventory)
             mode_groups = dict(inventory["generic_constraint_modes"])
-            self.assertEqual(dict(mode_groups["Physical"])["allow_ts"], value)
+            self.assertEqual(dict(mode_groups["Physical"])["allow_ts"], native_value)
             authored_by_mode[label] = authored
             inventory_by_mode[label] = inventory["generic_constraints"]
             native_mode_by_mode[label] = dict(mode_groups["Physical"])["allow_ts"]
             readback_by_mode[label] = reopened.board.constraints.csets
             self.assertEqual(content_digest(source.parent), source_guard)
 
-        authored_off = authored_by_mode["off"]
-        authored_on = authored_by_mode["on"]
+        authored_off = authored_by_mode["explicit-off"]
+        authored_default = authored_by_mode["default-on"]
         self.assertEqual(
             replace(
-                authored_off,
+                authored_default,
                 constraints=replace(
-                    authored_off.constraints,
-                    modes=authored_on.constraints.modes,
+                    authored_default.constraints,
+                    modes=authored_off.constraints.modes,
                 ),
             ),
-            authored_on,
+            authored_off,
         )
-        self.assertEqual(native_mode_by_mode["off"], "off")
-        self.assertEqual(native_mode_by_mode["on"], "on")
-        self.assertNotEqual(native_mode_by_mode["off"], native_mode_by_mode["on"])
-        self.assertEqual(inventory_by_mode["off"], inventory_by_mode["on"])
-        self.assertEqual(readback_by_mode["off"], readback_by_mode["on"])
-        self.assertEqual(readback_by_mode["off"], (cset,))
+        self.assertEqual(native_mode_by_mode["explicit-off"], "off")
+        self.assertEqual(native_mode_by_mode["default-on"], "on")
+        self.assertNotEqual(
+            native_mode_by_mode["explicit-off"], native_mode_by_mode["default-on"]
+        )
+        self.assertEqual(
+            inventory_by_mode["explicit-off"], inventory_by_mode["default-on"]
+        )
+        self.assertEqual(
+            readback_by_mode["explicit-off"], readback_by_mode["default-on"]
+        )
+        self.assertEqual(readback_by_mode["explicit-off"], (cset,))
 
     def test_documented_electrical_impedance_batch_mode_survives_generation_two(self):
         native_root = Path(
