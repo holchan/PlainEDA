@@ -79,7 +79,7 @@ Canonical strings use UTF-8.
 SKILL escaping is generated only at the adapter boundary.
 Whitespace, quotes, newlines, and supported non-ASCII content need round-trip regressions.
 
-On Allegro 25.1 S010, the SKILL property-entry getter returns no numeric range for `STRING` definitions, while the exported Techfile XML contains the observed minimum and maximum. For `STRING` names already observed from native assignments or explicitly declared in source, extraction supplements those bounds from the Techfile XML and source-only builds preserve them through independent reopen and generation two. If an authored range is missing, disagrees, or cannot be represented, PlainEDA refuses the build. This does not enumerate hidden unused names or guarantee completeness of the hidden property dictionary; other types and native owners require separate evidence.
+On Allegro 25.1 S010, the SKILL property-entry getter returns no numeric range for `STRING` definitions, while the exported Techfile XML contains the observed minimum and maximum. For `STRING` user definitions already listed in the native `property_user` observation, or explicitly declared in source, extraction supplements those bounds from the Techfile XML and source-only builds preserve them through independent reopen and generation two. System properties such as `LAST_SAVED_NAME` are not looked up as user definitions. If an authored range is missing, disagrees, or cannot be represented, PlainEDA refuses the build. This does not enumerate hidden unused names or guarantee completeness of the hidden property dictionary; other types and native owners require separate evidence.
 
 == Validation
 

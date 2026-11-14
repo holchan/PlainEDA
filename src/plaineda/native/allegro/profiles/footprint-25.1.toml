@@ -70,7 +70,7 @@ doc = "footprint/property-dictionary.adoc"
 [[rules]]
 id = "property.string_range"
 status = "CONDITIONAL"
-description = "Allegro 25.1 S010 drops non-default numeric range endpoints from STRING property dictionary definitions at independent reopen; build fails closed with NATIVE_PROPERTY_DEFINITION_MISMATCH and the property name. This result is specific to STRING dictionary definitions; other types and native owners require separate evidence."
+description = "Allegro 25.1 S010's SKILL property-entry getter omits numeric range endpoints for STRING definitions, while exported Techfile XML retains them. PlainEDA supplements only observed native user definitions or explicitly declared source names; system properties are not treated as user definitions. Missing or disagreeing authored ranges fail closed with NATIVE_PROPERTY_DEFINITION_MISMATCH. This does not guarantee complete discovery of hidden unused names; other types and native owners require separate evidence."
 error = "NATIVE_PROPERTY_DEFINITION_MISMATCH"
 doc = "footprint/property-dictionary.adoc"
 
