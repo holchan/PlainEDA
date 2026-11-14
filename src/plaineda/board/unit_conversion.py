@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from fractions import Fraction
+from math import isqrt
 
 from plaineda.board import model as m
 from plaineda.core.constraints import convert_cset_lengths
@@ -29,6 +31,7 @@ from plaineda.core.values import (
     QuantizationPolicy,
     Units,
     convert_length,
+    decimal_from_fraction,
     number,
 )
 from plaineda.footprint.constraints import cset_catalog
@@ -185,6 +188,51 @@ class _Conversion:
         )
 
 
+def _area_root_on_grid(
+    area: Fraction, units: Units, location: str, *, grid_role: str
+) -> Fraction:
+    """Return the exact native length root for a square-unit area, without rounding."""
+    if area < 0:
+        raise PlainEDAError(
+            "BOARD_AREA_SUPPRESS_UNREPRESENTABLE",
+            "minimum_island_area cannot be represented by Allegro's non-negative length value.",
+            location,
+        )
+    numerator_root = isqrt(area.numerator)
+    denominator_root = isqrt(area.denominator)
+    if (
+        numerator_root * numerator_root != area.numerator
+        or denominator_root * denominator_root != area.denominator
+    ):
+        raise PlainEDAError(
+            "BOARD_AREA_SUPPRESS_UNREPRESENTABLE",
+            "minimum_island_area must have an exact rational square root for Allegro's "
+            "length-valued areaSuppress parameter.",
+            location,
+        )
+    root = Fraction(numerator_root, denominator_root)
+    ticks = root / Fraction(units.quantum)
+    if ticks.denominator != 1:
+        raise PlainEDAError(
+            "BOARD_AREA_SUPPRESS_UNREPRESENTABLE",
+            f"The exact square root of minimum_island_area is outside the {grid_role} Board "
+            "grid; unit conversion will not round it.",
+            location,
+        )
+    return root
+
+
+def _convert_static_island_area(area: Decimal, source: Units, target: Units) -> Decimal:
+    """Scale one static Board area exactly when both native length roots are on-grid."""
+    source_area = Fraction(number(area))
+    location = "technology.shape_static.minimum_island_area"
+    _area_root_on_grid(source_area, source, location, grid_role="source")
+    unit_ratio = Fraction(source.millimeters) / Fraction(target.millimeters)
+    target_area = source_area * unit_ratio * unit_ratio
+    _area_root_on_grid(target_area, target, location, grid_role="target")
+    return number(decimal_from_fraction(target_area))
+
+
 def convert_footprint(
     definition: m.FootprintDefinition, target: Units, *, source_only: bool = False
 ) -> tuple[m.FootprintDefinition, tuple[LengthConversion, ...]]:
@@ -295,12 +343,19 @@ def convert_board_units(
     def shape_policy(value: m.ShapePolicy | None, owner: str, field: str):
         if value is None:
             return None
+        minimum_island_area = value.minimum_island_area
         if value.minimum_island_area is not None:
-            raise PlainEDAError(
-                "UNCLASSIFIED_DIMENSIONAL_FIELD",
-                "Area-valued Board policies need an area-specific native quantization route.",
-                f"{owner}.{field}.minimum_island_area",
-            )
+            if owner == "technology" and field == "shape_static":
+                minimum_island_area = _convert_static_island_area(
+                    value.minimum_island_area, conversion.source, conversion.target
+                )
+            else:
+                raise PlainEDAError(
+                    "UNCLASSIFIED_DIMENSIONAL_FIELD",
+                    "Only technology.shape_static.minimum_island_area has an exact, "
+                    "characterized area conversion route.",
+                    f"{owner}.{field}.minimum_island_area",
+                )
         updates = {
             name: (
                 conversion.length(getattr(value, name), owner, f"{field}.{name}")
@@ -314,6 +369,7 @@ def convert_board_units(
                 "hatch_pitch",
             )
         }
+        updates["minimum_island_area"] = minimum_island_area
         return replace(value, **updates)
 
     technology = board.technology
