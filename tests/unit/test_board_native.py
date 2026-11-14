@@ -1006,6 +1006,52 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn('(axlCNSSameNetModeSet "shape_shape" "on")', program)
         self.assertNotIn("axlCNSCreate", program)
 
+    def test_analysis_mode_change_preserves_physical_cset_source_and_plan(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        cset = CSet("POWER", "physical", (ConstraintRule("width_min", D("0.25")),))
+        without_mode = replace(
+            base,
+            constraints=m.BoardConstraints(csets=(cset,)),
+        )
+        mode_off = replace(
+            without_mode,
+            constraints=replace(
+                without_mode.constraints,
+                modes=(m.ConstraintMode("Physical", "allow_ts", "off"),),
+            ),
+        )
+        mode_on = replace(
+            without_mode,
+            constraints=replace(
+                without_mode.constraints,
+                modes=(m.ConstraintMode("Physical", "allow_ts", "on"),),
+            ),
+        )
+
+        expected_cset_payload = board_source.section_data(
+            "constraints", without_mode.constraints
+        ).require("csets")
+        self.assertEqual(without_mode.constraints.csets, (cset,))
+        self.assertEqual(mode_off.constraints.csets, without_mode.constraints.csets)
+        self.assertEqual(mode_on.constraints.csets, without_mode.constraints.csets)
+        self.assertEqual(
+            board_source.section_data("constraints", mode_off.constraints).require("csets"),
+            expected_cset_payload,
+        )
+        self.assertEqual(
+            board_source.section_data("constraints", mode_on.constraints).require("csets"),
+            expected_cset_payload,
+        )
+
+        cset_plan = board_constraints.plan(without_mode)
+        off_plan = board_constraints.plan(mode_off)
+        on_plan = board_constraints.plan(mode_on)
+        self.assertEqual(off_plan[:-1], cset_plan)
+        self.assertEqual(on_plan[:-1], cset_plan)
+        self.assertIn('(axlCNSPhysicalModeSet "allow_ts" "off")', off_plan[-1])
+        self.assertIn('(axlCNSPhysicalModeSet "allow_ts" "on")', on_plan[-1])
+        self.assertNotEqual(off_plan[-1], on_plan[-1])
+
     def test_board_mode_plan_supports_only_documented_electrical_checks(self):
         for name in ("Impedance", "Maximum_Via_Count"):
             for value in ("on", "off", "batch"):

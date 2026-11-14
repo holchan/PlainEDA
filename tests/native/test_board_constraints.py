@@ -868,6 +868,73 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         self.assertEqual(compare(authored, load(repeated).value), ())
         self.assertEqual(load(repeated).value.constraints.csets, csets)
 
+    def test_isolated_physical_mode_change_preserves_native_cset_owner(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board isolated Analysis Mode/CSet owner evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        cset = CSet("POWER", "physical", (ConstraintRule("width_min", D("0.25")),))
+        authored_by_mode = {}
+        inventory_by_mode = {}
+        native_mode_by_mode = {}
+        readback_by_mode = {}
+
+        for label, value in (("off", "off"), ("on", "on")):
+            case_root = root / label
+            case_root.mkdir(parents=True)
+            mode = m.ConstraintMode("Physical", "allow_ts", value)
+            authored = replace(
+                from_data(blank(unit="mm", accuracy=4)),
+                constraints=m.BoardConstraints(csets=(cset,), modes=(mode,)),
+            )
+            source = write_source(authored, case_root / "authored/board.toml")
+            source_guard = content_digest(source.parent)
+            native = engine.build(
+                source,
+                case_root / "board.brd",
+                case_root / "state",
+                port,
+            )
+            self.assertEqual(content_digest(source.parent), source_guard)
+
+            reopened = port.observe_reopened(native, case_root / "independent-reopen")
+            self.assertEqual(reopened.unknowns, ())
+            self.assertEqual(reopened.board.constraints.csets, (cset,))
+
+            observed = self.assert_no_private_identity_or_state(
+                native, case_root / "private-state-observation", runtime
+            )
+            inventory = dict(observed.inventory)
+            self.assertIn("generic_constraints", inventory)
+            self.assertIn("generic_constraint_modes", inventory)
+            mode_groups = dict(inventory["generic_constraint_modes"])
+            self.assertEqual(dict(mode_groups["Physical"])["allow_ts"], value)
+            authored_by_mode[label] = authored
+            inventory_by_mode[label] = inventory["generic_constraints"]
+            native_mode_by_mode[label] = dict(mode_groups["Physical"])["allow_ts"]
+            readback_by_mode[label] = reopened.board.constraints.csets
+            self.assertEqual(content_digest(source.parent), source_guard)
+
+        authored_off = authored_by_mode["off"]
+        authored_on = authored_by_mode["on"]
+        self.assertEqual(
+            replace(
+                authored_off,
+                constraints=replace(
+                    authored_off.constraints,
+                    modes=authored_on.constraints.modes,
+                ),
+            ),
+            authored_on,
+        )
+        self.assertEqual(native_mode_by_mode["off"], "off")
+        self.assertEqual(native_mode_by_mode["on"], "on")
+        self.assertNotEqual(native_mode_by_mode["off"], native_mode_by_mode["on"])
+        self.assertEqual(inventory_by_mode["off"], inventory_by_mode["on"])
+        self.assertEqual(readback_by_mode["off"], readback_by_mode["on"])
+        self.assertEqual(readback_by_mode["off"], (cset,))
+
     def test_documented_electrical_impedance_batch_mode_survives_generation_two(self):
         native_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
