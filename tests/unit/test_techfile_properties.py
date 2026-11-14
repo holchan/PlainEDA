@@ -2,10 +2,12 @@
 
 import unittest
 from decimal import Decimal
+from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.native.allegro.observation import Fields, Observation
 from plaineda.native.allegro.techfile_properties import (
+    observe_string_ranges,
     parse_user_property_definitions,
     supplement_string_ranges,
 )
@@ -35,10 +37,10 @@ def string_definition(
     )
 
 
-def native_row(name: str, data_type: str, bounds=None, *, write=True):
+def native_row(name: str, data_type: str, bounds=None, *, write=True, read_only=False):
     fields = {
         "objType": "PropDict",
-        "readOnly": False,
+        "readOnly": read_only,
         "name": name,
         "dataType": data_type,
         "objects": ("designs",),
@@ -50,18 +52,41 @@ def native_row(name: str, data_type: str, bounds=None, *, write=True):
     return tuple(value for pair in sorted(fields.items()) for value in pair)
 
 
-def observation(*rows) -> Observation:
+def observation(*rows, users=()) -> Observation:
     return Observation(
         "design",
         ("PACKAGE", "Package Symbol"),
         (),
         (),
         (),
-        (("property_definitions", tuple(rows)), ("property_visibility", ())),
+        (
+            ("property_definitions", tuple(rows)),
+            ("property_visibility", ()),
+            ("property_user", tuple(users)),
+        ),
     )
 
 
 class TechfilePropertyTests(unittest.TestCase):
+    def test_system_string_definition_without_user_property_skips_techfile_export(self):
+        native = observation(native_row("LAST_SAVED_NAME", "STRING", write=None, read_only=True))
+
+        observed = observe_string_ranges(
+            Path("missing.dra"), Path("unused-techfile-evidence"), None, native
+        )
+
+        self.assertIs(observed, native)
+
+    def test_user_string_definition_still_requires_a_native_dra(self):
+        native = observation(native_row("PEDA_RANGE", "STRING"), users=("PEDA_RANGE",))
+
+        with self.assertRaises(PlainEDAError) as caught:
+            observe_string_ranges(
+                Path("missing.dra"), Path("unused-techfile-evidence"), None, native
+            )
+
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_SOURCE_NOT_FOUND")
+
     def test_parser_preserves_exact_string_bounds(self):
         parsed = parse_user_property_definitions(techfile(string_definition("PEDA_RANGE")))
 

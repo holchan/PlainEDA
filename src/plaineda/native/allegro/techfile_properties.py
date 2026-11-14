@@ -255,9 +255,36 @@ def observe_string_ranges(
         raise PlainEDAError(
             "NATIVE_PROPERTY_INVENTORY_MISSING", "Property definitions are not observable."
         )
-    has_candidate = any(
-        row is not None and Fields.from_native(row).get("dataType") == "STRING" for row in records
-    )
+    property_user = dict(observation.inventory).get("property_user")
+    if property_user is None:
+        user_names: tuple[str, ...] = ()
+    elif isinstance(property_user, tuple):
+        normalized_user_names: list[str] = []
+        for name in property_user:
+            if not isinstance(name, str):
+                raise PlainEDAError(
+                    "NATIVE_PROPERTY_INVENTORY_MISSING", "User property names are not observable."
+                )
+            normalized_user_names.append(name)
+        user_names = tuple(normalized_user_names)
+    else:
+        raise PlainEDAError(
+            "NATIVE_PROPERTY_INVENTORY_MISSING", "User property names are not observable."
+        )
+    user_keys = {name.casefold() for name in user_names}
+
+    def is_user_string(row: NativeValue) -> bool:
+        if row is None:
+            return False
+        fields = Fields.from_native(row)
+        name = fields.get("name")
+        return (
+            fields.get("dataType") == "STRING"
+            and isinstance(name, str)
+            and name.casefold() in user_keys
+        )
+
+    has_candidate = any(is_user_string(row) for row in records)
     if not has_candidate and not required_names:
         return observation
     if source.suffix.casefold() != ".dra" or not source.is_file():
@@ -360,7 +387,8 @@ def observe_string_ranges(
             name = fields.get("name")
             if not isinstance(name, str) or not name:
                 raise PlainEDAError("INVALID_NATIVE_PROPERTY", "STRING property has no name.")
-            target_names.append(name)
+            if name.casefold() in user_keys:
+                target_names.append(name)
         definitions = parse_user_property_definitions(
             xml,
             names=tuple(dict.fromkeys(target_names)),

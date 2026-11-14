@@ -93,7 +93,7 @@ Implementation-specific behavior:
 == `NATIVE_PROPERTY_DEFINITION_MISMATCH`
 
 * `property.predefined_dictionary`: Reuse existing native definitions only when type, target classes, visibility, units and range pass independent persistence judgment. Design-unit quantities and predefined MILDEGREE angles preserve their physical values. xref:footprint/property-dictionary.adoc[Contract]
-* `property.string_range`: Allegro 25.1 S010 drops non-default numeric range endpoints from STRING property dictionary definitions at independent reopen; build fails closed with NATIVE_PROPERTY_DEFINITION_MISMATCH and the property name. This result is specific to STRING dictionary definitions; other types and native owners require separate evidence. xref:footprint/property-dictionary.adoc[Contract]
+* `property.string_range`: Allegro 25.1 S010's SKILL property-entry getter omits numeric range endpoints for STRING definitions, while exported Techfile XML retains them. PlainEDA supplements only observed native user definitions or explicitly declared source names; system properties are not treated as user definitions. Missing or disagreeing authored ranges fail closed with NATIVE_PROPERTY_DEFINITION_MISMATCH. This does not guarantee complete discovery of hidden unused names; other types and native owners require separate evidence. xref:footprint/property-dictionary.adoc[Contract]
 
 == `NATIVE_SHAPE_INHERITANCE_UNCLASSIFIED`
 
