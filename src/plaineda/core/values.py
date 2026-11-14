@@ -190,7 +190,7 @@ def convert_length(
     else:
         emitted_ticks = _round_fraction(ticks, quantization.rounding)
 
-    emitted = _terminating_decimal(Fraction(emitted_ticks) * Fraction(target.quantum))
+    emitted = decimal_from_fraction(Fraction(emitted_ticks) * Fraction(target.quantum))
     emitted_mm = Fraction(emitted) * Fraction(target.millimeters)
     return LengthConversion(
         owner,
@@ -199,7 +199,7 @@ def convert_length(
         source,
         emitted,
         target,
-        _terminating_decimal(abs(observed_mm - emitted_mm)),
+        decimal_from_fraction(abs(observed_mm - emitted_mm)),
         count=1,
         quantization_rounding=(
             quantization.rounding if did_quantize and quantization is not None else None
@@ -234,8 +234,8 @@ def _round_fraction(value: Fraction, rounding: str) -> int:
     return sign * magnitude
 
 
-def _terminating_decimal(value: Fraction) -> Decimal:
-    """Build an exact Decimal for a fraction whose denominator is 2/5-only."""
+def decimal_from_fraction(value: Fraction) -> Decimal:
+    """Build an exact Decimal when the fraction has a terminating decimal form."""
     denominator = value.denominator
     twos = fives = 0
     while denominator % 2 == 0:

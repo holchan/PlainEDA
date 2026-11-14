@@ -466,7 +466,7 @@ class BoardUnitConversionTests(unittest.TestCase):
         self.assertEqual(electrical.relative_delay, Decimal("3.25"))
         self.assertEqual(electrical.impedance, Decimal("50"))
 
-    def test_area_policy_refuses_until_an_area_grid_is_classified(self) -> None:
+    def test_static_area_conversion_preserves_exact_square_unit_values(self) -> None:
         source = replace(
             self.board(),
             technology=BoardTechnology(
@@ -474,11 +474,14 @@ class BoardUnitConversionTests(unittest.TestCase):
             ),
         )
 
-        with self.assertRaises(PlainEDAError) as caught:
-            convert_board_units(source, Units("mm", 4))
+        converted = convert_board_units(source, Units("mm", 4))
 
-        self.assertEqual(caught.exception.diagnostic.code, "UNCLASSIFIED_DIMENSIONAL_FIELD")
-        self.assertIn("minimum_island_area", caught.exception.diagnostic.location)
+        self.assertEqual(
+            converted.board.technology.shape_static.minimum_island_area,
+            Decimal("0.00016129"),
+        )
+        self.assertEqual(converted.report, ())
+        self.assertEqual(source.technology.shape_static.minimum_island_area, Decimal("0.25"))
 
     def test_typed_length_properties_convert_for_every_direct_owner(self) -> None:
         authored = m.Property("BOARD_DISTANCE", Decimal("1.115"))

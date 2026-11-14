@@ -676,7 +676,7 @@ partial +
 `tests.tooling.test_evidence.EvidenceTests.test_board_judge_reexecutes_bound_comparator_after_relocation`
 |`PLN-CORE-UNIT-QUANTIZATION-001`
 |Typed length conversion uses exact rational unit ratios, resolves Footprint and Board extraction unit and accuracy independently, applies approved Policy A ROUND_HALF_EVEN quantization to a selected target grid, and reports every physical delta outside the canonical source package. xref:footprint/units.adoc[Specification] +
-Exact rational conversion and Policy A Footprint extraction are implemented, including independent CLI overrides, typed owner traversal, separate loss report, converted TOML authority, and two-generation source-only proof. A targeted Allegro 25.1 fixture confirms changed-unit mapped STEP extraction refuses before publication because the independently exported solid changes physical scale. Board conversion is implemented for classified source owners; native evidence is bounded to one no-embedded-Footprint mil/3 to mm/4 TOP-width case with independent reopen and two source-only generations. Embedded Footprint extent reconstruction and area-valued Board policies refuse; broad Board families and project preferences remain incomplete.
+Exact rational conversion and Policy A Footprint extraction are implemented, including independent CLI overrides, typed owner traversal, separate loss report, converted TOML authority, and two-generation source-only proof. A targeted Allegro 25.1 fixture confirms changed-unit mapped STEP extraction refuses before publication because the independently exported solid changes physical scale. Board conversion is implemented for classified source owners; native evidence is bounded to one no-embedded-Footprint mil/3 to mm/4 TOP-width case with independent reopen and two source-only generations. Embedded Footprint extent reconstruction remains incomplete. Static Board minimum_island_area converts only by exact square-unit scaling when its areaSuppress square-root length fits both Board grids, with no rounding; dynamic and other area-valued policies remain unsupported. Broad Board families and project preferences remain incomplete.
 |`core-dimension-conversion` +
 partial +
 `tests.unit.test_core_units.CoreUnitConversionTests.test_resolution_uses_flag_then_project_then_native_per_dimension` +
@@ -693,7 +693,10 @@ partial +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_typed_length_properties_convert_for_every_direct_owner` +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_routes_vias_and_board_padstack_dimensions_convert_as_lengths` +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_nested_module_and_via_structure_dimensions_refuse_conversion` +
-`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_area_policy_refuses_until_an_area_grid_is_classified` +
+`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_static_area_conversion_preserves_exact_square_unit_values` +
+`tests.unit.test_board_area_unit_conversion.BoardAreaUnitConversionTests.test_static_area_converts_only_when_exact_roots_fit_both_native_grids` +
+`tests.unit.test_board_area_unit_conversion.BoardAreaUnitConversionTests.test_exact_static_area_conversion_does_not_generalize_to_dynamic_policy` +
+`tests.native.test_board_area_unit_extraction.NativeBoardAreaUnitExtractionTests.test_exact_static_island_area_converts_mil_to_mm_through_two_generations` +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_unit_conversion_converts_owned_embedded_package_extents` +
 `tests.unit.test_native_extraction.NativeExtractionTests.test_requested_unit_conversion_refuses_before_loss_or_publication` +
 `tests.native.test_step_models.NativeStepModelTests.test_native_reopen_verifies_step_and_reports_dictionary_gap` +
@@ -703,7 +706,7 @@ partial +
 `tests.native.test_board_unit_extraction.NativeBoardUnitExtractionTests.test_mil_board_converts_to_mm_with_loss_report_and_two_source_only_generations`
 |`PLN-BRD-UNIT-CONVERSION-001`
 |Board extraction resolves independent unit and accuracy overrides, converts classified typed physical lengths using Policy A, emits a separate loss report, and publishes only after fresh reopen and two source-only generation proofs. xref:footprint/units.adoc[Specification] +
-Typed source traversal has pure coverage for length-valued direct property owners, routes, vias and Board padstack recipes, plus the TOP technology-width loss. The bounded Allegro 25.1 S010 fixture has no embedded Footprint definitions and converts mil/3 to mm/4, then verifies fresh reopen and two source-only generations. It does not prove complete Board units traversal or cross-grid native persistence for those additional families. Embedded Footprint design extents and shared Footprint mutation refuse; nested Module/ViaStructure definitions and area-valued policies refuse. Complex native Board conversion and workspace project-preference resolution remain incomplete.
+Typed source traversal has pure coverage for length-valued direct property owners, routes, vias and Board padstack recipes, plus the TOP technology-width loss. The bounded Allegro 25.1 S010 fixture has no embedded Footprint definitions and converts mil/3 to mm/4, then verifies fresh reopen and two source-only generations. The characterized static minimum_island_area owner additionally converts only by exact square-unit scaling when its areaSuppress square-root length lies on both Board grids; a 1 mil² to 0.00064516 mm² public extraction is verified through fresh reopen and two source-only generations. Irrational or off-grid roots refuse without rounding. This does not prove complete Board units traversal, embedded Footprint design extent conversion across the full corpus, shared Footprint mutation, or conversion for other area-valued policies. Nested Module/ViaStructure definitions remain refused. Complex native Board conversion and workspace project-preference resolution remain incomplete.
 |`board-unit-conversion` +
 partial +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_policy_a_converts_a_layer_width_and_reports_physical_loss` +
@@ -711,10 +714,15 @@ partial +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_typed_length_properties_convert_for_every_direct_owner` +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_routes_vias_and_board_padstack_dimensions_convert_as_lengths` +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_nested_module_and_via_structure_dimensions_refuse_conversion` +
-`tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_area_policy_refuses_until_an_area_grid_is_classified` +
+`tests.unit.test_board_area_unit_conversion.BoardAreaUnitConversionTests.test_static_area_converts_only_when_exact_roots_fit_both_native_grids` +
+`tests.unit.test_board_area_unit_conversion.BoardAreaUnitConversionTests.test_exact_static_area_conversion_does_not_generalize_to_dynamic_policy` +
+`tests.unit.test_board_shape_policy.BoardShapePolicyTests.test_exact_area_roots_are_mapped_to_native_length_without_rounding` +
+`tests.unit.test_board_shape_policy.BoardShapePolicyTests.test_irrational_or_off_grid_roots_are_refused` +
+`tests.unit.test_board_shape_policy.BoardShapePolicyTests.test_source_roundtrips_policy_and_refuses_unrepresentable_unit_conversion` +
 `tests.unit.test_board_unit_conversion.BoardUnitConversionTests.test_unit_conversion_converts_owned_embedded_package_extents` +
 `tests.unit.test_application.ApplicationTests.test_board_extraction_unit_overrides_are_forwarded` +
-`tests.native.test_board_unit_extraction.NativeBoardUnitExtractionTests.test_mil_board_converts_to_mm_with_loss_report_and_two_source_only_generations`
+`tests.native.test_board_unit_extraction.NativeBoardUnitExtractionTests.test_mil_board_converts_to_mm_with_loss_report_and_two_source_only_generations` +
+`tests.native.test_board_area_unit_extraction.NativeBoardAreaUnitExtractionTests.test_exact_static_island_area_converts_mil_to_mm_through_two_generations`
 |`PLN-CORE-CSET-UNIT-CONVERSION-001`
 |CSet conversion traverses catalog-classified length rules across common and per-layer scopes, preserves non-length rule values, reports exact physical differences, and refuses uncharacterized quantization with an owner and field location. xref:footprint/constraint-model.adoc[Specification] +
 Typed CSet source conversion participates in the Footprint aggregate conversion and its external loss report. Board owner traversal and native cross-grid constraint proof remain incomplete.

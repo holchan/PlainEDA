@@ -71,7 +71,7 @@ class BoardShapePolicyTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             technology.validate(policy, geometry=True)
 
-    def test_source_roundtrips_policy_and_still_refuses_unit_conversion(self):
+    def test_source_roundtrips_policy_and_refuses_unrepresentable_unit_conversion(self):
         base = connected_board()
         board = replace(
             base,
@@ -85,7 +85,9 @@ class BoardShapePolicyTests(unittest.TestCase):
         self.assertIn("[technology.shape_static]", serialized)
         with self.assertRaises(PlainEDAError) as caught:
             convert_board_units(board, Units("mil", 3))
-        self.assertEqual(caught.exception.diagnostic.code, "UNCLASSIFIED_DIMENSIONAL_FIELD")
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_AREA_SUPPRESS_UNREPRESENTABLE"
+        )
 
     def test_reader_elides_native_default_and_decodes_nondefault_area(self):
         baseline = observed(D("0.635"))
