@@ -16,10 +16,12 @@ from plaineda.core.geometry import (
     DrawingArc,
     DrawingLine,
     DrawingPolyline,
-    Path as GeometryPath,
     Ellipse,
     Point,
     Rectangle,
+)
+from plaineda.core.geometry import (
+    Path as GeometryPath,
 )
 from plaineda.native.capture.port import connect
 from plaineda.symbol.engine import build, extract, load_collection, semantic_state, write_source

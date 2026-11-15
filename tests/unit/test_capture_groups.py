@@ -11,7 +11,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, loads
-from plaineda.core.geometry import Cubic, DrawingPolyline, Path as GeometryPath, Point
+from plaineda.core.geometry import Cubic, DrawingPolyline, Point
+from plaineda.core.geometry import Path as GeometryPath
 from plaineda.native.capture.mapping import render_state
 from plaineda.native.capture.semantics import symbol_state
 from plaineda.native.capture.symbols import read_view, write_view
