@@ -497,13 +497,12 @@ class SourceGraph:
     def physical(self, path: Path) -> Path:
         """Read candidate-owned inputs from staging and external inputs in place."""
         alias = Path(os.path.abspath(path))
+        for physical, logical in self.locations:
+            if alias.is_relative_to(logical):
+                return physical / alias.relative_to(logical)
         target = alias.resolve()
         self._record_path_binding(alias, target)
-        path = target
-        for physical, logical in self.locations:
-            if path.is_relative_to(logical):
-                return physical / path.relative_to(logical)
-        return path
+        return target
 
     def _record_path_binding(self, alias: Path, target: Path) -> None:
         """Remember filesystem aliases so retargeting cannot change a graph selection."""

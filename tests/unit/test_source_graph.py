@@ -411,6 +411,35 @@ class SourceGraphTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError):
                 result.snapshot.verify()
 
+    def test_staged_logical_destination_does_not_follow_external_child_junction(self):
+        with temporary_directory() as root:
+            staged = root / "transaction/candidate"
+            destination = root / "published"
+            outside = root / "outside"
+            (staged / "children").mkdir(parents=True)
+            destination.mkdir()
+            outside.mkdir()
+            (staged / "children/item.toml").write_text(
+                'schema="test/1"\nvalue="staged"\n', encoding="utf-8"
+            )
+            (outside / "item.toml").write_text(
+                'schema="test/1"\nvalue="outside"\n', encoding="utf-8"
+            )
+            link = destination / "children"
+            try:
+                directory_junction(link, outside)
+            except OSError as exc:
+                self.skipTest(f"Creating a directory junction is unavailable: {exc}")
+            try:
+                graph = SourceGraph(locations=((staged, destination),))
+
+                resolved = graph.resolve_table(destination / "children/item.toml")
+
+                self.assertEqual(resolved.require("value"), "staged")
+            finally:
+                if link.is_junction():
+                    link.rmdir()
+
     def test_staged_tree_preserves_final_locator_owners_and_exact_candidate_inputs(self):
         with temporary_directory() as root:
             destination = root / "packages/variant"
