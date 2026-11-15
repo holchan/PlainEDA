@@ -811,7 +811,10 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         self.assertNotEqual(inner2_width, D("0.30"))
 
     def test_per_check_modes_keep_generic_csets_unchanged_through_generation_two(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        native_root = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = native_root / str(uuid4())
         root.mkdir(parents=True)
         print(f"Board per-check Analysis Mode evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=120)
