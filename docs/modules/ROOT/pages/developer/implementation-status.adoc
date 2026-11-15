@@ -337,5 +337,9 @@ Each row names the exact fixture scope. *Characterized* means observed, not supp
 |One Normal-view Symbol GraphicGroup contains a cubic Bezier member. Capture saves and independently reopens the OLB, extracts the named group and exact curve, and rebuilds from extracted source alone for generation two. Other grouped drawing, text and image forms remain bounded by their own gates.
 |verified: model, source read, source write, validation
 |verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: causal edit, corpus
+|`board-net-local-min-width-override-presence`
+|One named Net in a populated Physical NetClass with inherited global width_min. Allegro 25.1-2025 runtime (maintenance level not emitted in this run) distinguishes inherited-only absence from explicit MIN_LINE_WIDTH even when equal to the inherited value; a different value and deletion are observed after independent reopen. The Product source route survives extraction and source-only generation two. This does not cover simultaneous min/max, multiple targets, Regions, or DRC precedence.
+|verified: model, source read, source write, validation
+|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
 |===
 
