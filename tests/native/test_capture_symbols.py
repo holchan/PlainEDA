@@ -12,9 +12,11 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.document import Table, dumps
 from plaineda.core.geometry import (
+    Cubic,
     DrawingArc,
     DrawingLine,
     DrawingPolyline,
+    Path as GeometryPath,
     Ellipse,
     Point,
     Rectangle,
@@ -39,6 +41,49 @@ from plaineda.symbol.model import (
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
 class NativeCaptureSymbolsTests(unittest.TestCase):
+    def test_grouped_bezier_survives_reopen_and_source_only_generation_two(self):
+        base = os.environ.get(
+            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+        )
+        directory = Path(base) / str(uuid4())[:8]
+        print(f"Capture grouped Bezier evidence: {directory}", flush=True)
+        source = directory / "authored/symbol.toml"
+        source.parent.mkdir(parents=True)
+        member = Graphic(
+            GeometryPath((Cubic(Point(0, 0), Point(20, 40), Point(60, 40), Point(80, 0)),))
+        )
+        symbol = Symbol(
+            "grouped-bezier",
+            "Grouped Bezier",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            groups=(GraphicGroup("Curve", Point(100, 100), (member,)),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        write_source(symbol, source, directory / "assets")
+        expected = semantic_state(load_collection(source).value)
+        runtime = connect()
+        for generation in (1, 2):
+            native = directory / f"generation-{generation}.olb"
+            build(source, native, directory / f"state-{generation}", runtime)
+            extracted = extract(
+                native,
+                directory / f"extracted-{generation}",
+                directory / f"extract-state-{generation}",
+                runtime,
+            )
+            self.assertEqual(semantic_state(load_collection(extracted).value), expected)
+            native.rename(directory / f"unavailable-native-{generation}.olb")
+            source.parent.rename(directory / f"unavailable-source-{generation}")
+            source = extracted
+
     def test_aliases_that_match_other_primary_names_preserve_separate_definitions(self):
         base = os.environ.get(
             "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")

@@ -11,7 +11,7 @@ from plaineda.core.geometry import DrawingPolyline, Point
 from plaineda.native.capture.xml import Reader, element
 from plaineda.symbol.model import Graphic, GraphicGroup
 
-TAGS = ("Line", "Rect", "Ellipse", "Arc", "Polygon", "Polyline")
+TAGS = ("Line", "Rect", "Ellipse", "Arc", "Polygon", "Polyline", "Bezier")
 
 
 def read(node: ET.Element, graphic: Callable[[ET.Element], Graphic]) -> GraphicGroup:

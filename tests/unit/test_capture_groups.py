@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, loads
-from plaineda.core.geometry import DrawingPolyline, Point
+from plaineda.core.geometry import Cubic, DrawingPolyline, Path as GeometryPath, Point
 from plaineda.native.capture.mapping import render_state
 from plaineda.native.capture.semantics import symbol_state
 from plaineda.native.capture.symbols import read_view, write_view
@@ -45,6 +45,26 @@ class CaptureGroupTests(unittest.TestCase):
         self.assertEqual(restored.groups[0].at, Point(18, 16))
         self.assertEqual(restored.groups[0].graphics[0].geometry, self.member.geometry)
         self.assertEqual(self.state(restored), self.state(self.view))
+
+    def test_grouped_bezier_uses_the_symbol_graphic_reader_and_writer(self):
+        member = Graphic(
+            GeometryPath((Cubic(Point(0, 0), Point(2, 4), Point(6, 4), Point(8, 0)),))
+        )
+        group = replace(self.group, graphics=(member,))
+        view = replace(self.view, groups=(group,))
+        root = ET.Element("LibPart")
+
+        write_view(root, view)
+        restored = read_view(root[0], "normal")
+
+        self.assertEqual(restored.groups[0].graphics, (member,))
+        self.assertEqual(self.state(restored), self.state(view))
+        changed = replace(
+            member,
+            geometry=GeometryPath((Cubic(Point(0, 0), Point(2, 4), Point(7, 4), Point(8, 0)),)),
+        )
+        changed_view = replace(view, groups=(replace(group, graphics=(changed,)),))
+        self.assertNotEqual(self.state(view), self.state(changed_view))
 
     def state(self, view):
         return symbol_state(Symbol("s", "S", (Unit("main", (view,)),)))
