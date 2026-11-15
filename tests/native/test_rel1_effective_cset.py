@@ -285,6 +285,232 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         repeated = engine.extract(second, root / "generation-two-source", root / "state-two", port)
         self.assertEqual(compare(expected, load(repeated).value), ())
 
+    def test_removing_direct_assignment_reveals_class_cset_after_reopen(self):
+        """A removed direct owner falls back to the retained class-owned CSet."""
+        root = ROOT / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"REL1-016 direct-removal fallback evidence: {root}", flush=True)
+        base = from_data(blank(unit="mm", accuracy=4))
+        authored = replace(
+            base,
+            technology=m.BoardTechnology(layers=(m.Layer("TOP"), m.Layer("BOTTOM"))),
+            copper=m.BoardCopper(
+                (
+                    m.CopperShape("SIG_A", "TOP", Circle(Point(D("10"), D("10")), D("0.10"))),
+                    m.CopperShape(
+                        "SIG_B", "TOP", Circle(Point(D("10"), D("10.30")), D("0.10"))
+                    ),
+                )
+            ),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "SIG_A",
+                        classes=m.NetClassMemberships(spacing="SIGNALS"),
+                        csets=m.NetCSetAssignments(spacing="DIRECT_SPACING"),
+                    ),
+                    m.Net("SIG_B", classes=m.NetClassMemberships(spacing="SIGNALS")),
+                )
+            ),
+            routing=m.BoardRouting(
+                routes=(
+                    m.Route(
+                        "SIG_A",
+                        "TOP",
+                        D("0.20"),
+                        (m.RouteSegment(Line(Point(D("10"), D("10")), Point(D("20"), D("10")))),),
+                    ),
+                    m.Route(
+                        "SIG_B",
+                        "TOP",
+                        D("0.20"),
+                        (
+                            m.RouteSegment(
+                                Line(Point(D("10"), D("10.30")), Point(D("20"), D("10.30")))
+                            ),
+                        ),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet("CLASS_SPACING", "spacing", (ConstraintRule("line_line", D("0.30")),)),
+                    CSet("DIRECT_SPACING", "spacing", (ConstraintRule("line_line", D("0.05")),)),
+                ),
+                modes=(m.ConstraintMode("Spacing", "shape_shape", "off"),),
+                net_classes=(m.NetClass("SIGNALS", m.NetClassDomain.SPACING, "CLASS_SPACING"),),
+            ),
+        )
+        authored_source = write_source(authored, root / "authored" / "board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        first = engine.build(authored_source, root / "first.brd", root / "state-one", port)
+        before = port.observe_reopened(first, root / "first-independent-reopen")
+        self.assertEqual(before.unknowns, ())
+        self.assertEqual(compare(authored, before.board), ())
+
+        edit = r'''(defun pedaPathsForNet (netName)
+  (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
+    (unless net (error "REL1_NET_MISSING"))
+    (foreach branch net->branches
+      (foreach child branch->children
+        (when (and (equal child->objType "path") child->isEtch)
+          (setq paths (cons child paths)))))
+    (reverse paths)))
+(defun pedaFacts (label)
+  (let ((pathsA (pedaPathsForNet "SIG_A")) (pathsB (pedaPathsForNet "SIG_B"))
+        (count nil) (itemsA nil) (itemsB nil) (effective nil) (reverseEffective nil))
+    (unless (and (equal (length pathsA) 1) (equal (length pathsB) 1))
+      (error "REL1_ROUTE_PATH_CARDINALITY"))
+    (setq count (axlDRCUpdate t))
+    (unless (numberp count) (error "REL1_DRC_COUNT_UNAVAILABLE"))
+    (axlDBRefreshId (axlDBGetDesign))
+    (setq pathsA (pedaPathsForNet "SIG_A"))
+    (setq pathsB (pedaPathsForNet "SIG_B"))
+    (setq itemsA (axlDRCItem t (car pathsA)))
+    (setq itemsB (axlDRCItem t (car pathsB)))
+    (setq effective (axlGetMaxSpacingCNS (car pathsA) (car pathsB)))
+    (setq reverseEffective (axlGetMaxSpacingCNS (car pathsB) (car pathsA)))
+    (list label count (if itemsA (length itemsA) 0) (if itemsB (length itemsB) 0)
+          effective reverseEffective)))
+(setq pedaDesign (axlDBGetDesign))
+(setq pedaBefore (pedaFacts "direct-assigned"))
+(setq pedaNet (axlDBFindByName 'net "SIG_A"))
+(unless pedaNet (error "REL1_NET_MISSING"))
+(unless (axlDBDeleteProp (list pedaNet) (list "SPACING_CONSTRAINT_SET"))
+  (error "REL1_DIRECT_CSET_DELETE_FAILED"))
+(axlDBRefreshId pedaDesign)
+(setq pedaAfterRemoval (pedaFacts "direct-removed"))
+(setq pedaOut (outfile "direct-removal-facts.sexp"))
+(unless pedaOut (error "REL1_FACTS_OUTPUT_UNAVAILABLE"))
+(fprintf pedaOut "%L\n" (list "rel1-016-direct-removal/1" pedaBefore pedaAfterRemoval))
+(close pedaOut)
+(unless (axlSaveDesign ?design "class-fallback.brd" ?noMru t ?noConfirm t)
+  (error "REL1_SAVE_FAILED"))'''
+        run = runtime.run(
+            root / "remove-direct-assignment",
+            edit,
+            source=first,
+            required=(
+                *BASE_FUNCTIONS,
+                "axlDBFindByName",
+                "axlDBDeleteProp",
+                "axlDBRefreshId",
+                "axlDRCUpdate",
+                "axlDRCItem",
+                "axlGetMaxSpacingCNS",
+            ),
+        )
+        facts = parse(
+            (run.directory / "direct-removal-facts.sexp").read_text(encoding="utf-8")
+        )
+        self.assertIsInstance(facts, tuple)
+        self.assertEqual(facts[0], "rel1-016-direct-removal/1")
+        self.assertEqual(len(facts), 3)
+        before_facts, removed_facts = facts[1:]
+        self.assertEqual(before_facts[0], "direct-assigned")
+        self.assertEqual(before_facts[4], before_facts[5])
+        self.assertEqual(before_facts[4][0], D("0.05"))
+        self.assertEqual(before_facts[4][2], "DIRECT_SPACING")
+        self.assertEqual(removed_facts[0], "direct-removed")
+        self.assertEqual(removed_facts[4], removed_facts[5])
+        self.assertNotEqual(before_facts[4], removed_facts[4])
+        self.assertEqual(removed_facts[4][0], D("0.3"))
+        self.assertEqual(removed_facts[4][2], "CLASS_SPACING")
+        self.assertEqual(removed_facts[4], removed_facts[5])
+        self.assertNotEqual(before_facts[1:4], removed_facts[1:4])
+
+        expected = replace(
+            authored,
+            logical=replace(
+                authored.logical,
+                nets=(
+                    replace(
+                        authored.logical.nets[0],
+                        csets=m.NetCSetAssignments(),
+                    ),
+                    authored.logical.nets[1],
+                ),
+            ),
+        )
+        edited = root / "remove-direct-assignment" / "class-fallback.brd"
+        reopened = port.observe_reopened(edited, root / "class-fallback-independent-reopen")
+        self.assertEqual(reopened.unknowns, ())
+        self.assertEqual(compare(expected, reopened.board), ())
+        self.assertEqual(
+            reopened.board.logical.nets[0].classes.spacing,
+            "SIGNALS",
+            "Removing the direct assignment must retain the class membership.",
+        )
+        self.assertEqual(reopened.board.logical.nets[0].csets.spacing, "")
+
+        reopened_code = r'''(defun pedaPathsForNet (netName)
+  (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
+    (unless net (error "REL1_NET_MISSING"))
+    (foreach branch net->branches
+      (foreach child branch->children
+        (when (and (equal child->objType "path") child->isEtch)
+          (setq paths (cons child paths)))))
+    (reverse paths)))
+(let ((pathsA (pedaPathsForNet "SIG_A")) (pathsB (pedaPathsForNet "SIG_B"))
+      (count nil) (itemsA nil) (itemsB nil) (effective nil) (reverseEffective nil))
+  (unless (and (equal (length pathsA) 1) (equal (length pathsB) 1))
+    (error "REL1_ROUTE_PATH_CARDINALITY"))
+  (setq count (axlDRCUpdate t))
+  (unless (numberp count) (error "REL1_DRC_COUNT_UNAVAILABLE"))
+  (axlDBRefreshId (axlDBGetDesign))
+  (setq pathsA (pedaPathsForNet "SIG_A"))
+  (setq pathsB (pedaPathsForNet "SIG_B"))
+  (setq itemsA (axlDRCItem t (car pathsA)))
+  (setq itemsB (axlDRCItem t (car pathsB)))
+  (setq effective (axlGetMaxSpacingCNS (car pathsA) (car pathsB)))
+  (setq reverseEffective (axlGetMaxSpacingCNS (car pathsB) (car pathsA)))
+  (setq out (outfile "reopened-class-fallback.sexp"))
+  (unless out (error "REL1_REOPEN_OUTPUT_UNAVAILABLE"))
+  (fprintf out "%L\n" (list "rel1-016-direct-removal-reopen/1" count
+                                (if itemsA (length itemsA) 0)
+                                (if itemsB (length itemsB) 0)
+                                effective reverseEffective))
+  (close out))'''
+        reopened_run = runtime.run(
+            root / "query-independent-reopen",
+            reopened_code,
+            source=edited,
+            required=(
+                *BASE_FUNCTIONS,
+                "axlDBFindByName",
+                "axlDBRefreshId",
+                "axlDRCUpdate",
+                "axlDRCItem",
+                "axlGetMaxSpacingCNS",
+            ),
+        )
+        reopened_facts = parse(
+            (reopened_run.directory / "reopened-class-fallback.sexp").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertIsInstance(reopened_facts, tuple)
+        self.assertEqual(reopened_facts[0], "rel1-016-direct-removal-reopen/1")
+        self.assertEqual(reopened_facts[4][0], D("0.3"))
+        self.assertEqual(reopened_facts[4][2], "CLASS_SPACING")
+        self.assertEqual(reopened_facts[4], reopened_facts[5])
+        self.assertEqual(reopened_facts[1:4], removed_facts[1:4])
+        print(
+            "REL1_016_DIRECT_REMOVAL="
+            + json.dumps(
+                {
+                    "profile": PROFILE,
+                    "initial": [str(value) for value in before_facts],
+                    "after_removal": [str(value) for value in removed_facts],
+                    "after_independent_reopen": [str(value) for value in reopened_facts],
+                    "saved_board": str(edited),
+                },
+                sort_keys=True,
+            ),
+            flush=True,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
