@@ -16,6 +16,8 @@ _WINDOWS_RESERVED_PATH_STEMS = frozenset(
         "PRN",
         "AUX",
         "NUL",
+        "CONIN$",
+        "CONOUT$",
         *(f"COM{i}" for i in range(1, 10)),
         *(f"LPT{i}" for i in range(1, 10)),
         *(f"COM{digit}" for digit in "¹²³"),
