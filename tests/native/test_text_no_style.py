@@ -89,7 +89,10 @@ class NativeTextNoStyleTests(unittest.TestCase):
             )
             print("TASK179_NO_STYLE_RESULT=" + json.dumps(evidence, sort_keys=True), flush=True)
             self.assertEqual(hashlib.sha256(seed.output.read_bytes()).hexdigest(), seed_hash)
-            return
+            self.fail(
+                "The No Style oracle did not create its native fixture: "
+                f"{exc.diagnostic.code}: {exc}"
+            )
 
         created = root / "native-create-no-style" / "no_style.dra"
         self.assertEqual(hashlib.sha256(seed.output.read_bytes()).hexdigest(), seed_hash)
@@ -129,7 +132,10 @@ class NativeTextNoStyleTests(unittest.TestCase):
             self.assertIsNone(
                 style, "A no-style fixture must not acquire a false named Font Style."
             )
-            return
+            self.fail(
+                "The No Style oracle could not read the independently reopened text: "
+                f"{exc.diagnostic.code}: {exc}"
+            )
 
         text = next(item for item in extracted.texts if item.value == "TASK179_NO_STYLE")
         result["source_reader"] = {

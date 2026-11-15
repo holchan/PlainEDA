@@ -271,6 +271,42 @@ class PresentationReaderTests(unittest.TestCase):
             tuple(item.document() for item in live.blocks),
         )
 
+    def test_selector_free_text_uses_observed_default_block_without_font_style(self):
+        observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
+        native_text = next(
+            item for item in observation.objects if item.attributes.get("objType") == "text"
+        )
+        attributes = dict(native_text.attributes.entries)
+        attributes["textBlock"] = "1"
+        attributes.pop("textStyle", None)
+        changed = replace(
+            native_text,
+            attributes=Fields(tuple(sorted(attributes.items()))),
+        )
+        observation = replace(
+            observation,
+            objects=tuple(
+                changed if item.locator == native_text.locator else item
+                for item in observation.objects
+            ),
+        )
+
+        live = self.decode(observation)
+        selected = next(item for item in live.texts if item.value == 'Value "A"')
+
+        self.assertEqual(selected.block_number, 1)
+        self.assertIsNone(selected.font_style)
+        self.assertEqual(selected.source_document().require("text_block"), 1)
+        program = "\n".join(
+            text_plan((selected,), live.blocks, self.units, styles=live.font_styles)
+        )
+        self.assertIn('?textBlock "1"', program)
+        self.assertNotIn("?textStyle", program)
+
+        false_style = replace(selected, block=None, block_number=None, font_style="UNOWNED")
+        with self.assertRaises(PlainEDAError):
+            text_plan((false_style,), live.blocks, self.units, styles=live.font_styles)
+
     def test_multiline_native_text_is_rejected_instead_of_silently_recombined(self):
         observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
         native_text = next(
