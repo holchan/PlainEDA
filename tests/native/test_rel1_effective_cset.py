@@ -1,5 +1,6 @@
 """Causal native oracle for direct Net CSet versus Spacing NetClass CSet."""
 
+import hashlib
 import json
 import os
 import unittest
@@ -504,6 +505,244 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                     "initial": [str(value) for value in before_facts],
                     "after_removal": [str(value) for value in removed_facts],
                     "after_independent_reopen": [str(value) for value in reopened_facts],
+                    "saved_board": str(edited),
+                },
+                sort_keys=True,
+            ),
+            flush=True,
+        )
+
+    def test_equal_direct_and_class_values_keep_owner_visible_after_removal_reopen(self):
+        """Equal authored values still distinguish assignment ownership from effect."""
+        root = ROOT / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"REL1-016 equal-value direct-removal evidence: {root}", flush=True)
+        base = from_data(blank(unit="mm", accuracy=4))
+        authored = replace(
+            base,
+            technology=m.BoardTechnology(layers=(m.Layer("TOP"), m.Layer("BOTTOM"))),
+            copper=m.BoardCopper(
+                (
+                    m.CopperShape("SIG_A", "TOP", Circle(Point(D("10"), D("10")), D("0.10"))),
+                    m.CopperShape(
+                        "SIG_B", "TOP", Circle(Point(D("10"), D("10.30")), D("0.10"))
+                    ),
+                )
+            ),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "SIG_A",
+                        classes=m.NetClassMemberships(spacing="SIGNALS"),
+                        csets=m.NetCSetAssignments(spacing="DIRECT_SPACING"),
+                    ),
+                    m.Net("SIG_B", classes=m.NetClassMemberships(spacing="SIGNALS")),
+                )
+            ),
+            routing=m.BoardRouting(
+                routes=(
+                    m.Route(
+                        "SIG_A",
+                        "TOP",
+                        D("0.20"),
+                        (m.RouteSegment(Line(Point(D("10"), D("10")), Point(D("20"), D("10")))),),
+                    ),
+                    m.Route(
+                        "SIG_B",
+                        "TOP",
+                        D("0.20"),
+                        (
+                            m.RouteSegment(
+                                Line(Point(D("10"), D("10.30")), Point(D("20"), D("10.30")))
+                            ),
+                        ),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet("CLASS_SPACING", "spacing", (ConstraintRule("line_line", D("0.30")),)),
+                    CSet("DIRECT_SPACING", "spacing", (ConstraintRule("line_line", D("0.30")),)),
+                ),
+                modes=(m.ConstraintMode("Spacing", "shape_shape", "off"),),
+                net_classes=(m.NetClass("SIGNALS", m.NetClassDomain.SPACING, "CLASS_SPACING"),),
+            ),
+        )
+        authored_source = write_source(authored, root / "authored" / "board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        first = engine.build(authored_source, root / "first.brd", root / "state-one", port)
+        before = port.observe_reopened(first, root / "first-independent-reopen")
+        self.assertEqual(before.unknowns, ())
+        self.assertEqual(compare(authored, before.board), ())
+        self.assertEqual(before.board.logical.nets[0].csets.spacing, "DIRECT_SPACING")
+        self.assertEqual(before.board.logical.nets[0].classes.spacing, "SIGNALS")
+
+        edit = r'''(defun pedaPathsForNet (netName)
+  (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
+    (unless net (error "REL1_NET_MISSING"))
+    (foreach branch net->branches
+      (foreach child branch->children
+        (when (and (equal child->objType "path") child->isEtch)
+          (setq paths (cons child paths)))))
+    (reverse paths)))
+(defun pedaFacts (label)
+  (let ((pathsA (pedaPathsForNet "SIG_A")) (pathsB (pedaPathsForNet "SIG_B"))
+        (netA nil) (assignment nil) (count nil) (itemsA nil) (itemsB nil)
+        (effective nil) (reverseEffective nil))
+    (unless (and (equal (length pathsA) 1) (equal (length pathsB) 1))
+      (error "REL1_ROUTE_PATH_CARDINALITY"))
+    (setq count (axlDRCUpdate t))
+    (unless (numberp count) (error "REL1_DRC_COUNT_UNAVAILABLE"))
+    (axlDBRefreshId (axlDBGetDesign))
+    (setq netA (axlDBFindByName 'net "SIG_A"))
+    (unless netA (error "REL1_NET_MISSING"))
+    (setq assignment (assoc "SPACING_CONSTRAINT_SET" (axlDBGetProperties netA)))
+    (setq pathsA (pedaPathsForNet "SIG_A"))
+    (setq pathsB (pedaPathsForNet "SIG_B"))
+    (setq itemsA (axlDRCItem t (car pathsA)))
+    (setq itemsB (axlDRCItem t (car pathsB)))
+    (setq effective (axlGetMaxSpacingCNS (car pathsA) (car pathsB)))
+    (setq reverseEffective (axlGetMaxSpacingCNS (car pathsB) (car pathsA)))
+    (list label count (if itemsA (length itemsA) 0) (if itemsB (length itemsB) 0)
+          (if assignment (cadr assignment) nil) effective reverseEffective)))
+(setq pedaDesign (axlDBGetDesign))
+(setq pedaBefore (pedaFacts "equal-values-direct-assigned"))
+(setq pedaNet (axlDBFindByName 'net "SIG_A"))
+(unless pedaNet (error "REL1_NET_MISSING"))
+(unless (axlDBDeleteProp (list pedaNet) (list "SPACING_CONSTRAINT_SET"))
+  (error "REL1_DIRECT_CSET_DELETE_FAILED"))
+(axlDBRefreshId pedaDesign)
+(setq pedaAfterRemoval (pedaFacts "equal-values-direct-removed"))
+(setq pedaOut (outfile "equal-direct-removal-facts.sexp"))
+(unless pedaOut (error "REL1_FACTS_OUTPUT_UNAVAILABLE"))
+(fprintf pedaOut "%L\n" (list "rel1-016-equal-direct-removal/1"
+                                 pedaBefore pedaAfterRemoval))
+(close pedaOut)
+(unless (axlSaveDesign ?design "class-fallback-equal.brd" ?noMru t ?noConfirm t)
+  (error "REL1_SAVE_FAILED"))'''
+        run = runtime.run(
+            root / "remove-equal-direct-assignment",
+            edit,
+            source=first,
+            required=(
+                *BASE_FUNCTIONS,
+                "axlDBFindByName",
+                "axlDBGetProperties",
+                "axlDBDeleteProp",
+                "axlDBRefreshId",
+                "axlDRCUpdate",
+                "axlDRCItem",
+                "axlGetMaxSpacingCNS",
+            ),
+        )
+        facts = parse(
+            (run.directory / "equal-direct-removal-facts.sexp").read_text(encoding="utf-8")
+        )
+        self.assertIsInstance(facts, tuple)
+        self.assertEqual(facts[0], "rel1-016-equal-direct-removal/1")
+        self.assertEqual(len(facts), 3)
+        before_facts, removed_facts = facts[1:]
+        self.assertEqual(before_facts[0], "equal-values-direct-assigned")
+        self.assertEqual(before_facts[4], "DIRECT_SPACING")
+        self.assertEqual(removed_facts[0], "equal-values-direct-removed")
+        self.assertIsNone(removed_facts[4])
+        self.assertEqual(before_facts[1:4], removed_facts[1:4])
+        self.assertEqual(before_facts[5], before_facts[6])
+        self.assertEqual(removed_facts[5], removed_facts[6])
+        self.assertEqual(before_facts[5][0], D("0.3"))
+        self.assertIn(before_facts[5][2], {"DIRECT_SPACING", "CLASS_SPACING"})
+        self.assertEqual(removed_facts[5][0], D("0.3"))
+        self.assertEqual(removed_facts[5][2], "CLASS_SPACING")
+
+        expected = replace(
+            authored,
+            logical=replace(
+                authored.logical,
+                nets=(
+                    replace(authored.logical.nets[0], csets=m.NetCSetAssignments()),
+                    authored.logical.nets[1],
+                ),
+            ),
+        )
+        edited = root / "remove-equal-direct-assignment" / "class-fallback-equal.brd"
+        reopened = port.observe_reopened(edited, root / "class-fallback-equal-independent-reopen")
+        self.assertEqual(reopened.unknowns, ())
+        self.assertEqual(compare(expected, reopened.board), ())
+        self.assertEqual(reopened.board.logical.nets[0].csets.spacing, "")
+        self.assertEqual(reopened.board.logical.nets[0].classes.spacing, "SIGNALS")
+
+        reopened_code = r'''(defun pedaPathsForNet (netName)
+  (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
+    (unless net (error "REL1_NET_MISSING"))
+    (foreach branch net->branches
+      (foreach child branch->children
+        (when (and (equal child->objType "path") child->isEtch)
+          (setq paths (cons child paths)))))
+    (reverse paths)))
+(let ((pathsA (pedaPathsForNet "SIG_A")) (pathsB (pedaPathsForNet "SIG_B"))
+      (netA nil) (assignment nil) (count nil) (itemsA nil) (itemsB nil)
+      (effective nil) (reverseEffective nil))
+  (unless (and (equal (length pathsA) 1) (equal (length pathsB) 1))
+    (error "REL1_ROUTE_PATH_CARDINALITY"))
+  (setq count (axlDRCUpdate t))
+  (unless (numberp count) (error "REL1_DRC_COUNT_UNAVAILABLE"))
+  (axlDBRefreshId (axlDBGetDesign))
+  (setq netA (axlDBFindByName 'net "SIG_A"))
+  (unless netA (error "REL1_NET_MISSING"))
+  (setq assignment (assoc "SPACING_CONSTRAINT_SET" (axlDBGetProperties netA)))
+  (setq pathsA (pedaPathsForNet "SIG_A"))
+  (setq pathsB (pedaPathsForNet "SIG_B"))
+  (setq itemsA (axlDRCItem t (car pathsA)))
+  (setq itemsB (axlDRCItem t (car pathsB)))
+  (setq effective (axlGetMaxSpacingCNS (car pathsA) (car pathsB)))
+  (setq reverseEffective (axlGetMaxSpacingCNS (car pathsB) (car pathsA)))
+  (setq out (outfile "equal-reopened-facts.sexp"))
+  (unless out (error "REL1_REOPEN_OUTPUT_UNAVAILABLE"))
+  (fprintf out "%L\n" (list "rel1-016-equal-direct-removal-reopen/1"
+                              count (if itemsA (length itemsA) 0)
+                              (if itemsB (length itemsB) 0)
+                              (if assignment (cadr assignment) nil)
+                              effective reverseEffective))
+  (close out))'''
+        reopened_run = runtime.run(
+            root / "query-equal-independent-reopen",
+            reopened_code,
+            source=edited,
+            required=(
+                *BASE_FUNCTIONS,
+                "axlDBFindByName",
+                "axlDBGetProperties",
+                "axlDBRefreshId",
+                "axlDRCUpdate",
+                "axlDRCItem",
+                "axlGetMaxSpacingCNS",
+            ),
+        )
+        reopened_facts = parse(
+            (reopened_run.directory / "equal-reopened-facts.sexp").read_text(encoding="utf-8")
+        )
+        self.assertIsInstance(reopened_facts, tuple)
+        self.assertEqual(reopened_facts[0], "rel1-016-equal-direct-removal-reopen/1")
+        self.assertEqual(reopened_facts[4], None)
+        self.assertEqual(reopened_facts[1:4], removed_facts[1:4])
+        self.assertEqual(reopened_facts[5], reopened_facts[6])
+        self.assertEqual(reopened_facts[5][0], D("0.3"))
+        self.assertEqual(reopened_facts[5][2], "CLASS_SPACING")
+        def sha256(path: Path) -> str:
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        print(
+            "REL1_016_EQUAL_DIRECT_REMOVAL="
+            + json.dumps(
+                {
+                    "profile": PROFILE,
+                    "initial": [str(value) for value in before_facts],
+                    "after_removal": [str(value) for value in removed_facts],
+                    "after_independent_reopen": [str(value) for value in reopened_facts],
+                    "authored_source_sha256": sha256(authored_source),
+                    "initial_board_sha256": sha256(first),
+                    "edited_board_sha256": sha256(edited),
                     "saved_board": str(edited),
                 },
                 sort_keys=True,
