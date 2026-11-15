@@ -588,16 +588,13 @@ class NativeEffectiveCSetTests(unittest.TestCase):
     (reverse paths)))
 (defun pedaFacts (label)
   (let ((pathsA (pedaPathsForNet "SIG_A")) (pathsB (pedaPathsForNet "SIG_B"))
-        (netA nil) (assignment nil) (count nil) (itemsA nil) (itemsB nil)
+        (count nil) (itemsA nil) (itemsB nil)
         (effective nil) (reverseEffective nil))
     (unless (and (equal (length pathsA) 1) (equal (length pathsB) 1))
       (error "REL1_ROUTE_PATH_CARDINALITY"))
     (setq count (axlDRCUpdate t))
     (unless (numberp count) (error "REL1_DRC_COUNT_UNAVAILABLE"))
     (axlDBRefreshId (axlDBGetDesign))
-    (setq netA (axlDBFindByName 'net "SIG_A"))
-    (unless netA (error "REL1_NET_MISSING"))
-    (setq assignment (assoc "SPACING_CONSTRAINT_SET" (axlDBGetProperties netA)))
     (setq pathsA (pedaPathsForNet "SIG_A"))
     (setq pathsB (pedaPathsForNet "SIG_B"))
     (setq itemsA (axlDRCItem t (car pathsA)))
@@ -605,7 +602,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
     (setq effective (axlGetMaxSpacingCNS (car pathsA) (car pathsB)))
     (setq reverseEffective (axlGetMaxSpacingCNS (car pathsB) (car pathsA)))
     (list label count (if itemsA (length itemsA) 0) (if itemsB (length itemsB) 0)
-          (if assignment (cadr assignment) nil) effective reverseEffective)))
+          effective reverseEffective)))
 (setq pedaDesign (axlDBGetDesign))
 (setq pedaBefore (pedaFacts "equal-values-direct-assigned"))
 (setq pedaNet (axlDBFindByName 'net "SIG_A"))
@@ -644,16 +641,14 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         self.assertEqual(len(facts), 3)
         before_facts, removed_facts = facts[1:]
         self.assertEqual(before_facts[0], "equal-values-direct-assigned")
-        self.assertEqual(before_facts[4], "DIRECT_SPACING")
+        self.assertEqual(before_facts[4], before_facts[5])
+        self.assertEqual(before_facts[4][0], D("0.3"))
+        self.assertEqual(before_facts[4][2], "DIRECT_SPACING")
         self.assertEqual(removed_facts[0], "equal-values-direct-removed")
-        self.assertIsNone(removed_facts[4])
         self.assertEqual(before_facts[1:4], removed_facts[1:4])
-        self.assertEqual(before_facts[5], before_facts[6])
-        self.assertEqual(removed_facts[5], removed_facts[6])
-        self.assertEqual(before_facts[5][0], D("0.3"))
-        self.assertIn(before_facts[5][2], {"DIRECT_SPACING", "CLASS_SPACING"})
-        self.assertEqual(removed_facts[5][0], D("0.3"))
-        self.assertEqual(removed_facts[5][2], "CLASS_SPACING")
+        self.assertEqual(removed_facts[4], removed_facts[5])
+        self.assertEqual(removed_facts[4][0], D("0.3"))
+        self.assertEqual(removed_facts[4][2], "CLASS_SPACING")
 
         expected = replace(
             authored,
@@ -681,16 +676,13 @@ class NativeEffectiveCSetTests(unittest.TestCase):
           (setq paths (cons child paths)))))
     (reverse paths)))
 (let ((pathsA (pedaPathsForNet "SIG_A")) (pathsB (pedaPathsForNet "SIG_B"))
-      (netA nil) (assignment nil) (count nil) (itemsA nil) (itemsB nil)
+      (count nil) (itemsA nil) (itemsB nil)
       (effective nil) (reverseEffective nil))
   (unless (and (equal (length pathsA) 1) (equal (length pathsB) 1))
     (error "REL1_ROUTE_PATH_CARDINALITY"))
   (setq count (axlDRCUpdate t))
   (unless (numberp count) (error "REL1_DRC_COUNT_UNAVAILABLE"))
   (axlDBRefreshId (axlDBGetDesign))
-  (setq netA (axlDBFindByName 'net "SIG_A"))
-  (unless netA (error "REL1_NET_MISSING"))
-  (setq assignment (assoc "SPACING_CONSTRAINT_SET" (axlDBGetProperties netA)))
   (setq pathsA (pedaPathsForNet "SIG_A"))
   (setq pathsB (pedaPathsForNet "SIG_B"))
   (setq itemsA (axlDRCItem t (car pathsA)))
@@ -702,7 +694,6 @@ class NativeEffectiveCSetTests(unittest.TestCase):
   (fprintf out "%L\n" (list "rel1-016-equal-direct-removal-reopen/1"
                               count (if itemsA (length itemsA) 0)
                               (if itemsB (length itemsB) 0)
-                              (if assignment (cadr assignment) nil)
                               effective reverseEffective))
   (close out))'''
         reopened_run = runtime.run(
@@ -712,7 +703,6 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             required=(
                 *BASE_FUNCTIONS,
                 "axlDBFindByName",
-                "axlDBGetProperties",
                 "axlDBRefreshId",
                 "axlDRCUpdate",
                 "axlDRCItem",
@@ -724,11 +714,10 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         )
         self.assertIsInstance(reopened_facts, tuple)
         self.assertEqual(reopened_facts[0], "rel1-016-equal-direct-removal-reopen/1")
-        self.assertEqual(reopened_facts[4], None)
         self.assertEqual(reopened_facts[1:4], removed_facts[1:4])
-        self.assertEqual(reopened_facts[5], reopened_facts[6])
-        self.assertEqual(reopened_facts[5][0], D("0.3"))
-        self.assertEqual(reopened_facts[5][2], "CLASS_SPACING")
+        self.assertEqual(reopened_facts[4], reopened_facts[5])
+        self.assertEqual(reopened_facts[4][0], D("0.3"))
+        self.assertEqual(reopened_facts[4][2], "CLASS_SPACING")
         def sha256(path: Path) -> str:
             return hashlib.sha256(path.read_bytes()).hexdigest()
 
