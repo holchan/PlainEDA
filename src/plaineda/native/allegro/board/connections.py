@@ -122,7 +122,7 @@ def net_csets_plan(board: m.Board) -> tuple[str, ...]:
 
 
 def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
-    """Write the single characterized local Physical width owner on a named Net."""
+    """Write one local Physical width owner on a named Net."""
     if any(not override.target.net for override in board.constraints.overrides):
         raise PlainEDAError(
             "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
@@ -146,7 +146,7 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
         maximum = override.values.maximum_width
         if (
             override.family is not m.ConstraintFamily.PHYSICAL
-            or (minimum is None) == (maximum is None)
+            or (minimum is None and maximum is None)
             or any(
                 value is not None and value <= 0
                 for value in (minimum, maximum)
@@ -154,26 +154,18 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
         ):
             raise PlainEDAError(
                 "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
-                "Exactly one positive Physical minimum_width or maximum_width override on a "
-                "named Net is characterized.",
+                "A local Physical override requires one or both positive width values on a "
+                "named Net.",
                 f"constraints.overrides[{override.target.net}]",
             )
+        properties: list[str] = []
         if minimum is not None:
-            native_name = "MIN_LINE_WIDTH"
-            value = minimum
-        elif maximum is not None:
-            native_name = "MAX_LINE_WIDTH"
-            value = maximum
-        else:
-            raise PlainEDAError(
-                "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
-                "Exactly one positive Physical minimum_width or maximum_width override on a "
-                "named Net is characterized.",
-                f"constraints.overrides[{override.target.net}]",
-            )
+            properties.append(f'(list "MIN_LINE_WIDTH" {decimal_text(minimum)})')
+        if maximum is not None:
+            properties.append(f'(list "MAX_LINE_WIDTH" {decimal_text(maximum)})')
         lines.append(
             f"(unless (axlDBAddProp (list (pedaBoardNet {string(override.target.net)})) "
-            f'(list (list {string(native_name)} {decimal_text(value)}))) '
+            f'(list {" ".join(properties)})) '
             '(error "BOARD_NET_OVERRIDE_FAILED"))'
         )
     return tuple(lines)

@@ -95,8 +95,8 @@ def _validate_net_width_overrides(board: m.Board) -> None:
         if (
             override.family is not m.ConstraintFamily.PHYSICAL
             or not override.target.net
-            or len(width_values) != 1
-            or width_values[0] <= 0
+            or not width_values
+            or any(value <= 0 for value in width_values)
             or any(
                 value is not None
                 for value in (
@@ -112,8 +112,8 @@ def _validate_net_width_overrides(board: m.Board) -> None:
             )
         ):
             raise unsupported(
-                "Exactly one positive local Physical minimum_width or maximum_width override "
-                "on a named Net is characterized.",
+                "A local Physical override must contain one or both positive width values on "
+                "a named Net.",
                 location,
             )
         key = (override.target.net.casefold(), override.family)
