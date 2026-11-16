@@ -312,6 +312,13 @@ class AllegroBoardPort:
                     if plan.board.constraints.csets
                     else ()
                 ),
+                *(
+                    ("axlCNSEcsetCreate",)
+                    if any(
+                        cset.family == "electrical" for cset in plan.board.constraints.csets
+                    )
+                    else ()
+                ),
                 *constraints.required_mode_apis(plan.board.constraints.modes),
             ),
             resources=resources,
