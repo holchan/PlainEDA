@@ -40,20 +40,27 @@ def lower(entity: Entity, units: Units, tolerance: Decimal | None = None) -> Ent
             else geometry
         )
         return entity if projected is geometry else replace(entity, geometry=projected)
-    if entity.segment_widths:
-        raise PlainEDAError(
-            "NATIVE_CAPABILITY_UNAVAILABLE",
-            "Variable-width cubic paths need a certified native stroke owner.",
-        )
     budget = tolerance if tolerance is not None else units.quantum * 4
     segments: list[Segment] = []
-    for segment in geometry.segments:
-        segments.extend(
+    projected_widths: list[Decimal] = []
+    for index, segment in enumerate(geometry.segments):
+        projected = (
             compile_curve(segment, budget, units.quantum)
             if isinstance(segment, Cubic)
             else (segment,)
         )
-    return replace(entity, geometry=Path(tuple(segments), geometry.closed))
+        segments.extend(projected)
+        if entity.segment_widths:
+            # A source width belongs to its authored segment. The certified
+            # cubic approximation may expand that segment into several native
+            # line edges; every edge keeps the same authored width. Native
+            # per-edge width writes are separately characterized for paths.
+            projected_widths.extend([entity.segment_widths[index]] * len(projected))
+    return replace(
+        entity,
+        geometry=Path(tuple(segments), geometry.closed),
+        segment_widths=tuple(projected_widths) if entity.segment_widths else (),
+    )
 
 
 def lower_artwork(

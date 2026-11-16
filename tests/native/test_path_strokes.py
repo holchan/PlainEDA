@@ -13,8 +13,9 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId, Units
-from plaineda.footprint.artwork import Artwork, Entity, Kind, Line, Path, Point
+from plaineda.footprint.artwork import Artwork, Cubic, Entity, Kind, Line, Path, Point
 from plaineda.footprint.sources import Sources
+from plaineda.native.allegro import curves
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.observation import observe
 from plaineda.native.allegro.runtime import Runtime
@@ -77,6 +78,72 @@ class NativePathStrokeTests(unittest.TestCase):
                     actual.name,
                 ).sources
                 self.assertEqual(verify(actual, decoded), ())
+
+    def test_variable_width_cubic_path_preserves_authored_widths_through_generation_two(self):
+        runtime = Runtime.discover(timeout=120)
+        units = Units("mm", 4)
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Variable-width cubic path evidence: {root}", flush=True)
+        cubic = Cubic(
+            Point(D(0), D(0)),
+            Point(D(1), D(3)),
+            Point(D(2), D(-2)),
+            Point(D(3), D(0)),
+        )
+        path = Path((cubic, Line(cubic.end, Point(D(4), D(0)))))
+        layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+        entity = Entity(
+            EntityId("entity:variable-cubic"),
+            Kind.LINE,
+            layer,
+            path,
+            D("0.2"),
+            segment_widths=(D("0.2"), D("0.4")),
+        )
+        source = replace(
+            sources(units),
+            masters=(),
+            padstacks=(),
+            artworks=(Artwork("artwork:variable-cubic", units, (entity,)),),
+        )
+        tolerance = units.quantum * 4
+        package = source.write(root / "source", root / "state")
+        first = build(
+            package,
+            root / "first.dra",
+            root / "state",
+            runtime,
+            curve_tolerance=tolerance,
+        )
+        first_observation = observe(first.output, root / "independent-reopen", runtime)
+        actual = read(first_observation, source.id, source.name).sources
+
+        expected_projection = curves.lower_artwork(source.artworks[0], units, tolerance)
+        observed_artwork = next(item for item in actual.artworks if item.layer == layer)
+        self.assertEqual(len(observed_artwork.entities), 1)
+        observed_entity = observed_artwork.entities[0]
+        if not isinstance(observed_entity.geometry, Path):
+            self.fail("Reopened Artwork geometry did not remain a path.")
+        self.assertEqual(
+            observed_entity.segment_widths,
+            expected_projection.entities[0].segment_widths,
+        )
+        self.assertGreater(
+            len(observed_entity.geometry.segments), len(path.segments)
+        )
+
+        second_package = actual.write(root / "generation-2/source", root / "generation-2/state")
+        second = build(
+            second_package,
+            root / "generation-2/second.dra",
+            root / "generation-2/state",
+            runtime,
+        )
+        second_observation = observe(
+            second.output, root / "generation-2/independent-reopen", runtime
+        )
+        decoded = read(second_observation, actual.id, actual.name).sources
+        self.assertEqual(verify(actual, decoded), ())
 
     def test_terminal_retrace_refuses_before_a_native_artifact_is_published(self):
         units = Units("mm", 4)
