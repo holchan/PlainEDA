@@ -348,6 +348,29 @@ def read_instance(
                 "Instance pin geometry/type/visibility differs from its definition.",
                 reference,
             )
+        # These PortInst presentation facts are derived from the referenced SymbolPin in
+        # Capture's information model. Read them when the native export supplies them so
+        # extraction cannot silently discard a stale or otherwise divergent cache value.
+        derived_pin_flags = (
+            ("IsLong", definition_pin.long),
+            ("IsClock", definition_pin.clock),
+            ("IsDot", definition_pin.dot),
+            ("IsLeftPointing", definition_pin.left_pointing),
+            ("IsRightPointing", definition_pin.right_pointing),
+            ("IsNetStyle", definition_pin.net_style),
+            ("IsGlobal", definition_pin.global_),
+        )
+        mismatched_flags = tuple(
+            name
+            for name, expected in derived_pin_flags
+            if read_flag(pin_reader, name, expected) != expected
+        )
+        if mismatched_flags:
+            raise PlainEDAError(
+                "CAPTURE_PIN_PRESENTATION_CONFLICT",
+                "A placed terminal's derived presentation differs from its SymbolPin.",
+                f"{reference}/{definition_pin.id}: {', '.join(mismatched_flags)}",
+            )
         no_connect = read_flag(pin_reader, "IsNoConnect", definition_pin.no_connect)
         pin_props = read_properties(pin_reader, "PortInstUserProp")
         number = pin_props.get("Number")
