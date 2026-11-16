@@ -148,9 +148,9 @@ reason = "Each cset/layer/key/mode tuple has explicit arity/type/membership chec
 file = "src/plaineda/native/allegro/constraints.py"
 scope = "read"
 kind = "A"
-sha256 = "891653561697be874a8604e43c6be3f10b8c5e959f3e73ec2a758a089ff61051"
+sha256 = "1ad53751e2ac7d823e0b7a615cc7e201b6aa2465fd884bdadd5e41b9842f1531"
 expressions = ["isinstance(locator, Foreign)"]
-reason = "Each electrical record validates its Foreign locator explicitly before narrowing; Electrical mode validation was isolated in read_electrical_modes."
+reason = "The generic design/Net assignment reader narrows only an observed Foreign locator; typed NetClass groups are classified and kept in their NetClass owner, while unclassified groups still fail closed."
 
 [[scopes]]
 file = "src/plaineda/native/allegro/constraints.py"
