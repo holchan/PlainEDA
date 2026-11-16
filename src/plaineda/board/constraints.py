@@ -54,12 +54,19 @@ def _state(board: m.Board) -> Constraints:
             unsupported[0],
         )
     for index, cset in enumerate(board.constraints.csets):
-        if cset.family == "electrical" and (cset.rules or cset.layers):
-            raise PlainEDAError(
-                "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
-                "Electrical CSet values have no characterized Board rule catalog.",
-                f"constraints.csets[{index}]",
-            )
+        if cset.family == "electrical":
+            if cset.rules or cset.layers:
+                raise PlainEDAError(
+                    "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
+                    "Electrical CSet values have no characterized Board rule catalog.",
+                    f"constraints.csets[{index}]",
+                )
+            if not cset.locked:
+                raise PlainEDAError(
+                    "BOARD_CSET_FAMILY_UNSUPPORTED",
+                    "Only an empty, locked Electrical CSet has a characterized native route.",
+                    f"constraints.csets[{index}]",
+                )
     return Constraints(csets=board.constraints.csets, source_schema=CONSTRAINTS_SCHEMA)
 
 
@@ -270,6 +277,12 @@ def _rectangle_bounds(boundary: object) -> tuple[Decimal, Decimal, Decimal, Deci
 
 def plan(board: m.Board) -> tuple[str, ...]:
     require_supported_relations(board)
+    if board.constraints.sets:
+        raise PlainEDAError(
+            "BOARD_UNSUPPORTED_CAPABILITY",
+            "Typed Board ConstraintValues do not have a characterized native transport.",
+            "constraints.sets",
+        )
     result: list[str] = []
     if board.constraints.csets:
         layers, eligible = topology(board)
