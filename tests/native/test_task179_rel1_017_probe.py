@@ -378,5 +378,85 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         self.assertEqual(compare(authored, second_source), ())
         self.assertEqual(content_digest(source.parent), source_guard)
 
+    def test_combined_local_widths_survive_reopen_extract_and_source_only_generation_two(self):
+        configured_root = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = configured_root / f"task179-combined-width-source-roundtrip-{uuid4()}"
+        root.mkdir(parents=True)
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "NET_A",
+                        classes=m.NetClassMemberships(physical="POWER_RAILS"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "CLASS_POWER",
+                        "physical",
+                        (ConstraintRule("width_min", Decimal("0.2")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
+                ),
+                overrides=(
+                    m.ConstraintOverride(
+                        m.Target(net="NET_A"),
+                        m.ConstraintValues(
+                            minimum_width=Decimal("0.25"),
+                            maximum_width=Decimal("0.45"),
+                        ),
+                        m.ConstraintFamily.PHYSICAL,
+                    ),
+                ),
+            ),
+        )
+        source = write_source(authored, root / "authored" / "board.toml")
+        source_guard = content_digest(source.parent)
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+
+        def assert_widths(path: Path, label: str) -> None:
+            observed = observe(path, root / f"{label}-independent-reopen", runtime)
+            net = net_observation(observed, "NET_A")
+            minimum = property_rows(net, "MIN_LINE_WIDTH")
+            maximum = property_rows(net, "MAX_LINE_WIDTH")
+            self.assertEqual(len(minimum), 1)
+            self.assertEqual(len(maximum), 1)
+            self.assertEqual(design_value(minimum[0]), Decimal("0.25"))
+            self.assertEqual(design_value(maximum[0]), Decimal("0.45"))
+
+        print(
+            f"Task179 combined local width roundtrip: version={runtime.release}; "
+            f"product={runtime.product}; root={runtime.root}; directory={root}",
+            flush=True,
+        )
+        first = engine.build(source, root / "first.brd", root / "first-state", port)
+        assert_widths(first, "generation-one")
+        generation_one = engine.extract(first, root / "generation-one", root / "first-state", port)
+        source_one = load(generation_one).value
+        self.assertEqual(source_one.constraints.overrides, authored.constraints.overrides)
+        self.assertEqual(compare(authored, source_one), ())
+
+        retired_first = root / "retired-first.brd"
+        first.rename(retired_first)
+        retired_authored = root / "retired-authored"
+        source.parent.rename(retired_authored)
+        self.assertEqual(content_digest(retired_authored), source_guard)
+        second = engine.build(generation_one, root / "second.brd", root / "second-state", port)
+        assert_widths(second, "generation-two")
+        generation_two = engine.extract(
+            second, root / "generation-two", root / "second-state", port
+        )
+        source_two = load(generation_two).value
+        self.assertEqual(source_two.constraints.overrides, authored.constraints.overrides)
+        self.assertEqual(compare(authored, source_two), ())
+
 if __name__ == "__main__":
     unittest.main()

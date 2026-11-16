@@ -224,21 +224,39 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             connections.net_overrides_plan(rejected)
         self.assertIn(
-            "positive Physical minimum_width or maximum_width",
+            "one or both positive width values",
             caught.exception.diagnostic.message,
         )
 
-        multiple_values = replace(
+    def test_combined_width_properties_roundtrip_and_write_together(self):
+        board = override_board()
+        combined = replace(
             board.constraints.overrides[0],
-            values=m.ConstraintValues(minimum_width=D("0.2"), maximum_width=D("0.5")),
+            values=m.ConstraintValues(minimum_width=D("0.25"), maximum_width=D("0.45")),
         )
-        rejected = replace(
+        authored = replace(
             board,
-            constraints=replace(board.constraints, overrides=(multiple_values,)),
+            constraints=replace(board.constraints, overrides=(combined,)),
         )
-        with self.assertRaises(PlainEDAError) as caught:
-            plan(rejected, include_setup=False)
-        self.assertIn("Exactly one positive local Physical", caught.exception.diagnostic.message)
+
+        code = "\n".join(plan(authored, include_setup=False))
+        self.assertIn(
+            '(list (list "MIN_LINE_WIDTH" 0.25) (list "MAX_LINE_WIDTH" 0.45))',
+            code,
+        )
+        with temporary_directory() as root:
+            loaded = load(write_source(authored, root / "board.toml")).value
+        self.assertEqual(loaded.constraints.overrides, authored.constraints.overrides)
+        self.assertNotEqual(
+            compare(
+                authored,
+                replace(
+                    authored,
+                    constraints=replace(authored.constraints, overrides=()),
+                ),
+            ),
+            (),
+        )
 
     def test_maximum_width_must_exceed_inherited_minimum_and_remains_typed(self):
         too_small = maximum_override_board(D("0.2"))
@@ -270,12 +288,16 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
             m.ConstraintValues(maximum_width=D("0.6")),
             m.ConstraintFamily.PHYSICAL,
         )
+        combined_first = replace(
+            board.constraints.overrides[0],
+            values=m.ConstraintValues(minimum_width=D("0.25"), maximum_width=D("0.45")),
+        )
         multiple = replace(
             board,
             logical=replace(board.logical, nets=(*board.logical.nets, second_net)),
             constraints=replace(
                 board.constraints,
-                overrides=(*board.constraints.overrides, second_override),
+                overrides=(combined_first, second_override),
             ),
         )
         with self.assertRaises(PlainEDAError) as caught:
@@ -290,6 +312,36 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
             "Only one total local Physical width override",
             caught.exception.diagnostic.message,
         )
+
+    def test_combined_widths_remain_refused_with_region_precedence(self):
+        board = override_board()
+        combined = replace(
+            board.constraints.overrides[0],
+            values=m.ConstraintValues(minimum_width=D("0.25"), maximum_width=D("0.45")),
+        )
+        boundary = m.Path(
+            (
+                m.Line(m.Point(D("100"), D("100")), m.Point(D("200"), D("100"))),
+                m.Line(m.Point(D("200"), D("100")), m.Point(D("200"), D("200"))),
+                m.Line(m.Point(D("200"), D("200")), m.Point(D("100"), D("200"))),
+                m.Line(m.Point(D("100"), D("200")), m.Point(D("100"), D("100"))),
+            ),
+            closed=True,
+        )
+        region = m.Region("REGION_A", boundary, ("CONSTRAINT REGION/OUTER_LAYERS",))
+        with_region = replace(
+            board,
+            constraints=replace(
+                board.constraints,
+                overrides=(combined,),
+                regions=(region,),
+            ),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            plan(with_region, include_setup=False)
+
+        self.assertIn("uncharacterized precedence", caught.exception.diagnostic.message)
 
 
 if __name__ == "__main__":
