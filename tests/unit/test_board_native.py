@@ -22,8 +22,8 @@ from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.geometry import Point as GeometryPoint
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.constraints import Definition
+from plaineda.native.allegro.board import connections, property_dictionary, stackups, technology
 from plaineda.native.allegro.board import observation as board_observation
-from plaineda.native.allegro.board import property_dictionary, stackups, technology
 from plaineda.native.allegro.board.audit import differences, records
 from plaineda.native.allegro.board.port import (
     PROFILE,
@@ -973,6 +973,82 @@ class BoardNativeAuditTests(unittest.TestCase):
                 m.ConstraintMode("Electrical", "Impedance", "batch"),
                 m.ConstraintMode("Electrical", "Maximum_Via_Count", "batch"),
             ),
+        )
+
+    def test_board_cset_reader_classifies_only_validated_netclass_group_owners(self):
+        base = observation()
+        root = base.objects[0]
+        root = replace(
+            root,
+            attributes=Fields(tuple(sorted((*root.attributes.entries, ("ecsets", None))))),
+        )
+        net = NativeObject(
+            "net:NET_A", Fields((("name", "NET_A"), ("objType", "net"))), None
+        )
+        net_class = NativeObject(
+            "group:POWER_RAILS",
+            Fields(
+                (
+                    ("groupMembers", (Foreign("net:NET_A"),)),
+                    ("name", "POWER_RAILS"),
+                    ("objType", "group"),
+                    ("type", "NETCLASS"),
+                )
+            ),
+            (("PHYSICAL_CONSTRAINT_SET", "CLASS_POWER"),),
+        )
+        inventory = dict(base.inventory)
+        inventory["board_net_classes"] = (
+            (
+                "POWER_RAILS",
+                (("physical", ("NET_A",)), ("spacing", ()), ("electrical", ())),
+            ),
+        )
+        inventory["electrical_constraints"] = ()
+        observed = replace(
+            base,
+            objects=(root, net, net_class),
+            inventory=tuple(inventory.items()),
+        )
+        board = from_data(blank(unit="mm", accuracy=4))
+
+        decoded = board_constraints.read_state(observed, board.units, board)
+        classes, memberships = connections.read_net_classes(observed)
+
+        self.assertEqual(decoded.csets, ())
+        self.assertEqual(
+            classes,
+            (m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
+        )
+        self.assertEqual(memberships["NET_A"].physical, "POWER_RAILS")
+
+    def test_generic_cset_reader_still_rejects_unclassified_group_owners(self):
+        from plaineda.native.allegro import constraints as native_constraints
+
+        root = NativeObject(
+            "design",
+            Fields((("ecsets", None), ("objType", "design"))),
+            None,
+        )
+        group = NativeObject(
+            "group:UNCLASSIFIED",
+            Fields((("name", "UNCLASSIFIED"), ("objType", "group"))),
+            (("PHYSICAL_CONSTRAINT_SET", "CLASS_POWER"),),
+        )
+        observed = Observation(
+            "design",
+            ("LAYOUT", "BOARD"),
+            (root, group),
+            (),
+            (),
+            (("electrical_constraints", ()),),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            native_constraints.read(observed, Units("mm", 4))
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_ASSIGNMENT_UNCLASSIFIED"
         )
 
     def test_board_mode_reader_rejects_unprofiled_electrical_check(self):

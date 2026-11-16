@@ -404,8 +404,28 @@ def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardCo
             owner_locators.append((m.EntityId(f"net:{name}"), item.locator))
     root_attributes = dict(observed.object(observed.root).attributes.entries)
     inventory = dict(observed.inventory)
+    net_class_owner_locators: tuple[str, ...] = ()
+    if "ecsets" in root_attributes or "electrical_constraints" in inventory:
+        # NetClass CSet links live on native group owners and are decoded by the
+        # typed NetClass reader, not by the design/Net assignment reader below.
+        from plaineda.native.allegro.board.connections import read_net_classes
+
+        net_classes, _memberships = read_net_classes(observed)
+        net_class_names = {net_class.name for net_class in net_classes}
+        net_class_owner_locators = tuple(
+            item.locator
+            for item in observed.objects
+            if dict(item.attributes.entries).get("name") in net_class_names
+            and dict(item.attributes.entries).get("objType") in {"group", "netclass"}
+            and "groupMembers" in dict(item.attributes.entries)
+        )
     electrical = (
-        native.read(observed, units, tuple(owner_locators)).state.definitions
+        native.read(
+            observed,
+            units,
+            tuple(owner_locators),
+            net_class_owner_locators=net_class_owner_locators,
+        ).state.definitions
         if "ecsets" in root_attributes or "electrical_constraints" in inventory
         else ()
     )
