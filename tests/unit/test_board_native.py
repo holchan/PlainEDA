@@ -1033,7 +1033,7 @@ class BoardNativeAuditTests(unittest.TestCase):
         group = NativeObject(
             "group:UNCLASSIFIED",
             Fields((("name", "UNCLASSIFIED"), ("objType", "group"))),
-            (("PHYSICAL_CONSTRAINT_SET", "CLASS_POWER"),),
+            (("ELECTRICAL_CONSTRAINT_SET", "PAIR_TIMING"),),
         )
         observed = Observation(
             "design",
@@ -1049,6 +1049,59 @@ class BoardNativeAuditTests(unittest.TestCase):
 
         self.assertEqual(
             caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_ASSIGNMENT_UNCLASSIFIED"
+        )
+
+    def test_board_cset_reader_skips_only_typed_diff_pair_assignment_owner(self):
+        root = NativeObject(
+            "design",
+            Fields(
+                (
+                    ("groups", (Foreign("pair"),)),
+                    ("nets", (Foreign("a"), Foreign("b"))),
+                    ("ecsets", ()),
+                    ("objType", "design"),
+                )
+            ),
+            None,
+        )
+        pair = NativeObject(
+            "pair",
+            Fields(
+                (
+                    ("groupMembers", (Foreign("a"), Foreign("b"))),
+                    ("name", "DP_AB"),
+                    ("objType", "group"),
+                    ("type", "DIFF_PAIR"),
+                    ("userDefined", True),
+                )
+            ),
+            (("ELECTRICAL_CONSTRAINT_SET", "PAIR_TIMING"),),
+        )
+        net_a = NativeObject("a", Fields((("name", "NET_A"), ("objType", "net"))), None)
+        net_b = NativeObject("b", Fields((("name", "NET_B"), ("objType", "net"))), None)
+        observed = Observation(
+            "design",
+            ("LAYOUT", "BOARD"),
+            (root, pair, net_a, net_b),
+            (),
+            (),
+            (("electrical_constraints", ()),),
+        )
+        board = from_data(blank(unit="mm", accuracy=4))
+
+        decoded = board_constraints.read_state(observed, board.units, board)
+
+        self.assertEqual(decoded.csets, ())
+        self.assertEqual(
+            connections.read_diff_pairs(observed),
+            (
+                m.DiffPair(
+                    "DP_AB",
+                    "NET_A",
+                    "NET_B",
+                    csets=m.DiffPairCSetAssignments(electrical="PAIR_TIMING"),
+                ),
+            ),
         )
 
     def test_board_mode_reader_rejects_unprofiled_electrical_check(self):

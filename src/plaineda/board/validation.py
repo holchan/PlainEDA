@@ -421,6 +421,14 @@ def validate(board: m.Board) -> None:
         m.NetClassDomain.SPACING: "spacing",
         m.NetClassDomain.ELECTRICAL: "electrical",
     }
+    for pair in board.logical.diff_pairs:
+        cset = pair.csets.electrical
+        if cset and cset not in cset_names.get("electrical", set()):
+            raise PlainEDAError(
+                "BOARD_DANGLING_DIFF_PAIR_CSET_REFERENCE",
+                "A DiffPair Electrical CSet link must reference a declared Electrical CSet.",
+                f"logical.diff_pairs[{pair.name}].csets.electrical={cset}",
+            )
     for logical_net in board.logical.nets:
         for domain, field_name in class_fields.items():
             name = getattr(logical_net.classes, field_name)

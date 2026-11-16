@@ -277,6 +277,7 @@ class AllegroBoardPort:
                         for net in plan.board.logical.nets
                     )
                     or any(value.cset for value in plan.board.constraints.net_classes)
+                    or any(pair.csets.electrical for pair in plan.board.logical.diff_pairs)
                     or plan.board.constraints.overrides
                     else ()
                 ),
