@@ -1048,6 +1048,102 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
             )
         )
 
+    def test_mil3_to_mil2_top_layer_decimal_tie_reopens_without_float(self):
+        configured_root = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
+        test_root = (
+            Path(configured_root)
+            if configured_root
+            else ROOT / ".plaineda/native-tests"
+        )
+        root = test_root / f"decimal-tie-units-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Board exact decimal tie evidence: {root}", flush=True)
+
+        original_model = unit_conversion_via_board()
+        technology = replace(
+            original_model.technology,
+            layers=tuple(
+                replace(layer, thickness=Decimal(".215"))
+                if layer.name == "TOP"
+                else layer
+                for layer in original_model.technology.layers
+            ),
+        )
+        authored = replace(original_model, technology=technology)
+        original_source = write_source(authored, root / "mil3-source" / "board.toml")
+        source_digest = content_digest(original_source.parent)
+        port = AllegroBoardPort(Runtime.discover(timeout=240))
+        original = engine.build(original_source, root / "mil3.brd", root / "state", port)
+        original_digest = content_digest(original)
+
+        source_native = port.inspect_native(
+            original, root / "source-native-observation"
+        ).board
+        source_top = next(
+            layer for layer in source_native.technology.layers if layer.name == "TOP"
+        )
+        self.assertEqual(source_native.units, Units("mil", 3))
+        self.assertEqual(source_top.thickness, Decimal(".215"))
+
+        report_path = root / "state" / "extraction-reports" / "mil2-decimal-tie.toml"
+        extracted = engine.extract(
+            original,
+            root / "mil2-source",
+            root / "state",
+            port,
+            accuracy=2,
+            report_output=report_path,
+        )
+        converted = load(extracted).value
+        converted_top = next(
+            layer for layer in converted.technology.layers if layer.name == "TOP"
+        )
+        self.assertEqual(converted.units, Units("mil", 2))
+        self.assertEqual(converted_top.thickness, Decimal(".22"))
+
+        with report_path.open("rb") as stream:
+            report = tomllib.load(stream, parse_float=Decimal)
+        rows = [
+            row
+            for row in report["conversions"]
+            if row["owner"] == "technology.layers[TOP]" and row["field"] == "thickness"
+        ]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(
+            (rows[0]["observed"], rows[0]["emitted"]),
+            (Decimal(".215"), Decimal(".22")),
+        )
+        self.assertEqual(rows[0]["quantization_rounding"], "ROUND_HALF_EVEN")
+        self.assertEqual(rows[0]["difference_mm"], Decimal(".000127"))
+
+        proof_dirs = list((root / "state" / "transactions").glob("*/proof/generation-1"))
+        self.assertEqual(len(proof_dirs), 1)
+        tx_root = proof_dirs[0].parents[1]
+        for generation in (1, 2):
+            with self.subTest(generation=generation):
+                reopen = (
+                    tx_root
+                    / "proof"
+                    / f"generation-{generation}"
+                    / "reopen"
+                    / "independent"
+                )
+                execution = json.loads(
+                    (reopen / "execution.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(execution.get("returncode"), 0)
+                self.assertEqual(execution.get("errors"), [])
+                observation = read_observation(reopen / "observation.sexp")
+                top = next(
+                    layer
+                    for layer in read_technology_layers(observation).layers
+                    if layer.name == "TOP"
+                )
+                self.assertEqual(top.thickness, Decimal(".22"))
+
+        self.assertEqual(content_digest(original_source.parent), source_digest)
+        self.assertEqual(content_digest(original), original_digest)
+
 
 if __name__ == "__main__":
     unittest.main()
