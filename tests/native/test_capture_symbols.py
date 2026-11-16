@@ -44,6 +44,59 @@ from plaineda.symbol.model import (
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
 class NativeCaptureSymbolsTests(unittest.TestCase):
+    def test_value_if_present_display_survives_two_source_only_generations(self):
+        base = os.environ.get(
+            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+        )
+        directory = Path(base) / str(uuid4())[:8]
+        print(f"Capture conditional display evidence: {directory}", flush=True)
+        source = directory / "authored/symbol.toml"
+        source.parent.mkdir(parents=True)
+        display = Display(
+            "PART_NUMBER",
+            Point(0, 0),
+            mode=4,
+            value_if_present=True,
+        )
+        absent_value_display = Display(
+            "OPTIONAL_VALUE",
+            Point(10, 0),
+            mode=4,
+            value_if_present=True,
+        )
+        symbol = Symbol(
+            "conditional-display",
+            "Conditional Display",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            properties=Table((("PART_NUMBER", "PN-42"),)),
+                            displays=(display, absent_value_display),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        write_source(symbol, source, directory / "assets")
+        expected = semantic_state(load_collection(source).value)
+        runtime = connect()
+        for generation in (1, 2):
+            native = directory / f"generation-{generation}.olb"
+            build(source, native, directory / f"state-{generation}", runtime)
+            extracted = extract(
+                native,
+                directory / f"extracted-{generation}",
+                directory / f"extract-state-{generation}",
+                runtime,
+            )
+            self.assertEqual(semantic_state(load_collection(extracted).value), expected)
+            native.rename(directory / f"unavailable-native-{generation}.olb")
+            source.parent.rename(directory / f"unavailable-source-{generation}")
+            source = extracted
+
     def test_grouped_bezier_survives_reopen_and_source_only_generation_two(self):
         base = os.environ.get(
             "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
