@@ -745,6 +745,24 @@ class Schematic:
                 )
         if self.root not in {scene.name for scene in self.memberships}:
             raise PlainEDAError("REFERENCE_NOT_FOUND", "The root scene is missing.", self.root)
+        page_scenes: dict[str, str] = {}
+        for scene in self.memberships:
+            for page in scene.pages:
+                previous = page_scenes.get(page)
+                if previous is not None:
+                    raise PlainEDAError(
+                        "REFERENCE_AMBIGUOUS",
+                        "A Page must belong to exactly one scene.",
+                        f"{page}: {previous}, {scene.name}",
+                    )
+                page_scenes[page] = scene.name
+        for page in self.pages:
+            if page.id not in page_scenes:
+                raise PlainEDAError(
+                    "REFERENCE_NOT_FOUND",
+                    "A Page is not assigned to a scene.",
+                    page.id,
+                )
         for page in self.pages:
             validate_definitions(page, self.definitions)
         properties(self.properties)
