@@ -17,7 +17,11 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Line, Path
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.values import EntityId, Units
-from plaineda.native.allegro.board.connections import read_regions, regions_plan
+from plaineda.native.allegro.board.connections import (
+    read_regions,
+    region_class_rule_fields,
+    regions_plan,
+)
 from plaineda.native.allegro.board.port import preflight
 from plaineda.native.allegro.observation import Observation
 from tests.support import temporary_directory
@@ -628,9 +632,112 @@ class BoardRegionTests(unittest.TestCase):
             "BOARD_DANGLING_REGION_CSET_REFERENCE",
         )
 
-    def test_only_observed_physical_region_relation_and_layer_are_supported(self):
+    def test_spacing_and_same_net_region_class_use_distinct_native_fields(self):
+        for family, native_family in (("spacing", "spacing"), ("same_net", "sameNet")):
+            with self.subTest(family=family):
+                authored = board(domain=m.NetClassDomain.SPACING)
+                if family == "same_net":
+                    authored = replace(
+                        authored,
+                        constraints=replace(
+                            authored.constraints,
+                            csets=(
+                                CSet(
+                                    "REGION_CSET",
+                                    "same_net",
+                                    (ConstraintRule("shape_shape", D("0.2")),),
+                                ),
+                            ),
+                        ),
+                    )
+                preflight(authored)
+                plan = "\n".join(regions_plan(authored))
+                self.assertIn(f"'{native_family} \"REGION_CSET\"", plan)
+                with temporary_directory() as root:
+                    manifest = source.write_source(authored, root / "board" / "board.toml")
+                    loaded = source.load(manifest).value
+                self.assertEqual(source.data(loaded), source.data(authored))
+
+    def test_region_class_native_fields_decode_owner_family_and_refuse_ambiguity(self):
+        self.assertEqual(
+            region_class_rule_fields("REGION_PHYSICAL", None, None),
+            (m.NetClassDomain.PHYSICAL, "REGION_PHYSICAL"),
+        )
+        self.assertEqual(
+            region_class_rule_fields(None, "REGION_SPACING", None),
+            (m.NetClassDomain.SPACING, "REGION_SPACING"),
+        )
+        self.assertEqual(
+            region_class_rule_fields(None, None, "REGION_SAME_NET"),
+            (m.NetClassDomain.SPACING, "REGION_SAME_NET"),
+        )
+        for fields in (
+            (None, None, None),
+            ("P", "S", None),
+            ("", None, None),
+            (1, None, None),
+        ):
+            with self.subTest(fields=fields), self.assertRaises(PlainEDAError):
+                region_class_rule_fields(*fields)
+
+    def test_spacing_region_class_requires_direct_membership_and_unambiguous_cset(self):
+        authored = board(domain=m.NetClassDomain.SPACING)
+        unpopulated = replace(
+            authored,
+            logical=m.BoardLogical(nets=(m.Net("N_POWER"),)),
+        )
+        with self.assertRaises(PlainEDAError) as missing_member:
+            preflight(unpopulated)
+        self.assertEqual(
+            missing_member.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+
+        with self.assertRaises(PlainEDAError) as ambiguous_cset:
+            replace(
+                authored,
+                constraints=replace(
+                    authored.constraints,
+                    csets=(
+                        *authored.constraints.csets,
+                        CSet(
+                            "REGION_CSET",
+                            "same_net",
+                            (ConstraintRule("shape_shape", D("0.3")),),
+                        ),
+                    ),
+                ),
+            )
+        self.assertEqual(
+            ambiguous_cset.exception.diagnostic.code,
+            "BOARD_AMBIGUOUS_REGION_CSET_REFERENCE",
+        )
+
+    def test_only_physical_or_spacing_region_class_domains_and_layer_are_supported(self):
+        electrical_base = board(domain=m.NetClassDomain.SPACING)
+        electrical = replace(
+            electrical_base,
+            logical=m.BoardLogical(
+                nets=(m.Net("N_POWER", classes=m.NetClassMemberships(electrical="POWER")),)
+            ),
+            constraints=replace(
+                electrical_base.constraints,
+                csets=(CSet("REGION_CSET", "electrical"),),
+                net_classes=(m.NetClass("POWER", m.NetClassDomain.ELECTRICAL),),
+                regions=(
+                    replace(
+                        electrical_base.constraints.regions[0],
+                        class_rules=(
+                            m.RegionClassRule(
+                                m.NetClassDomain.ELECTRICAL, "POWER", "REGION_CSET"
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
         with self.assertRaises(PlainEDAError) as domain:
-            preflight(board(domain=m.NetClassDomain.SPACING))
+            preflight(electrical)
         self.assertEqual(domain.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED")
 
         authored = board()

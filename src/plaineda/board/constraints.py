@@ -146,35 +146,50 @@ def require_supported_relations(board: m.Board) -> None:
             )
         if len(region.class_rules) > 1:
             raise _region_unsupported(
-                "Each Region may own at most one Physical Region-Class relation.",
+                "Each Region may own at most one Region-Class relation in this profile.",
                 f"{location}.class_rules",
             )
         bounds.append((region.name, _rectangle_bounds(region.boundary)))
         for index, rule in enumerate(region.class_rules):
             rule_location = f"{location}.class_rules[{index}]"
             net_class = classes.get(rule.class_name)
-            if rule.domain is not m.NetClassDomain.PHYSICAL or net_class is None:
+            if (
+                rule.domain not in {m.NetClassDomain.PHYSICAL, m.NetClassDomain.SPACING}
+                or net_class is None
+            ):
                 raise _region_unsupported(
-                    "Only a Region-Class relation to a declared Physical NetClass is "
-                    "characterized.",
+                    "Only Physical or Spacing Region-Class relations are characterized.",
                     rule_location,
                 )
-            if net_class.domain is not m.NetClassDomain.PHYSICAL:
+            if net_class.domain != rule.domain:
                 raise _region_unsupported(
-                    "The Region-Class domain must be Physical.",
+                    "The Region-Class domain must match its NetClass.",
                     f"{rule_location}.class={rule.class_name}",
                 )
-            if not any(net.classes.physical == rule.class_name for net in board.logical.nets):
+            membership_field = (
+                "physical" if rule.domain is m.NetClassDomain.PHYSICAL else "spacing"
+            )
+            if not any(
+                getattr(net.classes, membership_field) == rule.class_name
+                for net in board.logical.nets
+            ):
                 raise _region_unsupported(
                     "Allegro retains a NetClass only when it has direct Net membership.",
                     f"{rule_location}.class={rule.class_name}",
                 )
+            allowed_families = (
+                {"physical"}
+                if rule.domain is m.NetClassDomain.PHYSICAL
+                else {"spacing", "same_net"}
+            )
             matching = tuple(
-                value for value in csets if value.name == rule.cset and value.family == "physical"
+                value
+                for value in csets
+                if value.name == rule.cset and value.family in allowed_families
             )
             if len(matching) != 1:
                 raise _region_unsupported(
-                    "A Region-Class relation must name exactly one Physical CSet.",
+                    "A Region-Class relation must name exactly one compatible CSet.",
                     f"{rule_location}.cset={rule.cset}",
                 )
 
@@ -187,6 +202,29 @@ def require_supported_relations(board: m.Board) -> None:
                     "Overlapping Region rectangles have uncharacterized precedence.",
                     f"constraints.regions[{first_name},{second_name}]",
                 )
+
+
+def region_class_native_family(board: m.Board, rule: m.RegionClassRule) -> str:
+    """Resolve a Region-Class CSet to the exact Allegro classTable field family."""
+    from plaineda.board.validation import normalized_csets
+
+    allowed: set[str] = set()
+    if rule.domain is m.NetClassDomain.PHYSICAL:
+        allowed = {"physical"}
+    elif rule.domain is m.NetClassDomain.SPACING:
+        allowed = {"spacing", "same_net"}
+    matching = tuple(
+        cset
+        for cset in normalized_csets(board)
+        if cset.name == rule.cset and cset.family in allowed
+    )
+    if len(matching) != 1:
+        raise PlainEDAError(
+            "BOARD_REGION_CLASS_CSET_UNSUPPORTED",
+            "A Region-Class relation must resolve to one characterized native CSet field.",
+            f"{rule.domain.value}:{rule.cset}",
+        )
+    return matching[0].family
 
 
 def _region_unsupported(message: str, location: str) -> PlainEDAError:

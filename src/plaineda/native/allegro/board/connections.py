@@ -555,12 +555,52 @@ def regions_plan(board: m.Board) -> tuple[str, ...]:
             )
         )
         for rule in region.class_rules:
+            family = board_constraints.region_class_native_family(board, rule)
+            native_family = {
+                "physical": "physical",
+                "spacing": "spacing",
+                "same_net": "sameNet",
+            }[family]
             lines.append(
                 f"(unless (axlCnsClassTableCreate {string(rule.class_name)} nil "
-                f"{region_var} 'physical {string(rule.cset)}) "
+                f"{region_var} '{native_family} {string(rule.cset)}) "
                 '(error "BOARD_REGION_CLASS_CREATE_FAILED"))'
             )
     return tuple(lines)
+
+
+def region_class_rule_fields(
+    physical: NativeValue, spacing: NativeValue, same_net: NativeValue
+) -> tuple[m.NetClassDomain, str]:
+    """Decode exactly one observed CSet field on a native Region-Class owner."""
+    raw = (
+        ("physical", physical),
+        ("spacing", spacing),
+        ("same_net", same_net),
+    )
+    if any(value is not None and (not isinstance(value, str) or not value) for _, value in raw):
+        raise PlainEDAError(
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+            "A Region-Class CSet field is not an observed nonempty name.",
+        )
+    populated = tuple((family, value) for family, value in raw if value is not None)
+    if len(populated) != 1:
+        raise PlainEDAError(
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+            "A Region-Class row must expose exactly one supported CSet field.",
+        )
+    family, value = populated[0]
+    if not isinstance(value, str) or not value:
+        raise PlainEDAError(
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+            "A Region-Class CSet must be an observed nonempty name.",
+        )
+    domain = (
+        m.NetClassDomain.PHYSICAL
+        if family == "physical"
+        else m.NetClassDomain.SPACING
+    )
+    return domain, value
 
 
 def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m.Region, ...]:
@@ -709,16 +749,7 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
                 "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
                 "The Region-Class row has no observed named Region.",
             )
-        if not isinstance(physical, str) or not physical:
-            raise PlainEDAError(
-                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-                "The Region-Class row has no observed Physical CSet name.",
-            )
-        if spacing is not None or same_net is not None:
-            raise PlainEDAError(
-                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-                "Only a Physical Region-Class row is characterized.",
-            )
+        domain, cset = region_class_rule_fields(physical, spacing, same_net)
         if region_name not in region_index or region_name in relation_owners:
             raise PlainEDAError(
                 "BOARD_NATIVE_REGION_CLASS_UNCLASSIFIED",
@@ -729,7 +760,7 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
         index = region_index[region_name]
         regions[index] = replace(
             regions[index],
-            class_rules=(m.RegionClassRule(m.NetClassDomain.PHYSICAL, net_class, physical),),
+            class_rules=(m.RegionClassRule(domain, net_class, cset),),
         )
 
     result = tuple(regions)
