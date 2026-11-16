@@ -17,8 +17,9 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Line, Path
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.values import EntityId, Units
-from plaineda.native.allegro.board.connections import regions_plan
+from plaineda.native.allegro.board.connections import read_regions, regions_plan
 from plaineda.native.allegro.board.port import preflight
+from plaineda.native.allegro.observation import Observation
 from tests.support import temporary_directory
 
 LAYER = "CONSTRAINT REGION/OUTER_LAYERS"
@@ -249,6 +250,57 @@ class BoardRegionTests(unittest.TestCase):
         self.assertEqual(plan.count("axlRegionCreate"), 3)
         self.assertEqual(plan.count("axlDBCreateRectangle"), 3)
         self.assertEqual(plan.count("axlCnsClassTableCreate"), 3)
+
+    def test_native_region_reader_admits_three_but_still_rejects_more_than_three(self):
+        authored = three_region_board()
+        names = tuple(region.name for region in authored.constraints.regions)
+        incomplete = Observation(
+            "",
+            ("board", ""),
+            (),
+            (),
+            (),
+            inventory=(
+                ("board_regions", names),
+                ("board_region_class_rules", ()),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as observed:
+            read_regions(incomplete, authored.units, authored)
+        self.assertEqual(
+            observed.exception.diagnostic.code, "BOARD_NATIVE_REGION_UNCLASSIFIED"
+        )
+        self.assertEqual(
+            observed.exception.diagnostic.message,
+            "Observed Region groups and the design Region inventory do not agree.",
+        )
+
+        fourth_owner = replace(
+            authored.constraints.regions[-1], name="REGION_D", boundary=rectangle(D("900"))
+        )
+        too_many = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                regions=(*authored.constraints.regions, fourth_owner),
+            ),
+        )
+        over_limit = replace(
+            incomplete,
+            inventory=(
+                ("board_regions", tuple(region.name for region in too_many.constraints.regions)),
+                ("board_region_class_rules", ()),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as rejected:
+            read_regions(over_limit, too_many.units, too_many)
+        self.assertEqual(
+            rejected.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
+        )
+        self.assertEqual(
+            rejected.exception.diagnostic.message,
+            "At most three native Region owners are characterized in this Board profile.",
+        )
 
     def test_region_slice_rejects_overlap_duplicate_names_fourth_owner_and_extra_relation(self):
         two = two_region_board(region_class_relations=True)
