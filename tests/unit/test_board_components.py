@@ -7,15 +7,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 from plaineda.board import model as m
+from plaineda.board.comparison import compare
+from plaineda.board.source import load, write_source
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.values import EntityId
+from plaineda.core.values import EntityId, Units
 from plaineda.footprint.properties import Definition
 from plaineda.footprint.sources import Sources
-from plaineda.native.allegro.board import components
+from plaineda.native.allegro.board import components, connections
 from plaineda.native.allegro.board.audit import differences
 from plaineda.native.allegro.board.routing import plan
 from plaineda.native.allegro.build import plan as footprint_build_plan
-from plaineda.native.allegro.observation import Fields, Foreign, NativeObject
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_component import component_board, component_sources
 from tests.fixtures.board_real_components import real_component_region_board
@@ -220,6 +222,162 @@ class BoardComponentTests(unittest.TestCase):
                 'pedaLocalPin->isExploded)',
                 code,
             )
+
+    def test_circular_local_pin_recipe_is_typed_and_replaced_on_the_selected_pin(self):
+        with temporary_directory() as root:
+            board = component_board(root, 2)
+            recipe = replace(
+                component_sources().padstacks[0],
+                id=EntityId("BOARD_CIRCULAR_PAD"),
+                name="BOARD_CIRCULAR_PAD",
+                pads=tuple(
+                    replace(pad, shape="CIRCLE", width=D(".9"), height=D(".9"))
+                    for pad in component_sources().padstacks[0].pads
+                ),
+            )
+            first, second = board.placement.components
+            first = replace(
+                first,
+                pin_overrides=(m.PinOverride("2", padstack=recipe.name),),
+            )
+            authored = replace(
+                board,
+                padstacks=(recipe,),
+                placement=m.BoardPlacement((first, second)),
+            )
+
+            source = write_source(authored, root / "authored/board.toml")
+            self.assertEqual(compare(authored, load(source).value), ())
+            code = "\n".join(plan(authored))
+            self.assertIn("?figure 'CIRCLE", code)
+            self.assertIn('(axlReplacePadstack pedaLocalPin "BOARD_CIRCULAR_PAD")', code)
+            self.assertIn(
+                '(unless (and (equal pedaLocalPin->name "BOARD_CIRCULAR_PAD") '
+                'pedaLocalPin->isExploded)',
+                code,
+            )
+            self.assertEqual(code.count('(axlReplacePadstack pedaLocalPin'), 1)
+
+            unsupported = replace(
+                recipe,
+                pads=(replace(recipe.pads[0], shape="SQUARE"), *recipe.pads[1:]),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                plan(replace(authored, padstacks=(unsupported,)))
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_VIA")
+
+    def test_circular_pin_binding_reader_and_comparator_preserve_exact_owner(self):
+        def native(key: str, kind: str, **fields: object) -> NativeObject:
+            return NativeObject(
+                key,
+                Fields(tuple(sorted({"objType": kind, **fields}.items()))),
+                None,
+            )
+
+        package = native("package", "symdef", type="PACKAGE")
+        symbol = native(
+            "symbol",
+            "symbol",
+            component=Foreign("component"),
+            isMirrored=None,
+            layer="TOP",
+            mirrorType="NO",
+            name="R0402",
+            rotation=D(0),
+            xy=(D(20), D(20)),
+        )
+        second_symbol = native(
+            "symbol-2",
+            "symbol",
+            component=Foreign("component-2"),
+            isMirrored=None,
+            layer="TOP",
+            mirrorType="NO",
+            name="R0402",
+            rotation=D(0),
+            xy=(D(30), D(25)),
+        )
+        component = native("component", "component", name="R1", symbol=Foreign("symbol"))
+        second_component = native(
+            "component-2", "component", name="R2", symbol=Foreign("symbol-2")
+        )
+        root = native(
+            "root",
+            "design",
+            components=(Foreign("component"), Foreign("component-2")),
+            symdefs=(Foreign("package"),),
+        )
+        inherited = native("pin-inherited", "pin", isExploded=None, name="R0402_PAD")
+        circular = native(
+            "pin-circular", "pin", isExploded=True, name="BOARD_CIRCULAR_PAD"
+        )
+        observed = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (
+                root,
+                component,
+                symbol,
+                second_component,
+                second_symbol,
+                package,
+                inherited,
+                circular,
+            ),
+            (),
+            (),
+            (),
+        )
+        with temporary_directory() as directory:
+            authored_base = component_board(directory, 2)
+            recipe = replace(
+                component_sources().padstacks[0],
+                id=EntityId("BOARD_CIRCULAR_PAD"),
+                name="BOARD_CIRCULAR_PAD",
+                pads=tuple(
+                    replace(pad, shape="CIRCLE", width=D(".9"), height=D(".9"))
+                    for pad in component_sources().padstacks[0].pads
+                ),
+            )
+            first, second = authored_base.placement.components
+            first = replace(
+                first,
+                pin_overrides=(m.PinOverride("2", padstack=recipe.name),),
+            )
+            authored = replace(
+                authored_base,
+                padstacks=(recipe,),
+                placement=m.BoardPlacement((first, second)),
+            )
+            with (
+                patch.object(components, "read_units", return_value=Units("mm", 4)),
+                patch.object(
+                    components,
+                    "package_pin_recipes",
+                    return_value={"R0402": {"1": "R0402_PAD", "2": "R0402_PAD"}},
+                ),
+                patch.object(
+                    connections,
+                    "pins",
+                    return_value={
+                        "R1.1": inherited,
+                        "R1.2": circular,
+                        "R2.1": inherited,
+                        "R2.2": inherited,
+                    },
+                ),
+            ):
+                actual_placement = components.read_placement(observed)
+
+            self.assertEqual(actual_placement.components[0].pin_overrides[0].padstack, recipe.name)
+            actual = replace(authored, placement=actual_placement)
+            self.assertEqual(compare(authored, actual), ())
+
+            missing = replace(
+                authored,
+                placement=m.BoardPlacement((replace(first, pin_overrides=()), second)),
+            )
+            self.assertNotEqual(compare(authored, missing), ())
 
     def test_local_pin_recipe_must_resolve_to_a_declared_recipe(self):
         with temporary_directory() as root:

@@ -151,6 +151,76 @@ class NativeBoardComponentTests(unittest.TestCase):
         self.assertEqual(compare(expected, load(repeated).value), ())
         self.assertEqual(content_digest(extracted.parent), extracted_guard)
 
+    def test_circular_local_pin_padstack_reopens_and_source_only_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        print(f"Board circular local pin padstack evidence: {root}", flush=True)
+        authored = component_board(root, 2)
+        base_recipe = component_sources().padstacks[0]
+        circular = replace(
+            base_recipe,
+            id=EntityId("BOARD_CIRCULAR_PAD"),
+            name="BOARD_CIRCULAR_PAD",
+            pads=tuple(
+                replace(pad, shape="CIRCLE", width=D(".9"), height=D(".9"))
+                for pad in base_recipe.pads
+            ),
+        )
+        first_component, second_component = authored.placement.components
+        first_component = replace(
+            first_component,
+            pin_overrides=(m.PinOverride("2", padstack=circular.name),),
+        )
+        authored = replace(
+            authored,
+            padstacks=(circular,),
+            placement=m.BoardPlacement((first_component, second_component)),
+        )
+        source = write_source(authored, root / "authored/board.toml")
+        source_guard = content_digest(source.parent)
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        first_guard = content_digest(first)
+        observed = observe(first, root / "first-observation", runtime)
+        pins = connections.pins(observed)
+        self.assertEqual(pins["R1.2"].attributes.get("name"), circular.name)
+        self.assertTrue(pins["R1.2"].attributes.get("isExploded"))
+        self.assertEqual(pins["R2.2"].attributes.get("name"), "R0402_PAD")
+        self.assertIsNone(pins["R2.2"].attributes.get("isExploded"))
+        for actual, expected in zip(
+            self.top_regular_size(observed, "R1.2"), (D(".9"), D(".9")), strict=True
+        ):
+            self.assertLessEqual(abs(actual - expected), D("1e-12"))
+
+        extracted = engine.extract(first, root / "first-extracted", root / "state", port)
+        extracted_board = load(extracted).value
+        self.assertEqual(compare(authored, extracted_board), ())
+        self.assertIn(
+            "CIRCLE",
+            {pad.shape for pad in extracted_board.padstacks[0].pads},
+        )
+        self.assertEqual(content_digest(source.parent), source_guard)
+        self.assertEqual(content_digest(first), first_guard)
+        for path, name in (
+            (source.parent, "retired-authored"),
+            (root / "definition-source", "retired-definition"),
+            (root / "source-state", "retired-source-state"),
+            (root / "state", "retired-native-state"),
+            (root / "first-observation", "retired-first-observation"),
+            (root / "first-extracted", "retired-first-extracted"),
+            (first, "retired-first.brd"),
+        ):
+            retire(root, path, name)
+        extracted_guard = content_digest(extracted.parent)
+
+        second = engine.build(extracted, root / "second.brd", root / "second-state", port)
+        repeated = engine.extract(
+            second, root / "second-extracted", root / "second-state", port
+        )
+        self.assertEqual(compare(authored, load(repeated).value), ())
+        self.assertEqual(content_digest(extracted.parent), extracted_guard)
+
     @staticmethod
     def top_regular_size(observed, selector):
         pin = connections.pins(observed)[selector]
