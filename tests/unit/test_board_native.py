@@ -1044,12 +1044,19 @@ class BoardNativeAuditTests(unittest.TestCase):
             (("electrical_constraints", ()),),
         )
 
-        with self.assertRaises(PlainEDAError) as caught:
-            native_constraints.read(observed, Units("mm", 4))
-
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_ASSIGNMENT_UNCLASSIFIED"
-        )
+        for properties in (
+            (("PHYSICAL_CONSTRAINT_SET", "CLASS_POWER"),),
+            (("ELECTRICAL_CONSTRAINT_SET", "PAIR_TIMING"),),
+        ):
+            with self.subTest(properties=properties):
+                unclassified = replace(group, properties=properties)
+                candidate = replace(observed, objects=(root, unclassified))
+                with self.assertRaises(PlainEDAError) as caught:
+                    native_constraints.read(candidate, Units("mm", 4))
+                self.assertEqual(
+                    caught.exception.diagnostic.code,
+                    "NATIVE_CONSTRAINT_ASSIGNMENT_UNCLASSIFIED",
+                )
 
     def test_board_cset_reader_skips_only_typed_diff_pair_assignment_owner(self):
         root = NativeObject(
