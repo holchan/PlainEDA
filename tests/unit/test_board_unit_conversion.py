@@ -11,8 +11,9 @@ from plaineda.board import source
 from plaineda.board.model import Board, BoardDesign, BoardTechnology, Layer, ShapePolicy
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, sequence, table
-from plaineda.core.geometry import Line, Point
+from plaineda.core.geometry import Arc, Circle, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
@@ -23,6 +24,22 @@ from tests.support import temporary_directory
 
 
 class BoardUnitConversionTests(unittest.TestCase):
+    @staticmethod
+    def quarter_circle(center: Point, radius: Decimal) -> GeometryPath:
+        points = (
+            Point(center.x + radius, center.y),
+            Point(center.x, center.y + radius),
+            Point(center.x - radius, center.y),
+            Point(center.x, center.y - radius),
+        )
+        return GeometryPath(
+            tuple(
+                Arc(points[index], points[(index + 1) % len(points)], center)
+                for index in range(len(points))
+            ),
+            closed=True,
+        )
+
     def board(self, *, width: str = "1.115", accuracy: int = 3) -> Board:
         return Board(
             EntityId("board:unit-test"),
@@ -267,6 +284,72 @@ class BoardUnitConversionTests(unittest.TestCase):
             report_rows["segments[0].geometry.start.y"].require("difference_mm"),
             Decimal("0.000025"),
         )
+
+    def test_mil3_to_mm4_refuses_copper_arc_when_quantization_changes_radius(self) -> None:
+        center = Point(Decimal("-0.999"), Decimal("-0.999"))
+        boundary = self.quarter_circle(center, Decimal("0.005"))
+        enclosing = Circle(center, Decimal("1"))
+        cases = (
+            (
+                m.CopperShape("TOP_NET", "TOP", boundary),
+                "copper.shapes[index=0,net=TOP_NET].boundary.segments[1]",
+            ),
+            (
+                m.CopperShape("TOP_NET", "TOP", enclosing, voids=(boundary,)),
+                "copper.shapes[index=0,net=TOP_NET].voids[0].segments[1]",
+            ),
+        )
+
+        for shape, expected_location in cases:
+            with self.subTest(owner=expected_location):
+                authored = replace(
+                    self.board(),
+                    technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+                    logical=m.BoardLogical(nets=(m.Net("TOP_NET"),)),
+                    copper=m.BoardCopper(shapes=(shape,)),
+                )
+                self.assertEqual(authored.units, Units("mil", 3))
+                with self.assertRaises(PlainEDAError) as caught:
+                    convert_board_units(authored, Units("mm", 4))
+
+                self.assertEqual(
+                    caught.exception.diagnostic.code,
+                    "BOARD_UNIT_CONVERSION_ARC_UNREPRESENTABLE",
+                )
+                self.assertEqual(caught.exception.diagnostic.location, expected_location)
+                self.assertEqual(authored.copper.shapes[0], shape)
+
+    def test_mil3_to_mm4_keeps_copper_arcs_exact_when_target_grid_represents_them(self) -> None:
+        boundary = self.quarter_circle(Point(Decimal(0), Decimal(0)), Decimal("3"))
+        authored = replace(
+            self.board(),
+            technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
+            logical=m.BoardLogical(nets=(m.Net("TOP_NET"),)),
+            copper=m.BoardCopper(shapes=(m.CopperShape("TOP_NET", "TOP", boundary),)),
+        )
+
+        converted = convert_board_units(authored, Units("mm", 4))
+
+        target = converted.board.copper.shapes[0].boundary
+        self.assertIsInstance(target, GeometryPath)
+        self.assertEqual(len(target.segments), 4)
+        self.assertEqual(
+            target,
+            self.quarter_circle(Point(Decimal(0), Decimal(0)), Decimal("0.0762")),
+        )
+        for segment in target.segments:
+            self.assertIsInstance(segment, Arc)
+            start_radius_squared = (
+                (segment.start.x - segment.center.x) ** 2
+                + (segment.start.y - segment.center.y) ** 2
+            )
+            end_radius_squared = (
+                (segment.end.x - segment.center.x) ** 2
+                + (segment.end.y - segment.center.y) ** 2
+            )
+            self.assertEqual(start_radius_squared, end_radius_squared)
+        self.assertEqual(converted.board.units, Units("mm", 4))
+        self.assertEqual(authored.copper.shapes[0].boundary, boundary)
 
     def test_mil3_to_mil2_quantizes_negative_route_coordinates_and_reports_loss(self) -> None:
         first = Point(Decimal("-1.115"), Decimal("-1.125"))

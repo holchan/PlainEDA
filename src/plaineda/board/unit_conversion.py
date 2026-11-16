@@ -233,6 +233,38 @@ def _convert_static_island_area(area: Decimal, source: Units, target: Units) -> 
     return number(decimal_from_fraction(target_area))
 
 
+def _require_circular_arcs(geometry: Geometry, owner: str, *, converted: bool) -> None:
+    """Fail closed when a Board copper arc is not a circle on its current grid."""
+    if not isinstance(geometry, Path):
+        return
+    for index, segment in enumerate(geometry.segments):
+        if not isinstance(segment, Arc):
+            continue
+        start_radius_squared = (
+            (Fraction(segment.start.x) - Fraction(segment.center.x)) ** 2
+            + (Fraction(segment.start.y) - Fraction(segment.center.y)) ** 2
+        )
+        end_radius_squared = (
+            (Fraction(segment.end.x) - Fraction(segment.center.x)) ** 2
+            + (Fraction(segment.end.y) - Fraction(segment.center.y)) ** 2
+        )
+        if start_radius_squared == end_radius_squared:
+            continue
+        if converted:
+            raise PlainEDAError(
+                "BOARD_UNIT_CONVERSION_ARC_UNREPRESENTABLE",
+                "Policy A quantization changes a Board copper arc's radius; unit conversion "
+                "will not approximate the authored circular geometry.",
+                f"{owner}.segments[{index}]",
+                "Choose target units and accuracy that preserve both arc radii exactly.",
+            )
+        raise PlainEDAError(
+            "BOARD_INVALID_COPPER_ARC",
+            "Board copper arcs must have equal start and end radii before unit conversion.",
+            f"{owner}.segments[{index}]",
+        )
+
+
 def convert_footprint(
     definition: m.FootprintDefinition, target: Units, *, source_only: bool = False
 ) -> tuple[m.FootprintDefinition, tuple[LengthConversion, ...]]:
@@ -695,16 +727,25 @@ def convert_board_units(
     )
     routing = replace(board.routing, routes=tuple(routes), vias=vias, via_arrays=arrays)
 
+    def copper_geometry(value: Geometry, owner: str, field: str) -> Geometry:
+        location = f"{owner}.{field}"
+        _require_circular_arcs(value, location, converted=False)
+        converted = conversion.geometry(value, owner, field)
+        _require_circular_arcs(converted, location, converted=True)
+        return converted
+
     copper = replace(
         board.copper,
         shapes=tuple(
             replace(
                 shape,
-                boundary=conversion.geometry(
-                    shape.boundary, f"copper.shapes[index={index},net={shape.net}]", "boundary"
+                boundary=copper_geometry(
+                    shape.boundary,
+                    f"copper.shapes[index={index},net={shape.net}]",
+                    "boundary",
                 ),
                 voids=tuple(
-                    conversion.geometry(
+                    copper_geometry(
                         hole,
                         f"copper.shapes[index={index},net={shape.net}]",
                         f"voids[{void_index}]",
