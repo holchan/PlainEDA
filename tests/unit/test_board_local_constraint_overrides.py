@@ -3,8 +3,6 @@
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from plaineda.board import model as m
 from plaineda.board.capabilities import Feature
@@ -17,6 +15,7 @@ from plaineda.native.allegro.board import connections
 from plaineda.native.allegro.board.port import PROFILE
 from plaineda.native.allegro.board.routing import plan
 from plaineda.native.allegro.observation import Fields, NativeObject, Observation
+from tests.support import temporary_directory
 
 
 def override_board(value: D = D("0.2")) -> m.Board:
@@ -124,8 +123,8 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
             (),
         )
 
-        with TemporaryDirectory() as temporary:
-            source = write_source(value, Path(temporary) / "source" / "board.toml")
+        with temporary_directory() as temporary:
+            source = write_source(value, temporary / "source" / "board.toml")
             loaded = load(source).value
         self.assertEqual(loaded.constraints.overrides, value.constraints.overrides)
         self.assertEqual(compare(value, loaded), ())
