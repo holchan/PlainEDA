@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
@@ -85,6 +86,76 @@ class NativeCaptureSymbolsTests(unittest.TestCase):
             native.rename(directory / f"unavailable-native-{generation}.olb")
             source.parent.rename(directory / f"unavailable-source-{generation}")
             source = extracted
+
+    def test_grouped_bezier_curve_change_survives_source_only_generation_two(self):
+        base = os.environ.get(
+            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+        )
+        directory = Path(base) / str(uuid4())[:8]
+        print(f"Capture grouped Bezier mutation evidence: {directory}", flush=True)
+        source = directory / "authored/symbol.toml"
+        source.parent.mkdir(parents=True)
+        member = Graphic(
+            GeometryPath((Cubic(Point(0, 0), Point(20, 40), Point(60, 40), Point(80, 0)),))
+        )
+        symbol = Symbol(
+            "grouped-bezier-mutation",
+            "Grouped Bezier Mutation",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            groups=(GraphicGroup("Curve", Point(100, 100), (member,)),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        write_source(symbol, source, directory / "assets")
+        original_state = semantic_state(load_collection(source).value)
+        runtime = connect()
+
+        generation_1 = directory / "generation-1.olb"
+        build(source, generation_1, directory / "state-1", runtime)
+        extracted_1 = extract(
+            generation_1, directory / "extracted-1", directory / "extract-state-1", runtime
+        )
+        observed_1 = load_collection(extracted_1).value
+        self.assertEqual(semantic_state(observed_1), original_state)
+
+        observed_symbol = observed_1.symbols[0]
+        (unit,) = observed_symbol.units
+        (view,) = unit.views
+        (group,) = view.groups
+        (observed_member,) = group.graphics
+        (curve,) = observed_member.geometry.segments
+        changed_curve = replace(curve, control1=Point(23, 41))
+        changed_member = replace(
+            observed_member, geometry=GeometryPath((changed_curve,))
+        )
+        changed_group = replace(group, graphics=(changed_member,))
+        changed_view = replace(view, groups=(changed_group,))
+        changed_unit = replace(unit, views=(changed_view,))
+        changed_symbol = replace(observed_symbol, units=(changed_unit,))
+        source_2 = directory / "generation-2-source/symbol.toml"
+        write_source(changed_symbol, source_2, directory / "generation-2-source/assets")
+        expected_2 = semantic_state(load_collection(source_2).value)
+        self.assertNotEqual(expected_2, original_state)
+
+        generation_1.rename(directory / "unavailable-generation-1.olb")
+        source.parent.rename(directory / "unavailable-authored-source")
+        extracted_1.parent.rename(directory / "unavailable-generation-1-source")
+
+        generation_2 = directory / "generation-2.olb"
+        build(source_2, generation_2, directory / "state-2", runtime)
+        extracted_2 = extract(
+            generation_2, directory / "extracted-2", directory / "extract-state-2", runtime
+        )
+        observed_2 = semantic_state(load_collection(extracted_2).value)
+        self.assertEqual(observed_2, expected_2)
+        self.assertNotEqual(observed_2, original_state)
 
     def test_aliases_that_match_other_primary_names_preserve_separate_definitions(self):
         base = os.environ.get(
