@@ -6,7 +6,6 @@ import shutil
 import sys
 import unittest
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import UUID
 
@@ -161,6 +160,28 @@ class PublicationTests(unittest.TestCase):
         self.assertTrue(all(member.staged.exists() for member in publications))
         self.assertTrue(all(not member.lock.exists() for member in publications))
 
+    def test_group_rejects_equal_or_nested_destinations_before_creating_state(self):
+        parent = self.root / "output"
+        child = parent / "child"
+        cases = (
+            ("equal", (parent, parent)),
+            ("parent-first", (parent, child)),
+            ("child-first", (child, parent)),
+        )
+
+        for label, destinations in cases:
+            with self.subTest(label=label):
+                publications = tuple(
+                    Publication(destination, self.state) for destination in destinations
+                )
+
+                with self.assertRaisesRegex(ValueError, "destinations overlap"):
+                    PublicationGroup(publications)
+
+                self.assertFalse(self.state.exists())
+                self.assertFalse(parent.exists())
+                self.assertTrue(all(not member.lock.exists() for member in publications))
+
     def test_failed_validation_preserves_authored_work(self):
         before = self.original()
         with (
@@ -256,8 +277,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual((self.target / "authored.brd").read_bytes(), b"new user edits")
 
     def test_destination_parent_retargeted_to_junction_is_rejected(self):
-        with TemporaryDirectory(prefix="plaineda-publication-junction-") as temporary:
-            root = Path(temporary)
+        with temporary_directory() as root:
             destination_parent = root / "destination-parent"
             alternate_parent = root / "alternate-parent"
             retired_parent = root / "retired-destination-parent"
@@ -307,8 +327,7 @@ class PublicationTests(unittest.TestCase):
                     retired_parent.rename(destination_parent)
 
     def test_new_destination_parent_is_bound_after_lock_setup(self):
-        with TemporaryDirectory(prefix="plaineda-publication-new-parent-") as temporary:
-            root = Path(temporary)
+        with temporary_directory() as root:
             destination = root / "new-parent" / "nested" / "design"
             publication = Publication(destination, root / ".plaineda")
             with publication:
@@ -319,8 +338,7 @@ class PublicationTests(unittest.TestCase):
                 publication.commit(lambda _: None)
 
     def test_replace_refuses_changed_binding_after_previous_retained(self):
-        with TemporaryDirectory(prefix="plaineda-publication-replace-binding-") as temporary:
-            root = Path(temporary)
+        with temporary_directory() as root:
             destination_parent = root / "destination-parent"
             state = root / ".plaineda"
             destination_parent.mkdir()
@@ -357,8 +375,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(journal["phase"], "rollback_conflict")
 
     def test_group_rollback_refuses_changed_member_binding(self):
-        with TemporaryDirectory(prefix="plaineda-publication-group-binding-") as temporary:
-            root = Path(temporary)
+        with temporary_directory() as root:
             destination_parent = root / "destination-parent"
             state = root / ".plaineda"
             destination_parent.mkdir()
@@ -386,8 +403,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(group_record["phase"], "conflict")
 
     def test_group_does_not_commit_after_member_binding_changes_in_validation(self):
-        with TemporaryDirectory(prefix="plaineda-publication-group-finalize-") as temporary:
-            root = Path(temporary)
+        with temporary_directory() as root:
             state = root / ".plaineda"
             destinations = (root / "first", root / "second")
             publications = tuple(
