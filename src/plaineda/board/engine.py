@@ -370,8 +370,8 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         reasons.append(f"region_contract={error.diagnostic.code}")
 
     regions = board.constraints.regions
-    if not 1 <= len(regions) <= 2:
-        reasons.append("region_count=requires_one_or_two_disjoint_rectangles")
+    if not 1 <= len(regions) <= 3:
+        reasons.append("region_count=requires_one_to_three_disjoint_rectangles")
     region_names = [region.name.casefold() for region in regions]
     if len(region_names) != len(set(region_names)):
         reasons.append("region_names=ambiguous")
@@ -380,9 +380,11 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         reasons.append("region_class_relations=single_region_requires_one_physical_owner")
     if len(regions) == 2 and len(relations) not in {0, 2}:
         reasons.append("region_class_relations=two_region_profile_requires_zero_or_two_owners")
-    if len(relations) == 2 and (
-        len({rule.class_name.casefold() for rule in relations}) != 2
-        or len({rule.cset.casefold() for rule in relations}) != 2
+    if len(regions) == 3 and len(relations) != 3:
+        reasons.append("region_class_relations=three_region_profile_requires_three_owners")
+    if len(relations) == len(regions) and (
+        len({rule.class_name.casefold() for rule in relations}) != len(regions)
+        or len({rule.cset.casefold() for rule in relations}) != len(regions)
         or {region.name.casefold() for region in regions if region.class_rules}
         != set(region_names)
     ):

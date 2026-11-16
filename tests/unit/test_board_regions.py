@@ -120,6 +120,50 @@ def two_region_board(*, region_class_relations: bool = False) -> m.Board:
     )
 
 
+def three_region_board() -> m.Board:
+    base = source.from_data(source.blank(unit="mm", accuracy=4))
+    names = ("POWER_A", "POWER_B", "POWER_C")
+    csets = tuple(
+        CSet(
+            f"REGION_PHYSICAL_{name[-1]}",
+            "physical",
+            (ConstraintRule("width_min", D("0.20")),),
+        )
+        for name in names
+    )
+    return replace(
+        base,
+        logical=m.BoardLogical(
+            nets=tuple(
+                m.Net(
+                    f"N_{name[-1]}",
+                    classes=m.NetClassMemberships(physical=name),
+                )
+                for name in names
+            )
+        ),
+        constraints=m.BoardConstraints(
+            csets=csets,
+            net_classes=tuple(m.NetClass(name, m.NetClassDomain.PHYSICAL) for name in names),
+            regions=tuple(
+                m.Region(
+                    f"REGION_{name[-1]}",
+                    rectangle(D(index * 300)),
+                    (LAYER,),
+                    (
+                        m.RegionClassRule(
+                            m.NetClassDomain.PHYSICAL,
+                            name,
+                            f"REGION_PHYSICAL_{name[-1]}",
+                        ),
+                    ),
+                )
+                for index, name in enumerate(names)
+            ),
+        ),
+    )
+
+
 def class_pair_region_board() -> m.Board:
     authored = board()
     region = replace(authored.constraints.regions[0], class_rules=())
@@ -190,7 +234,23 @@ class BoardRegionTests(unittest.TestCase):
         self.assertIn('(axlRegionCreate "REGION_B")', plan)
         self.assertEqual(plan.count("axlCnsClassTableCreate"), 2)
 
-    def test_region_slice_rejects_overlap_duplicate_names_third_owner_and_extra_relation(self):
+    def test_three_disjoint_region_class_owners_roundtrip_and_plan_independently(self):
+        authored = three_region_board()
+        preflight(authored)
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+            self.assertEqual(source.data(loaded), source.data(authored))
+            text = (manifest.parent / "board.sources" / "constraints.toml").read_text(
+                encoding="utf-8"
+            )
+            self.assertEqual(text.count("[[regions]]"), 3)
+        plan = "\n".join(regions_plan(authored))
+        self.assertEqual(plan.count("axlRegionCreate"), 3)
+        self.assertEqual(plan.count("axlDBCreateRectangle"), 3)
+        self.assertEqual(plan.count("axlCnsClassTableCreate"), 3)
+
+    def test_region_slice_rejects_overlap_duplicate_names_fourth_owner_and_extra_relation(self):
         two = two_region_board(region_class_relations=True)
         overlapping = replace(two.constraints.regions[1], boundary=rectangle(D("50")))
         with self.assertRaises(PlainEDAError) as overlap:
@@ -217,13 +277,41 @@ class BoardRegionTests(unittest.TestCase):
                 )
             )
 
-        third = replace(two.constraints.regions[1], name="REGION_C", boundary=rectangle(D("600")))
+        three = three_region_board()
+        fourth = replace(
+            three.constraints.regions[2], name="REGION_D", boundary=rectangle(D("900"))
+        )
         with self.assertRaises(PlainEDAError) as too_many:
-            board_constraints = replace(two.constraints, regions=(*two.constraints.regions, third))
-            require_supported_relations(replace(two, constraints=board_constraints))
+            board_constraints = replace(
+                three.constraints, regions=(*three.constraints.regions, fourth)
+            )
+            require_supported_relations(replace(three, constraints=board_constraints))
         self.assertEqual(
             too_many.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
         )
+
+        overlapping_third = replace(
+            three.constraints.regions[2], boundary=rectangle(D("250"))
+        )
+        with self.assertRaises(PlainEDAError) as three_owner_overlap:
+            require_supported_relations(
+                replace(
+                    three,
+                    constraints=replace(
+                        three.constraints,
+                        regions=(
+                            three.constraints.regions[0],
+                            three.constraints.regions[1],
+                            overlapping_third,
+                        ),
+                    ),
+                )
+            )
+        self.assertEqual(
+            three_owner_overlap.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+        self.assertIn("REGION_B,REGION_C", three_owner_overlap.exception.diagnostic.location)
 
         extra_rule = replace(
             two.constraints.regions[0],

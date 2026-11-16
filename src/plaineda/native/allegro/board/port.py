@@ -101,7 +101,7 @@ SUPPORTED = {
         "regional and self-pair relations remain fail-closed."
     ),
     Feature.REGIONS: (
-        "Up to two named, disjoint Regions, each with one canonical axis-aligned rectangular "
+        "Up to three named, disjoint Regions, each with one canonical axis-aligned rectangular "
         "child on CONSTRAINT REGION/OUTER_LAYERS. A Region may have one Region-Class Physical "
         "relation to a directly populated Physical NetClass and one named Physical CSet; the "
         "two-relation profile uses distinct classes and Csets. Geometry ownership is read "

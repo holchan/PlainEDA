@@ -358,6 +358,43 @@ class NativeBoardRegionTests(unittest.TestCase):
         repeated = engine.extract(second, root / "generation-two-source", root / "state", port)
         self.assertEqual(compare(authored, source.load(repeated).value), ())
 
+    def test_three_disjoint_region_class_owners_survive_normal_and_debug_extraction(self):
+        from tests.unit.test_board_regions import three_region_board
+
+        root = _native_root("task179-three-region-class-profile")
+        print(f"Board three-Region normal/debug evidence: {root}", flush=True)
+        authored = three_region_board()
+        source_manifest = source.write_source(authored, root / "authored" / "board.toml")
+        expected = source.load(source_manifest).value
+        source_guard = content_digest(source_manifest.parent)
+        runtime = Runtime.discover(timeout=180)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source_manifest, root / "first.brd", root / "state", port)
+        self.assertEqual(content_digest(source_manifest.parent), source_guard)
+        native_guard = content_digest(first)
+        self._assert_region_state(first, root / "first-independent", runtime, expected)
+
+        normal = engine.extract(
+            first,
+            root / "normal-source",
+            root / "state",
+            port,
+            operation_report_output=root / "normal-report.toml",
+        )
+        debug = engine.extract(
+            first,
+            root / "debug-source",
+            root / "state",
+            port,
+            mode="debug",
+            operation_report_output=root / "debug-report.toml",
+        )
+        self.assertEqual(content_digest(first), native_guard)
+        self.assertEqual(compare(expected, source.load(normal).value), ())
+        self.assertEqual(compare(expected, source.load(debug).value), ())
+        self.assertEqual(compare(source.load(normal).value, source.load(debug).value), ())
+
     def test_physical_width_min_region_calculation_refresh_and_source_only_generation_two(self):
         root = _native_root("task168-region-spatial-existing-regression")
         print(f"Board Region spatial refresh evidence: {root}", flush=True)

@@ -116,9 +116,9 @@ def require_supported_relations(board: m.Board) -> None:
     if not board.constraints.regions:
         return
     regions = board.constraints.regions
-    if len(regions) > 2:
+    if len(regions) > 3:
         raise _region_unsupported(
-            "At most two Region owners are characterized.", "constraints.regions"
+            "At most three Region owners are characterized.", "constraints.regions"
         )
     folded_names = [region.name.casefold() for region in regions]
     if len(folded_names) != len(set(folded_names)):
@@ -178,15 +178,15 @@ def require_supported_relations(board: m.Board) -> None:
                     f"{rule_location}.cset={rule.cset}",
                 )
 
-    if len(bounds) == 2:
-        (first_name, first), (second_name, second) = bounds
-        if max(first[0], second[0]) < min(first[1], second[1]) and max(first[2], second[2]) < min(
-            first[3], second[3]
-        ):
-            raise _region_unsupported(
-                "Overlapping Region rectangles have uncharacterized precedence.",
-                f"constraints.regions[{first_name},{second_name}]",
-            )
+    for first_index, (first_name, first) in enumerate(bounds):
+        for second_name, second in bounds[first_index + 1 :]:
+            if max(first[0], second[0]) < min(first[1], second[1]) and max(
+                first[2], second[2]
+            ) < min(first[3], second[3]):
+                raise _region_unsupported(
+                    "Overlapping Region rectangles have uncharacterized precedence.",
+                    f"constraints.regions[{first_name},{second_name}]",
+                )
 
 
 def _region_unsupported(message: str, location: str) -> PlainEDAError:
