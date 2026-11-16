@@ -5,10 +5,9 @@ from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
 
-from plaineda.board import constraints, model
-from plaineda.board import source
+from plaineda.board import constraints, model, source
 from plaineda.board.source import blank, from_data
-from plaineda.core.constraints import CSet, ConstraintRule
+from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 
