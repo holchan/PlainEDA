@@ -663,7 +663,7 @@ def read(
     units: Units,
     owner_locators: tuple[tuple[EntityId, str], ...] = (),
     *,
-    net_class_owner_locators: tuple[str, ...] = (),
+    typed_group_owner_locators: tuple[str, ...] = (),
 ) -> Decoded:
     inventory = dict(observed.inventory)
     records = inventory.get("electrical_constraints")
@@ -733,7 +733,7 @@ def read(
     # Its observed locator is ephemeral and never escapes into canonical source.
     owners[observed.root] = EntityId("design")
     assignments: list[Assignment] = []
-    net_class_owners = frozenset(net_class_owner_locators)
+    typed_group_owners = frozenset(typed_group_owner_locators)
     for item in observed.objects:
         if item.properties is not None and not isinstance(item.properties, tuple):
             raise PlainEDAError(
@@ -754,9 +754,10 @@ def read(
             )
             if not family:
                 continue
-            # Board NetClass CSet links are read by the typed NetClass reader.
-            # They are not generic design- or Net-owned assignments.
-            if item.locator in net_class_owners:
+            # Board NetClass and Differential Pair CSet links are read by
+            # their typed owner readers. They are not generic design- or
+            # Net-owned assignments.
+            if item.locator in typed_group_owners:
                 continue
             is_design_owner = (
                 item.locator == observed.root

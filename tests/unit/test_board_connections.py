@@ -7,8 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from plaineda.board import model as m
+from plaineda.board.capabilities import Feature
 from plaineda.board.ports import BoardBuildPlan
 from plaineda.board.source import load, required_features, write_source
+from plaineda.core.constraints import CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Line, Point
 from plaineda.native.allegro.board import connections
@@ -296,6 +298,27 @@ class BoardConnectionTests(unittest.TestCase):
         self.assertEqual(
             connections.read_diff_pairs(value), (m.DiffPair("DP_AB", "NET_A", "NET_B"),)
         )
+        pair_cset_observation = replace(
+            value,
+            objects=tuple(
+                replace(item, properties=(("ELECTRICAL_CONSTRAINT_SET", "PAIR_TIMING"),))
+                if item.locator == "pair"
+                else item
+                for item in value.objects
+            ),
+        )
+        self.assertEqual(
+            connections.read_diff_pairs(pair_cset_observation),
+            (
+                m.DiffPair(
+                    "DP_AB",
+                    "NET_A",
+                    "NET_B",
+                    csets=m.DiffPairCSetAssignments(electrical="PAIR_TIMING"),
+                ),
+            ),
+        )
+        self.assertNotEqual(records(value), records(pair_cset_observation))
         reversed_pair = replace(
             pair,
             attributes=Fields(
@@ -323,16 +346,32 @@ class BoardConnectionTests(unittest.TestCase):
         property_owner = replace(
             value,
             objects=tuple(
-                replace(item, properties=(("unmodeled", "value"),))
+                replace(item, properties=(("UNMODELED_PROPERTY", "value"),))
                 if item.locator == "pair"
                 else item
                 for item in value.objects
+            ),
+        )
+        duplicate_pair_cset = replace(
+            pair_cset_observation,
+            objects=tuple(
+                replace(
+                    item,
+                    properties=(
+                        ("ELECTRICAL_CONSTRAINT_SET", "PAIR_TIMING"),
+                        ("ELECTRICAL_CONSTRAINT_SET", "OTHER"),
+                    ),
+                )
+                if item.locator == "pair"
+                else item
+                for item in pair_cset_observation.objects
             ),
         )
         for candidate in (
             edited(value, "pair", userDefined=False),
             edited(value, "pair", groupMembers=(Foreign("a"),)),
             property_owner,
+            duplicate_pair_cset,
         ):
             with self.subTest(candidate=candidate), self.assertRaises(PlainEDAError):
                 connections.read_diff_pairs(candidate)
@@ -350,6 +389,64 @@ class BoardConnectionTests(unittest.TestCase):
             program = "\n".join(plan(authored))
             self.assertIn('(axlDiffPair "DP_AB" "NET_A" "NET_B")', program)
             self.assertLess(program.index('(axlDBCreateNet "NET_B")'), program.index("axlDiffPair"))
+
+            electrical_cset = CSet("PAIR_TIMING", "electrical", locked=True)
+            assigned = replace(
+                authored,
+                logical=replace(
+                    authored.logical,
+                    diff_pairs=(
+                        m.DiffPair(
+                            "DP_AB",
+                            "NET_A",
+                            "NET_B",
+                            csets=m.DiffPairCSetAssignments(electrical="PAIR_TIMING"),
+                        ),
+                    ),
+                ),
+                constraints=m.BoardConstraints(csets=(electrical_cset,)),
+            )
+            assigned_program = "\n".join(plan(assigned))
+            self.assertIn(
+                '(setq pedaDiffPair0 (axlDiffPair "DP_AB" "NET_A" "NET_B"))',
+                assigned_program,
+            )
+            self.assertIn(
+                '(axlDBAddProp (list pedaDiffPair0) '
+                '(list (list "ELECTRICAL_CONSTRAINT_SET" "PAIR_TIMING")))',
+                assigned_program,
+            )
+            self.assertIn("axlDBAddProp", assigned_program)
+            self.assertIn("PAIR_TIMING", assigned_program)
+            self.assertIn(Feature.CONSTRAINT_ASSIGNMENTS, required_features(assigned))
+            port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+
+            def fake_run(directory, _code, **_kwargs):
+                directory.mkdir(parents=True)
+                (directory / "result.brd").write_bytes(b"test output")
+
+            with (
+                patch(
+                    "plaineda.native.allegro.board.components.resources", return_value=()
+                ),
+                patch.object(Runtime, "run", side_effect=fake_run) as run,
+            ):
+                port.materialize(
+                    BoardBuildPlan(assigned, "digest", required_features(assigned)),
+                    root / "runtime-check",
+                )
+            self.assertIn("axlDBAddProp", run.call_args.kwargs["required"])
+            with self.assertRaises(PlainEDAError) as caught:
+                plan(
+                    replace(
+                        assigned,
+                        constraints=m.BoardConstraints(),
+                    )
+                )
+            self.assertEqual(
+                caught.exception.diagnostic.code,
+                "BOARD_DANGLING_DIFF_PAIR_CSET_REFERENCE",
+            )
 
             authored_gap = replace(
                 authored,
