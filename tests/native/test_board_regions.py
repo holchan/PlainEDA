@@ -87,6 +87,75 @@ def _two_region_class_board() -> m.Board:
     return two_region_board(region_class_relations=True)
 
 
+def _spacing_region_class_board() -> m.Board:
+    base = source.from_data(source.blank(unit="mm", accuracy=4))
+
+    def boundary(offset: D) -> GeometryPath:
+        points = (
+            Point(D("100") + offset, D("100")),
+            Point(D("200") + offset, D("100")),
+            Point(D("200") + offset, D("200")),
+            Point(D("100") + offset, D("200")),
+        )
+        return GeometryPath(
+            tuple(
+                Line(start, end)
+                for start, end in zip(points, (*points[1:], points[0]), strict=True)
+            ),
+            closed=True,
+        )
+
+    return replace(
+        base,
+        logical=m.BoardLogical(
+            nets=(
+                m.Net("NET_SPACING", classes=m.NetClassMemberships(spacing="CLASS_SPACING")),
+                m.Net("NET_SAME_NET", classes=m.NetClassMemberships(spacing="CLASS_SAME_NET")),
+            )
+        ),
+        constraints=m.BoardConstraints(
+            csets=(
+                CSet(
+                    "REGION_SPACING",
+                    "spacing",
+                    (ConstraintRule("shape_shape", D("0.20")),),
+                ),
+                CSet(
+                    "REGION_SAME_NET",
+                    "same_net",
+                    (ConstraintRule("shape_shape", D("0.15")),),
+                ),
+            ),
+            net_classes=(
+                m.NetClass("CLASS_SPACING", m.NetClassDomain.SPACING),
+                m.NetClass("CLASS_SAME_NET", m.NetClassDomain.SPACING),
+            ),
+            regions=(
+                m.Region(
+                    "REGION_SPACING",
+                    boundary(D("0")),
+                    (REGION_LAYER,),
+                    (
+                        m.RegionClassRule(
+                            m.NetClassDomain.SPACING, "CLASS_SPACING", "REGION_SPACING"
+                        ),
+                    ),
+                ),
+                m.Region(
+                    "REGION_SAME_NET",
+                    boundary(D("300")),
+                    (REGION_LAYER,),
+                    (
+                        m.RegionClassRule(
+                            m.NetClassDomain.SPACING, "CLASS_SAME_NET", "REGION_SAME_NET"
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 def _spatial_region_board() -> m.Board:
     base = via_board()
     inside_start, inside_end = Point(D("5"), D("10")), Point(D("15"), D("10"))
@@ -275,18 +344,23 @@ class NativeBoardRegionTests(unittest.TestCase):
         inventories = dict(observed.inventory)
         expected_region_names = tuple(region.name for region in expected.constraints.regions)
         self.assertEqual(set(inventories["board_regions"]), set(expected_region_names))
-        relation_rows = {
-            (
-                rule.class_name,
-                None,
-                region.name,
-                rule.cset,
-                None,
-                None,
-            )
-            for region in expected.constraints.regions
-            for rule in region.class_rules
-        }
+        csets = {item.name: item.family for item in expected.constraints.csets}
+        relation_rows = set()
+        for region in expected.constraints.regions:
+            for rule in region.class_rules:
+                physical = spacing = same_net = None
+                family = csets[rule.cset]
+                if family == "physical":
+                    physical = rule.cset
+                elif family == "spacing":
+                    spacing = rule.cset
+                elif family == "same_net":
+                    same_net = rule.cset
+                else:
+                    self.fail(f"Unexpected Region-Class test family: {family}")
+                relation_rows.add(
+                    (rule.class_name, None, region.name, physical, spacing, same_net)
+                )
         self.assertEqual(set(inventories["board_region_class_rules"] or ()), relation_rows)
         self.assertEqual(
             inventories["board_other_class_table_scopes"],
@@ -394,6 +468,52 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(compare(expected, source.load(normal).value), ())
         self.assertEqual(compare(expected, source.load(debug).value), ())
         self.assertEqual(compare(source.load(normal).value, source.load(debug).value), ())
+
+    def test_spacing_and_same_net_region_class_survive_reopen_and_generation_two(self):
+        root = _native_root("task179-spacing-region-class-generation-two")
+        print(f"Board Spacing Region-Class evidence: {root}", flush=True)
+        authored = _spacing_region_class_board()
+        source_manifest = source.write_source(authored, root / "authored" / "board.toml")
+        expected = source.load(source_manifest).value
+        source_guard = content_digest(source_manifest.parent)
+        runtime = Runtime.discover(timeout=180)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source_manifest, root / "first.brd", root / "state", port)
+        self.assertEqual(content_digest(source_manifest.parent), source_guard)
+        self._assert_region_state(first, root / "first-independent", runtime, expected)
+        extracted = engine.extract(first, root / "generation-one-source", root / "state", port)
+        extracted_board = source.load(extracted).value
+        self.assertEqual(compare(authored, extracted_board), ())
+        observed_rules = {
+            (region.name, rule.domain, rule.class_name, rule.cset)
+            for region in extracted_board.constraints.regions
+            for rule in region.class_rules
+        }
+        self.assertEqual(
+            observed_rules,
+            {
+                (
+                    "REGION_SPACING",
+                    m.NetClassDomain.SPACING,
+                    "CLASS_SPACING",
+                    "REGION_SPACING",
+                ),
+                (
+                    "REGION_SAME_NET",
+                    m.NetClassDomain.SPACING,
+                    "CLASS_SAME_NET",
+                    "REGION_SAME_NET",
+                ),
+            },
+        )
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source_manifest.parent, "retired-authored-source")
+        second = engine.build(extracted, root / "second.brd", root / "state", port)
+        self._assert_region_state(second, root / "second-independent", runtime, expected)
+        repeated = engine.extract(second, root / "generation-two-source", root / "state", port)
+        self.assertEqual(compare(authored, source.load(repeated).value), ())
 
     def test_physical_width_min_region_calculation_refresh_and_source_only_generation_two(self):
         root = _native_root("task168-region-spatial-existing-regression")
