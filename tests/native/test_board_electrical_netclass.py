@@ -9,7 +9,7 @@ from uuid import uuid4
 from plaineda.board import engine
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
-from plaineda.board.source import blank, load, write_source
+from plaineda.board.source import blank, from_data, load, write_source
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.runtime import Runtime
 from tests.native.test_board import retire
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _electrical_netclass_board() -> m.Board:
-    base = blank(unit="mm", accuracy=4)
+    base = from_data(blank(unit="mm", accuracy=4))
     return replace(
         base,
         logical=m.BoardLogical(
