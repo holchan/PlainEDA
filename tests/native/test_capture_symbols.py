@@ -87,6 +87,51 @@ class NativeCaptureSymbolsTests(unittest.TestCase):
             source.parent.rename(directory / f"unavailable-source-{generation}")
             source = extracted
 
+    def test_grouped_bezier_reopens_in_a_distinct_native_test(self):
+        base = os.environ.get(
+            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+        )
+        directory = Path(base) / str(uuid4())[:8]
+        print(f"Capture grouped Bezier independent reopen evidence: {directory}", flush=True)
+        source = directory / "authored/symbol.toml"
+        source.parent.mkdir(parents=True)
+        member = Graphic(
+            GeometryPath((Cubic(Point(0, 0), Point(20, 40), Point(60, 40), Point(80, 0)),))
+        )
+        symbol = Symbol(
+            "grouped-bezier-reopen",
+            "Grouped Bezier Reopen",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            groups=(GraphicGroup("Curve", Point(100, 100), (member,)),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        write_source(symbol, source, directory / "assets")
+        expected = semantic_state(load_collection(source).value)
+        native = directory / "generation-1.olb"
+        runtime = connect()
+        build(source, native, directory / "state-1", runtime)
+        reopened_source = extract(
+            native, directory / "reopened", directory / "reopen-state", runtime
+        )
+        self.assertEqual(semantic_state(load_collection(reopened_source).value), expected)
+        self.assertEqual(
+            load_collection(reopened_source).value.symbols[0]
+            .units[0]
+            .views[0]
+            .groups[0]
+            .graphics[0]
+            .geometry,
+            member.geometry,
+        )
+
     def test_grouped_bezier_curve_change_survives_source_only_generation_two(self):
         base = os.environ.get(
             "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
