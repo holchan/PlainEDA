@@ -1144,6 +1144,96 @@ class ExecutionStateTests(unittest.TestCase):
                 "verify the configured write destination",
             )
 
+    def test_checkpoint_validates_once_under_lock_and_recovers_stale_checkpoint(self):
+        with temporary_directory() as root:
+            state_path = root / "control" / "state.json"
+            state_path.parent.mkdir()
+            atomic_write_state(state_path, runnable_state_fixture(state_path.parent))
+            before = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(before["checkpoint"]["revision_id"], "stale-fixture-revision")
+
+            with patch.object(
+                execution_state,
+                "_load_and_validate_state",
+                wraps=execution_state._load_and_validate_state,
+            ) as load_state:
+                code, report = run_state_command(
+                    [
+                        "checkpoint",
+                        "--active-work-id",
+                        "OPS-TASK-ACTIVE",
+                        "--next-command",
+                        "resume fixture",
+                        "--reason",
+                        "replace the stale checkpoint with the current Product revision",
+                    ],
+                    {"PLAINEDA_OPS_STATE": str(state_path)},
+                )
+
+            self.assertEqual(code, 0, report)
+            self.assertEqual(report["checkpoint"], "CURRENT")
+            self.assertEqual(report["state_path"], str(state_path.absolute()))
+            self.assertEqual(report["state_source"], "control")
+            self.assertEqual(load_state.call_count, 1)
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["checkpoint"]["revision_id"], report["revision_id"])
+            self.assertNotEqual(saved["checkpoint"]["revision_id"], "stale-fixture-revision")
+
+    def test_checkpoint_rejects_invalid_control_without_mutation_or_fallback(self):
+        with temporary_directory() as root:
+            invalid = root / "invalid-control.json"
+            invalid.write_text("{not json", encoding="utf-8")
+            invalid_before = sha256_file(invalid)
+
+            legacy = root / "legacy-state.json"
+            atomic_write_state(legacy, runnable_state_fixture(root))
+            legacy_before = sha256_file(legacy)
+
+            code, report = run_state_command(
+                [
+                    "checkpoint",
+                    "--active-work-id",
+                    "OPS-TASK-ACTIVE",
+                    "--next-command",
+                    "must not run",
+                    "--reason",
+                    "an invalid configured Control must fail closed",
+                ],
+                {"PLAINEDA_OPS_STATE": str(invalid)},
+            )
+
+            self.assertEqual(code, 1)
+            self.assertEqual(report["state_path"], str(invalid.absolute()))
+            self.assertEqual(report["state_source"], "control")
+            self.assertIn("cannot be read or parsed", report["errors"][0])
+            self.assertEqual(sha256_file(invalid), invalid_before)
+            self.assertEqual(sha256_file(legacy), legacy_before)
+
+    def test_checkpoint_rejects_unknown_active_task_without_state_mutation(self):
+        with temporary_directory() as root:
+            control_dir = root / "control"
+            control_dir.mkdir()
+            state_path = control_dir / "state.json"
+            atomic_write_state(state_path, runnable_state_fixture(control_dir))
+            before = sha256_file(state_path)
+
+            code, report = run_state_command(
+                [
+                    "checkpoint",
+                    "--active-work-id",
+                    "OPS-TASK-NOT-ACTIVE",
+                    "--next-command",
+                    "must not publish",
+                    "--reason",
+                    "only a current ACTIVE, WAIT_NATIVE, or REVIEW task can be checkpointed",
+                ],
+                {"PLAINEDA_OPS_STATE": str(state_path)},
+            )
+
+            self.assertEqual(code, 1)
+            self.assertIn("--active-work-id must name", report["errors"][0])
+            self.assertEqual(sha256_file(state_path), before)
+
     def test_configured_missing_or_invalid_control_fails_without_legacy_fallback(self):
         with temporary_directory() as root:
             legacy_dir = root / "legacy"
