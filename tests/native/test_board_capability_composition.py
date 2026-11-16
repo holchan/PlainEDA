@@ -56,7 +56,7 @@ class NativeBoardCapabilityCompositionTests(unittest.TestCase):
     def test_static_arc_area_policy_and_diff_pair_compose_through_source_only_generation_two(self):
         root = native_test_root()
         print(f"Board capability composition evidence: {root}", flush=True)
-        authored = static_arc_policy_diff_pair_board(root)
+        authored = static_arc_policy_diff_pair_board()
         source = write_source(authored, root / "authoring" / "board.toml")
         source_guard = content_digest(source.parent)
         runtime = Runtime.discover(timeout=240)
