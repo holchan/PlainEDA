@@ -189,7 +189,7 @@ class BoardNetClassTests(unittest.TestCase):
         self.assertIn('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "VCORE"))', code)
         self.assertIn('"PHYSICAL_CONSTRAINT_SET" "POWER"', code)
 
-    def test_native_plan_refuses_empty_and_electrical_classes(self):
+    def test_native_plan_refuses_empty_classes(self):
         base = from_data(blank(unit="mm", accuracy=4))
         empty = replace(
             base,
@@ -201,6 +201,8 @@ class BoardNetClassTests(unittest.TestCase):
             net_classes_plan(empty)
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_NET_CLASS_EMPTY_UNSUPPORTED")
 
+    def test_native_plan_builds_electrical_membership_but_refuses_cset_links(self):
+        base = from_data(blank(unit="mm", accuracy=4))
         electrical = replace(
             base,
             logical=m.BoardLogical(
@@ -215,9 +217,31 @@ class BoardNetClassTests(unittest.TestCase):
                 net_classes=(m.NetClass("ELECTRICAL", m.NetClassDomain.ELECTRICAL),)
             ),
         )
+        validate(electrical)
+        reopened_source = from_data(data(electrical))
+        self.assertEqual(
+            reopened_source.constraints.net_classes,
+            electrical.constraints.net_classes,
+        )
+        self.assertEqual(reopened_source.logical.nets[0].classes.electrical, "ELECTRICAL")
+        planned = "\n".join(net_classes_plan(electrical))
+        self.assertIn('(axlNetClassCreate "ELECTRICAL" \'electrical)', planned)
+        self.assertIn('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "VCORE"))', planned)
+
+        with_cset = replace(
+            electrical,
+            constraints=replace(
+                electrical.constraints,
+                csets=(CSet("TIMING", "electrical"),),
+                net_classes=(m.NetClass("ELECTRICAL", m.NetClassDomain.ELECTRICAL, "TIMING"),),
+            ),
+        )
         with self.assertRaises(PlainEDAError) as caught:
-            net_classes_plan(electrical)
-        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_UNSUPPORTED")
+            net_classes_plan(with_cset)
+        self.assertEqual(
+            caught.exception.diagnostic.code,
+            "BOARD_ELECTRICAL_NET_CLASS_CSET_UNSUPPORTED",
+        )
 
     def test_net_owned_rule_is_refused_before_native_publication(self):
         base = from_data(blank(unit="mm", accuracy=4))
@@ -304,6 +328,95 @@ class BoardNetClassTests(unittest.TestCase):
             (m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
         )
         self.assertEqual(members["VCORE"].physical, "POWER_RAILS")
+
+    def test_native_read_preserves_direct_electrical_membership_without_cset(self):
+        root = NativeObject("root", Fields((("objType", "design"),)), None)
+        net = NativeObject("net-1", Fields((("name", "VCORE"), ("objType", "net"))), None)
+        net_class = NativeObject(
+            "class-1",
+            Fields(
+                (
+                    ("groupMembers", (Foreign("net-1"),)),
+                    ("name", "SIGNALS"),
+                    ("objType", "group"),
+                    ("type", "NETCLASS"),
+                )
+            ),
+            None,
+        )
+        observed = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (root, net, net_class),
+            (),
+            (),
+            (
+                (
+                    "board_net_classes",
+                    (
+                        (
+                            "SIGNALS",
+                            (
+                                ("physical", ()),
+                                ("spacing", ()),
+                                ("electrical", ("VCORE",)),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        classes, members = read_net_classes(observed)
+
+        self.assertEqual(classes, (m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL),))
+        self.assertEqual(members["VCORE"].electrical, "SIGNALS")
+
+    def test_native_read_refuses_electrical_class_cset_instead_of_dropping_it(self):
+        root = NativeObject("root", Fields((("objType", "design"),)), None)
+        net = NativeObject("net-1", Fields((("name", "VCORE"), ("objType", "net"))), None)
+        net_class = NativeObject(
+            "class-1",
+            Fields(
+                (
+                    ("groupMembers", (Foreign("net-1"),)),
+                    ("name", "SIGNALS"),
+                    ("objType", "group"),
+                    ("type", "NETCLASS"),
+                )
+            ),
+            (("ELECTRICAL_CONSTRAINT_SET", "TIMING"),),
+        )
+        observed = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (root, net, net_class),
+            (),
+            (),
+            (
+                (
+                    "board_net_classes",
+                    (
+                        (
+                            "SIGNALS",
+                            (
+                                ("physical", ()),
+                                ("spacing", ()),
+                                ("electrical", ("VCORE",)),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            read_net_classes(observed)
+
+        self.assertEqual(
+            caught.exception.diagnostic.code,
+            "BOARD_ELECTRICAL_NET_CLASS_CSET_UNSUPPORTED",
+        )
 
     def test_native_read_treats_nil_inventory_as_empty_without_classes(self):
         root = NativeObject("root", Fields((("netclass", None), ("objType", "design"))), None)

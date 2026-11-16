@@ -264,10 +264,13 @@ def net_classes_plan(board: m.Board) -> tuple[str, ...]:
     """Construct single-domain NetClasses with direct Net membership and optional CSet."""
     if not board.constraints.net_classes:
         return ()
-    if any(value.domain == m.NetClassDomain.ELECTRICAL for value in board.constraints.net_classes):
+    if any(
+        value.domain == m.NetClassDomain.ELECTRICAL and value.cset
+        for value in board.constraints.net_classes
+    ):
         raise PlainEDAError(
-            "BOARD_NET_CLASS_DOMAIN_UNSUPPORTED",
-            "Electrical NetClass membership is not characterized in this Board profile.",
+            "BOARD_ELECTRICAL_NET_CLASS_CSET_UNSUPPORTED",
+            "Electrical NetClass membership is supported only without an Electrical CSet link.",
             "constraints.net_classes",
         )
     memberships: dict[str, list[str]] = {value.name: [] for value in board.constraints.net_classes}
@@ -492,6 +495,18 @@ def _net_csets(properties: NativeValue, name: str) -> m.NetCSetAssignments:
         if row[1] != "DEFAULT":
             values[family] = row[1]
     return m.NetCSetAssignments(**values)
+
+
+def _has_property(properties: NativeValue, expected: str) -> bool:
+    if not isinstance(properties, tuple):
+        return False
+    return any(
+        isinstance(row, tuple)
+        and len(row) == 2
+        and isinstance(row[0], str)
+        and row[0].upper() == expected
+        for row in properties
+    )
 
 
 def regions_plan(board: m.Board) -> tuple[str, ...]:
@@ -869,6 +884,12 @@ def read_net_classes(
                 "Direct group members disagree with the NetClass API query.",
                 f"constraints.net_classes[{name}]",
             )
+        if _has_property(native_class.properties, "ELECTRICAL_CONSTRAINT_SET"):
+            raise PlainEDAError(
+                "BOARD_ELECTRICAL_NET_CLASS_CSET_UNSUPPORTED",
+                "Electrical CSet properties on NetClasses remain outside this Board profile.",
+                f"constraints.net_classes[{name}].cset",
+            )
         csets = _net_csets(native_class.properties, name)
         family_values = {
             "physical": csets.physical,
@@ -890,12 +911,6 @@ def read_net_classes(
                 f"constraints.net_classes[{name}].cset",
             )
         cset = selected_csets[0] if selected_csets else ""
-        if domain == "electrical":
-            raise PlainEDAError(
-                "BOARD_NATIVE_NET_CLASS_DOMAIN_UNSUPPORTED",
-                "Electrical NetClass transport remains gated.",
-                f"constraints.net_classes[{name}]",
-            )
         classes.append(m.NetClass(name, m.NetClassDomain(domain), cset))
         for member_name in names:
             if member_name not in net_objects:
