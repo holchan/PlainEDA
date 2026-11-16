@@ -28,10 +28,18 @@ from tests.native.test_board import retire
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def native_test_root(name: str) -> Path:
+    configured = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
+    parent = Path(configured) if configured else ROOT / ".plaineda/native-tests"
+    root = parent / name / str(uuid4())
+    root.mkdir(parents=True)
+    return root
+
+
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardOccurrenceTests(unittest.TestCase):
     def test_integrated_occurrence_closure_on_four_definitions_and_twelve_placements(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root = native_test_root("occurrence-closure")
         print(f"Board integrated occurrence closure evidence: {root}", flush=True)
         authored = occurrence_closure_board(root)
         source = write_source(authored, root / "authored/board.toml")
@@ -169,8 +177,65 @@ class NativeBoardOccurrenceTests(unittest.TestCase):
         self.assertEqual(compare(expected, load(repeated).value), ())
         self.assertEqual(content_digest(extracted.parent), extracted_guard)
 
+    def test_fixed_occurrence_source_positive_generation_two(self):
+        root = native_test_root("fixed-positive")
+        print(f"Board fixed occurrence positive evidence: {root}", flush=True)
+        authored = component_board(root, 2)
+        first, second = authored.placement.components
+        authored = replace(
+            authored,
+            placement=m.BoardPlacement((replace(first, fixed=True), second)),
+            logical=m.BoardLogical((m.Net("SIGNAL", ("R1.1", "R2.1")),)),
+        )
+        source = write_source(authored, root / "authored/board.toml")
+        runtime = Runtime.discover(timeout=240)
+        port = AllegroBoardPort(runtime)
+        first_native = engine.build(source, root / "first.brd", root / "state", port)
+
+        # Read the reopened native owner graph independently of extraction.
+        observed = observe(first_native, root / "independent", runtime)
+        owners = related(observed.object(observed.root).attributes.get("components"), observed)
+        symbols = {
+            owner.attributes.get("name"): observed.object(
+                owner.attributes.get("symbol").representation
+            )
+            for owner in owners
+        }
+        self.assertEqual(set(symbols), {"R1", "R2"})
+        for owner in owners:
+            self.assertNotIn(("FIXED", True), owner.properties or ())
+            self.assertEqual(
+                ("FIXED", True) in (symbols[owner.attributes.get("name")].properties or ()),
+                owner.attributes.get("name") == "R1",
+            )
+
+        extracted = engine.extract(first_native, root / "extracted", root / "state", port)
+        self.assertEqual(compare(authored, load(extracted).value), ())
+
+        # Retire every source/native input used for generation one. Generation two
+        # is then built only from the extracted canonical source package.
+        for path, name in (
+            (source.parent, "retired-authored"),
+            (root / "definition-source", "retired-definition-source"),
+            (root / "source-state", "retired-source-state"),
+            (root / "state", "retired-state"),
+            (root / "independent", "retired-independent"),
+            (first_native, "retired-first.brd"),
+        ):
+            retire(root, path, name)
+
+        extracted_guard = content_digest(extracted.parent)
+        second_native = engine.build(
+            extracted, root / "second.brd", root / "second-state", port
+        )
+        reopened = engine.extract(
+            second_native, root / "reopened", root / "second-state", port
+        )
+        self.assertEqual(compare(authored, load(reopened).value), ())
+        self.assertEqual(content_digest(extracted.parent), extracted_guard)
+
     def test_fixed_occurrence_native_toggle_and_source_only_generation(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root = native_test_root("fixed-toggle")
         print(f"Board fixed occurrence evidence: {root}", flush=True)
         authored = component_board(root, 2)
         first, second = authored.placement.components
