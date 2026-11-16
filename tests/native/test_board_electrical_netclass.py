@@ -1,0 +1,76 @@
+"""Direct Electrical NetClass membership survives independent reopen and source-only G2."""
+
+import os
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from uuid import uuid4
+
+from plaineda.board import engine
+from plaineda.board import model as m
+from plaineda.board.comparison import compare
+from plaineda.board.source import blank, load, write_source
+from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.runtime import Runtime
+from tests.native.test_board import retire
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _electrical_netclass_board() -> m.Board:
+    base = blank(unit="mm", accuracy=4)
+    return replace(
+        base,
+        logical=m.BoardLogical(
+            nets=(
+                m.Net(
+                    "NET_A",
+                    classes=m.NetClassMemberships(electrical="SIGNALS"),
+                ),
+            )
+        ),
+        constraints=m.BoardConstraints(
+            net_classes=(m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL),)
+        ),
+    )
+
+
+@unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
+class NativeBoardElectricalNetClassTests(unittest.TestCase):
+    def test_direct_electrical_netclass_membership_survives_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board Electrical NetClass evidence: {root}", flush=True)
+        authored = _electrical_netclass_board()
+        source = write_source(authored, root / "authored/board.toml")
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+
+        def assert_native_membership(path: Path, label: str) -> None:
+            reopened = port.observe_reopened(path, root / f"{label}-reopen")
+            self.assertEqual(reopened.unknowns, ())
+            self.assertEqual(
+                reopened.board.constraints.net_classes,
+                (m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL),),
+            )
+            self.assertEqual(
+                reopened.board.logical.nets[0].classes.electrical,
+                "SIGNALS",
+            )
+            self.assertEqual(compare(authored, reopened.board), ())
+
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        assert_native_membership(first, "generation-one")
+        extracted = engine.extract(first, root / "generation-one-source", root / "state", port)
+        self.assertEqual(compare(authored, load(extracted).value), ())
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source.parent, "retired-authored")
+        second = engine.build(extracted, root / "second.brd", root / "state", port)
+        assert_native_membership(second, "generation-two")
+        repeated = engine.extract(second, root / "generation-two-source", root / "state", port)
+        self.assertEqual(compare(authored, load(repeated).value), ())
+
+
+if __name__ == "__main__":
+    unittest.main()
