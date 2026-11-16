@@ -958,12 +958,6 @@ def _display_properties(
 ) -> list[str]:
     result = [f"${target} DeleteAllDisplayProps"] if clear else []
     for display in values:
-        if display.value_if_present:
-            raise PlainEDAError(
-                "CAPTURE_DISPLAY_VALUE_SELECTION_UNSUPPORTED",
-                "Conditional property display requires a native writer.",
-                display.property,
-            )
         result.extend(
             (
                 f"set display [${target} NewDisplayProp $status "
@@ -973,6 +967,11 @@ def _display_properties(
                 'if {$display eq "NULL" || [$status Failed]} {error DISPLAY_CREATE_FAILED}',
                 f"$display SetHorizontalTextJustification {display.justification}",
                 f"$display SetDisplayType {display.mode}",
+                *(
+                    ("$display SetBitmask $::DboBaseObject_MASK_VALUE_IFVALUE",)
+                    if display.value_if_present
+                    else ()
+                ),
                 *(("$display setFontToDefault",) if display.font.default else ()),
             )
         )

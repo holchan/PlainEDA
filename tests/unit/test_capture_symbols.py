@@ -14,6 +14,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps
 from plaineda.core.geometry import Point
 from plaineda.native.capture.mapping import cells, unit_for_device
+from plaineda.native.capture.materialize import _display_properties
 from plaineda.native.capture.schematics import read_instance, write_instance
 from plaineda.native.capture.semantics import symbol_state
 from plaineda.native.capture.symbols import read_symbol, write_symbol
@@ -27,10 +28,62 @@ from plaineda.schematic.model import (
     instance_data,
     instance_from_data,
 )
-from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View, data, from_data
+from plaineda.symbol.model import (
+    Display,
+    PhysicalMapping,
+    Pin,
+    Symbol,
+    Unit,
+    View,
+    data,
+    from_data,
+)
 
 
 class LogicalPartTests(unittest.TestCase):
+    def test_value_if_present_display_persists_native_mask_only_when_authored(self):
+        conditional = Display(
+            "PART_NUMBER",
+            Point(0, 0),
+            mode=4,
+            value_if_present=True,
+        )
+        ordinary = Display("PART_NUMBER", Point(0, 0), mode=2)
+
+        conditional_script = "\n".join(_display_properties((conditional,)))
+        ordinary_script = "\n".join(_display_properties((ordinary,)))
+
+        self.assertIn("$display SetDisplayType 4", conditional_script)
+        self.assertIn("$display SetBitmask $::DboBaseObject_MASK_VALUE_IFVALUE", conditional_script)
+        self.assertNotIn("MASK_VALUE_IFVALUE", ordinary_script)
+
+    def test_value_if_present_display_roundtrips_through_olb_xml(self):
+        display = Display(
+            "PART_NUMBER",
+            Point(0, 0),
+            mode=4,
+            value_if_present=True,
+        )
+        value = Symbol(
+            "conditional-display",
+            "Conditional Display",
+            (Unit("main", (View("normal", displays=(display,)),)),),
+        )
+        self.assertEqual(from_data(data(value)), value)
+        self.assertIn("value_if_present = true", dumps(data(value)))
+        root = ET.Element("Library")
+        write_symbol(root, value)
+
+        encoded = root.find(".//PropDispType/Defn")
+        if encoded is None:
+            self.fail("The OLB writer omitted the display definition.")
+        self.assertEqual(encoded.get("ValueIfValueExist"), "1")
+        package = root.find("Package")
+        if package is None:
+            self.fail("The OLB writer omitted the package.")
+        observed = read_symbol(package)
+        self.assertEqual(symbol_state(observed), symbol_state(value))
+
     def test_native_italic_truth_encoding_does_not_relax_other_boolean_fields(self):
         for value in (0, 1, 255):
             root = ET.Element("Root")
