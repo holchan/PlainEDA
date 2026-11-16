@@ -334,7 +334,7 @@ Each row names the exact fixture scope. *Characterized* means observed, not supp
 |verified: model, source read, source write, validation
 |verified: native read, fresh reopen, generation 2, source isolation; characterized: causal edit; refused: native build; not-run: corpus
 |`symbol-grouped-bezier`
-|One Normal-view Symbol GraphicGroup contains a cubic Bezier member. Capture saves and independently reopens the OLB, extracts the named group and exact curve, and rebuilds from extracted source alone for generation two. The grouped-fill refusal is source-preflight only. The native runtime profile is Cadence Tcl/Dbo 25.1.0 d001; its maintenance label is not emitted, so this is not an S010-specific claim. Other grouped drawing, text and image forms remain bounded by their own gates.
+|One Normal-view Symbol GraphicGroup contains a cubic Bezier member. Capture saves and independently reopens the OLB, extracts the named group and exact curve, and rebuilds from extracted source alone for generation two. A separate native test performs an independent reopen; a deliberate control-point edit is detected through source-only generation two. Grouped-fill refusal is source-preflight only. Profile: Cadence Tcl/Dbo 25.1.0 d001; maintenance S010 is not emitted and is not asserted. Other grouped drawing, text and image forms remain bounded by their own gates.
 |verified: model, source read, source write, validation
 |verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
 |`board-net-local-min-width-override-presence`
