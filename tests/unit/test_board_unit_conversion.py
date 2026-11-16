@@ -11,7 +11,6 @@ from plaineda.board import source
 from plaineda.board.model import Board, BoardDesign, BoardTechnology, Layer, ShapePolicy
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
-from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, sequence, table
 from plaineda.core.geometry import Line, Point
 from plaineda.core.geometry import Path as GeometryPath
@@ -1088,25 +1087,139 @@ class BoardUnitConversionTests(unittest.TestCase):
             )
         )
 
-    def test_nested_module_and_via_structure_dimensions_refuse_conversion(self) -> None:
-        for field, update in (
-            (
-                "module_definitions",
-                {"module_definitions": (m.ModuleDefinition(EntityId("module")),)},
+    def test_nested_module_and_via_structure_dimensions_convert_and_roundtrip(self) -> None:
+        source_board = replace(
+            unit_conversion_via_board(),
+            module_definitions=(
+                m.ModuleDefinition(
+                    EntityId("module:power"),
+                    logical=m.BoardLogical(nets=(m.Net("MODULE_NET"),)),
+                    routing=m.BoardRouting(
+                        routes=(
+                            m.Route(
+                                "MODULE_NET",
+                                "TOP",
+                                Decimal(".205"),
+                                (
+                                    m.RouteSegment(
+                                        Line(
+                                            Point(Decimal(".205"), Decimal(".405")),
+                                            Point(Decimal("1.205"), Decimal(".405")),
+                                        )
+                                    ),
+                                ),
+                            ),
+                        )
+                    ),
+                    copper=m.BoardCopper(
+                        shapes=(
+                            m.CopperShape(
+                                "MODULE_NET",
+                                "TOP",
+                                GeometryPath(
+                                    (
+                                        Line(
+                                            Point(Decimal(".205"), Decimal(".405")),
+                                            Point(Decimal("1.205"), Decimal(".405")),
+                                        ),
+                                        Line(
+                                            Point(Decimal("1.205"), Decimal(".405")),
+                                            Point(Decimal("1.205"), Decimal("1.405")),
+                                        ),
+                                        Line(
+                                            Point(Decimal("1.205"), Decimal("1.405")),
+                                            Point(Decimal(".205"), Decimal("1.405")),
+                                        ),
+                                        Line(
+                                            Point(Decimal(".205"), Decimal("1.405")),
+                                            Point(Decimal(".205"), Decimal(".405")),
+                                        ),
+                                    ),
+                                    closed=True,
+                                ),
+                            ),
+                        )
+                    ),
+                    drawing=m.BoardDrawing(
+                        texts=(
+                            m.Text(
+                                "MOD",
+                                Point(Decimal(".205"), Decimal(".405")),
+                                "TOP",
+                                Decimal(".205"),
+                                width=Decimal(".105"),
+                            ),
+                        )
+                    ),
+                ),
             ),
-            (
-                "via_structure_definitions",
-                {
-                    "via_structure_definitions": (
-                        m.ViaStructureDefinition(EntityId("via-structure")),
-                    )
-                },
+            via_structure_definitions=(
+                m.ViaStructureDefinition(
+                    EntityId("via-structure:transition"),
+                    logical=m.BoardLogical(nets=(m.Net("STRUCTURE_NET"),)),
+                    routing=m.BoardRouting(
+                        vias=(
+                            m.Via(
+                                "STRUCTURE_NET",
+                                Point(Decimal(".205"), Decimal(".405")),
+                                "BOARD_THROUGH",
+                                "TOP",
+                                "BOTTOM",
+                            ),
+                        )
+                    ),
+                ),
             ),
-        ):
-            with self.subTest(field=field), self.assertRaises(PlainEDAError) as caught:
-                convert_board_units(replace(self.board(), **update), Units("mm", 4))
-            self.assertEqual(caught.exception.diagnostic.code, "UNCLASSIFIED_DIMENSIONAL_FIELD")
-            self.assertEqual(caught.exception.diagnostic.location, field)
+        )
+
+        converted = convert_board_units(source_board, Units("mm", 4))
+
+        module = converted.board.module_definitions[0]
+        route = module.routing.routes[0]
+        self.assertEqual(route.width, Decimal(".0052"))
+        self.assertEqual(
+            route.segments[0].geometry.start, Point(Decimal(".0052"), Decimal(".0103"))
+        )
+        self.assertEqual(
+            module.copper.shapes[0].boundary.segments[1].start,
+            Point(Decimal(".0306"), Decimal(".0103")),
+        )
+        self.assertEqual(module.drawing.texts[0].height, Decimal(".0052"))
+        self.assertEqual(module.drawing.texts[0].width, Decimal(".0027"))
+        structure_via = converted.board.via_structure_definitions[0].routing.vias[0]
+        self.assertEqual(structure_via.at, Point(Decimal(".0052"), Decimal(".0103")))
+
+        owners = {row.owner for row in converted.report}
+        self.assertIn(
+            "module_definitions[id=module:power].routing.routes[index=0,net=MODULE_NET]",
+            owners,
+        )
+        self.assertIn(
+            "via_structure_definitions[id=via-structure:transition].routing.vias[index=0,net=STRUCTURE_NET]",
+            owners,
+        )
+        baseline = convert_board_units(
+            replace(
+                source_board,
+                module_definitions=(),
+                via_structure_definitions=(),
+            ),
+            Units("mm", 4),
+        )
+        def shared_rows(rows):
+            return tuple(
+                row
+                for row in rows
+                if row.owner.startswith(("technology.", "padstacks."))
+            )
+
+        self.assertEqual(shared_rows(converted.report), shared_rows(baseline.report))
+
+        with temporary_directory() as temporary:
+            output = source.write_source(converted.board, temporary / "board.toml")
+            reopened = source.load(output).value
+
+        self.assertEqual(source.data(reopened), source.data(converted.board))
 
 
 if __name__ == "__main__":

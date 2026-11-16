@@ -304,21 +304,80 @@ def convert_board_units(
     source = board.units
     if source == target:
         return ConvertedBoard(board, ())
-    if board.module_definitions:
-        raise PlainEDAError(
-            "UNCLASSIFIED_DIMENSIONAL_FIELD",
-            "Module definitions contain nested typed dimensions without a Board conversion "
-            "traversal.",
-            "module_definitions",
-        )
-    if board.via_structure_definitions:
-        raise PlainEDAError(
-            "UNCLASSIFIED_DIMENSIONAL_FIELD",
-            "ViaStructure definitions contain nested typed dimensions without a Board "
-            "conversion traversal.",
-            "via_structure_definitions",
-        )
     conversion = _Conversion(source, target)
+
+    # Module and ViaStructure contents use the same typed section models as
+    # their containing Board. Reuse the complete Board traversal for those
+    # nested owners instead of maintaining a second, inevitably partial list of
+    # dimensional fields. These definitions are still not a native build route;
+    # this only makes source conversion faithful for the modeled dimensions.
+    nested_properties = replace(board.properties, values=(), assignments=(), groups=())
+
+    def convert_nested_definition(
+        definition: m.ModuleDefinition | m.ViaStructureDefinition,
+        *,
+        module: bool,
+    ) -> m.ModuleDefinition | m.ViaStructureDefinition:
+        nested = m.Board(
+            definition.id,
+            definition.id.value,
+            source,
+            technology=board.technology,
+            logical=definition.logical,
+            placement=(
+                m.BoardPlacement(definition.components)
+                if isinstance(definition, m.ModuleDefinition)
+                else m.BoardPlacement()
+            ),
+            routing=definition.routing,
+            copper=definition.copper,
+            drawing=definition.drawing,
+            properties=nested_properties,
+            footprints=board.footprints,
+            padstacks=board.padstacks,
+        )
+        converted = convert_board_units(nested, target, source_only=source_only)
+        owner = (
+            f"module_definitions[id={definition.id.value}]"
+            if module
+            else f"via_structure_definitions[id={definition.id.value}]"
+        )
+        shared_owner_prefixes = (
+            "technology.",
+            "padstacks.",
+            "footprints[",
+            "properties.definitions[",
+        )
+        conversion.report.extend(
+            replace(row, owner=f"{owner}.{row.owner}")
+            for row in converted.report
+            if not row.owner.startswith(shared_owner_prefixes)
+        )
+        if isinstance(definition, m.ModuleDefinition):
+            return replace(
+                definition,
+                components=converted.board.placement.components,
+                logical=converted.board.logical,
+                routing=converted.board.routing,
+                copper=converted.board.copper,
+                drawing=converted.board.drawing,
+            )
+        return replace(
+            definition,
+            logical=converted.board.logical,
+            routing=converted.board.routing,
+            copper=converted.board.copper,
+            drawing=converted.board.drawing,
+        )
+
+    module_definitions = tuple(
+        convert_nested_definition(definition, module=True)
+        for definition in board.module_definitions
+    )
+    via_structure_definitions = tuple(
+        convert_nested_definition(definition, module=False)
+        for definition in board.via_structure_definitions
+    )
 
     def locator(value: m.ViaLocator, owner: str, field: str):
         return replace(value, at=conversion.point(value.at, owner, field + ".at"))
@@ -951,5 +1010,7 @@ def convert_board_units(
         properties=properties,
         footprints=tuple(footprints),
         padstacks=padstacks,
+        module_definitions=module_definitions,
+        via_structure_definitions=via_structure_definitions,
     )
     return ConvertedBoard(result, tuple(conversion.report))
