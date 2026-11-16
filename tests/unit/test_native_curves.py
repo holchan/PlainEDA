@@ -21,9 +21,11 @@ from plaineda.footprint.artwork import (
     Path,
     Point,
     area_geometry_data,
+    compile_curve,
     geometry_data,
 )
 from plaineda.native.allegro import curves
+from plaineda.native.allegro.artwork_plan import path_program
 from plaineda.native.allegro.observation import Observation
 from tests.fixtures.native_legacy_state import legacy_curve_carrier
 
@@ -72,6 +74,45 @@ class NativeCurveTests(unittest.TestCase):
         )
         self.assertTrue(curves.requires_carrier(arc, self.units))
         self.assertEqual(curves.lower(arc, self.units), arc)
+
+    def test_variable_width_cubic_assigns_each_proxy_edge_its_authored_width(self):
+        cubic = Cubic(
+            Point(D(0), D(0)),
+            Point(D(1), D(3)),
+            Point(D(2), D(-2)),
+            Point(D(3), D(0)),
+        )
+        authored = Path((cubic, Line(cubic.end, Point(D(4), D(0)))))
+        source = Entity(
+            EntityId("art:variable-cubic"),
+            Kind.LINE,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            authored,
+            D("0.2"),
+            segment_widths=(D("0.2"), D("0.4")),
+        )
+        tolerance = D("0.01")
+        lowered = curves.lower(source, self.units, tolerance)
+        if not isinstance(lowered.geometry, Path):
+            self.fail("Lowered cubic path did not remain a path.")
+        proxy = compile_curve(cubic, tolerance, self.units.quantum)
+
+        self.assertEqual(lowered.geometry.segments[: len(proxy)], proxy)
+        self.assertEqual(lowered.segment_widths[: len(proxy)], (D("0.2"),) * len(proxy))
+        self.assertEqual(lowered.geometry.segments[len(proxy)], authored.segments[1])
+        self.assertEqual(lowered.segment_widths[len(proxy) :], (D("0.4"),))
+        self.assertEqual(lowered.width, D("0.2"))
+
+        calls = [
+            line
+            for line in path_program(
+                lowered.geometry, lowered.width, self.units, lowered.segment_widths
+            )
+            if "axlPathLine" in line
+        ]
+        self.assertEqual(len(calls), len(lowered.segment_widths))
+        self.assertTrue(all("axlPathLine pedaPath 0.2 " in call for call in calls[: len(proxy)]))
+        self.assertIn("axlPathLine pedaPath 0.4 ", calls[-1])
 
     def test_unproven_proxy_invalid_budget_duplicate_and_wrong_grid_fail(self):
         row = table(sequence(self.data.require("records"))[0])
