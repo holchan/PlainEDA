@@ -856,8 +856,10 @@ corpus = "not-run"
 [[verification]]
 id = "symbol-grouped-bezier"
 area = "symbol"
-scope = "One Normal-view Symbol GraphicGroup contains a cubic Bezier member. Capture saves and independently reopens the OLB, extracts the named group and exact curve, and rebuilds from extracted source alone for generation two. Other grouped drawing, text and image forms remain bounded by their own gates."
-tests = ["tests.unit.test_capture_groups.CaptureGroupTests.test_grouped_bezier_uses_the_symbol_graphic_reader_and_writer", "tests.native.test_capture_symbols.NativeCaptureSymbolsTests.test_grouped_bezier_survives_reopen_and_source_only_generation_two"]
+scope = "One Normal-view Symbol GraphicGroup contains a cubic Bezier member. Capture saves and independently reopens the OLB, extracts the named group and exact curve, and rebuilds from extracted source alone for generation two. The grouped-fill refusal is source-preflight only. The native runtime profile is Cadence Tcl/Dbo 25.1.0 d001; its maintenance label is not emitted, so this is not an S010-specific claim. Other grouped drawing, text and image forms remain bounded by their own gates."
+tests = ["tests.unit.test_capture_groups.CaptureGroupTests.test_grouped_bezier_uses_the_symbol_graphic_reader_and_writer", "tests.native.test_capture_symbols.NativeCaptureSymbolsTests.test_grouped_bezier_survives_reopen_and_source_only_generation_two", "tests.native.test_capture_symbols.NativeCaptureSymbolsTests.test_grouped_bezier_curve_change_survives_source_only_generation_two", "tests.unit.test_capture_groups.CaptureGroupTests.test_grouped_bezier_fill_is_refused_by_native_source_writer"]
+profile = "Cadence Tcl/Dbo 25.1.0 d001 (SPB_25.1; Tclsh 8.6.5)"
+proofs = { capability = "symbol-grouped-bezier", area = "symbol", profile = "Cadence Tcl/Dbo 25.1.0 d001 (SPB_25.1; Tclsh 8.6.5)", positive = [{ capability = "symbol-grouped-bezier", area = "symbol", profile = "Cadence Tcl/Dbo 25.1.0 d001 (SPB_25.1; Tclsh 8.6.5)", test_id = "tests.native.test_capture_symbols.NativeCaptureSymbolsTests.test_grouped_bezier_survives_reopen_and_source_only_generation_two", test_file = "tests/native/test_capture_symbols.py", sha256 = "e25f563b3f0de15a0c69776b1fa173d952e2b98822b17924525dececc57d362f", control_evidence_id = "EVID-OPS-0179-SYMBOL-GROUPED-BEZIER-ROLE-REVIEW-D12F96E" }], negative = [{ capability = "symbol-grouped-bezier", area = "symbol", profile = "Cadence Tcl/Dbo 25.1.0 d001 (SPB_25.1; Tclsh 8.6.5)", test_id = "tests.unit.test_capture_groups.CaptureGroupTests.test_grouped_bezier_fill_is_refused_by_native_source_writer", test_file = "tests/unit/test_capture_groups.py", sha256 = "f16be08bac0fe74cd7b330f94597dd7b5e60755921333dc48800f70e185d5632", control_evidence_id = "EVID-OPS-0179-SYMBOL-GROUPED-BEZIER-ROLE-REVIEW-D12F96E" }], reopen = [{ capability = "symbol-grouped-bezier", area = "symbol", profile = "Cadence Tcl/Dbo 25.1.0 d001 (SPB_25.1; Tclsh 8.6.5)", test_id = "tests.native.test_capture_symbols.NativeCaptureSymbolsTests.test_grouped_bezier_survives_reopen_and_source_only_generation_two", test_file = "tests/native/test_capture_symbols.py", sha256 = "e25f563b3f0de15a0c69776b1fa173d952e2b98822b17924525dececc57d362f", control_evidence_id = "EVID-OPS-0179-SYMBOL-GROUPED-BEZIER-ROLE-REVIEW-D12F96E" }], regression = [{ capability = "symbol-grouped-bezier", area = "symbol", profile = "Cadence Tcl/Dbo 25.1.0 d001 (SPB_25.1; Tclsh 8.6.5)", test_id = "tests.native.test_capture_symbols.NativeCaptureSymbolsTests.test_grouped_bezier_curve_change_survives_source_only_generation_two", test_file = "tests/native/test_capture_symbols.py", sha256 = "e25f563b3f0de15a0c69776b1fa173d952e2b98822b17924525dececc57d362f", control_evidence_id = "EVID-OPS-0179-SYMBOL-GROUPED-BEZIER-ROLE-REVIEW-D12F96E" }] }
 model = "verified"
 source_read = "verified"
 source_write = "verified"
@@ -865,7 +867,7 @@ validate = "verified"
 native_read = "verified"
 native_build = "verified"
 fresh_reopen = "verified"
-causal_edit = "not-run"
+causal_edit = "verified"
 gen2 = "verified"
 source_isolation = "verified"
 corpus = "not-run"
