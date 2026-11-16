@@ -3382,21 +3382,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
-    state, report = _load_and_validate_state(
-        state_path,
-        verify_evidence_hashes=(not (args.command == "validate" and args.skip_evidence_hashes)),
-    )
-    report["state_source"] = state_source
-    if state is None or report["queue"] != "VALID":
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 1
-    if args.command == "next":
-        selected = next_ready_task(state["tasks"])
-        report["task"] = selected
-        if selected is None:
-            report["message"] = "No ready task fits the active lanes."
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 0 if selected else 1
     if args.command == "checkpoint":
         with state_write_lock(state_path):
             state, report = _load_and_validate_state(state_path, verify_evidence_hashes=True)
@@ -3468,6 +3453,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
         return 0
+    state, report = _load_and_validate_state(
+        state_path,
+        verify_evidence_hashes=(not (args.command == "validate" and args.skip_evidence_hashes)),
+    )
+    report["state_source"] = state_source
+    if state is None or report["queue"] != "VALID":
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 1
+    if args.command == "next":
+        selected = next_ready_task(state["tasks"])
+        report["task"] = selected
+        if selected is None:
+            report["message"] = "No ready task fits the active lanes."
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if selected else 1
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["checkpoint"] == "CURRENT" else 2
 
