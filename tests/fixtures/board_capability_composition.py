@@ -2,15 +2,14 @@
 
 from dataclasses import replace
 from decimal import Decimal as D
-from pathlib import Path
 
 from plaineda.board import model as m
 from plaineda.core.geometry import Arc, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
-from tests.fixtures.board_connections import routed_component_board
+from tests.fixtures.board_copper import copper_board
 
 
-def static_arc_policy_diff_pair_board(root: Path) -> m.Board:
+def static_arc_policy_diff_pair_board() -> m.Board:
     """Compose native-proven area, arc-copper and directed DiffPair source profiles."""
 
     def point(x: int, y: int) -> Point:
@@ -35,7 +34,7 @@ def static_arc_policy_diff_pair_board(root: Path) -> m.Board:
         closed=True,
     )
 
-    base = routed_component_board(root)
+    base = copper_board()
     technology = m.BoardTechnology(
         layers=(m.Layer("INNER1"),),
         stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
@@ -43,14 +42,27 @@ def static_arc_policy_diff_pair_board(root: Path) -> m.Board:
     )
     logical = replace(
         base.logical,
-        nets=(*base.logical.nets, m.Net("NET_OTHER")),
+        nets=(m.Net("NET_A"), m.Net("NET_B"), m.Net("NET_OTHER")),
         diff_pairs=(m.DiffPair("DP_AB", "NET_A", "NET_B"),),
     )
     copper = replace(
         base.copper,
         shapes=(
-            *base.copper.shapes,
+            *(
+                replace(shape, net="NET_A" if shape.layer == "TOP" else "NET_B")
+                for shape in base.copper.shapes
+            ),
             m.CopperShape("NET_A", "INNER1", boundary, voids=(void,)),
         ),
     )
-    return replace(base, technology=technology, logical=logical, copper=copper)
+    routing = replace(
+        base.routing,
+        routes=tuple(replace(route, net="NET_A") for route in base.routing.routes),
+    )
+    return replace(
+        base,
+        technology=technology,
+        logical=logical,
+        routing=routing,
+        copper=copper,
+    )
