@@ -65,12 +65,13 @@ def plan(board: m.Board) -> tuple[str, ...]:
                     ("PASTEMASK_TOP", "PASTEMASK"),
                     ("SOLDERMASK_TOP", "SOLDERMASK"),
                 }
-                or pad.shape != "RECTANGLE"
+                or pad.shape not in {"CIRCLE", "RECTANGLE"}
                 for pad in recipe.pads
             )
         ):
             raise refuse(
-                "Local pin replacements require unfixed rectangular TOP SMD recipes.", recipe.name
+                "Local pin replacements require unfixed circular or rectangular TOP SMD recipes.",
+                recipe.name,
             )
     for via in board.routing.vias:
         if (via.from_layer, via.to_layer) != ("TOP", "BOTTOM") or via.fixed or via.properties:
