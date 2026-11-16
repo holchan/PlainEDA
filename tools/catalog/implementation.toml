@@ -304,7 +304,7 @@ corpus = "not-run"
 id = "board-component-fixed"
 area = "board"
 scope = "Occurrence-local FIXED, native toggle, unchanged definition and explicit pin membership; source-only generation two."
-tests = ["tests.native.test_board_occurrences.NativeBoardOccurrenceTests.test_fixed_occurrence_native_toggle_and_source_only_generation"]
+tests = ["tests.native.test_board_occurrences.NativeBoardOccurrenceTests.test_fixed_occurrence_source_positive_generation_two", "tests.unit.test_board_component_fixed_source.BoardComponentFixedSourceTests.test_fixed_rejects_string_instead_of_boolean", "tests.native.test_board_occurrences.NativeBoardOccurrenceTests.test_integrated_occurrence_closure_on_four_definitions_and_twelve_placements", "tests.native.test_board_occurrences.NativeBoardOccurrenceTests.test_fixed_occurrence_native_toggle_and_source_only_generation"]
 model = "verified"
 source_read = "verified"
 source_write = "verified"
@@ -316,6 +316,8 @@ causal_edit = "verified"
 gen2 = "verified"
 source_isolation = "verified"
 corpus = "not-run"
+profile = "Allegro 25.1-2025 S010"
+proofs = { capability = "board-component-fixed", area = "board", profile = "Allegro 25.1-2025 S010", positive = [{ capability = "board-component-fixed", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.native.test_board_occurrences.NativeBoardOccurrenceTests.test_fixed_occurrence_source_positive_generation_two", test_file = "tests/native/test_board_occurrences.py", sha256 = "a69e2dcd5b181a00ef25b8b2ba20c6b12ba9bc498089e0ae7466968049664cda", control_evidence_id = "EVID-OPS-0179-BOARD-COMPONENT-FIXED-ROLE-REVIEW-R4-20261116" }], negative = [{ capability = "board-component-fixed", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.unit.test_board_component_fixed_source.BoardComponentFixedSourceTests.test_fixed_rejects_string_instead_of_boolean", test_file = "tests/unit/test_board_component_fixed_source.py", sha256 = "36500ca405a27b1ff1eb62070ce3d33f5e72bc7d0bd95e6487f9c6418c93ef82", control_evidence_id = "EVID-OPS-0179-BOARD-COMPONENT-FIXED-ROLE-REVIEW-R4-20261116" }], reopen = [{ capability = "board-component-fixed", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.native.test_board_occurrences.NativeBoardOccurrenceTests.test_integrated_occurrence_closure_on_four_definitions_and_twelve_placements", test_file = "tests/native/test_board_occurrences.py", sha256 = "a69e2dcd5b181a00ef25b8b2ba20c6b12ba9bc498089e0ae7466968049664cda", control_evidence_id = "EVID-OPS-0179-BOARD-COMPONENT-FIXED-ROLE-REVIEW-R4-20261116" }], regression = [{ capability = "board-component-fixed", area = "board", profile = "Allegro 25.1-2025 S010", test_id = "tests.native.test_board_occurrences.NativeBoardOccurrenceTests.test_fixed_occurrence_native_toggle_and_source_only_generation", test_file = "tests/native/test_board_occurrences.py", sha256 = "a69e2dcd5b181a00ef25b8b2ba20c6b12ba9bc498089e0ae7466968049664cda", control_evidence_id = "EVID-OPS-0179-BOARD-COMPONENT-FIXED-ROLE-REVIEW-R4-20261116" }] }
 
 [[verification]]
 id = "board-unit-conversion"
