@@ -208,7 +208,6 @@ class NativeBoardComponentTests(unittest.TestCase):
             (root / "source-state", "retired-source-state"),
             (root / "state", "retired-native-state"),
             (root / "first-observation", "retired-first-observation"),
-            (root / "first-extracted", "retired-first-extracted"),
             (first, "retired-first.brd"),
         ):
             retire(root, path, name)
