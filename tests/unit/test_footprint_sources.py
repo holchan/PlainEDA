@@ -372,6 +372,109 @@ class SourceSetTests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
         self.assertEqual(content_digest(output.root), digest)
 
+    def test_package_height_property_requires_a_package_keepout_or_place_bound_owner(self):
+        authored = Sources.resolved(read(ROOT / "docs/examples/footprint/artwork-basics"))
+        artwork = next(
+            item
+            for item in authored.artworks
+            if item.layer == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+        )
+        rectangle = artwork.entities[0]
+        legal_layers = (
+            "PACKAGE KEEPOUT/ANY",
+            "PACKAGE KEEPOUT/ALL",
+            "PACKAGE KEEPOUT/TOP",
+            "PACKAGE KEEPOUT/BOTTOM",
+            "PACKAGE GEOMETRY/PLACE_BOUND_TOP",
+            "PACKAGE GEOMETRY/PLACE_BOUND_BOTTOM",
+        )
+        with_height = replace(
+            rectangle,
+            properties=rectangle.properties.with_field("PACKAGE_HEIGHT_MAX", D("1.2")),
+        )
+        for index, layer in enumerate(legal_layers):
+            with self.subTest(layer=layer):
+                owner = replace(with_height, layer=layer)
+                valid = replace(
+                    authored,
+                    artworks=(
+                        replace(
+                            artwork,
+                            id=f"height-owner-{index}",
+                            layer=layer,
+                            entities=(owner,),
+                        ),
+                    ),
+                )
+                valid.write(
+                    self.root / f"height-valid-{index}",
+                    self.root / f"height-valid-state-{index}",
+                )
+
+        for property_name in ("PACKAGE_HEIGHT_MIN", "PACKAGE_HEIGHT_MAX"):
+            with self.subTest(property_name=property_name):
+                height_value = replace(
+                    rectangle,
+                    properties=rectangle.properties.with_field(property_name, D("1.2")),
+                )
+                assembly_outline = replace(
+                    height_value, layer="PACKAGE GEOMETRY/ASSEMBLY_TOP"
+                )
+                invalid_layer = replace(
+                    authored,
+                    artworks=(
+                        replace(
+                            artwork,
+                            id="assembly-artwork",
+                            layer="PACKAGE GEOMETRY/ASSEMBLY_TOP",
+                            entities=(assembly_outline,),
+                        ),
+                    ),
+                )
+                with self.assertRaises(PlainEDAError) as wrong_layer:
+                    invalid_layer.write(
+                        self.root / f"height-assembly-{property_name.lower()}",
+                        self.root / f"height-assembly-state-{property_name.lower()}",
+                    )
+                self.assertEqual(
+                    wrong_layer.exception.diagnostic.code, "PROPERTY_TARGET_CLASS_MISMATCH"
+                )
+
+        line = Entity(
+            EntityId("art:height-line"),
+            Kind.LINE,
+            "PACKAGE GEOMETRY/PLACE_BOUND_TOP",
+            Curve((Line(Point(D(0), D(0)), Point(D(1), D(1))),)),
+            properties=with_height.properties,
+        )
+        invalid_kind = replace(
+            authored,
+            artworks=(replace(artwork, entities=(line,)),),
+        )
+        with self.assertRaises(PlainEDAError) as wrong_kind:
+            invalid_kind.write(self.root / "height-line", self.root / "height-line-state")
+        self.assertEqual(wrong_kind.exception.diagnostic.code, "PROPERTY_TARGET_CLASS_MISMATCH")
+
+        unrelated = replace(
+            with_height,
+            properties=with_height.properties.without("PACKAGE_HEIGHT_MAX").with_field(
+                "ASSEMBLY_NOTE", "outline label"
+            ),
+            layer="PACKAGE GEOMETRY/ASSEMBLY_TOP",
+        )
+        unrelated_source = replace(
+            authored,
+            artworks=(
+                replace(
+                    artwork,
+                    id="assembly-artwork",
+                    layer="PACKAGE GEOMETRY/ASSEMBLY_TOP",
+                    entities=(unrelated,),
+                ),
+            ),
+        )
+        unrelated_source.write(self.root / "unrelated-assembly", self.root / "unrelated-state")
+
     def test_step_assets_are_self_contained_and_survive_source_removal_and_relocation(self):
         asset = self.root / "original.STEP"
         payload = b"ISO-10303-21;\nHEADER;ENDSEC;\nDATA;ENDSEC;\nEND-ISO-10303-21;\x00"
