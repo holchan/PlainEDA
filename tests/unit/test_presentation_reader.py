@@ -307,6 +307,39 @@ class PresentationReaderTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             text_plan((false_style,), live.blocks, self.units, styles=live.font_styles)
 
+    def test_no_style_source_matches_text_reopened_with_default_block_one(self):
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(0))
+        source = Text(
+            EntityId("text:source"),
+            0,
+            "No Style",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            None,
+        )
+        native = replace(
+            source,
+            id=EntityId("text:native"),
+            block=block.id,
+            block_number=1,
+        )
+        presentation = presentation_reader.Presentation(
+            (), (native,), (block,), ((native.id, "native:text"),)
+        )
+
+        self.assertEqual(
+            presentation_reader.match_text_owners((source,), presentation, (block,)),
+            ((source.id, "native:text"),),
+        )
+        with self.assertRaisesRegex(PlainEDAError, "Standalone text semantics differ"):
+            presentation_reader.match_text_owners(
+                (source,),
+                replace(presentation, texts=(replace(native, block_number=2),)),
+                (block,),
+            )
+
     def test_multiline_native_text_is_rejected_instead_of_silently_recombined(self):
         observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
         native_text = next(

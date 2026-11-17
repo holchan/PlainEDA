@@ -685,6 +685,10 @@ def validate_state(footprint: Footprint) -> None:
                 )
             continue
         reference = entity.get("text_block")
+        if reference is None:
+            # Omission of both selectors is an explicit request for the native
+            # default presentation; it has no source owner to resolve here.
+            continue
         valid_reference = (
             reference in text_block_ids
             if isinstance(reference, str)

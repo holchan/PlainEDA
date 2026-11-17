@@ -132,10 +132,15 @@ class Text:
     font_style: str | None = None
 
     def __post_init__(self) -> None:
-        if (self.block is None) == (self.font_style is None):
+        if self.block is not None and self.font_style is not None:
             raise PlainEDAError(
                 "INVALID_TEXT_PRESENTATION",
-                "Text must select exactly one numeric Text Block or named Font Style.",
+                "Text can select only one numeric Text Block or named Font Style.",
+            )
+        if self.block is None and self.block_number is not None:
+            raise PlainEDAError(
+                "INVALID_TEXT_PRESENTATION",
+                "A numeric Text Block observation requires a typed owner.",
             )
         if self.font_style is not None and not self.font_style.strip():
             raise PlainEDAError("INVALID_FONT_STYLE_REFERENCE", "Font Style name is required.")
@@ -154,11 +159,7 @@ class Text:
                 }
         if self.font_style is not None:
             fields["font_style"] = self.font_style
-        else:
-            if self.block is None:
-                raise PlainEDAError(
-                    "INVALID_TEXT_PRESENTATION", "A Text Block reference has no typed owner."
-                )
+        elif self.block is not None:
             fields["text_block"] = (
                 self.block_number if self.block_number is not None else self.block.value
             )
@@ -192,10 +193,10 @@ class Text:
                 raise PlainEDAError("INVALID_LAYER", "Text requires a class/subclass layer.")
             raw_block = row.get("text_block")
             raw_style = row.get("font_style")
-            if (raw_block is None) == (raw_style is None):
+            if raw_block is not None and raw_style is not None:
                 raise PlainEDAError(
                     "INVALID_TEXT_PRESENTATION",
-                    "Text must select exactly one numeric Text Block or named Font Style.",
+                    "Text can select only one numeric Text Block or named Font Style.",
                 )
             if raw_style is not None:
                 block_number = None
@@ -205,12 +206,7 @@ class Text:
                     raise PlainEDAError(
                         "INVALID_FONT_STYLE_REFERENCE", "Font Style name is required."
                     )
-            else:
-                if raw_block is None:
-                    raise PlainEDAError(
-                        "INVALID_TEXT_PRESENTATION",
-                        "Text must select one Font Style or Text Block.",
-                    )
+            elif raw_block is not None:
                 font_style = None
                 if isinstance(raw_block, int | Decimal) and not isinstance(raw_block, bool):
                     block_number = integer(raw_block)
@@ -223,6 +219,13 @@ class Text:
                 else:
                     block_number = None
                     block_id = EntityId(text(raw_block))
+            else:
+                # No selector is a source-level request for Cadence's native
+                # default presentation. Save/reopen and extraction report the
+                # effective owner actually persisted by the native profile.
+                block_number = None
+                block_id = None
+                font_style = None
             identity = (
                 EntityId(text(row.require("id")))
                 if row.get("id") is not None
@@ -292,11 +295,7 @@ class TextReference:
         cls, item: Text, block_numbers: Mapping[EntityId, int]
     ) -> TextReference:
         selected = item
-        if item.font_style is None:
-            if item.block is None:
-                raise PlainEDAError(
-                    "INVALID_TEXT_PRESENTATION", "A Text Block reference has no typed owner."
-                )
+        if item.font_style is None and item.block is not None:
             number = item.block_number or block_numbers.get(item.block)
             if number is None:
                 raise PlainEDAError(

@@ -60,23 +60,26 @@ def plan(
             selector = "?textStyle " + string(item.font_style)
         else:
             if item.block is None:
-                raise PlainEDAError(
-                    "INVALID_TEXT_PRESENTATION", "A Text Block reference has no typed owner."
-                )
-            block = indices.get(item.block)
-            if block is None:
-                raise PlainEDAError(
-                    "TEXT_BLOCK_NOT_FOUND", "Text has no authored block definition."
-                )
-            selector = "?textBlock " + string(str(block))
+                selector = None
+            else:
+                block = indices.get(item.block)
+                if block is None:
+                    raise PlainEDAError(
+                        "TEXT_BLOCK_NOT_FOUND", "Text has no authored block definition."
+                    )
+                selector = "?textBlock " + string(str(block))
         mirrored = "t" if item.mirrored else "nil"
+        orientation = "(setq pedaTextOrientation (make_axlTextOrientation "
+        if selector is not None:
+            orientation += selector + " "
+        orientation += (
+            f"?rotation {decimal_text(angle(item.rotation))} ?mirrored {mirrored} "
+            f"?justify {string(item.justify.lower())}))"
+        )
         lines.extend(
             [
                 f'(unless (axlLayerGet {string(item.layer)}) (error "TEXT_LAYER_MISSING"))',
-                "(setq pedaTextOrientation (make_axlTextOrientation "
-                f"{selector} "
-                f"?rotation {decimal_text(angle(item.rotation))} ?mirrored {mirrored} "
-                f"?justify {string(item.justify.lower())}))",
+                orientation,
                 f"(setq pedaTextResult (axlDBCreateText {byte_string(raw)} "
                 f"{point(item.position, units)} pedaTextOrientation {string(item.layer)} nil))",
                 "(unless (and pedaTextResult (equal (length (car pedaTextResult)) 1)) "
@@ -114,11 +117,10 @@ def verify(
                     item.id.value,
                 )
             selector = "style:" + item.font_style
+        elif item.block is None:
+            # Allegro 25.1 S010 reopens selector-free text with effective block 1.
+            selector = "block:1"
         else:
-            if item.block is None:
-                raise PlainEDAError(
-                    "INVALID_TEXT_PRESENTATION", "A Text Block reference has no typed owner."
-                )
             block = indices.get(item.block)
             if block is None:
                 raise PlainEDAError(

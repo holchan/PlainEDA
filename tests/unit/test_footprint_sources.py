@@ -99,6 +99,32 @@ class SourceSetTests(unittest.TestCase):
             tuple(art.id for _, art in output.artworks), tuple(art.id for _, art in second.artworks)
         )
 
+    def test_selector_free_text_survives_canonical_source_validation(self):
+        no_style = Text(
+            EntityId("text:no-style"),
+            0,
+            "Default",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            None,
+        )
+        authored = replace(self.sources, texts=(no_style,), font_styles=())
+
+        output = authored.write(self.root / "no-style-source", self.root / "no-style-state")
+        text_document = output.section("text")
+        row = table(sequence(text_document.require("texts"))[0])
+
+        self.assertIsNone(row.get("text_block"))
+        self.assertIsNone(row.get("font_style"))
+        self.assertIsNone(row.get("id"))
+        self.assertIsNone(row.get("index"))
+        self.assertEqual(
+            (Text.read_all(text_document)[0].block, Text.read_all(text_document)[0].font_style),
+            (None, None),
+        )
+
     def test_duplicate_mechanical_pins_remain_a_multiset_without_occurrence_ids(self):
         mechanical = next(pin for pin in self.sources.pins if pin.kind == "MECHANICAL")
         duplicate = replace(mechanical, id=EntityId("pin:legacy-duplicate"), index=99)
