@@ -17,6 +17,7 @@ from plaineda.native.capture.page_graphics import read as read_page_graphic
 from plaineda.native.capture.page_graphics import write as write_page_graphic
 from plaineda.native.capture.symbols import (
     ROLE_TAGS,
+    enumeration,
     line_style,
     line_style_code,
     read_defaults,
@@ -58,7 +59,17 @@ from plaineda.schematic.model import (
     Wire,
     symbol_for,
 )
-from plaineda.symbol.model import Pin, Role, Symbol, Unit, View, font_data, font_from_data, integer
+from plaineda.symbol.model import (
+    ElectricalType,
+    Pin,
+    Role,
+    Symbol,
+    Unit,
+    View,
+    font_data,
+    font_from_data,
+    integer,
+)
 
 CONNECTION_TAGS = {
     ConnectionRole.GLOBAL: "Global",
@@ -659,7 +670,13 @@ def read_connection(
     color = reader.integer("color", 48)
     from plaineda.native.capture.symbols import PIN_TYPES
 
-    electrical = PIN_TYPES[reader.integer("type", 4)]
+    electrical = ElectricalType(
+        enumeration(
+            tuple(str(value) for value in PIN_TYPES),
+            reader.integer("type", 4),
+            f"{node.tag}.type",
+        )
+    )
     role = next(role for role, tag in CONNECTION_TAGS.items() if tag == node.tag)
     definition = (
         cache.select(symbol_name, str(role), library)
