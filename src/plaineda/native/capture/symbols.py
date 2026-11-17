@@ -593,8 +593,10 @@ def read_symbol(node: ET.Element) -> Symbol:
                 )
             )
         part_reader.finish()
+    from plaineda.native.capture.mapping import default_designator, validate_device_numbering
+
+    validate_device_numbering(numbering, tuple(item[1] for item in pending))
     for index, (views, designator, pin_numbers, pin_swaps, shared_pins) in enumerate(pending):
-        from plaineda.native.capture.mapping import default_designator
 
         designator = designator or default_designator(index, len(pending), numbering)
         identity = designator or ("main" if len(pending) == 1 else f"part-{index + 1}")
@@ -635,6 +637,14 @@ def write_symbol(parent: ET.Element, value: Symbol) -> None:
             )
         write_view(node, value.units[0].views[0], wrapper=False)
         return
+    from plaineda.native.capture.mapping import cells, validate_device_numbering
+
+    symbol_cells = cells(value)
+    designators = tuple(
+        mapping.designator for cell in symbol_cells for mapping in cell.mappings
+    )
+    validate_device_numbering(value.numbering, designators)
+
     node = element(
         parent,
         "Package",
@@ -648,9 +658,8 @@ def write_symbol(parent: ET.Element, value: Symbol) -> None:
     for alias in value.aliases:
         element(node, "PackageAlias", name=alias)
     write_properties(node, "PackageUserProp", value.properties)
-    from plaineda.native.capture.mapping import cells
 
-    for cell in cells(value):
+    for cell in symbol_cells:
         part = element(node, "LibPart", CellName=cell.name)
         for view in cell.unit.views:
             write_view(part, view)

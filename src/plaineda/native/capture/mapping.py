@@ -9,8 +9,25 @@ from plaineda.core.document import Table, sequence, table
 from plaineda.symbol.model import PhysicalMapping, Symbol, Unit, view_data
 
 
+def validate_device_numbering(numbering: int, designators: tuple[str, ...]) -> None:
+    """Reject package numbering states the reader cannot reconstruct unambiguously."""
+    if type(numbering) is not int or numbering not in {0, 1, 2}:
+        raise PlainEDAError(
+            "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED",
+            "Capture package device numbering uses an uncharacterized enumeration.",
+            str(numbering),
+        )
+    if len(designators) > 1 and numbering == 2 and any(not value for value in designators):
+        raise PlainEDAError(
+            "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED",
+            "Multipart package numbering needs explicit designators or a characterized mode.",
+            ", ".join(str(index + 1) for index, value in enumerate(designators) if not value),
+        )
+
+
 def default_designator(index: int, count: int, numbering: int) -> str:
     if count == 1:
+        validate_device_numbering(numbering, ("",))
         return ""
     if numbering == 1:
         # Capture's alphabetic device numbering continues A..Z, AA..AZ, ... .
