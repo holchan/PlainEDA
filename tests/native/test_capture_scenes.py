@@ -237,6 +237,7 @@ class NativeCaptureScenesTests(unittest.TestCase):
                     ),
                 ),
             ),
+            mappings=(PhysicalMapping("main", ((0, ""),)),),
         )
         value = Schematic(
             "pwl-cache",
@@ -259,7 +260,12 @@ class NativeCaptureScenesTests(unittest.TestCase):
         print(f"Capture cached PSpice pin presentation evidence: {directory}", flush=True)
         runtime = connect()
         source = write_sources(value, directory / "authored")
-        expected = schematic_state(load(source).value)
+        authored = load(source).value
+        self.assertEqual(
+            authored.definitions[0].mappings,
+            (PhysicalMapping("main", ((0, ""),)),),
+        )
+        expected = schematic_state(authored)
 
         for generation in (1, 2):
             native = directory / f"generation-{generation}.dsn"
