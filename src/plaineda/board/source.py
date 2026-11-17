@@ -24,6 +24,7 @@ from plaineda.core.source_clone import clone
 from plaineda.core.source_encoding import filenames
 from plaineda.core.source_graph import File, Inline, Ref, Resolved, SourceGraph, source
 from plaineda.core.values import EntityId, Units, integer
+from plaineda.footprint.constraints import cset_catalog
 from plaineda.footprint.contacts import Padstack, PadstackRef, padstack_registry
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.sources import Sources, clone_document
@@ -96,7 +97,10 @@ def _section(name: str, document: Table) -> object:
         raise PlainEDAError("SOURCE_DOMAIN_MISMATCH", "Wrong Board section schema.", name)
     content = document.without("schema")
     if name == "constraints" and content.get("csets") is not None:
-        csets = tuple(cset_from_document(table(row)) for row in sequence(content.get("csets")))
+        catalog = cset_catalog()
+        csets = tuple(
+            cset_from_document(table(row), catalog) for row in sequence(content.get("csets"))
+        )
         content = content.without("csets")
         content = _region_class_names(content)
         decoded = decode(m.BoardConstraints, content)
@@ -702,7 +706,7 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
     if board.constraints.regions:
         result.add(Feature.REGIONS)
     if any(
-        net.csets.physical or net.csets.spacing or net.csets.same_net
+        net.csets.physical or net.csets.spacing or net.csets.same_net or net.csets.electrical
         for net in board.logical.nets
     ):
         result.add(Feature.CONSTRAINT_ASSIGNMENTS)

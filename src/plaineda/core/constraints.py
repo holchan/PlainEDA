@@ -35,6 +35,7 @@ class RuleScope(StrEnum):
 
 class RuleType(StrEnum):
     LENGTH = "length"
+    INTEGER = "integer"
     BOOLEAN = "boolean"
     ENUM = "enum"
     ORDERED_PADSTACK_LIST = "ordered_padstack_list"
@@ -117,8 +118,16 @@ class RuleCatalog:
             if has_native_metadata and (
                 not rule.native_name
                 or not rule.native_family
-                or not rule.query_api.startswith("axlCNSGet")
-                or not rule.setter_api.startswith("axlCNSSet")
+                or not (
+                    rule.query_api.startswith("axlCNSGet")
+                    and rule.setter_api.startswith("axlCNSSet")
+                    or rule.family == "electrical"
+                    and rule.native_family == "Electrical"
+                    and rule.query_api == "axlCNSEcsetValueGet"
+                    and rule.setter_api == "axlCNSEcsetValueSet"
+                    and rule.scope is RuleScope.GLOBAL_CSET
+                    and rule.api_layer == "cset"
+                )
                 or not rule.api_layer
                 or not rule.verified_contexts
                 or set(rule.verified_contexts) & set(rule.unverified_contexts)
@@ -152,6 +161,10 @@ class RuleCatalog:
             if rule.value_type is RuleType.LENGTH and rule.unit != "design":
                 raise PlainEDAError(
                     "INVALID_CONSTRAINT_PROFILE", "Length rules must use design units."
+                )
+            if rule.value_type is RuleType.INTEGER and rule.unit != "count":
+                raise PlainEDAError(
+                    "INVALID_CONSTRAINT_PROFILE", "Integer rules must use count units."
                 )
             if rule.value_type is RuleType.ENUM and not rule.choices:
                 raise PlainEDAError(
@@ -337,7 +350,7 @@ def catalog_from_data(document: Table) -> RuleCatalog:
     return RuleCatalog(text(document.require("profile")), tuple(rules))
 
 
-def cset_from_document(row: Table) -> CSet:
+def cset_from_document(row: Table, catalog: RuleCatalog | None = None) -> CSet:
     name = text(row.require("name"))
     family = text(row.require("family"))
     locked = row.get("locked", False)
@@ -346,8 +359,19 @@ def cset_from_document(row: Table) -> CSet:
             "INVALID_CSET_LOCK", "CSet locked must be a boolean.", f"csets.{name}.locked"
         )
     raw_rules = table(row.get("rules", Table()))
+
+    def decoded_rule(key: str, value: DocumentValue, location: str) -> ConstraintRuleValue:
+        spec = catalog.find(family, key) if catalog is not None else None
+        if spec is not None and spec.value_type is RuleType.INTEGER:
+            if type(value) is not int:
+                raise PlainEDAError(
+                    "INVALID_RULE_TYPE", "An integer rule needs a TOML integer.", location
+                )
+            return ConstraintRuleValue(key, value)
+        return ConstraintRuleValue(key, _source_value(value, location))
+
     rules = tuple(
-        ConstraintRuleValue(key, _source_value(value, f"csets.{name}.rules.{key}"))
+        decoded_rule(key, value, f"csets.{name}.rules.{key}")
         for key, value in raw_rules.entries
     )
     layers: list[CSetLayerGroup] = []
@@ -355,9 +379,7 @@ def cset_from_document(row: Table) -> CSet:
         group = table(raw_group)
         names = tuple(text(item) for item in sequence(group.require("names")))
         group_rules = tuple(
-            ConstraintRuleValue(
-                key, _source_value(value, f"csets.{name}.layers[{group_index}].{key}")
-            )
+            decoded_rule(key, value, f"csets.{name}.layers[{group_index}].{key}")
             for key, value in group.entries
             if key != "names"
         )
@@ -389,7 +411,9 @@ def normalize_csets(
     eligible_layers: tuple[str, ...] | None = None,
 ) -> tuple[NormalizedCSet, ...]:
     """Validate CSet sources and expand their open and closed layer scopes."""
-    parsed = tuple(cset_from_document(table(row)) for row in sequence(document.require("csets")))
+    parsed = tuple(
+        cset_from_document(table(row), catalog) for row in sequence(document.require("csets"))
+    )
     if len({(item.family, item.name.casefold()) for item in parsed}) != len(parsed):
         raise PlainEDAError("CSET_KEY_CONFLICT", "CSet names must be unique within each family.")
     ordered_layers = tuple(dict.fromkeys(layers))
@@ -668,6 +692,12 @@ def _validate_value(
         if spec.unit != "design":
             raise PlainEDAError(
                 "INVALID_RULE_UNIT", "Length rules must use the design unit.", location
+            )
+        return
+    if spec.value_type is RuleType.INTEGER:
+        if type(value) is not int or value < 0:
+            raise PlainEDAError(
+                "INVALID_RULE_TYPE", "A count rule needs a non-negative integer.", location
             )
         return
     if spec.value_type is RuleType.BOOLEAN:

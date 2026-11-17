@@ -7,7 +7,13 @@ from dataclasses import replace
 from decimal import Decimal
 
 from plaineda.board import model as m
-from plaineda.core.constraints import ConstraintRuleValue, CSet, CSetLayerGroup, RuleScope
+from plaineda.core.constraints import (
+    ConstraintRuleValue,
+    CSet,
+    CSetLayerGroup,
+    RuleScope,
+    RuleType,
+)
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Scalar
 from plaineda.core.geometry import Line, Path
@@ -55,18 +61,39 @@ def _state(board: m.Board) -> Constraints:
         )
     for index, cset in enumerate(board.constraints.csets):
         if cset.family == "electrical":
-            if cset.rules or cset.layers:
+            if cset.layers:
                 raise PlainEDAError(
-                    "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
-                    "Electrical CSet values have no characterized Board rule catalog.",
-                    f"constraints.csets[{index}]",
+                    "BOARD_ELECTRICAL_CSET_LAYERS_UNSUPPORTED",
+                    "Electrical CSet layer scopes are not characterized.",
+                    f"constraints.csets[{index}].layers",
                 )
             if not cset.locked:
                 raise PlainEDAError(
                     "BOARD_CSET_FAMILY_UNSUPPORTED",
-                    "Only an empty, locked Electrical CSet has a characterized native route.",
-                    f"constraints.csets[{index}]",
+                    "Electrical CSet definitions in this Board profile must be locked.",
+                    f"constraints.csets[{index}].locked",
                 )
+            catalog = cset_catalog()
+            for rule in cset.rules:
+                try:
+                    spec = catalog.find("electrical", rule.name)
+                except PlainEDAError as exc:
+                    raise PlainEDAError(
+                        "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
+                        "Only the characterized global Electrical Maximum_Via_Count value "
+                        "is supported.",
+                        f"constraints.csets[{index}].rules.{rule.name}",
+                    ) from exc
+                if (
+                    spec.value_type is not RuleType.INTEGER
+                    or spec.scope is not RuleScope.GLOBAL_CSET
+                ):
+                    raise PlainEDAError(
+                        "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
+                        "Only the characterized global Electrical Maximum_Via_Count value "
+                        "is supported.",
+                        f"constraints.csets[{index}].rules.{rule.name}",
+                    )
     return Constraints(csets=board.constraints.csets, source_schema=CONSTRAINTS_SCHEMA)
 
 
@@ -287,31 +314,34 @@ def plan(board: m.Board) -> tuple[str, ...]:
     if board.constraints.csets:
         layers, eligible = topology(board)
         state = _state(board)
-        electrical_locks = tuple(
-            cset
-            for cset in state.csets
-            if cset.family == "electrical" and cset.locked
-        )
-        # The shared CSet planner predates the Board Electrical lock route. Its
-        # values remain fail-closed; only the separately characterized empty
-        # Electrical owner is passed through as an unlocked definition here.
-        plan_state = replace(
+        electrical_csets = tuple(cset for cset in state.csets if cset.family == "electrical")
+        generic_state = replace(
             state,
-            csets=tuple(
-                replace(cset, locked=False) if cset.family == "electrical" else cset
-                for cset in state.csets
-            ),
+            csets=tuple(cset for cset in state.csets if cset.family != "electrical"),
         )
         result.extend(
             native.plan(
-                plan_state, units=board.units, layers=layers, eligible_layers=eligible
+                generic_state, units=board.units, layers=layers, eligible_layers=eligible
             )
         )
-        result.extend(
-            f"(unless (axlCNSCsetLock 'electrical {native.string(cset.name)} t) "
-            '(error "CONSTRAINT_LOCK_FAILED"))'
-            for cset in electrical_locks
-        )
+        for cset in electrical_csets:
+            cset_name = native.string(cset.name)
+            result.extend(
+                (
+                    f"(setq pedaConstraint (axlCNSEcsetCreate {cset_name}))",
+                    '(unless pedaConstraint (error "CONSTRAINT_CREATE_FAILED"))',
+                )
+            )
+            for rule in cset.rules:
+                result.append(
+                    f"(unless (axlCNSEcsetValueSet {cset_name} '{rule.name} "
+                    f"{native.literal(rule.value)}) (error \"CONSTRAINT_VALUE_FAILED\"))"
+                )
+            if cset.locked:
+                result.append(
+                    f"(unless (axlCNSCsetLock 'electrical {cset_name} t) "
+                    '(error "CONSTRAINT_LOCK_FAILED"))'
+                )
     if board.constraints.modes:
         modes = _profiled_modes(board.constraints.modes)
         result.extend(native.plan(Constraints(modes=modes, source_schema=LEGACY_SCHEMA)))
@@ -429,25 +459,52 @@ def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardCo
         if "ecsets" in root_attributes or "electrical_constraints" in inventory
         else ()
     )
-    electrical_csets = tuple(
-        CSet(definition.name, "electrical", locked=definition.locked)
-        for definition in electrical
-        if definition.family == "Electrical"
-    )
-    unmodeled_electrical_values = tuple(
-        definition.name
-        for definition in electrical
-        if definition.family == "Electrical" and definition.values
-    )
-    if unmodeled_electrical_values:
-        raise PlainEDAError(
-            "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
-            "Electrical CSet values require an exact typed rule catalog before extraction.",
-            ", ".join(unmodeled_electrical_values),
-        )
     layers, eligible = topology(board)
     allowed_layers = set(layers)
     catalog = cset_catalog()
+    electrical_csets: list[CSet] = []
+    for definition in electrical:
+        if definition.family != "Electrical":
+            continue
+        rules: list[ConstraintRuleValue] = []
+        for value in definition.values:
+            try:
+                spec = catalog.find("electrical", value.name)
+            except PlainEDAError as exc:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
+                    "This Electrical CSet value has no characterized typed Board route.",
+                    f"{definition.name}.{value.name}",
+                ) from exc
+            if value.layer or spec.scope is not RuleScope.GLOBAL_CSET:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
+                    "Electrical CSet values must use a characterized CSet-wide owner.",
+                    f"{definition.name}.{value.name}",
+                )
+            electrical_value: Scalar = value.value
+            if spec.value_type is RuleType.INTEGER:
+                if (
+                    isinstance(electrical_value, Decimal)
+                    and electrical_value == electrical_value.to_integral_value()
+                ):
+                    electrical_value = int(electrical_value)
+                if type(electrical_value) is not int or electrical_value < 0:
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
+                        "Native Maximum_Via_Count must be an exact non-negative integer.",
+                        f"{definition.name}.{value.name}={electrical_value}",
+                    )
+            else:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
+                    "This Electrical CSet value has no characterized typed Board route.",
+                    f"{definition.name}.{value.name}",
+                )
+            rules.append(ConstraintRuleValue(value.name, electrical_value))
+        electrical_csets.append(
+            CSet(definition.name, "electrical", tuple(rules), locked=definition.locked)
+        )
     result: list[CSet] = []
     for definition in definitions:
         family = _SOURCE_FAMILIES.get(definition.family)
@@ -460,7 +517,7 @@ def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardCo
         global_values: dict[str, set[Scalar | tuple[str, ...]]] = defaultdict(set)
         for value in definition.values:
             spec = catalog.find(family, value.name)
-            selected = value.value
+            selected: Scalar | tuple[str, ...] = value.value
             if value.name == "vias":
                 selected = _vias(selected, value.name)
             rule = ConstraintRuleValue(value.name, selected)
@@ -505,9 +562,11 @@ def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardCo
 
         grouped: dict[tuple[ConstraintRuleValue, ...], list[str]] = defaultdict(list)
         layer_order = {name: index for index, name in enumerate(layers)}
-        for layer, rules in per_layer.items():
-            if rules:
-                grouped[tuple(rules[name] for name in sorted(rules))].append(layer)
+        for layer, layer_rules in per_layer.items():
+            if layer_rules:
+                grouped[
+                    tuple(layer_rules[name] for name in sorted(layer_rules))
+                ].append(layer)
         groups = tuple(
             CSetLayerGroup(tuple(sorted(names, key=layer_order.__getitem__)), rules)
             for rules, names in sorted(
@@ -549,19 +608,18 @@ def signature(
     """Compare sparse source CSets after native-profile default canonicalization."""
     layers, eligible = topology(board)
     selected = board.constraints.csets if csets is None else csets
-    state = Constraints(csets=selected, source_schema=CONSTRAINTS_SCHEMA)
-    signature_state = replace(
-        state,
-        csets=tuple(
-            replace(cset, locked=False) if cset.family == "electrical" else cset
-            for cset in state.csets
-        ),
-    )
+    generic_selected = tuple(cset for cset in selected if cset.family != "electrical")
+    signature_state = Constraints(csets=generic_selected, source_schema=CONSTRAINTS_SCHEMA)
     generic = native.cset_signature(
         signature_state, board.units, layers=layers, eligible_layers=eligible
     )
     electrical = tuple(
-        ("Electrical", cset.name, cset.locked, ())
+        (
+            "Electrical",
+            cset.name,
+            cset.locked,
+            tuple((rule.name, rule.value) for rule in cset.rules),
+        )
         for cset in selected
         if cset.family == "electrical"
     )

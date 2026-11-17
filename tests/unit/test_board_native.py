@@ -1323,6 +1323,54 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn('(defun pedaBoardNet (name)', program)
         self.assertIn('"PHYSICAL_CONSTRAINT_SET" "POWER"', program)
 
+        electrical = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "PAIR_TIMING",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                )
+            ),
+        )
+        preflight(electrical)
+        electrical_program = "\n".join(
+            (*board_constraints.plan(electrical), *plan(electrical))
+        )
+        self.assertIn('(axlCNSEcsetCreate "PAIR_TIMING")', electrical_program)
+        self.assertIn(
+            '(axlCNSEcsetValueSet "PAIR_TIMING" \'Maximum_Via_Count 2)', electrical_program
+        )
+        self.assertIn('(axlCNSCsetLock \'electrical "PAIR_TIMING" t)', electrical_program)
+        self.assertIn('"ELECTRICAL_CONSTRAINT_SET" "PAIR_TIMING"', electrical_program)
+        self.assertIn(Feature.CONSTRAINT_CSETS, required_features(electrical))
+        self.assertIn(Feature.CONSTRAINT_ASSIGNMENTS, required_features(electrical))
+
+        with self.assertRaises(PlainEDAError):
+            replace(
+                electrical,
+                logical=replace(
+                    electrical.logical,
+                    nets=(m.Net("VCORE", csets=m.NetCSetAssignments(physical="PAIR_TIMING")),),
+                ),
+            )
+        with self.assertRaises(PlainEDAError):
+            replace(
+                electrical,
+                logical=replace(
+                    electrical.logical,
+                    nets=(m.Net("VCORE", csets=m.NetCSetAssignments(electrical="MISSING")),),
+                ),
+            )
+
         non_net = replace(
             base,
             constraints=m.BoardConstraints(

@@ -98,7 +98,7 @@ def collect(index: Index, path: Path) -> None:
                 scalar(memberships, domain, net_classes)
         associations = net.get("csets")
         if isinstance(associations, Table):
-            for family in ("physical", "spacing", "same_net"):
+            for family in ("physical", "spacing", "same_net", "electrical"):
                 scalar(associations, family, csets.get(family, {}))
     for net_class in rows(constraints, "net_classes"):
         name, domain = text(net_class.require("name")), text(net_class.require("domain"))
