@@ -11,13 +11,17 @@ from plaineda.board import source
 from plaineda.board._codec import encode
 from plaineda.board.capabilities import Feature
 from plaineda.board.comparison import compare
-from plaineda.board.constraints import characterized_region_rectangle, require_supported_relations
+from plaineda.board.constraints import (
+    characterized_region_general_geometry,
+    characterized_region_rectangle,
+    require_supported_relations,
+)
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.commands.refactor import prepare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
-from plaineda.core.geometry import Line, Path
+from plaineda.core.geometry import Circle, Line, Path
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.values import EntityId, Units
 from plaineda.native.allegro.board.connections import (
@@ -45,6 +49,90 @@ def rectangle(offset_x: D = D("0")) -> Path:
             for start, end in zip(points, (*points[1:], points[0]), strict=True)
         ),
         closed=True,
+    )
+
+
+def polygon() -> Path:
+    points = (
+        m.Point(D("100"), D("100")),
+        m.Point(D("300"), D("100")),
+        m.Point(D("350"), D("200")),
+        m.Point(D("250"), D("300")),
+        m.Point(D("100"), D("250")),
+    )
+    return Path(
+        tuple(
+            Line(start, end) for start, end in zip(points, (*points[1:], points[0]), strict=True)
+        ),
+        closed=True,
+    )
+
+
+def region_observation(boundary: Path) -> Observation:
+    segment_objects = tuple(
+        NativeObject(
+            f"edge-{index}",
+            Fields(
+                tuple(
+                    sorted(
+                        {
+                            "objType": "line",
+                            "startEnd": (
+                                (segment.start.x, segment.start.y),
+                                (segment.end.x, segment.end.y),
+                            ),
+                        }.items()
+                    )
+                )
+            ),
+            None,
+        )
+        for index, segment in enumerate(boundary.segments)
+        if isinstance(segment, Line)
+    )
+    region = NativeObject(
+        "region",
+        Fields(
+            (
+                ("groupMembers", (Foreign("polygon"),)),
+                ("name", "REGION_A"),
+                ("objType", "group"),
+                ("type", "REGION"),
+            )
+        ),
+        None,
+    )
+    polygon_object = NativeObject(
+        "polygon",
+        Fields(
+            tuple(
+                sorted(
+                    {
+                        "layer": LAYER,
+                        "objType": "polygon",
+                        "parentGroups": (Foreign("region"),),
+                        "segments": tuple(
+                            Foreign(f"edge-{index}") for index in range(len(segment_objects))
+                        ),
+                    }.items()
+                )
+            )
+        ),
+        None,
+    )
+    return Observation(
+        "root",
+        ("LAYOUT", "BOARD"),
+        (region, polygon_object, *segment_objects),
+        (),
+        (),
+        (
+            ("board_regions", ("REGION_A",)),
+            (
+                "board_region_class_rules",
+                (("POWER", None, "REGION_A", "REGION_CSET", None, None),),
+            ),
+        ),
     )
 
 
@@ -197,6 +285,99 @@ def class_pair_region_board() -> m.Board:
 
 
 class BoardRegionTests(unittest.TestCase):
+    def test_simple_line_region_uses_shared_shape_pipeline_but_remains_gated(self):
+        authored = board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(m.RegionShape(LAYER, polygon()),),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+
+        self.assertTrue(characterized_region_general_geometry(polygon()))
+        self.assertIn(Feature.REGION_GENERAL_GEOMETRY, source.required_features(authored))
+        with self.assertRaises(PlainEDAError) as unsupported:
+            preflight(authored)
+        self.assertEqual(
+            unsupported.exception.diagnostic.code,
+            "BOARD_REGION_GEOMETRY_UNVERIFIED",
+        )
+
+        plan = "\n".join(regions_plan(authored))
+        self.assertIn("axlPathLine", plan)
+        self.assertIn(
+            '(axlDBCreateOpenShape pedaPath t "CONSTRAINT REGION/OUTER_LAYERS" nil)',
+            plan,
+        )
+        self.assertIn("axlDBCreateCloseShape pedaRegionOpen0_0 t", plan)
+        self.assertIn("axlRegionAdd pedaRegion0 pedaRegionShape0_0", plan)
+        self.assertNotIn("axlDBCreateRectangle", plan)
+
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+        self.assertEqual(source.data(loaded), source.data(authored))
+
+        observed = read_regions(region_observation(polygon()), Units("mm", 4), authored)
+        self.assertEqual(observed, (region,))
+
+    def test_circle_region_path_is_generated_but_remains_gated(self):
+        authored = board()
+        circle = Circle(m.Point(D("100"), D("100")), D("25"))
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(m.RegionShape(LAYER, circle),),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+        self.assertTrue(characterized_region_general_geometry(circle))
+        self.assertIn(Feature.REGION_GENERAL_GEOMETRY, source.required_features(authored))
+        plan = "\n".join(regions_plan(authored))
+        self.assertIn("axlPathStartCircle", plan)
+        self.assertIn("axlDBCreateOpenShape pedaPath t", plan)
+        with self.assertRaises(PlainEDAError) as unsupported:
+            preflight(authored)
+        self.assertEqual(
+            unsupported.exception.diagnostic.code,
+            "BOARD_REGION_GEOMETRY_UNVERIFIED",
+        )
+
+    def test_general_region_polygon_refuses_self_intersection(self):
+        points = (
+            m.Point(D("100"), D("100")),
+            m.Point(D("300"), D("300")),
+            m.Point(D("100"), D("300")),
+            m.Point(D("300"), D("100")),
+        )
+        bow_tie = Path(
+            tuple(
+                Line(start, end)
+                for start, end in zip(points, (*points[1:], points[0]), strict=True)
+            ),
+            closed=True,
+        )
+        self.assertFalse(characterized_region_general_geometry(bow_tie))
+        authored = board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(m.RegionShape(LAYER, bow_tie),),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+        with self.assertRaises(PlainEDAError) as unsupported:
+            preflight(authored)
+        self.assertEqual(
+            unsupported.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+        self.assertIn("simple closed line-only polygon", unsupported.exception.diagnostic.message)
+
     def test_legacy_single_boundary_source_migrates_to_typed_shape(self):
         legacy = Table(
             (
@@ -281,9 +462,7 @@ class BoardRegionTests(unittest.TestCase):
                 authored,
                 replace(
                     authored,
-                    constraints=replace(
-                        authored.constraints, regions=(moved_second_shape,)
-                    ),
+                    constraints=replace(authored.constraints, regions=(moved_second_shape,)),
                 ),
             )
         )
@@ -459,9 +638,7 @@ class BoardRegionTests(unittest.TestCase):
                 )
             )
             closed_points = (*points[1:], points[0])
-            for index, (start, end) in enumerate(
-                zip(points, closed_points, strict=True)
-            ):
+            for index, (start, end) in enumerate(zip(points, closed_points, strict=True)):
                 objects.append(
                     NativeObject(
                         f"{prefix}_line_{index}",
@@ -561,9 +738,7 @@ class BoardRegionTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError) as observed:
             read_regions(incomplete, authored.units, authored)
-        self.assertEqual(
-            observed.exception.diagnostic.code, "BOARD_NATIVE_REGION_UNCLASSIFIED"
-        )
+        self.assertEqual(observed.exception.diagnostic.code, "BOARD_NATIVE_REGION_UNCLASSIFIED")
         self.assertEqual(
             observed.exception.diagnostic.message,
             "Observed Region groups and the design Region inventory do not agree.",
@@ -704,9 +879,7 @@ class BoardRegionTests(unittest.TestCase):
                     ),
                 )
             )
-        self.assertEqual(
-            owners.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
-        )
+        self.assertEqual(owners.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED")
 
         one = board()
         first = one.constraints.regions[0]
@@ -990,7 +1163,7 @@ class BoardRegionTests(unittest.TestCase):
                     )
                 preflight(authored)
                 plan = "\n".join(regions_plan(authored))
-                self.assertIn(f"'{native_family} \"REGION_CSET\"", plan)
+                self.assertIn(f'\'{native_family} "REGION_CSET"', plan)
                 with temporary_directory() as root:
                     manifest = source.write_source(authored, root / "board" / "board.toml")
                     loaded = source.load(manifest).value
@@ -1066,9 +1239,7 @@ class BoardRegionTests(unittest.TestCase):
                     replace(
                         electrical_base.constraints.regions[0],
                         class_rules=(
-                            m.RegionClassRule(
-                                m.NetClassDomain.ELECTRICAL, "POWER", "REGION_CSET"
-                            ),
+                            m.RegionClassRule(m.NetClassDomain.ELECTRICAL, "POWER", "REGION_CSET"),
                         ),
                     ),
                 ),

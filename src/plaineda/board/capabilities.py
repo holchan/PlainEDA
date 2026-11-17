@@ -18,6 +18,7 @@ class Feature(StrEnum):
     NET_CLASSES = "board.net-classes"
     CLASS_CLASS_SPACING = "board.class-class-spacing"
     REGIONS = "board.constraint-regions"
+    REGION_GENERAL_GEOMETRY = "board.constraint-region-general-geometry"
     CONSTRAINTS = "board.constraints"
     LOGICAL = "board.logical"
     PLACEMENT = "board.placement"
@@ -80,6 +81,7 @@ class Profile:
                 Feature.MODULE: "BOARD_UNSUPPORTED_MODULE_OCCURRENCE",
                 Feature.MODULE_DEFINITION: "BOARD_UNSUPPORTED_MODULE_DEFINITION",
                 Feature.VIA_STRUCTURE: "BOARD_UNCERTIFIED_VIASTRUCTURE",
+                Feature.REGION_GENERAL_GEOMETRY: "BOARD_REGION_GEOMETRY_UNVERIFIED",
                 Feature.DYNAMIC_FILLET: "BOARD_UNSUPPORTED_DYNAMIC_FILLET_REGENERATION",
             }.get(feature, "BOARD_UNSUPPORTED_CAPABILITY")
             raise PlainEDAError(

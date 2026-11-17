@@ -17,7 +17,7 @@ from plaineda.core.constraints import (
 )
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Scalar
-from plaineda.core.geometry import Line, Path
+from plaineda.core.geometry import Circle, Line, Path, Point
 from plaineda.core.values import Units
 from plaineda.footprint.constraints import (
     CONSTRAINTS_SCHEMA,
@@ -258,6 +258,7 @@ def require_supported_relations(board: m.Board) -> None:
                 f"{location}.class_rules",
             )
         shape_bounds: list[tuple[Decimal, Decimal, Decimal, Decimal]] = []
+        has_unqualified_geometry = False
         for shape_index, shape in enumerate(region.shapes):
             shape_location = f"{location}.shapes[{shape_index}]"
             if shape.layer != "CONSTRAINT REGION/OUTER_LAYERS":
@@ -265,12 +266,22 @@ def require_supported_relations(board: m.Board) -> None:
                     "Every Region shape uses CONSTRAINT REGION/OUTER_LAYERS.",
                     f"{shape_location}.layer",
                 )
-            if not characterized_region_rectangle(shape.geometry):
+            if characterized_region_rectangle(shape.geometry):
+                shape_bounds.append(_rectangle_bounds(shape.geometry))
+                continue
+            if not characterized_region_general_geometry(shape.geometry):
                 raise _region_unsupported(
-                    "Each Region shape must be a closed axis-aligned rectangle.",
+                    "Region geometry must be a rectangle, a circle, or a simple closed line-only "
+                    "polygon.",
                     f"{shape_location}.geometry",
                 )
-            shape_bounds.append(_rectangle_bounds(shape.geometry))
+            has_unqualified_geometry = True
+        if has_unqualified_geometry and (len(regions) != 1 or len(region.shapes) != 1):
+            raise _region_unsupported(
+                "Nonrectangular Region geometry is only represented by one shape in one Region "
+                "while its native behavior remains unqualified.",
+                f"{location}.shapes",
+            )
         for first_index, first in enumerate(shape_bounds):
             for second in shape_bounds[first_index + 1 :]:
                 if _closed_rectangles_intersect(first, second):
@@ -283,7 +294,7 @@ def require_supported_relations(board: m.Board) -> None:
                 "Each Region may own at most one Region-Class relation in this profile.",
                 f"{location}.class_rules",
             )
-        if len(region.shapes) == 1:
+        if len(region.shapes) == 1 and not has_unqualified_geometry:
             bounds.append((region.name, shape_bounds[0]))
         for index, rule in enumerate(region.class_rules):
             rule_location = f"{location}.class_rules[{index}]"
@@ -389,6 +400,78 @@ def characterized_region_rectangle(boundary: object) -> bool:
         return False
     corners = {(x, y) for x in xs for y in ys}
     return {(point.x, point.y) for point in points} == corners
+
+
+def characterized_region_general_geometry(boundary: object) -> bool:
+    """Accept circles and simple closed line polygons for the isolated native candidate.
+
+    Allegro's Region APIs accept shape members, and the shared shape writer can
+    construct these boundaries.  This predicate does not qualify the native
+    save/reopen behavior; the profile keeps this feature gated until that proof
+    exists.
+    """
+    if isinstance(boundary, Circle):
+        return True
+    if (
+        not isinstance(boundary, Path)
+        or not boundary.closed
+        or len(boundary.segments) < 3
+        or not all(isinstance(segment, Line) for segment in boundary.segments)
+    ):
+        return False
+
+    points = tuple(segment.start for segment in boundary.segments)
+    if len(points) != len(set(points)) or _polygon_area_twice(points) == 0:
+        return False
+    count = len(points)
+    for first in range(count):
+        first_end = (first + 1) % count
+        for second in range(first + 1, count):
+            second_end = (second + 1) % count
+            if first_end == second or second_end == first:
+                continue
+            if _line_segments_intersect(
+                points[first], points[first_end], points[second], points[second_end]
+            ):
+                return False
+    return True
+
+
+def _polygon_area_twice(points: tuple[Point, ...]) -> Decimal:
+    return sum(
+        (
+            first.x * second.y - second.x * first.y
+            for first, second in zip(points, (*points[1:], points[0]), strict=True)
+        ),
+        Decimal(0),
+    )
+
+
+def _orientation(first: Point, second: Point, third: Point) -> int:
+    cross = (second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x)
+    return (cross > 0) - (cross < 0)
+
+
+def _on_segment(first: Point, second: Point, point: Point) -> bool:
+    return min(first.x, second.x) <= point.x <= max(first.x, second.x) and min(
+        first.y, second.y
+    ) <= point.y <= max(first.y, second.y)
+
+
+def _line_segments_intersect(a: Point, b: Point, c: Point, d: Point) -> bool:
+    ab_c = _orientation(a, b, c)
+    ab_d = _orientation(a, b, d)
+    cd_a = _orientation(c, d, a)
+    cd_b = _orientation(c, d, b)
+    if ab_c == 0 and _on_segment(a, b, c):
+        return True
+    if ab_d == 0 and _on_segment(a, b, d):
+        return True
+    if cd_a == 0 and _on_segment(c, d, a):
+        return True
+    if cd_b == 0 and _on_segment(c, d, b):
+        return True
+    return ab_c * ab_d < 0 and cd_a * cd_b < 0
 
 
 def _rectangle_bounds(boundary: object) -> tuple[Decimal, Decimal, Decimal, Decimal]:
