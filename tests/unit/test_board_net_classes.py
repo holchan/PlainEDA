@@ -30,6 +30,24 @@ from tests.support import temporary_directory
 
 
 class BoardNetClassTests(unittest.TestCase):
+    def test_native_netclass_name_must_use_persisted_uppercase_form(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        with self.assertRaises(PlainEDAError) as caught:
+            replace(
+                base,
+                logical=m.BoardLogical(
+                    nets=(
+                        m.Net("VCORE", classes=m.NetClassMemberships(physical="Power_Rails")),
+                    )
+                ),
+                constraints=m.BoardConstraints(
+                    net_classes=(m.NetClass("Power_Rails", m.NetClassDomain.PHYSICAL),)
+                ),
+            )
+
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NONCANONICAL_NET_CLASS_NAME")
+        self.assertIn("uppercase", caught.exception.diagnostic.message)
+
     def class_pair_board(self) -> m.Board:
         base = from_data(blank(unit="mm", accuracy=4))
         return replace(

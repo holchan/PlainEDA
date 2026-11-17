@@ -37,6 +37,7 @@ Their source representation does not certify native occurrence construction.
 == Names and field queries
 
 Nets and layers use their names; placement uses refdes; pin selectors join refdes and pin number, such as `U1.A17`.
+NetClass names must use the uppercase spelling Allegro persists; validation refuses lowercase or mixed-case names instead of silently changing the key and its references.
 A rigid-flex zone can carry its native `name`; explicit names are nonempty and unique within the Board.
 Leaving the name absent is valid source. The bounded Allegro profile requires an explicit name before native construction.
 Routes, vias and shapes need no stored UUID or DBID.
