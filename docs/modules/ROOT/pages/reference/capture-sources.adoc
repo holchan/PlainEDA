@@ -59,6 +59,7 @@ The alternate file is owned by this explicit declaration. A shared Normal source
 The same writer organizes private Symbols in Schematics.
 Legacy combined `views` sources remain readable; package writers publish separate representations.
 Physical mapping tables retain their explicit `unit`, `designator` and position/number entries.
+Position/number and swap entries are keyed relations; canonical source orders them by logical position.
 A collection uses the same relationship form in its `symbols` array; a Schematic uses it in its `pages` and `symbols` arrays.
 Relative references resolve from the file that declares them, including inherited declarations.
 
