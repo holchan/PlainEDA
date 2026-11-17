@@ -291,7 +291,7 @@ class CanonicalPath:
             or any(
                 not _portable_path_component(p)
                 or p.endswith((".", " "))
-                or p.split(".")[0].upper() in _WINDOWS_RESERVED_PATH_STEMS
+                or p.split(".", 1)[0].rstrip(" ").upper() in _WINDOWS_RESERVED_PATH_STEMS
                 for p in parts
             )
         ):

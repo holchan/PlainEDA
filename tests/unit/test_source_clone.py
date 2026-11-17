@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import shutil
 import unittest
 from dataclasses import replace
@@ -568,6 +569,33 @@ class SourceCloneTests(unittest.TestCase):
                 )
                 self.assertEqual(load_symbol(target).value.units[0].id, "main")
                 selected = target
+
+    def test_public_template_creation_rejects_reserved_owned_file_name(self):
+        with temporary_directory() as root:
+            template = root / "template/symbol.toml"
+            write(
+                template,
+                blank_symbol().with_field("units", (Table((("file", "COM1 .toml"),)),)),
+            )
+            target = root / "copy/symbol.toml"
+            stream = io.StringIO()
+            with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+                status = main(
+                    [
+                        "--json",
+                        "symbol",
+                        "new",
+                        "Copy",
+                        "--template",
+                        str(template),
+                        "--output",
+                        str(target),
+                    ]
+                )
+
+            self.assertEqual(status, 1)
+            self.assertEqual(json.loads(stream.getvalue())["error"], "INVALID_OWNED_FILE")
+            self.assertFalse(target.exists())
 
 
 if __name__ == "__main__":
