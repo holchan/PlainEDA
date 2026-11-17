@@ -23,7 +23,7 @@ from plaineda.core.document import Table, dumps, freeze, table
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
-from plaineda.core.values import Units, resolve_extraction_units
+from plaineda.core.values import Units, number as exact_number, resolve_extraction_units
 from plaineda.footprint.contacts import Padstack, Pin, PlainFigure
 
 _INTERRUPTION_CODES = frozenset({"NATIVE_TIMEOUT", "CANCELLED"})
@@ -566,6 +566,11 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
                 valid_value = isinstance(prop.value, str)
             elif declaration.data_type == "INTEGER":
                 valid_value = isinstance(prop.value, int) and not isinstance(prop.value, bool)
+            elif declaration.data_type == "REAL" and isinstance(prop.value, Decimal):
+                try:
+                    valid_value = exact_number(prop.value) == prop.value
+                except PlainEDAError:
+                    valid_value = False
             else:
                 valid_value = False
             if not valid_value:

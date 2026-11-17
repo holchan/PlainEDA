@@ -77,7 +77,7 @@ def validate(
         ):
             raise PlainEDAError(
                 "BOARD_PROPERTY_DEFINITION_UNSUPPORTED",
-                "Static copper properties require a visible, unbounded STRING/INTEGER "
+                "Static copper properties require a visible, unbounded STRING/INTEGER/REAL "
                 "dictionary declared for native shapes.",
                 f"copper.shapes[{shape.net},{shape.layer}].properties[{prop.name}]",
             )

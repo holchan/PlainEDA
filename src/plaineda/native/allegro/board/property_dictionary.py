@@ -22,7 +22,7 @@ BUILTIN_NET_PROPERTY_TYPES = {
 
 def supported_declaration(data_type: object, objects: object) -> bool:
     return (data_type in SUPPORTED_TYPES and objects in SUPPORTED_OBJECT_SCOPES) or (
-        data_type == "REAL" and objects == ("nets",)
+        data_type == "REAL" and objects in {("nets",), ("shapes",)}
     )
 
 
@@ -83,7 +83,7 @@ def plan(definitions: tuple[m.PropertyDefinition, ...]) -> tuple[str, ...]:
                 "BOARD_PROPERTY_DEFINITION_UNSUPPORTED",
                 "This Allegro profile supports visible STRING/INTEGER declarations for symbols, "
                 "physical pins, named nets, and shapes, plus scalar REAL declarations for named "
-                "nets; "
+                "nets and static copper shapes; "
                 "units and ranges are unsupported.",
                 definition.name,
             )
@@ -288,7 +288,10 @@ def read_assignments(
                     f"{location}.{name}",
                 )
             decoded = decoded_value
-        elif definition.data_type == "REAL" and definition.objects == ("nets",):
+        elif definition.data_type == "REAL" and definition.objects in {
+            ("nets",),
+            ("shapes",),
+        }:
             decoded_value = decode(value, "REAL", units)
             if not isinstance(decoded_value, Decimal):
                 raise PlainEDAError(
