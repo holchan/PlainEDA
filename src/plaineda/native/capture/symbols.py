@@ -101,11 +101,21 @@ def read_flag(reader: Reader, tag: str, default: bool) -> bool:
     return value == "1"
 
 
-def read_pin(node: ET.Element, identities: set[str]) -> Pin:
+def read_pin(
+    node: ET.Element, identities: set[str], native_names: set[str] | frozenset[str] = frozenset()
+) -> Pin:
     reader = Reader(node)
     name = reader.text("name")
     position = reader.integer("position")
-    identity = name if name and name not in identities else f"pin-{position}"
+    if name and name not in identities:
+        identity = name
+    else:
+        identity = f"pin-{position}"
+        base = identity
+        suffix = 1
+        while identity in identities or identity in native_names:
+            identity = f"{base}-{suffix}"
+            suffix += 1
     if identity in identities:
         raise PlainEDAError("DUPLICATE_ID", "Native pin interface is ambiguous.", identity)
     identities.add(identity)
@@ -139,6 +149,14 @@ def read_pin(node: ET.Element, identities: set[str]) -> Pin:
         props,
         displays,
     )
+
+
+def read_pins(nodes: tuple[ET.Element, ...]) -> tuple[Pin, ...]:
+    """Assign fallback selectors without shadowing any observed native pin name."""
+    ordered = tuple(sorted(nodes, key=lambda node: Reader(node).integer("position")))
+    native_names = {Reader(node).text("name") for node in ordered}
+    identities: set[str] = set()
+    return tuple(read_pin(node, identities, native_names) for node in ordered)
 
 
 def write_pin(parent: ET.Element, pin: Pin) -> None:
@@ -394,11 +412,8 @@ def read_view(node: ET.Element, name: str) -> View:
     reference = read_scalar(reader, "Reference", attribute="name", default="U")
     props = read_properties(reader, "SymbolUserProp")
     displays = read_displays(reader, "SymbolDisplayProp")
-    identities: set[str] = set()
     pin_nodes = [*reader.take("SymbolPinScalar"), *reader.take("SymbolPinBus")]
-    pins = tuple(
-        sorted((read_pin(item, identities) for item in pin_nodes), key=lambda pin: pin.position)
-    )
+    pins = read_pins(tuple(pin_nodes))
     graphics: list[Graphic] = []
     # Capture drawing primitive collections are unordered; membership retains multiplicity.
     for tag in ("Line", "Rect", "Ellipse", "Arc", "Polygon", "Polyline", "Bezier"):

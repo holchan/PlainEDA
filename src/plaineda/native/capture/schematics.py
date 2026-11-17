@@ -23,7 +23,7 @@ from plaineda.native.capture.symbols import (
     read_defaults,
     read_flag,
     read_label,
-    read_pin,
+    read_pins,
     write_defaults,
     write_label,
     write_pin,
@@ -61,7 +61,6 @@ from plaineda.schematic.model import (
 )
 from plaineda.symbol.model import (
     ElectricalType,
-    Pin,
     Role,
     Symbol,
     Unit,
@@ -554,8 +553,7 @@ def read_local_instance(node: ET.Element) -> tuple[Instance, str]:
         raise PlainEDAError(
             "CAPTURE_LOCAL_CONTENTS_UNSUPPORTED", "Resolve local hierarchy explicitly."
         )
-    pins: list[Pin] = []
-    identities: set[str] = set()
+    pin_nodes: list[ET.Element] = []
     for tag in ("PortInstScalar", "PortInstBus"):
         for pin in reader.take(tag):
             projected = deepcopy(pin)
@@ -563,14 +561,15 @@ def read_local_instance(node: ET.Element) -> tuple[Instance, str]:
             definition = require_definition(projected)
             definition.attrib.pop("dbId", None)
             definition.attrib.pop("IsPlacedInstPin", None)
-            definition.set("position", str(len(pins)))
+            definition.set("position", str(len(pin_nodes)))
             for child in projected:
                 if child.tag == "PortInstUserProp":
                     child.tag = "PinUserProp"
                 elif child.tag == "PortInstDisplayProp":
                     child.tag = "PinDisplayProp"
-            pins.append(read_pin(projected, identities))
+            pin_nodes.append(projected)
     reader.finish()
+    pins = read_pins(tuple(pin_nodes))
     unit = Unit("local", (View("normal", tuple(pins), bounds=bounds),))
     local_pin_capabilities(unit)
     return Instance(

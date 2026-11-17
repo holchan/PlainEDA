@@ -313,6 +313,50 @@ class LogicalPartTests(unittest.TestCase):
             tuple((pin.pin, pin.number) for pin in resolved), (("left", "1"), ("right", "99"))
         )
 
+    def test_duplicate_pin_label_fallback_does_not_collide_with_unique_native_name(self):
+        first = replace(self.pin, id="left", name="DUP", position=0)
+        second = replace(self.pin, id="right", name="DUP", position=1)
+        named_like_fallback = replace(self.pin, id="other", name="pin-1", position=2)
+        suffix_like_fallback = replace(self.pin, id="suffix", name="pin-1-1", position=3)
+        symbol = Symbol(
+            "fallback-collision",
+            "Fallback collision",
+            (
+                Unit(
+                    "main",
+                    (View("normal", (first, second, named_like_fallback, suffix_like_fallback)),),
+                ),
+            ),
+        )
+        root = ET.Element("Lib")
+        write_symbol(root, symbol)
+
+        observed = read_symbol(root[0])
+        pins = observed.units[0].views[0].pins
+
+        self.assertEqual(
+            tuple(pin.id for pin in pins), ("DUP", "pin-1-2", "pin-1", "pin-1-1")
+        )
+        self.assertEqual(
+            tuple(pin.name for pin in pins), ("DUP", "DUP", "pin-1", "pin-1-1")
+        )
+        self.assertEqual(len({pin.id for pin in pins}), 4)
+        self.assertEqual(symbol_state(observed), symbol_state(symbol))
+
+        view = root.find(".//NormalView")
+        if view is None:
+            self.fail("The writer omitted the Normal view.")
+        nodes = view.findall("SymbolPinScalar")
+        for node in nodes:
+            view.remove(node)
+        for node in reversed(nodes):
+            view.append(node)
+        reordered = read_symbol(root[0])
+        self.assertEqual(
+            tuple(pin.id for pin in reordered.units[0].views[0].pins),
+            tuple(pin.id for pin in pins),
+        )
+
     def test_schematic_device_selects_logical_part(self):
         root = ET.Element("Page")
         instance = Instance("U1C", "quad", "C", Point(D(100), D(200)), device="C")
