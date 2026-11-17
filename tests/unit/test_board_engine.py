@@ -712,6 +712,47 @@ class BoardEngineTests(unittest.TestCase):
                 "routing_technology=additional_technology_owners_unsupported",
             )
 
+    def test_debug_scope_allows_only_declared_typed_static_shape_properties(self):
+        with temporary_directory() as root:
+            candidate = two_component_routed_region_board(root)
+            note = m.Property("COPPER_NOTE", "anchor")
+            definition = m.PropertyDefinition("COPPER_NOTE", "STRING", ("shapes",))
+            shape = replace(candidate.copper.shapes[0], properties=(note,))
+            authored = replace(
+                candidate,
+                copper=replace(candidate.copper, shapes=(shape, *candidate.copper.shapes[1:])),
+                properties=m.BoardProperties(definitions=(definition,)),
+            )
+            port = FakePort(authored)
+            port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(authored, port)
+
+            wrong_scope = replace(
+                authored,
+                properties=m.BoardProperties(
+                    definitions=(m.PropertyDefinition("COPPER_NOTE", "STRING", ("nets",)),)
+                ),
+            )
+            self.assert_debug_scope_refuses(
+                wrong_scope,
+                "copper_shape_properties=NET_A/TOP:undeclared_or_wrong_owner",
+            )
+
+            wrong_value = replace(
+                authored,
+                copper=replace(
+                    authored.copper,
+                    shapes=(
+                        replace(shape, properties=(m.Property("COPPER_NOTE", 1),)),
+                        *authored.copper.shapes[1:],
+                    ),
+                ),
+            )
+            self.assert_debug_scope_refuses(
+                wrong_value,
+                "copper_shape_properties=NET_A/TOP:uncharacterized_value",
+            )
+
     def test_debug_scope_admits_variable_route_via_and_rule_cardinalities(self):
         with temporary_directory() as root:
             candidate = two_component_routed_region_board(root)

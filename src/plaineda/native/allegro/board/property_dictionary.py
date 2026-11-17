@@ -12,7 +12,7 @@ from plaineda.native.allegro.properties import definitions_plan as shared_plan
 from plaineda.native.allegro.property_values import decode
 
 SUPPORTED_TYPES = frozenset({"INTEGER", "STRING"})
-SUPPORTED_OBJECT_SCOPES = frozenset({("symbols",), ("pins",), ("nets",)})
+SUPPORTED_OBJECT_SCOPES = frozenset({("symbols",), ("pins",), ("nets",), ("shapes",)})
 BUILTIN_NET_PROPERTY_TYPES = {
     "max_via_count": "INTEGER",
     "min_line_width": "DESIGN_UNITS",
@@ -82,7 +82,8 @@ def plan(definitions: tuple[m.PropertyDefinition, ...]) -> tuple[str, ...]:
             raise PlainEDAError(
                 "BOARD_PROPERTY_DEFINITION_UNSUPPORTED",
                 "This Allegro profile supports visible STRING/INTEGER declarations for symbols, "
-                "physical pins, and named nets, plus scalar REAL declarations for named nets; "
+                "physical pins, named nets, and shapes, plus scalar REAL declarations for named "
+                "nets; "
                 "units and ranges are unsupported.",
                 definition.name,
             )

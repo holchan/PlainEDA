@@ -287,6 +287,7 @@ class AllegroBoardPort:
                     )
                     or any(value.cset for value in plan.board.constraints.net_classes)
                     or plan.board.constraints.overrides
+                    or any(shape.properties for shape in plan.board.copper.shapes)
                     else ()
                 ),
                 *(
@@ -374,6 +375,10 @@ class AllegroBoardPort:
             )
             board = replace(board, footprints=definitions)
             property_definitions = property_dictionary.read(observed, board)
+            # Property declarations are board-global, so read static copper a
+            # second time only after package-owned dictionary names are known.
+            board = read_board(observed, property_definitions)
+            board = replace(board, footprints=definitions)
             placement = components.read_placement(observed, property_definitions)
             board = replace(
                 board,

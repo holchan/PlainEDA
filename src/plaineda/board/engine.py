@@ -544,6 +544,36 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
                 reasons.append(f"component_properties={component.refdes}:undeclared_or_unsupported")
                 break
 
+    for shape in board.copper.shapes:
+        for prop in shape.properties:
+            declaration = declarations.get(prop.name.casefold())
+            if declaration is None or declaration.objects != ("shapes",):
+                reasons.append(
+                    f"copper_shape_properties={shape.net}/{shape.layer}:undeclared_or_wrong_owner"
+                )
+                break
+            if (
+                declaration.hidden
+                or declaration.units
+                or declaration.minimum is not None
+                or declaration.maximum is not None
+            ):
+                reasons.append(
+                    f"copper_shape_properties={shape.net}/{shape.layer}:uncharacterized_declaration"
+                )
+                break
+            if declaration.data_type == "STRING":
+                valid_value = isinstance(prop.value, str)
+            elif declaration.data_type == "INTEGER":
+                valid_value = isinstance(prop.value, int) and not isinstance(prop.value, bool)
+            else:
+                valid_value = False
+            if not valid_value:
+                reasons.append(
+                    f"copper_shape_properties={shape.net}/{shape.layer}:uncharacterized_value"
+                )
+                break
+
     assigned_pins: set[tuple[str, str]] = set()
     for net in nets:
         for selector in net.pins:
@@ -744,7 +774,6 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
                     or shape.kind.value != "static"
                     or shape.priority is not None
                     or shape.parameters is not None
-                    or shape.properties
                 ):
                     reasons.append("static_copper=outside_via_anchor_circle_profile")
                     continue
@@ -770,6 +799,7 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
                 "comparisons are characterized."
             ),
         )
+
 
 def build(
     artifact: Path,
