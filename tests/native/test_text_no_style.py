@@ -80,7 +80,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
         ]
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0].attributes.get("textBlock"), "1")
-        self.assertIsNone(selected[0].attributes.get("textStyle"))
+        self.assertNotIn("textStyle", dict(selected[0].attributes.entries))
         extracted = read_native(reopened, authored.id, authored.name).sources
         actual = next(item for item in extracted.texts if item.value == source_text.value)
         self.assertEqual(actual.block_number, 1)
