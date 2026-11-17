@@ -41,6 +41,12 @@ def _shape_for(test: unittest.TestCase, observed: Observation, net_name: str) ->
     return result[0]
 
 
+def _board_shape_for(test: unittest.TestCase, board: m.Board, net_name: str) -> m.CopperShape:
+    result = [item for item in board.copper.shapes if item.net == net_name]
+    test.assertEqual(len(result), 1, f"Expected one authored copper shape on {net_name}.")
+    return result[0]
+
+
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardCopperPropertyTests(unittest.TestCase):
     def test_static_shape_properties_survive_reopen_extraction_and_source_only_generation_two(self):
@@ -193,8 +199,8 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
         self.assertIn("properties", caught.exception.diagnostic.location)
         self.assertIsNotNone(recording_port.build_plan)
         self.assertEqual(
-            recording_port.build_plan.board.copper.shapes[1].properties,
-            high_precision.copper.shapes[1].properties,
+            _board_shape_for(self, recording_port.build_plan.board, "BOTTOM_NET").properties,
+            _board_shape_for(self, high_precision, "BOTTOM_NET").properties,
         )
         self.assertIsNotNone(recording_port.reopened)
         reopened_high_precision = next(
