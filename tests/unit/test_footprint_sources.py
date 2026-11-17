@@ -389,6 +389,96 @@ class SourceSetTests(unittest.TestCase):
                 self.assertEqual(failure.exception.diagnostic.code, expected)
                 self.assertFalse(destination.exists())
 
+    def test_artwork_property_definition_classes_match_observed_line_and_shape_owners(self):
+        units = self.sources.units
+        shape = Entity(
+            EntityId("art:shape-owner"),
+            Kind.SHAPE,
+            "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+            Circle(Point(D(0), D(0)), D(1)),
+            filled=True,
+        )
+        rectangle = Entity(
+            EntityId("art:rectangle-owner"),
+            Kind.RECTANGLE,
+            "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+            Curve(
+                (
+                    Line(Point(D(0), D(0)), Point(D(1), D(0))),
+                    Line(Point(D(1), D(0)), Point(D(1), D(1))),
+                    Line(Point(D(1), D(1)), Point(D(0), D(1))),
+                    Line(Point(D(0), D(1)), Point(D(0), D(0))),
+                ),
+                closed=True,
+            ),
+        )
+        cases = (
+            (
+                self.sources.artworks[0],
+                self.sources.artworks[0].entities[0],
+                "lines",
+                "shapes",
+            ),
+            (Artwork("artwork:shape-owner", units, (shape,)), shape, "shapes", "lines"),
+            (
+                Artwork("artwork:rectangle-owner", units, (rectangle,)),
+                rectangle,
+                "shapes",
+                "lines",
+            ),
+        )
+        for index, (artwork, entity, owner_class, wrong_class) in enumerate(cases):
+            with self.subTest(kind=entity.kind):
+                authored_entity = replace(
+                    entity,
+                    properties=entity.properties.with_field("OWNER_TAG", "kept"),
+                )
+                owned_artwork = artwork.with_entities((authored_entity,))
+                definition = Definition(
+                    "OWNER_TAG", "STRING", (owner_class,), False, "", None, None
+                )
+                valid = replace(
+                    self.sources,
+                    artworks=(owned_artwork,),
+                    definitions=(definition,),
+                )
+                persisted = valid.write(
+                    self.root / f"owner-class-valid-{index}", self.root / "owner-class-state"
+                )
+                self.assertEqual(
+                    persisted.artworks[0][1].entities[0].properties.get("OWNER_TAG"),
+                    "kept",
+                )
+
+                broad_definition = Definition(
+                    "OWNER_TAG", "STRING", ("figures",), False, "", None, None
+                )
+                broad_source = replace(valid, definitions=(broad_definition,))
+                broad_persisted = broad_source.write(
+                    self.root / f"owner-class-figures-valid-{index}",
+                    self.root / "owner-class-figures-state",
+                )
+                self.assertEqual(
+                    broad_persisted.artworks[0][1].entities[0].properties.get("OWNER_TAG"),
+                    "kept",
+                )
+
+                invalid = replace(
+                    valid,
+                    definitions=(
+                        Definition("OWNER_TAG", "STRING", (wrong_class,), False, "", None, None),
+                    ),
+                )
+                destination = self.root / f"owner-class-invalid-{index}"
+                with self.assertRaises(PlainEDAError) as failure:
+                    invalid.write(
+                        destination, self.root / f"owner-class-invalid-state-{index}"
+                    )
+                self.assertEqual(
+                    failure.exception.diagnostic.code, "PROPERTY_TARGET_CLASS_MISMATCH"
+                )
+                self.assertFalse(destination.exists())
+
     def test_invalid_package_and_changed_input_preserve_the_destination(self):
         output = self.sources.write(self.root / "sources", self.root / "state")
         digest = content_digest(output.root)
