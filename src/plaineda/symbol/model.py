@@ -355,26 +355,33 @@ class GraphicGroup:
     name: str
     at: Point
     graphics: tuple[Graphic, ...] = ()
+    labels: tuple[Label, ...] = ()
 
 
 def group_data(value: GraphicGroup) -> Table:
-    return Table(
+    result = Table(
         (
             ("at", tuple(pair(value.at))),
             ("graphics", tuple(graphic_data(item) for item in value.graphics)),
             ("name", value.name),
         )
     )
+    return (
+        result.with_field("labels", tuple(label_data(item) for item in value.labels))
+        if value.labels
+        else result
+    )
 
 
 def group_from_data(value: Table) -> GraphicGroup:
-    fields(value, {"id", "name", "at", "graphics"})
+    fields(value, {"id", "name", "at", "graphics", "labels"})
     if value.get("id") is not None:
         key(text(value.require("id")))
     return GraphicGroup(
         text(value.require("name")),
         point(value.get("at", (0, 0))),
         tuple(graphic_from_data(table(item)) for item in sequence(value.get("graphics", ()))),
+        tuple(label_from_data(table(item)) for item in sequence(value.get("labels", ()))),
     )
 
 

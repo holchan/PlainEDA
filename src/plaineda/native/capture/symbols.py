@@ -424,7 +424,9 @@ def read_view(node: ET.Element, name: str) -> View:
     images = tuple(read_image(item) for item in reader.take("Bitmap"))
     from plaineda.native.capture.groups import read as read_group
 
-    groups = tuple(read_group(item, read_graphic) for item in reader.take("SymbolVector"))
+    groups = tuple(
+        read_group(item, read_graphic, read_label) for item in reader.take("SymbolVector")
+    )
     reader.finish()
     return View(
         name,
@@ -499,7 +501,7 @@ def write_view(parent: ET.Element, value: View, *, wrapper: bool = True) -> None
     from plaineda.native.capture.groups import write as write_group
 
     for group in value.groups:
-        write_group(node, group, write_graphic)
+        write_group(node, group, write_graphic, write_label)
 
 
 def read_symbol(node: ET.Element) -> Symbol:
