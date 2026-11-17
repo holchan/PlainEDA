@@ -51,10 +51,11 @@ SUPPORTED = {
     ),
     Feature.PROPERTY_DICTIONARY: (
         "Visible, design-owned STRING/INTEGER declarations for placed symbols, independently "
-        "physical pins, and named nets, independently saved and reopened with no authored "
-        "unit/range fields. Assignments are read from and written to the exact declared owner: "
-        "placed symbol, numbered physical pin, or named net. Other target classes and declaration "
-        "options remain gated."
+        "physical pins, and named nets, plus scalar REAL declarations for named nets only. "
+        "Assignments are read from and written to the exact declared owner. All declarations "
+        "must omit authored units and ranges; REAL symbol/pin owners and other types or options "
+        "remain gated. The REAL Net route has a prepared public generation-two test pending its "
+        "serial native run."
     ),
     Feature.TECHNOLOGY: (
         "Default TOP/BOTTOM signal layers and live thickness, width, conductivity, etch_factor and "
@@ -123,8 +124,9 @@ SUPPORTED = {
         "self-intersections, bend radius and multiple Zones are refused."
     ),
     Feature.LOGICAL: (
-        "Named nets, explicit component pin membership, and visible STRING/INTEGER user "
-        "properties owned by named nets, directed user-defined differential pairs with inherited "
+        "Named nets, explicit component pin membership, visible STRING/INTEGER user properties "
+        "and scalar REAL user properties owned by named nets, directed user-defined differential "
+        "pairs with inherited "
         "gap, named user NetGroups of directly named nets, ordered Buses with direct net members, "
         "unordered direct-net physical PinPairs retained by membership-only MatchGroups, and "
         "complete ordered schedules on directly named nets. Each net may belong to only one "

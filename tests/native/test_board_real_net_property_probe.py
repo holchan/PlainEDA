@@ -2,8 +2,9 @@
 
 This probe intentionally bypasses the public Board property gate. It asks only
 whether Allegro can create/read a REAL PropDict scoped to ``nets``, persist an
-assignment, and preserve a causal edit through independent observation. Product
-support still requires a separate source/build/extract/G2 implementation.
+assignment, and preserve a causal edit through independent observation. It does
+not exercise the Product reader, builder, extractor, or source-only generation
+two; those are covered by the separate public Product roundtrip test.
 """
 
 import os
@@ -145,8 +146,8 @@ class NativeBoardRealNetPropertyProbeTests(unittest.TestCase):
         self.assertEqual(_definition(edited_observation).get("objects"), ("nets",))
         self.assertEqual(content_digest(first), first_guard)
 
-        # The test deliberately stops at native API feasibility: the public
-        # Product reader/builder remain gated for this type/scope combination.
+        # The test deliberately stops at native API feasibility. A separate
+        # Product end-to-end test exercises the public source/build/extract route.
 
 
 if __name__ == "__main__":
