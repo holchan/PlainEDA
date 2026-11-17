@@ -18,6 +18,7 @@ from plaineda.native.allegro.board.observation import observe
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
+from tests.native.test_board import retire
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -54,6 +55,94 @@ def design_value(row) -> Decimal:
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class Task179Rel1017ProbeTests(unittest.TestCase):
+    def test_two_net_width_overrides_reopen_extract_and_source_only_generation_two(self):
+        """Keep equal inherited presence and a distinct value on separate Net owners."""
+        configured_root = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = configured_root / f"task179-two-net-width-overrides-{uuid4()}"
+        root.mkdir(parents=True)
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "NET_A",
+                        classes=m.NetClassMemberships(physical="POWER_RAILS"),
+                    ),
+                    m.Net(
+                        "NET_B",
+                        classes=m.NetClassMemberships(physical="POWER_RAILS"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "CLASS_POWER",
+                        "physical",
+                        (ConstraintRule("width_min", Decimal("0.2")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
+                ),
+                overrides=(
+                    m.ConstraintOverride(
+                        m.Target(net="NET_A"),
+                        m.ConstraintValues(minimum_width=Decimal("0.2")),
+                        m.ConstraintFamily.PHYSICAL,
+                    ),
+                    m.ConstraintOverride(
+                        m.Target(net="NET_B"),
+                        m.ConstraintValues(minimum_width=Decimal("0.35")),
+                        m.ConstraintFamily.PHYSICAL,
+                    ),
+                ),
+            ),
+        )
+        source = write_source(authored, root / "authored" / "board.toml")
+        source_guard = content_digest(source.parent)
+        runtime = Runtime.discover(timeout=240)
+        self.assertEqual(runtime.release, "25.1")
+        print(
+            f"Task179 two-Net local width overrides: Allegro {runtime.release} S010; "
+            f"{runtime.product}; {root}",
+            flush=True,
+        )
+        port = AllegroBoardPort(runtime)
+
+        def assert_native_widths(board_path: Path, label: str) -> None:
+            observed = observe(board_path, root / label, runtime)
+            for name, expected in (("NET_A", Decimal("0.2")), ("NET_B", Decimal("0.35"))):
+                net = net_observation(observed, name)
+                rows = property_rows(net, "MIN_LINE_WIDTH")
+                self.assertEqual(len(rows), 1, name)
+                self.assertEqual(design_value(rows[0]), expected, name)
+
+        first = engine.build(source, root / "first.brd", root / "first-state", port)
+        assert_native_widths(first, "first-independent-reopen")
+        generation_one = engine.extract(
+            first, root / "generation-one", root / "first-state", port
+        )
+        first_source = load(generation_one).value
+        self.assertEqual(first_source.constraints.overrides, authored.constraints.overrides)
+        self.assertEqual(compare(authored, first_source), ())
+        self.assertEqual(content_digest(source.parent), source_guard)
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source.parent, "retired-authored")
+        second = engine.build(
+            generation_one, root / "second.brd", root / "second-state", port
+        )
+        assert_native_widths(second, "second-independent-reopen")
+        generation_two = engine.extract(
+            second, root / "generation-two", root / "second-state", port
+        )
+        second_source = load(generation_two).value
+        self.assertEqual(second_source.constraints.overrides, authored.constraints.overrides)
+        self.assertEqual(compare(authored, second_source), ())
+
     def test_product_source_build_extract_and_source_only_generation_two(self):
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))

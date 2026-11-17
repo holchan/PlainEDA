@@ -127,7 +127,7 @@ def net_csets_plan(board: m.Board) -> tuple[str, ...]:
 
 
 def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
-    """Write one local Physical width owner on a named Net."""
+    """Write up to two local Physical width owners on distinct named Nets."""
     if any(not override.target.net for override in board.constraints.overrides):
         raise PlainEDAError(
             "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
@@ -139,12 +139,35 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
     )
     if not selected:
         return ()
-    if len(selected) != 1:
+    if len(selected) > 2:
         raise PlainEDAError(
             "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
-            "Only one total local Physical width override on one named Net is characterized.",
+            "At most two local Physical width overrides on distinct named Nets are characterized.",
             "constraints.overrides",
         )
+    named_nets = [net.name for net in board.logical.nets]
+    folded_names = [name.casefold() for name in named_nets]
+    if len(folded_names) != len(set(folded_names)):
+        raise PlainEDAError(
+            "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+            "Local override owners have ambiguous native Net names.",
+            "constraints.overrides",
+        )
+    declared_names = set(named_nets)
+    owner_keys = [override.target.net.casefold() for override in selected]
+    if len(owner_keys) != len(set(owner_keys)):
+        raise PlainEDAError(
+            "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+            "A Net can have only one characterized local override.",
+            "constraints.overrides",
+        )
+    for override in selected:
+        if override.target.net not in declared_names:
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+                "The local override target is not a declared named Net.",
+                f"constraints.overrides[{override.target.net}]",
+            )
     lines: list[str] = list(NET_LOOKUP)
     for override in sorted(selected, key=lambda item: item.target.net.casefold()):
         minimum = override.values.minimum_width

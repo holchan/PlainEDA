@@ -64,12 +64,12 @@ def canonical(board: m.Board) -> m.Board:
 
 
 def _validate_net_width_overrides(board: m.Board) -> None:
-    """Constrain local overrides to the one independently characterized native owner."""
+    """Constrain local overrides to the bounded two-Net width profile."""
     if not board.constraints.overrides:
         return
-    if len(board.constraints.overrides) != 1:
+    if len(board.constraints.overrides) > 2:
         raise unsupported(
-            "Only one total local Physical width override on one named Net is characterized.",
+            "At most two local Physical width overrides on distinct named Nets are characterized.",
             "constraints.overrides",
         )
     if board.constraints.regions:
@@ -86,6 +86,7 @@ def _validate_net_width_overrides(board: m.Board) -> None:
     nets = {net.name.casefold(): net for net in board.logical.nets}
     classes = {item.name.casefold(): item for item in board.constraints.net_classes}
     seen: set[tuple[str, m.ConstraintFamily]] = set()
+    inherited_owner: tuple[str, str, Decimal] | None = None
     for index, override in enumerate(board.constraints.overrides):
         location = f"constraints.overrides[{index}]"
         values = override.values
@@ -157,12 +158,23 @@ def _validate_net_width_overrides(board: m.Board) -> None:
                 "The inherited Physical CSet must contain only one global width_min rule.",
                 f"{location}.target.net={net.name}",
             )
+        inherited_minimum = csets[0].rules[0].value
+        if not isinstance(inherited_minimum, Decimal):
+            raise unsupported(
+                "The inherited Physical width_min value must be a dimensional value.",
+                f"{location}.target.net={net.name}",
+            )
+        owner = (net_class.name.casefold(), csets[0].name.casefold(), inherited_minimum)
+        if inherited_owner is None:
+            inherited_owner = owner
+        elif owner != inherited_owner:
+            raise unsupported(
+                "Two local width overrides must share one Physical NetClass and global "
+                "width_min CSet.",
+                f"{location}.target.net={net.name}",
+            )
         if values.maximum_width is not None:
-            inherited_minimum = csets[0].rules[0].value
-            if (
-                not isinstance(inherited_minimum, Decimal)
-                or values.maximum_width <= inherited_minimum
-            ):
+            if values.maximum_width <= inherited_minimum:
                 raise unsupported(
                     "A local MAX_LINE_WIDTH must be greater than the inherited Physical "
                     "width_min value.",
