@@ -688,6 +688,43 @@ class BoardRegionTests(unittest.TestCase):
             multiple.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
         )
 
+    def test_region_shapes_that_share_a_boundary_are_not_disjoint(self):
+        two = two_region_board()
+        touching_owner = replace(
+            two.constraints.regions[1],
+            shapes=(m.RegionShape(LAYER, rectangle(D("100"))),),
+        )
+        with self.assertRaises(PlainEDAError) as owners:
+            preflight(
+                replace(
+                    two,
+                    constraints=replace(
+                        two.constraints,
+                        regions=(two.constraints.regions[0], touching_owner),
+                    ),
+                )
+            )
+        self.assertEqual(
+            owners.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
+        )
+
+        one = board()
+        first = one.constraints.regions[0]
+        touching_shape = replace(
+            first,
+            shapes=(*first.shapes, m.RegionShape(LAYER, rectangle(D("100")))),
+        )
+        with self.assertRaises(PlainEDAError) as children:
+            preflight(
+                replace(
+                    one,
+                    constraints=replace(one.constraints, regions=(touching_shape,)),
+                )
+            )
+        self.assertEqual(
+            children.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
+        )
+
     def test_region_geometry_and_relation_changes_remain_semantically_visible(self):
         authored = two_region_board(region_class_relations=True)
         moved = replace(

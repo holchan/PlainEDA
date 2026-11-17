@@ -207,9 +207,7 @@ def require_supported_relations(board: m.Board) -> None:
             shape_bounds.append(_rectangle_bounds(shape.geometry))
         for first_index, first in enumerate(shape_bounds):
             for second in shape_bounds[first_index + 1 :]:
-                if max(first[0], second[0]) < min(first[1], second[1]) and max(
-                    first[2], second[2]
-                ) < min(first[3], second[3]):
+                if _closed_rectangles_intersect(first, second):
                     raise _region_unsupported(
                         "Shapes owned by one Region must be disjoint in this profile.",
                         f"{location}.shapes",
@@ -266,9 +264,7 @@ def require_supported_relations(board: m.Board) -> None:
 
     for first_index, (first_name, first) in enumerate(bounds):
         for second_name, second in bounds[first_index + 1 :]:
-            if max(first[0], second[0]) < min(first[1], second[1]) and max(
-                first[2], second[2]
-            ) < min(first[3], second[3]):
+            if _closed_rectangles_intersect(first, second):
                 raise _region_unsupported(
                     "Overlapping Region rectangles have uncharacterized precedence.",
                     f"constraints.regions[{first_name},{second_name}]",
@@ -337,6 +333,16 @@ def _rectangle_bounds(boundary: object) -> tuple[Decimal, Decimal, Decimal, Deci
     xs = tuple(point.x for point in points)
     ys = tuple(point.y for point in points)
     return min(xs), max(xs), min(ys), max(ys)
+
+
+def _closed_rectangles_intersect(
+    first: tuple[Decimal, Decimal, Decimal, Decimal],
+    second: tuple[Decimal, Decimal, Decimal, Decimal],
+) -> bool:
+    """Treat shared edges and corners as intersections of closed Region shapes."""
+    return max(first[0], second[0]) <= min(first[1], second[1]) and max(
+        first[2], second[2]
+    ) <= min(first[3], second[3])
 
 
 def plan(board: m.Board) -> tuple[str, ...]:
