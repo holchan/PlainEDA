@@ -358,6 +358,12 @@ class Sources:
                 return target
             if target in references:
                 return references[target].key
+            if target.startswith("text:runtime:"):
+                raise PlainEDAError(
+                    "TEXT_REFERENCE_NOT_FOUND",
+                    "A native Text relation refers to an occurrence absent from the source set.",
+                    target,
+                )
             return owner_source_target(target)
 
         def source_property_assignments() -> tuple[Assignment, ...]:
