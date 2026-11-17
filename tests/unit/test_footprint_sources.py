@@ -179,10 +179,11 @@ class SourceSetTests(unittest.TestCase):
         self.assertIsNone(row.get("index"))
         self.assertEqual(unreferenced.semantic_state, read(unreferenced.root).semantic_state)
 
+        native_text = replace(item, id=EntityId("text:runtime:0"))
         selected = replace(
             value,
-            texts=(item,),
-            assignments=(Assignment(item.id.value, "LABEL", "REF*"),),
+            texts=(native_text,),
+            assignments=(Assignment(native_text.id.value, "LABEL", "REF*"),),
         )
         referenced = selected.write(self.root / "with-text-key", self.root / "state")
         row = referenced.section("text").require("texts")[0]
@@ -193,7 +194,7 @@ class SourceSetTests(unittest.TestCase):
         ).require("target")
         self.assertEqual(
             TextReference.from_document(target).facts,
-            TextReference.for_text(item, {block.id: 1}).facts,
+            TextReference.for_text(native_text, {block.id: 1}).facts,
         )
         assignment = Assignment.read_all(referenced.section("properties"))[0]
         self.assertTrue(assignment.target.startswith("text-selector:"))
@@ -201,10 +202,11 @@ class SourceSetTests(unittest.TestCase):
             replace(
                 section,
                 document=(
-                    section.document.with_field("texts", (item.document(),))
+                    section.document.with_field("texts", (native_text.document(),))
                     if section.name == "text"
                     else section.document.with_field(
-                        "assignments", (Assignment(item.id.value, "LABEL", "REF*").document(),)
+                        "assignments",
+                        (Assignment(native_text.id.value, "LABEL", "REF*").document(),),
                     )
                     if section.name == "properties"
                     else section.document
@@ -309,7 +311,6 @@ class SourceSetTests(unittest.TestCase):
         # mock the complete cross-domain reader pipeline. Exercise its narrow guard directly.
         text_ids = frozenset({"text:runtime:0", "text:runtime:1"})
         empty_properties = property_reader.Properties((), (), ())
-
         cases = (
             (
                 property_reader.Properties(
@@ -385,6 +386,25 @@ class SourceSetTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError):
             source.documents()
+
+    def test_dangling_runtime_text_owner_is_rejected_instead_of_serialized(self):
+        block = TextBlock(
+            EntityId("text-block:dangling-runtime"), 0, D(1), D(1), D("0.1"), D(0), D(1)
+        )
+        source = replace(
+            self.sources,
+            texts=(
+                Text(
+                    EntityId("text:runtime:0"), 0, "KNOWN", Point(D(0), D(0)), D(0), False,
+                    "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+                ),
+            ),
+            text_blocks=(block,),
+            assignments=(Assignment("text:runtime:9", "LABEL", "orphan"),),
+        )
+        with self.assertRaises(PlainEDAError) as failure:
+            source.documents()
+        self.assertEqual(failure.exception.diagnostic.code, "TEXT_REFERENCE_NOT_FOUND")
 
     def test_artwork_properties_obey_their_declared_type_and_range(self):
         artwork = self.sources.artworks[0]
