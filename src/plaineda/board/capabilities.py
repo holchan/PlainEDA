@@ -33,6 +33,7 @@ class Feature(StrEnum):
     VIA_ARRAY = "board.via-array"
     VIA_STRUCTURE = "board.via-structure"
     MODULE = "board.module-occurrence"
+    MODULE_DEFINITION = "board.module-definition"
     ATTACHMENTS = "board.attachments"
     DRAWING = "board.drawing"
     MANUFACTURING = "board.manufacturing"
@@ -77,6 +78,7 @@ class Profile:
                 continue
             code = {
                 Feature.MODULE: "BOARD_UNSUPPORTED_MODULE_OCCURRENCE",
+                Feature.MODULE_DEFINITION: "BOARD_UNSUPPORTED_MODULE_DEFINITION",
                 Feature.VIA_STRUCTURE: "BOARD_UNCERTIFIED_VIASTRUCTURE",
                 Feature.DYNAMIC_FILLET: "BOARD_UNSUPPORTED_DYNAMIC_FILLET_REGENERATION",
             }.get(feature, "BOARD_UNSUPPORTED_CAPABILITY")

@@ -1253,6 +1253,13 @@ class BoardSourceTests(unittest.TestCase):
         ):
             self.assertIn(feature, required)
 
+    def test_standalone_module_definition_requires_its_own_native_capability(self):
+        value = board(module_definitions=(m.ModuleDefinition(EntityId("module")),))
+
+        self.assertIn(Feature.DEFINITIONS, source.required_features(value))
+        self.assertIn(Feature.MODULE_DEFINITION, source.required_features(value))
+        self.assertNotIn(Feature.MODULE, source.required_features(value))
+
     def test_authored_attachment_bytes_survive_relocation_and_fixed_point(self):
         value = board(
             attachments=(
