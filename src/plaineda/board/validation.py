@@ -649,7 +649,9 @@ def validate(board: m.Board) -> None:
         *(value.properties for value in board.properties.assignments),
     )
     for properties in property_scopes:
-        m.unique(tuple(value.name for value in properties), "user property")
+        # Dictionary lookup and native readback use case-folded names. Two
+        # spellings on one owner would therefore compete for one native slot.
+        m.unique(tuple(value.name.casefold() for value in properties), "user property")
     property_names = tuple(item.name.casefold() for item in board.properties.definitions)
     if len(property_names) != len(set(property_names)):
         raise PlainEDAError(
