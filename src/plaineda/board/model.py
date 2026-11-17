@@ -389,6 +389,10 @@ class ConstraintValues:
             value = getattr(self, key)
             if value is not None:
                 positive(value, key, zero=True)
+        if self.relative_delay is not None:
+            # Relative delay is a signed scalar in the typed model; validate
+            # exact finite input without imposing a nonnegative constraint.
+            number(self.relative_delay)
         if (
             self.minimum_width is not None
             and self.maximum_width is not None
