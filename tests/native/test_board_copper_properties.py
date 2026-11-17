@@ -11,6 +11,7 @@ from plaineda.board import engine
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.source import load, write_source
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.transactions import content_digest
 from plaineda.native.allegro.board.observation import observe
 from plaineda.native.allegro.board.port import AllegroBoardPort
@@ -59,7 +60,7 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
                         bottom,
                         properties=(
                             m.Property("COPPER_CODE", 17),
-                            m.Property("COPPER_FACTOR", D("1.23456789")),
+                            m.Property("COPPER_FACTOR", D("1.23457")),
                         ),
                     ),
                 ),
@@ -89,7 +90,7 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
             reopened_bottom.properties,
             (
                 m.Property("COPPER_CODE", 17),
-                m.Property("COPPER_FACTOR", D("1.23456789")),
+                m.Property("COPPER_FACTOR", D("1.23457")),
             ),
         )
 
@@ -100,7 +101,7 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
         )
         self.assertEqual(
             dict(_shape_for(self, raw, "BOTTOM_NET").properties or ()),
-            {"COPPER_CODE": "17", "COPPER_FACTOR": "1.23456789"},
+            {"COPPER_CODE": "17", "COPPER_FACTOR": "1.23457"},
         )
         definitions = tuple(
             Fields.from_native(row) for row in dict(raw.inventory)["property_definitions"]
@@ -142,6 +143,74 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
             second, root / "generation-2-extracted", root / "state-2", port, mode="normal"
         )
         self.assertEqual(compare(authored, load(extracted_two).value), ())
+
+        high_precision = replace(
+            authored,
+            copper=replace(
+                authored.copper,
+                shapes=(
+                    authored.copper.shapes[0],
+                    replace(
+                        authored.copper.shapes[1],
+                        properties=(
+                            m.Property("COPPER_CODE", 17),
+                            m.Property("COPPER_FACTOR", D("1.23456789")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        high_precision_source = write_source(
+            high_precision, root / "high-precision-authoring" / "board.toml"
+        )
+        high_precision_inputs = content_digest(high_precision_source.parent)
+        high_precision_output = root / "high-precision.brd"
+
+        class RecordingPort:
+            def __init__(self):
+                self.profile = port.profile
+                self.build_plan = None
+                self.reopened = None
+
+            def materialize(self, plan, staging):
+                self.build_plan = plan
+                return port.materialize(plan, staging)
+
+            def observe_reopened(self, native, staging):
+                self.reopened = port.observe_reopened(native, staging)
+                return self.reopened
+
+        recording_port = RecordingPort()
+        with self.assertRaises(PlainEDAError) as caught:
+            engine.build(
+                high_precision_source,
+                high_precision_output,
+                root / "high-precision-state",
+                recording_port,
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_SEMANTIC_MISMATCH")
+        self.assertIn("copper.shapes", caught.exception.diagnostic.location)
+        self.assertIn("properties", caught.exception.diagnostic.location)
+        self.assertIsNotNone(recording_port.build_plan)
+        self.assertEqual(
+            recording_port.build_plan.board.copper.shapes[1].properties,
+            high_precision.copper.shapes[1].properties,
+        )
+        self.assertIsNotNone(recording_port.reopened)
+        reopened_high_precision = next(
+            item
+            for item in recording_port.reopened.board.copper.shapes
+            if item.net == "BOTTOM_NET"
+        )
+        self.assertEqual(
+            reopened_high_precision.properties,
+            (
+                m.Property("COPPER_CODE", 17),
+                m.Property("COPPER_FACTOR", D("1.23457")),
+            ),
+        )
+        self.assertEqual(content_digest(high_precision_source.parent), high_precision_inputs)
+        self.assertFalse(high_precision_output.exists())
 
 
 if __name__ == "__main__":
