@@ -221,6 +221,26 @@ class BoardSourceTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             m.PropertyDefinition("FIXED", "STRING", ("symbols",))
 
+    def test_one_native_property_owner_rejects_casefold_duplicate_assignments(self):
+        definitions = (m.PropertyDefinition("BOARD_NET_NOTE", "STRING", ("nets",)),)
+        with self.assertRaises(PlainEDAError) as caught:
+            board(
+                properties=m.BoardProperties(definitions=definitions),
+                logical=m.BoardLogical(
+                    nets=(
+                        m.Net(
+                            "NET_A",
+                            properties=(
+                                m.Property("BOARD_NET_NOTE", "first"),
+                                m.Property("board_net_note", "second"),
+                            ),
+                        ),
+                    )
+                ),
+            )
+
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_DUPLICATE_KEY")
+
     def test_native_property_dictionary_slice_refuses_uncharacterized_targets(self):
         from plaineda.native.allegro.board.property_dictionary import plan
 
