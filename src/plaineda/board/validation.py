@@ -132,6 +132,15 @@ def validate(board: m.Board) -> None:
     ):
         m.unique(values, label)
 
+    for net_class in board.constraints.net_classes:
+        if net_class.name != net_class.name.upper():
+            raise PlainEDAError(
+                "BOARD_NONCANONICAL_NET_CLASS_NAME",
+                "Allegro stores NetClass names in uppercase; use that persisted name in source.",
+                f"constraints.net_classes[{net_class.name}].name",
+                "PlainEDA does not rename a semantic key or its references implicitly.",
+            )
+
     def layer(name: str) -> None:
         if name not in layers:
             raise PlainEDAError("BOARD_DANGLING_LAYER_REFERENCE", "Layer is not declared.", name)
