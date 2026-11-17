@@ -294,6 +294,17 @@ def convert_artwork_units(
             length(entity, occurrence, f"segment_widths[{index}]", width)
             for index, width in enumerate(entity.segment_widths)
         )
+        if converted_segment_widths and converted_width != converted_segment_widths[0]:
+            entity_key = (
+                entity.id.value if entity.id is not None else f"entities[{occurrence}]"
+            )
+            raise PlainEDAError(
+                "CONFLICTING_WIDTH_QUANTIZATION",
+                "Quantization produced different values for the path width and its first "
+                "segment width; these source fields must remain equal.",
+                f"artwork[{artwork.id}].entities[{entity_key}].width / "
+                f"segment_widths[0]",
+            )
         converted_entities.append(
             replace(
                 entity,
