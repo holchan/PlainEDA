@@ -133,6 +133,12 @@ class PhysicalLayer:
     def __post_init__(self) -> None:
         if self.kind not in {"SURFACE", "CONDUCTOR", "PLANE", "DIELECTRIC", "MASK"}:
             raise PlainEDAError("INVALID_STACKUP_KIND", "Invalid physical layer kind.")
+        if self.label is not None and len(self.label) > 3:
+            raise PlainEDAError(
+                "XSECTION_LAYER_ID_TOO_LONG",
+                "The native XSection layer label supports at most three characters.",
+                self.name or self.id.value,
+            )
         if self.thickness < 0 or self.tolerance_minus < 0 or self.tolerance_plus < 0:
             raise PlainEDAError("INVALID_STACKUP_DIMENSION", "Layer dimensions cannot be negative.")
         if self.kind in {"CONDUCTOR", "PLANE", "MASK"} and not self.name:
