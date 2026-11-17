@@ -349,6 +349,46 @@ class SourceSetTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             source.documents()
 
+    def test_artwork_properties_obey_their_declared_type_and_range(self):
+        artwork = self.sources.artworks[0]
+        entity = artwork.entities[0]
+        definition = Definition(
+            "TRACE_COUNT", "INTEGER", ("lines",), False, "", D(0), D(5)
+        )
+        valid_entity = replace(
+            entity,
+            properties=entity.properties.with_field("TRACE_COUNT", 4),
+        )
+        valid = replace(
+            self.sources,
+            artworks=(artwork.with_entities((valid_entity,)),),
+            definitions=(definition,),
+        )
+        persisted = valid.write(self.root / "artwork-property-valid", self.root / "state")
+        self.assertEqual(
+            persisted.artworks[0][1].entities[0].properties.get("TRACE_COUNT"), 4
+        )
+
+        for value, expected in (("4", "PROPERTY_TYPE_MISMATCH"), (6, "PROPERTY_RANGE_MISMATCH")):
+            with self.subTest(value=value):
+                invalid_entity = replace(
+                    entity,
+                    properties=entity.properties.with_field("TRACE_COUNT", value),
+                )
+                invalid = replace(
+                    self.sources,
+                    artworks=(artwork.with_entities((invalid_entity,)),),
+                    definitions=(definition,),
+                )
+                destination = self.root / f"artwork-property-invalid-{value}"
+                with self.assertRaises(PlainEDAError) as failure:
+                    invalid.write(
+                        destination,
+                        self.root / f"state-invalid-{value}",
+                    )
+                self.assertEqual(failure.exception.diagnostic.code, expected)
+                self.assertFalse(destination.exists())
+
     def test_invalid_package_and_changed_input_preserve_the_destination(self):
         output = self.sources.write(self.root / "sources", self.root / "state")
         digest = content_digest(output.root)

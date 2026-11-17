@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 
 from plaineda.core.composition import Origin
@@ -491,7 +492,7 @@ def validate_state(footprint: Footprint) -> None:
     font_styles = FontStyle.read_all(footprint.section("text"))
     text_blocks = TextBlock.read_all(footprint.section("parameters"))
     validate_font_style_references(texts, font_styles)
-    Definition.read_all(footprint.section("properties"))
+    property_definitions = Definition.read_all(footprint.section("properties"))
     Assignment.read_all(footprint.section("properties"))
     technology = Technology.read(footprint.section("technology"))
     all_layers, eligible_layers = constraint_layer_context(technology)
@@ -695,6 +696,7 @@ def validate_state(footprint: Footprint) -> None:
             )
         if via.net and via.net not in nets:
             raise PlainEDAError("NET_NOT_FOUND", "Via uses an undeclared net.", via.id.value)
+    artwork_property_assignments: list[Assignment] = []
     for artwork in (
         *(artwork for _, artwork in footprint.artworks),
         *(master.artwork for master in footprint.masters),
@@ -718,10 +720,17 @@ def validate_state(footprint: Footprint) -> None:
                     f"Artwork uses undeclared net {entity.net!r}.",
                     entity.id.value if entity.id is not None else entity.layer,
                 )
-            for property_name, _ in entity.properties.entries:
-                if property_name.casefold() not in _PACKAGE_HEIGHT_PROPERTIES:
-                    continue
-                if (
+            for property_name, property_value in entity.properties.entries:
+                if not isinstance(property_value, str | int | Decimal | bool):
+                    raise PlainEDAError(
+                        "INVALID_PROPERTY_VALUE",
+                        "Artwork properties require scalar values.",
+                        f"{entity.layer} {property_name}",
+                    )
+                artwork_property_assignments.append(
+                    Assignment("artwork", property_name, property_value)
+                )
+                if property_name.casefold() in _PACKAGE_HEIGHT_PROPERTIES and (
                     entity.kind not in {Kind.SHAPE, Kind.RECTANGLE}
                     or entity.layer.casefold() not in _PACKAGE_HEIGHT_ARTWORK_LAYERS
                 ):
@@ -751,9 +760,12 @@ def validate_state(footprint: Footprint) -> None:
                     relation.id.value,
                 )
     validate_assignments(
-        Definition.read_all(footprint.section("properties")),
-        Assignment.read_all(
-            padstack_targets(technology.targets(footprint.section("properties")), recipes)
+        property_definitions,
+        (
+            *Assignment.read_all(
+                padstack_targets(technology.targets(footprint.section("properties")), recipes)
+            ),
+            *artwork_property_assignments,
         ),
     )
     for assignment in Assignment.read_all(footprint.section("properties")):
