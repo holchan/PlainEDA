@@ -827,6 +827,17 @@ def read_library(path: Path) -> Library:
 
 
 def write_library(library: Library, path: Path) -> None:
+    for symbol in library.symbols:
+        for unit in symbol.units:
+            for view in unit.views:
+                for group in view.groups:
+                    if group.labels:
+                        raise PlainEDAError(
+                            "CAPTURE_GROUP_TEXT_NATIVE_UNVERIFIED",
+                            "Grouped Symbol text is preserved in source, but native import and "
+                            "save/reopen have not been characterized.",
+                            f"{symbol.name}.{unit.id}.{view.name}.groups[{group.name}].labels",
+                        )
     root = ET.Element(
         "Lib",
         {
