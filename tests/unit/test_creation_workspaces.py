@@ -15,7 +15,7 @@ from plaineda.cli import main
 from plaineda.core import source_clone, source_publication
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, freeze, load, table
-from plaineda.core.library import Index, registration
+from plaineda.core.library import Entry, Index, registration
 from plaineda.core.resolution import EMPTY_RESOLVER, Resolver
 from plaineda.core.source_clone import Clone
 from plaineda.core.source_graph import SourceGraph
@@ -46,6 +46,63 @@ class CreationWorkspaceTests(unittest.TestCase):
             selected = context.resolver.select("footprint@local:r0402", SourceGraph())
             self.assertEqual(selected, created.path / "footprint.toml")
             self.assertEqual(load(selected).require("id"), "footprint:r0402")
+
+    def test_cli_rejects_provider_retarget_after_initial_index_probe(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            library = workspace.root / "library"
+            first, second = library / "first", library / "second"
+            first.mkdir()
+            second.mkdir()
+            for folder, name in ((first, "FIRST"), (second, "SECOND")):
+                (folder / "part.toml").write_text(
+                    dumps(blank("symbol:part", name)), encoding="utf-8"
+                )
+                (folder / "plaineda-library.toml").write_text(
+                    dumps(Index((Entry("symbol:part", "part.toml"),)).document()),
+                    encoding="utf-8",
+                )
+            provider = library / "parts"
+            try:
+                directory_junction(provider, first)
+            except OSError as exc:
+                self.skipTest(f"Creating a provider junction is unavailable: {exc}")
+            manifest = workspace.root / "plaineda.toml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8")
+                + '\n[[mounts]]\nname = "parts"\npath = "library/parts"\nread_only = true\n',
+                encoding="utf-8",
+            )
+            index_alias = provider / "plaineda-library.toml"
+            first_index = first / "plaineda-library.toml"
+            original_is_file = Path.is_file
+            switched: list[Path] = []
+
+            def retarget_after_index_probe(path: Path) -> bool:
+                result = original_is_file(path)
+                if path in {index_alias, first_index} and not switched:
+                    provider.rmdir()
+                    directory_junction(provider, second)
+                    switched.append(path)
+                return result
+
+            try:
+                with patch.object(Path, "is_file", retarget_after_index_probe):
+                    status, result = invoke(
+                        [
+                            "inspect",
+                            "symbol@parts:part",
+                            "--workspace",
+                            str(workspace.root),
+                        ]
+                    )
+                self.assertEqual(len(switched), 1)
+                self.assertIn(switched[0], {index_alias, first_index})
+                self.assertEqual(status, 1)
+                self.assertEqual(result["error"], "INPUT_CHANGED")
+            finally:
+                if provider.is_junction():
+                    provider.rmdir()
 
     def test_workspace_defaults_and_explicit_membership_match_the_three_domain_roles(self):
         with temporary_directory() as root:

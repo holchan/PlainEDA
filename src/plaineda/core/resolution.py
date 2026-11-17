@@ -149,7 +149,8 @@ class Resolver:
         matches: list[Path] = []
         for provider in selected:
             index = provider.root / "plaineda-library.toml"
-            if not index.is_file():
+            selected_index = graph.physical(index) if graph is not None else index
+            if not selected_index.is_file():
                 if graph is not None:
                     graph.observe(index, allow_absent=True)
                 continue
