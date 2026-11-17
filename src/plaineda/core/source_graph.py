@@ -575,6 +575,13 @@ class SourceGraph:
         path = self.physical(path)
         if path.exists() and not path.is_file():
             raise PlainEDAError("SOURCE_NOT_FILE", "Select a declared regular file.", str(path))
+        if limit is not None:
+            try:
+                size = path.stat().st_size
+            except FileNotFoundError:
+                size = None
+            if size is not None and size > limit:
+                raise PlainEDAError("SOURCE_LIMIT", "The source exceeds its byte limit.", str(path))
         before = self.observe(path)
         if limit is not None and path.stat().st_size > limit:
             raise PlainEDAError("SOURCE_LIMIT", "The source exceeds its byte limit.", str(path))
