@@ -816,6 +816,9 @@ def build(
     # Refuse source relations without native transport before profile checks or
     # Publication creates any transaction state or output candidate.
     board_constraints.require_supported_relations(resolved.value)
+    # The same Physical zero semantics are not characterized across Footprint and
+    # Board. Keep valid source intact, but refuse this Board build before staging.
+    board_constraints.validate_zero_special_values(resolved.value)
     features = required_features(resolved.value)
     # Complete capability validation precedes locks, staging, and native mutation.
     port.profile.require(features)
