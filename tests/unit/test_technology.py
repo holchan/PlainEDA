@@ -168,6 +168,18 @@ class TechnologyTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError):
                 technology.plan(replace(self.model, stackup=tuple(layers)))
 
+    def test_layer_id_model_allows_three_characters_and_rejects_four(self):
+        layer = self.model.stackup[6]
+        accepted = list(self.model.stackup)
+        accepted[6] = replace(layer, label="PWR")
+        program = "\n".join(technology.plan(replace(self.model, stackup=tuple(accepted))))
+        self.assertIn("?layerId \"PWR\"", program)
+
+        with self.assertRaises(PlainEDAError) as caught:
+            replace(layer, label="POWER")
+        self.assertEqual(caught.exception.diagnostic.code, "XSECTION_LAYER_ID_TOO_LONG")
+        self.assertEqual(caught.exception.diagnostic.location, layer.name)
+
     def test_duplicate_layer_ids_names_indices_and_impossible_topology_fail(self):
         document = self.model.document()
         layers = [
