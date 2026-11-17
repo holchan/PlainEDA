@@ -305,6 +305,8 @@ class SourceSetTests(unittest.TestCase):
         )
 
     def test_native_extraction_refuses_property_or_constraint_targeted_at_text_ordinal(self):
+        # The available native observations are per-domain; a full read() fixture would have to
+        # mock the complete cross-domain reader pipeline. Exercise its narrow guard directly.
         text_ids = frozenset({"text:runtime:0", "text:runtime:1"})
         empty_properties = property_reader.Properties((), (), ())
 
