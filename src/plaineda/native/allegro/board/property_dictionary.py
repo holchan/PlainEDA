@@ -1,10 +1,11 @@
 """Native support for the independently owned Board property dictionary."""
 
+from decimal import Decimal
 from typing import cast
 
 from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.values import Units
+from plaineda.core.values import Units, number
 from plaineda.footprint.properties import Definition as FootprintDefinition
 from plaineda.native.allegro.observation import Fields, NativeValue, Observation
 from plaineda.native.allegro.properties import definitions_plan as shared_plan
@@ -17,6 +18,28 @@ BUILTIN_NET_PROPERTY_TYPES = {
     "min_line_width": "DESIGN_UNITS",
     "max_line_width": "DESIGN_UNITS",
 }
+
+
+def supported_declaration(data_type: object, objects: object) -> bool:
+    return (data_type in SUPPORTED_TYPES and objects in SUPPORTED_OBJECT_SCOPES) or (
+        data_type == "REAL" and objects == ("nets",)
+    )
+
+
+def value_matches(data_type: str, value: object) -> bool:
+    """Validate the exact scalar types supported by a Board property owner."""
+    if data_type == "STRING":
+        return isinstance(value, str)
+    if data_type == "INTEGER":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if data_type == "REAL":
+        if not isinstance(value, Decimal):
+            return False
+        try:
+            return number(value) == value
+        except PlainEDAError:
+            return False
+    return False
 
 
 def _names(value: object, location: str) -> tuple[str, ...]:
@@ -50,8 +73,7 @@ def plan(definitions: tuple[m.PropertyDefinition, ...]) -> tuple[str, ...]:
                 definition.name,
             )
         if (
-            definition.data_type not in SUPPORTED_TYPES
-            or definition.objects not in SUPPORTED_OBJECT_SCOPES
+            not supported_declaration(definition.data_type, definition.objects)
             or definition.hidden
             or definition.units
             or definition.minimum is not None
@@ -60,7 +82,8 @@ def plan(definitions: tuple[m.PropertyDefinition, ...]) -> tuple[str, ...]:
             raise PlainEDAError(
                 "BOARD_PROPERTY_DEFINITION_UNSUPPORTED",
                 "This Allegro profile supports visible STRING/INTEGER declarations for symbols, "
-                "physical pins, and named nets without units or ranges.",
+                "physical pins, and named nets, plus scalar REAL declarations for named nets; "
+                "units and ranges are unsupported.",
                 definition.name,
             )
         converted.append(
@@ -161,8 +184,7 @@ def read(observed: Observation, board: m.Board) -> tuple[m.PropertyDefinition, .
         hidden = key not in visible_names
         if (
             fields.get("objType") not in {"PropDict", "propDict"}
-            or data_type not in SUPPORTED_TYPES
-            or objects not in SUPPORTED_OBJECT_SCOPES
+            or not supported_declaration(data_type, objects)
             or fields.get("readOnly") is not True
             or fields.get("write") is not True
             or not (bounds is None or bounds == (None, None))
@@ -255,13 +277,22 @@ def read_assignments(
                     "STRING assignment is not text.",
                     f"{location}.{name}",
                 )
-            decoded: str | int = value
+            decoded: str | int | Decimal = value
         elif definition.data_type == "INTEGER":
             decoded_value = decode(value, "INTEGER", units)
             if not isinstance(decoded_value, int) or isinstance(decoded_value, bool):
                 raise PlainEDAError(
                     "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED",
                     "INTEGER assignment is not integral.",
+                    f"{location}.{name}",
+                )
+            decoded = decoded_value
+        elif definition.data_type == "REAL" and definition.objects == ("nets",):
+            decoded_value = decode(value, "REAL", units)
+            if not isinstance(decoded_value, Decimal):
+                raise PlainEDAError(
+                    "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED",
+                    "REAL assignment is not an exact decimal scalar.",
                     f"{location}.{name}",
                 )
             decoded = decoded_value

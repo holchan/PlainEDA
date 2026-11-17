@@ -292,18 +292,16 @@ def validate(board: m.Board) -> m.Board:
                 or definition.units
                 or definition.minimum is not None
                 or definition.maximum is not None
-                or definition.data_type not in {"STRING", "INTEGER"}
+                or not property_dictionary.supported_declaration(
+                    definition.data_type, definition.objects
+                )
             ):
                 raise unsupported(
-                    "Net assignments require a visible Board-owned STRING/INTEGER dictionary "
-                    "declared for nets without units or ranges.",
+                    "Net assignments require a visible Board-owned STRING/INTEGER dictionary, "
+                    "or a scalar REAL dictionary declared for nets, without units or ranges.",
                     location,
                 )
-            valid_value = (
-                isinstance(prop.value, str)
-                if definition.data_type == "STRING"
-                else isinstance(prop.value, int) and not isinstance(prop.value, bool)
-            )
+            valid_value = property_dictionary.value_matches(definition.data_type, prop.value)
             if not valid_value:
                 raise unsupported("Net property value differs from its declared type.", location)
     if board.routing != m.BoardRouting(routes=board.routing.routes, vias=board.routing.vias):
