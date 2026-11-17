@@ -116,6 +116,76 @@ class TextUnitConversionTests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code, "UNUSED_QUANTIZATION_POLICY")
         self.assertEqual(caught.exception.diagnostic.location, "text[index=5].position.z")
 
+    def test_owner_scoped_policy_refuses_ambiguous_legacy_text_index(self):
+        texts = (
+            Text(
+                EntityId("text:first"),
+                9,
+                "FIRST",
+                Point(D("1.115"), D(0)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                EntityId("textblock:default"),
+            ),
+            Text(
+                EntityId("text:second"),
+                9,
+                "SECOND",
+                Point(D("1.125"), D(0)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                EntityId("textblock:default"),
+            ),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_text_units(
+                texts,
+                Units("mil", 3),
+                Units("mil", 2),
+                policies={
+                    (9, "position.x"): QuantizationPolicy(
+                        "ROUND_HALF_EVEN", "fixture:text-owner-rounding"
+                    )
+                },
+            )
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "AMBIGUOUS_TEXT_QUANTIZATION_OWNER"
+        )
+        self.assertEqual(caught.exception.diagnostic.location, "text[index=9].position.x")
+
+    def test_duplicate_legacy_indexes_without_owner_policy_remain_convertible(self):
+        texts = (
+            Text(
+                EntityId("text:first"),
+                9,
+                "FIRST",
+                Point(D("1"), D(0)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                EntityId("textblock:default"),
+            ),
+            Text(
+                EntityId("text:second"),
+                9,
+                "SECOND",
+                Point(D("2"), D(0)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                EntityId("textblock:default"),
+            ),
+        )
+
+        converted, reports = convert_text_units(texts, Units("mil", 3), Units("mil", 3))
+
+        self.assertEqual(tuple(item.position.x for item in converted), (D("1"), D("2")))
+        self.assertTrue(all(not item.quantized for item in reports))
+
 
 if __name__ == "__main__":
     unittest.main()

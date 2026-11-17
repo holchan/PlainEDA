@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -404,6 +405,15 @@ def convert_text_units(
     rotation, mirroring, layer, and text-block relationship remain untouched.
     """
     selected_policies = policies or {}
+    index_counts = Counter(item.index for item in texts)
+    for index, field in sorted(selected_policies):
+        if field in {"position.x", "position.y"} and index_counts[index] > 1:
+            raise PlainEDAError(
+                "AMBIGUOUS_TEXT_QUANTIZATION_OWNER",
+                "An owner-specific text quantization policy cannot select one Text "
+                "because its legacy index is shared.",
+                f"text[index={index}].{field}",
+            )
     used_policies: set[tuple[int, str]] = set()
     reports: list[LengthConversion] = []
     converted: list[Text] = []
