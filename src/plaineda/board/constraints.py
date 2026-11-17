@@ -31,6 +31,9 @@ _SOURCE_FAMILIES = {native_family: source for source, native_family in native.CS
 _UNVERIFIED_PHYSICAL_ZERO_RULES = frozenset(
     {"width_max", "dp_neck_gap", "dp_primary_gap", "necklength_max"}
 )
+_ELECTRICAL_MODE_CHECKS = frozenset(
+    {"Impedance", "Maximum_Via_Count", "Relative_Propagation_Delay"}
+)
 
 
 def topology(board: m.Board) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -439,22 +442,22 @@ def _profiled_modes(modes: tuple[m.ConstraintMode, ...]) -> tuple[m.ConstraintMo
     known = native.generic_modes()
     for mode in modes:
         if mode.family == "Electrical":
-            # Keep Board Electrical modes restricted to the two named checks
-            # characterized by the SPEC/API references and native profile.
+            # Keep Board Electrical modes restricted to named checks in this
+            # product profile; Allegro's available checks vary by installation.
             if (
-                mode.name not in {"Impedance", "Maximum_Via_Count"}
+                mode.name not in _ELECTRICAL_MODE_CHECKS
                 or mode.name not in native.DEFAULT_MODES
             ):
                 raise PlainEDAError(
                     "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
-                    "Only documented Electrical Impedance and Maximum_Via_Count checks "
-                    "are supported.",
+                    "Only characterized Electrical Impedance, Maximum_Via_Count, and "
+                    "Relative_Propagation_Delay checks are supported.",
                     mode.name,
                 )
             if mode.value not in {"on", "off", "batch"}:
                 raise PlainEDAError(
                     "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
-                    "Electrical Impedance and Maximum_Via_Count accept only on, off or batch.",
+                    "Electrical check modes accept only on, off or batch.",
                     f"{mode.name}={mode.value}",
                 )
             continue
@@ -462,7 +465,7 @@ def _profiled_modes(modes: tuple[m.ConstraintMode, ...]) -> tuple[m.ConstraintMo
             raise PlainEDAError(
                 "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
                 "Only Physical, Spacing, SameNet, and documented Electrical Impedance and "
-                "Maximum_Via_Count modes are supported.",
+                "Maximum_Via_Count and Relative_Propagation_Delay modes are supported.",
                 mode.family,
             )
         if (mode.family, mode.name) not in known:

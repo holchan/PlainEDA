@@ -1070,6 +1070,46 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         self.assertEqual(compare(authored, load(repeated).value), ())
         self.assertEqual(load(repeated).value.constraints.csets, csets)
 
+    def test_electrical_relative_propagation_delay_mode_survives_generation_two(self):
+        native_root = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = native_root / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Board Electrical Relative_Propagation_Delay mode evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+        mode = m.ConstraintMode("Electrical", "Relative_Propagation_Delay", "batch")
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            constraints=m.BoardConstraints(modes=(mode,)),
+        )
+        source = write_source(authored, root / "authored/board.toml")
+        source_guard = content_digest(source.parent)
+
+        def assert_native_state(board_path: Path, label: str) -> None:
+            observed = self.assert_no_private_identity_or_state(
+                board_path, root / label, runtime
+            )
+            electrical_modes = dict(dict(observed.inventory)["electrical_constraint_modes"])
+            self.assertEqual(electrical_modes["Relative_Propagation_Delay"], "batch")
+            decoded = board_constraints.read_state(observed, authored.units, authored)
+            self.assertEqual(decoded.modes, authored.constraints.modes)
+            self.assertEqual(decoded.csets, authored.constraints.csets)
+
+        first = engine.build(source, root / "generation-one/board.brd", root / "state", port)
+        assert_native_state(first, "generation-one/independent-reopen")
+        extracted = engine.extract(first, root / "generation-one/extracted", root / "state", port)
+        self.assertEqual(compare(authored, load(extracted).value), ())
+        self.assertEqual(content_digest(source.parent), source_guard)
+
+        retire(root, first, "retired-generation-one.brd")
+        retire(root, source.parent, "retired-authored-source")
+        second = engine.build(extracted, root / "generation-two/board.brd", root / "state", port)
+        assert_native_state(second, "generation-two/independent-reopen")
+        repeated = engine.extract(second, root / "generation-two/extracted", root / "state", port)
+        self.assertEqual(compare(authored, load(repeated).value), ())
+
     def test_documented_electrical_maximum_via_count_batch_mode_survives_generation_two(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         root.mkdir(parents=True)
