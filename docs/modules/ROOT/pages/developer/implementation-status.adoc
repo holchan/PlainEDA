@@ -314,7 +314,7 @@ Each row names the exact fixture scope. *Characterized* means observed, not supp
 |verified: model, source read, source write, validation
 |characterized: native read, fresh reopen, causal edit; refused: native build; not-run: generation 2, source isolation, corpus
 |`board-local-pin-padstack`
-|A Board-owned circular or rectangular TOP SMD recipe binds to one physical pin of a package occurrence. Native replacement persists and reopens as an exploded pin; same-package siblings and other occurrences retain their package recipes. Two source-only generations preserve the binding. Other recipe families and pad topologies are not certified.
+|A Board-owned circular or rectangular TOP SMD recipe binds to one physical pin of a package occurrence. Native replacement persists and reopens as an exploded pin; same-package siblings and other occurrences retain their package recipes. Two source-only generations preserve the binding. The Task170 routed/Region profile also composes one circular local pin recipe with its routes and Regions through normal/debug extraction and debug source-only generation two; this is one integrated fixture. Other recipe families and pad topologies are not certified.
 |verified: model, source read, source write, validation
 |verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
 |`board-unused-package`
