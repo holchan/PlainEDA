@@ -52,7 +52,10 @@ def _dictionary(observed) -> Fields:
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardRealNetPropertyTests(unittest.TestCase):
     def test_public_build_reopen_extract_source_only_generation_two_and_reopen(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        root_base = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = root_base / str(uuid4())
         print(f"Board REAL Net property Product roundtrip: {root}", flush=True)
         root.mkdir(parents=True)
         authored = replace(
