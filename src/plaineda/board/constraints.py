@@ -404,50 +404,27 @@ def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardCo
             owner_locators.append((m.EntityId(f"net:{name}"), item.locator))
     root_attributes = dict(observed.object(observed.root).attributes.entries)
     inventory = dict(observed.inventory)
-    typed_group_owner_locators: tuple[str, ...] = ()
+    net_class_owner_locators: tuple[str, ...] = ()
     if "ecsets" in root_attributes or "electrical_constraints" in inventory:
-        # NetClass and Differential Pair CSet links live on native group owners
-        # and are decoded by their typed readers, not by the design/Net
-        # assignment reader below.
-        from plaineda.native.allegro.board.connections import (
-            read_diff_pairs,
-            read_net_classes,
-        )
-        from plaineda.native.allegro.contacts import related
+        # NetClass CSet links live on native group owners and are decoded by the
+        # typed NetClass reader, not by the design/Net assignment reader below.
+        from plaineda.native.allegro.board.connections import read_net_classes
 
         net_classes, _memberships = read_net_classes(observed)
         net_class_names = {net_class.name for net_class in net_classes}
-        net_class_owner_locators = {
+        net_class_owner_locators = tuple(
             item.locator
             for item in observed.objects
             if dict(item.attributes.entries).get("name") in net_class_names
             and dict(item.attributes.entries).get("objType") in {"group", "netclass"}
             and "groupMembers" in dict(item.attributes.entries)
-        }
-        diff_pair_names: set[str] = (
-            {pair.name for pair in read_diff_pairs(observed)}
-            if "groups" in root_attributes
-            else set()
         )
-        diff_pair_groups = (
-            related(observed.object(observed.root).attributes.get("groups"), observed)
-            if "groups" in root_attributes
-            else ()
-        )
-        diff_pair_owner_locators = {
-            item.locator
-            for item in diff_pair_groups
-            if dict(item.attributes.entries).get("name") in diff_pair_names
-            and dict(item.attributes.entries).get("objType") == "group"
-            and dict(item.attributes.entries).get("type") == "DIFF_PAIR"
-        }
-        typed_group_owner_locators = tuple(net_class_owner_locators | diff_pair_owner_locators)
     electrical = (
         native.read(
             observed,
             units,
             tuple(owner_locators),
-            typed_group_owner_locators=typed_group_owner_locators,
+            net_class_owner_locators=net_class_owner_locators,
         ).state.definitions
         if "ecsets" in root_attributes or "electrical_constraints" in inventory
         else ()

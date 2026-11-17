@@ -10,7 +10,6 @@ from plaineda.board import engine
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.source import load, write_source
-from plaineda.core.constraints import CSet
 from plaineda.core.transactions import content_digest
 from plaineda.native.allegro.board.connections import read_diff_pairs
 from plaineda.native.allegro.board.observation import observe
@@ -56,68 +55,6 @@ def native_pair(observed):
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardDiffPairTests(unittest.TestCase):
-    def test_direct_electrical_cset_reopens_extracts_and_rebuilds_source_only(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
-        print(f"Board DiffPair Electrical CSet evidence: {root}", flush=True)
-        base = authored_pair_board(root)
-        authored = replace(
-            base,
-            logical=replace(
-                base.logical,
-                diff_pairs=(
-                    m.DiffPair(
-                        "DP_AB",
-                        "NET_A",
-                        "NET_B",
-                        csets=m.DiffPairCSetAssignments(electrical="PAIR_TIMING"),
-                    ),
-                ),
-            ),
-            constraints=replace(
-                base.constraints,
-                csets=(*base.constraints.csets, CSet("PAIR_TIMING", "electrical", locked=True)),
-            ),
-        )
-        source = write_source(authored, root / "authored/board.toml")
-        runtime = Runtime.discover(timeout=240)
-        port = AllegroBoardPort(runtime)
-        first = engine.build(source, root / "first.brd", root / "state", port)
-        first_observation = observe(first, root / "first-independent", runtime)
-        self.assertEqual(
-            read_diff_pairs(first_observation),
-            (
-                m.DiffPair(
-                    "DP_AB",
-                    "NET_A",
-                    "NET_B",
-                    csets=m.DiffPairCSetAssignments(electrical="PAIR_TIMING"),
-                ),
-            ),
-        )
-        pair = native_pair(first_observation)
-        self.assertEqual(
-            dict(pair.properties or ()).get("ELECTRICAL_CONSTRAINT_SET"), "PAIR_TIMING"
-        )
-        extracted = engine.extract(first, root / "extracted", root / "state", port)
-        self.assertEqual(compare(authored, load(extracted).value), ())
-
-        for path, name in (
-            (source.parent, "retired-authored"),
-            (root / "definition-source", "retired-definition"),
-            (root / "source-state", "retired-source-state"),
-            (root / "state", "retired-native-state"),
-            (root / "first-independent", "retired-first-observation"),
-            (first, "retired-first.brd"),
-        ):
-            retire(root, path, name)
-        second = engine.build(extracted, root / "second.brd", root / "second-state", port)
-        repeated = engine.extract(second, root / "repeated", root / "second-state", port)
-        self.assertEqual(compare(authored, load(repeated).value), ())
-        second_observation = observe(second, root / "second-independent", runtime)
-        self.assertEqual(
-            read_diff_pairs(second_observation)[0].csets.electrical, "PAIR_TIMING"
-        )
-
     def test_user_defined_pair_builds_directed_native_members(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Board differential-pair positive evidence: {root}", flush=True)
