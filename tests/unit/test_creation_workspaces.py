@@ -2,13 +2,17 @@
 
 import io
 import json
+import os
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from threading import Event, Thread
+from unittest.mock import patch
 
 from plaineda.application import Context, CreateRequest, registry
 from plaineda.cli import main
+from plaineda.core import source_publication
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, freeze, load, table
 from plaineda.core.library import Index, registration
@@ -19,7 +23,8 @@ from plaineda.core.source_publication import publish
 from plaineda.core.workspace import initialize_workspace
 from plaineda.symbol.authoring import blank
 from plaineda.symbol.engine import load as load_symbol
-from tests.support import temporary_directory
+from plaineda.symbol.model import Unit, unit_data
+from tests.support import directory_junction, temporary_directory
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "docs/examples"
 
@@ -153,6 +158,108 @@ class CreationWorkspaceTests(unittest.TestCase):
                     self.assertEqual(len(owned), len(original.snapshot.owned_sources(template)))
                     self.assertTrue(all(path.is_relative_to(manifest.parent) for path in owned))
                     self.assertEqual(copied.document.get("name"), "Copy")
+
+    def test_public_symbol_creation_keeps_raced_owned_source_out_of_protected_directory(self):
+        with temporary_directory() as root:
+            template = root / "template/symbol.toml"
+            unit_source = template.parent / "units/A.toml"
+            unit_source.parent.mkdir(parents=True)
+            unit_source.write_text(dumps(unit_data(Unit("A"))), encoding="utf-8")
+            template.write_text(
+                dumps(
+                    blank("symbol:template", "Template").with_field(
+                        "units", (table(freeze({"file": "units/A.toml"})),)
+                    )
+                ),
+                encoding="utf-8",
+            )
+            destination = root / "copy/symbol.toml"
+            protected = root / "protected"
+            protected.mkdir()
+            sentinel = protected / "A.toml"
+            sentinel.write_bytes(b"PROTECTED_SENTINEL")
+
+            ready = Event()
+            changed = Event()
+            mutation_blocked: list[OSError] = []
+            mutation_errors: list[BaseException] = []
+            raced_directories: list[Path] = []
+            original_write = source_publication._StagingTree.write_member
+
+            def pause_before_member_write(
+                tree: source_publication._StagingTree, relative: str, payload: bytes
+            ) -> None:
+                if relative == "units/A.toml":
+                    raced_directories.append(tree.root / "units")
+                    ready.set()
+                    if not changed.wait(15):
+                        raise TimeoutError("The source-publication racer did not finish.")
+                original_write(tree, relative, payload)
+
+            def replace_owned_parent() -> None:
+                try:
+                    if not ready.wait(15):
+                        raise TimeoutError("The writer did not reach the owned member write.")
+                    member_parent = raced_directories[0]
+                    try:
+                        member_parent.rmdir()
+                    except OSError as exc:
+                        mutation_blocked.append(exc)
+                    else:
+                        if os.name == "nt":
+                            directory_junction(member_parent, protected)
+                        else:
+                            member_parent.symlink_to(protected, target_is_directory=True)
+                except BaseException as exc:
+                    mutation_errors.append(exc)
+                finally:
+                    changed.set()
+
+            racer = Thread(target=replace_owned_parent)
+            try:
+                racer.start()
+                with patch.object(
+                    source_publication._StagingTree,
+                    "write_member",
+                    pause_before_member_write,
+                ):
+                    status, result = invoke(
+                        [
+                            "symbol",
+                            "new",
+                            "Copy",
+                            "--template",
+                            str(template),
+                            "--output",
+                            str(destination),
+                        ]
+                    )
+                racer.join(15)
+
+                self.assertFalse(racer.is_alive())
+                self.assertEqual(mutation_errors, [])
+                self.assertEqual(sentinel.read_bytes(), b"PROTECTED_SENTINEL")
+                self.assertEqual({path.name for path in protected.iterdir()}, {"A.toml"})
+                if os.name == "nt":
+                    self.assertEqual(len(mutation_blocked), 1)
+                    self.assertEqual(mutation_blocked[0].winerror, 32)
+                    self.assertEqual(status, 0, result)
+                    self.assertTrue(destination.is_file())
+                    copied_unit = destination.parent / "symbol.sources" / "units/A.toml"
+                    self.assertTrue(copied_unit.is_file())
+                else:
+                    self.assertEqual(mutation_blocked, [])
+                    self.assertEqual(status, 1)
+                    self.assertEqual(result["error"], "SYMLINK_NOT_ALLOWED")
+            finally:
+                changed.set()
+                if racer.is_alive():
+                    racer.join(15)
+                for member_parent in raced_directories:
+                    if member_parent.is_junction():
+                        member_parent.rmdir()
+                    elif member_parent.is_symlink():
+                        member_parent.unlink()
 
     def test_intentional_shared_ref_in_a_template_stays_shared(self):
         with temporary_directory() as root:

@@ -9,7 +9,7 @@ from plaineda.core.library import Index, Registration
 from plaineda.core.package_layout import PackageLayout
 from plaineda.core.publication_group import PublicationGroup
 from plaineda.core.resolution import Resolver
-from plaineda.core.source_clone import Clone, staging_member_path
+from plaineda.core.source_clone import Clone, _StagingTree, staging_member_path
 from plaineda.core.source_graph import SourceGraph
 from plaineda.core.transactions import Publication
 from plaineda.core.values import CanonicalPath
@@ -109,13 +109,23 @@ def publish(
         publication.staged.write_bytes(payloads.pop(candidate.root))
         locations = [(publication.staged, destination)]
         if owned:
-            owned.staged.mkdir()
-            for relative, payload in payloads.items():
-                suffix = PurePosixPath(relative).parts[1:]
-                path = staging_member_path(owned.staged, PurePosixPath(*suffix).as_posix())
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path = staging_member_path(owned.staged, PurePosixPath(*suffix).as_posix())
-                path.write_bytes(payload)
+            tree = _StagingTree(owned.staged)
+            try:
+                tree.open()
+                for relative in payloads:
+                    suffix = PurePosixPath(relative).parts[1:]
+                    tree.ensure_parent(PurePosixPath(*suffix).as_posix())
+                for relative, payload in payloads.items():
+                    suffix = PurePosixPath(relative).parts[1:]
+                    tree.write_member(PurePosixPath(*suffix).as_posix(), payload)
+                for relative in payloads:
+                    suffix = PurePosixPath(relative).parts[1:]
+                    staging_member_path(owned.staged, PurePosixPath(*suffix).as_posix())
+            except BaseException:
+                tree.remove_written()
+                raise
+            finally:
+                tree.close()
             locations.append((owned.staged, destination.parent / children))
         if registration is not None and membership is not None:
             registration.stage(membership.staged)
