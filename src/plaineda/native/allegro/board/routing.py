@@ -181,13 +181,15 @@ def _validate_net_width_overrides(board: m.Board) -> None:
                 "width_min CSet.",
                 f"{location}.target.net={net.name}",
             )
-        if values.maximum_width is not None:
-            if values.maximum_width <= inherited_minimum:
-                raise unsupported(
-                    "A local MAX_LINE_WIDTH must be greater than the inherited Physical "
-                    "width_min value.",
-                    f"{location}.target.net={net.name}",
-                )
+        if (
+            values.maximum_width is not None
+            and values.maximum_width <= inherited_minimum
+        ):
+            raise unsupported(
+                "A local MAX_LINE_WIDTH must be greater than the inherited Physical "
+                "width_min value.",
+                f"{location}.target.net={net.name}",
+            )
 
 
 def validate(board: m.Board) -> m.Board:

@@ -275,8 +275,14 @@ class _StagingTree:
             current = child
 
     def _open_posix_directory(self, component: str, parent: int, path: Path) -> int:
-        no_follow = os.O_NOFOLLOW
-        directory = os.O_DIRECTORY
+        no_follow = getattr(os, "O_NOFOLLOW", None)
+        directory = getattr(os, "O_DIRECTORY", None)
+        if not isinstance(no_follow, int) or not isinstance(directory, int):
+            raise PlainEDAError(
+                "SYMLINK_NOT_ALLOWED",
+                "This platform cannot safely create staged files through directory handles.",
+                str(path),
+            )
         with suppress(FileExistsError):
             os.mkdir(component, dir_fd=parent)
         try:
