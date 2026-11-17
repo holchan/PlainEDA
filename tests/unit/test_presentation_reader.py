@@ -404,6 +404,37 @@ class PresentationReaderTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(PlainEDAError):
                 self.decode(edited)
 
+    def test_unmodeled_standalone_text_parent_field_is_not_silently_dropped(self):
+        observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
+        first = next(
+            item for item in observation.objects if item.attributes.get("objType") == "text"
+        )
+        attached = replace(
+            first,
+            attributes=Fields(
+                tuple(
+                    sorted(
+                        (
+                            dict(first.attributes.entries)
+                            | {"parent": Foreign(observation.root)}
+                        ).items()
+                    )
+                )
+            ),
+        )
+        edited = replace(
+            observation,
+            objects=tuple(attached if item == first else item for item in observation.objects),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            self.decode(edited)
+
+        self.assertEqual(
+            caught.exception.diagnostic.code,
+            "NATIVE_PRESENTATION_RELATION_UNAVAILABLE",
+        )
+
     def test_missing_attached_number_observation_cannot_pass(self):
         observation = read(ROOT / "tests/fixtures/native/pin-presentation.sexp")
         inventory = dict(observation.inventory)
