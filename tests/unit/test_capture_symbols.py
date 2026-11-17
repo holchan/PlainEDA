@@ -210,6 +210,26 @@ class LogicalPartTests(unittest.TestCase):
 
         self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED")
 
+    def test_reader_rejects_default_multipart_numbering_with_missing_designator(self):
+        root = ET.Element("Lib")
+        write_symbol(root, self.symbol)
+        package = root.find("Package")
+        if package is None:
+            self.fail("The symbol writer omitted its Package.")
+        definition = package.find("Defn")
+        if definition is None:
+            self.fail("The package writer omitted its definition.")
+        definition.set("alphabeticNumbering", "2")
+        physical_definition = package.find("./LibPart/PhysicalPart/Defn")
+        if physical_definition is None:
+            self.fail("The package writer omitted a PhysicalPart definition.")
+        physical_definition.attrib.pop("designator")
+
+        with self.assertRaises(PlainEDAError) as caught:
+            read_symbol(package)
+
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED")
+
     def test_changed_part_rendering_separates_cells(self):
         changed = replace(self.view, pins=(replace(self.pin, name="OTHER"),))
         symbol = replace(self.symbol, units=(*self.symbol.units[:3], Unit("D", (changed,))))
