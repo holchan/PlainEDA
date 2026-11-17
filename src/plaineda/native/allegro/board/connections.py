@@ -571,7 +571,7 @@ def regions_plan(board: m.Board) -> tuple[str, ...]:
                 close_var = f"pedaRegionClosed{index}_{shape_index}"
                 lines.extend(
                     (
-                        f"(setq {open_var} (axlDBCreateOpenShape pedaPath t "
+                        f"(setq {open_var} (axlDBCreateOpenShape pedaPath nil "
                         f"{string(shape.layer)} nil))",
                         f'(unless {open_var} (error "BOARD_REGION_SHAPE_OPEN_FAILED"))',
                         f"(setq {close_var} (axlDBCreateCloseShape {open_var} t))",

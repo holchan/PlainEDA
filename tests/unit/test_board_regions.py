@@ -308,7 +308,7 @@ class BoardRegionTests(unittest.TestCase):
         plan = "\n".join(regions_plan(authored))
         self.assertIn("axlPathLine", plan)
         self.assertIn(
-            '(axlDBCreateOpenShape pedaPath t "CONSTRAINT REGION/OUTER_LAYERS" nil)',
+            '(axlDBCreateOpenShape pedaPath nil "CONSTRAINT REGION/OUTER_LAYERS" nil)',
             plan,
         )
         self.assertIn("axlDBCreateCloseShape pedaRegionOpen0_0 t", plan)
@@ -338,7 +338,7 @@ class BoardRegionTests(unittest.TestCase):
         self.assertIn(Feature.REGION_GENERAL_GEOMETRY, source.required_features(authored))
         plan = "\n".join(regions_plan(authored))
         self.assertIn("axlPathStartCircle", plan)
-        self.assertIn("axlDBCreateOpenShape pedaPath t", plan)
+        self.assertIn("axlDBCreateOpenShape pedaPath nil", plan)
         with self.assertRaises(PlainEDAError) as unsupported:
             preflight(authored)
         self.assertEqual(
