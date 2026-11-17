@@ -21,12 +21,61 @@ from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints
 from plaineda.footprint.package import blank
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
+from plaineda.footprint.text import Text
 from plaineda.footprint.unit_conversion import convert_sources_units
 from tests.fixtures.csets import cset_conversion_loss_fixture
 from tests.support import temporary_directory
 
 
 class FootprintUnitConversionTests(unittest.TestCase):
+    def test_text_owner_policy_rejects_duplicate_legacy_indices(self):
+        source_units = Units("mil", 3)
+        authored = replace(
+            Sources.empty(
+                EntityId("footprint:ambiguous-text-policy"),
+                "Ambiguous text policy",
+                source_units,
+            ),
+            texts=(
+                Text(
+                    EntityId("text:first"),
+                    9,
+                    "FIRST",
+                    Point(D("1.115"), D(0)),
+                    D(0),
+                    False,
+                    "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                    EntityId("textblock:default"),
+                ),
+                Text(
+                    EntityId("text:second"),
+                    9,
+                    "SECOND",
+                    Point(D("1.125"), D(0)),
+                    D(0),
+                    False,
+                    "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                    EntityId("textblock:default"),
+                ),
+            ),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(
+                authored,
+                Units("mil", 2),
+                policies={
+                    ("text[index=9]", "position.x"): QuantizationPolicy(
+                        "ROUND_HALF_EVEN", "fixture:text-owner-rounding"
+                    )
+                },
+            )
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "AMBIGUOUS_TEXT_QUANTIZATION_OWNER"
+        )
+        self.assertEqual(caught.exception.diagnostic.location, "text[index=9].position.x")
+
     def test_artwork_conversion_is_exact_or_requires_owner_scoped_quantization(self):
         units = Units("mm", 4)
         layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
