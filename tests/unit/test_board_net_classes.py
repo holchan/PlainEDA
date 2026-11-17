@@ -236,11 +236,11 @@ class BoardNetClassTests(unittest.TestCase):
                 net_classes=(m.NetClass("ELECTRICAL", m.NetClassDomain.ELECTRICAL, "TIMING"),),
             ),
         )
-        with self.assertRaises(PlainEDAError) as caught:
-            net_classes_plan(with_cset)
-        self.assertEqual(
-            caught.exception.diagnostic.code,
-            "BOARD_ELECTRICAL_NET_CLASS_CSET_UNSUPPORTED",
+        with_cset_plan = "\n".join(net_classes_plan(with_cset))
+        self.assertIn(
+            '(axlDBAddProp (list pedaNetClass0) '
+            '(list (list "ELECTRICAL_CONSTRAINT_SET" "TIMING")))',
+            with_cset_plan,
         )
 
     def test_net_owned_rule_is_refused_before_native_publication(self):
@@ -372,7 +372,7 @@ class BoardNetClassTests(unittest.TestCase):
         self.assertEqual(classes, (m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL),))
         self.assertEqual(members["VCORE"].electrical, "SIGNALS")
 
-    def test_native_read_refuses_electrical_class_cset_instead_of_dropping_it(self):
+    def test_native_read_preserves_electrical_class_cset(self):
         root = NativeObject("root", Fields((("objType", "design"),)), None)
         net = NativeObject("net-1", Fields((("name", "VCORE"), ("objType", "net"))), None)
         net_class = NativeObject(
@@ -410,13 +410,13 @@ class BoardNetClassTests(unittest.TestCase):
             ),
         )
 
-        with self.assertRaises(PlainEDAError) as caught:
-            read_net_classes(observed)
+        classes, members = read_net_classes(observed)
 
         self.assertEqual(
-            caught.exception.diagnostic.code,
-            "BOARD_ELECTRICAL_NET_CLASS_CSET_UNSUPPORTED",
+            classes,
+            (m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL, "TIMING"),),
         )
+        self.assertEqual(members["VCORE"].electrical, "SIGNALS")
 
     def test_native_read_treats_nil_inventory_as_empty_without_classes(self):
         root = NativeObject("root", Fields((("netclass", None), ("objType", "design"))), None)
