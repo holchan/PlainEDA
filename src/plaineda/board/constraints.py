@@ -424,6 +424,14 @@ def characterized_region_general_geometry(boundary: object) -> bool:
     if len(points) != len(set(points)) or _polygon_area_twice(points) == 0:
         return False
     count = len(points)
+    for index, current in enumerate(points):
+        previous = points[index - 1]
+        following = points[(index + 1) % count]
+        if (
+            _orientation(previous, current, following) == 0
+            and not _on_segment(previous, following, current)
+        ):
+            return False
     for first in range(count):
         first_end = (first + 1) % count
         for second in range(first + 1, count):
