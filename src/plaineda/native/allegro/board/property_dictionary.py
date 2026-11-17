@@ -82,9 +82,9 @@ def plan(definitions: tuple[m.PropertyDefinition, ...]) -> tuple[str, ...]:
             raise PlainEDAError(
                 "BOARD_PROPERTY_DEFINITION_UNSUPPORTED",
                 "This Allegro profile supports visible STRING/INTEGER declarations for symbols, "
-                "physical pins, named nets, and shapes, plus scalar REAL declarations for named "
-                "nets and static copper shapes; "
-                "units and ranges are unsupported.",
+                "physical pins, named nets, and shapes, plus visible, unitless, unbounded scalar "
+                "REAL declarations for named nets and static copper shapes. REAL assignments are "
+                "compared exactly after reopen; units and ranges are unsupported.",
                 definition.name,
             )
         converted.append(
