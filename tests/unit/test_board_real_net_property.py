@@ -85,7 +85,6 @@ class BoardRealNetPropertyTests(unittest.TestCase):
     def test_native_definition_is_limited_to_scalar_visible_net_scope(self):
         self.assertTrue(property_dictionary.plan(authored().properties.definitions))
         invalid_definitions = (
-            m.PropertyDefinition("BOARD_NET_RATIO", "REAL", ("symbols",)),
             m.PropertyDefinition("BOARD_NET_RATIO", "REAL", ("pins",)),
             m.PropertyDefinition("BOARD_NET_RATIO", "REAL", ("vias",)),
             m.PropertyDefinition("BOARD_NET_RATIO", "REAL", ("nets", "pins")),
@@ -109,7 +108,7 @@ class BoardRealNetPropertyTests(unittest.TestCase):
         )
         self.assertEqual(assignment, (m.Property("BOARD_NET_RATIO", D("1.25")),))
 
-        for data_type, objects in (("REAL", ("symbols",)), ("BOOLEAN", ("nets",))):
+        for data_type, objects in (("BOOLEAN", ("nets",)),):
             with self.subTest(data_type=data_type, objects=objects), self.assertRaises(
                 PlainEDAError
             ):

@@ -14,7 +14,7 @@ from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Kind
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.assets import Resource
-from plaineda.native.allegro.board import connections, library
+from plaineda.native.allegro.board import connections, library, property_dictionary
 from plaineda.native.allegro.build import plan as footprint_plan
 from plaineda.native.allegro.contacts import native_point, related
 from plaineda.native.allegro.observation import Foreign, NativeObject, NativeValue, Observation
@@ -106,10 +106,10 @@ def validate(board: m.Board) -> None:
             seen.add(key)
             definition = property_definitions.get(key)
             expected_scope = ("symbols",) if owner == "properties" else ("pins",)
-            if (
-                definition is None
-                or definition.data_type not in {"STRING", "INTEGER"}
-            ):
+            supported_types = {"STRING", "INTEGER"}
+            if expected_scope == ("symbols",):
+                supported_types.add("REAL")
+            if definition is None or definition.data_type not in supported_types:
                 raise refuse("Property owner or declaration is not characterized.", location)
             if (
                 definition.objects != expected_scope
@@ -120,15 +120,11 @@ def validate(board: m.Board) -> None:
             ):
                 raise refuse(
                     "Occurrence assignments require a visible Board-owned STRING/INTEGER "
-                    f"dictionary declaration for {expected_scope[0]}.",
+                    f"dictionary declaration for {expected_scope[0]}; scalar REAL is supported "
+                    "only on placed symbols.",
                     location,
                 )
-            valid_value = (
-                isinstance(prop.value, str)
-                if definition.data_type == "STRING"
-                else isinstance(prop.value, int) and not isinstance(prop.value, bool)
-            )
-            if not valid_value:
+            if not property_dictionary.value_matches(definition.data_type, prop.value):
                 raise refuse("Occurrence property value differs from its declared type.", location)
 
     for component in board.placement.components:
@@ -739,6 +735,10 @@ def read_symbol_properties(
             decoded = decode(value, "INTEGER", units)
             if not isinstance(decoded, int) or isinstance(decoded, bool):
                 raise refuse("Native INTEGER assignment is not integral.", name)
+        elif definition.data_type == "REAL" and target_scope == "symbols":
+            decoded = decode(value, "REAL", units)
+            if not isinstance(decoded, Decimal):
+                raise refuse("Native REAL assignment is not an exact decimal scalar.", name)
         else:
             raise refuse("Uncharacterized placed-symbol dictionary type.", name)
         result.append(m.Property(name, decoded))
