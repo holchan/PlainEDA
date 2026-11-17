@@ -117,7 +117,7 @@ def local_pin_capabilities(unit: Unit) -> None:
     ):
         raise PlainEDAError(
             "CAPTURE_LOCAL_PIN_DIRECTION_UNSUPPORTED",
-            "Local terminal direction overrides require a characterized save/reopen route.",
+            "Local terminal direction flags do not persist through Capture save/reopen.",
         )
 
 
