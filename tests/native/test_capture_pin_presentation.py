@@ -16,8 +16,17 @@ from plaineda.core.geometry import Point
 from plaineda.native.capture.port import connect
 from plaineda.native.capture.semantics import schematic_state
 from plaineda.schematic.engine import build, extract, load, write_sources
-from plaineda.schematic.model import Instance, Page, Schematic
-from plaineda.symbol.model import ElectricalType, PhysicalMapping, Pin, Symbol, Unit, View
+from plaineda.schematic.model import Instance, Page, PinOverride, Schematic
+from plaineda.symbol.model import (
+    Display,
+    ElectricalType,
+    Font,
+    PhysicalMapping,
+    Pin,
+    Symbol,
+    Unit,
+    View,
+)
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
@@ -42,10 +51,32 @@ class NativeCapturePinPresentationTests(unittest.TestCase):
             (Unit("main", (View("normal", (pin,)),)),),
             mappings=(PhysicalMapping("main", ((0, "1"),)),),
         )
+        instance_pin = PinOverride(
+            "input",
+            number="1",
+            displays=(
+                Display("Name", Point(D(5), D(6)), font=Font(italic=True)),
+                Display("Number", Point(D(3), D(4))),
+            ),
+        )
         value = Schematic(
             "pin-presentation",
             "Pin presentation",
-            (Page("page", "Page", (Instance("U1", symbol.id, "main", Point(100, 100)),)),),
+            (
+                Page(
+                    "page",
+                    "Page",
+                    (
+                        Instance(
+                            "U1",
+                            symbol.id,
+                            "main",
+                            Point(100, 100),
+                            pins=(instance_pin,),
+                        ),
+                    ),
+                ),
+            ),
             (symbol,),
         )
         base = Path(
@@ -71,6 +102,12 @@ class NativeCapturePinPresentationTests(unittest.TestCase):
             )
             observed = load(source).value
             self.assertEqual(schematic_state(observed, expected=value), expected)
+            observed_override = observed.pages[0].instances[0].pins[0]
+            self.assertEqual(observed_override.number, instance_pin.number)
+            self.assertEqual(
+                {display.property: display for display in observed_override.displays},
+                {display.property: display for display in instance_pin.displays},
+            )
             observed_pin = observed.definitions[0].units[0].views[0].pins[0]
             self.assertEqual(
                 (
