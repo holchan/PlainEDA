@@ -87,6 +87,27 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
             text_plan((authored,), (self.block,), self.units)
         self.assertEqual(failure.exception.diagnostic.code, "NATIVE_TEXT_LINE_UNAVAILABLE")
 
+    def test_no_style_source_omits_selectors_and_matches_native_default_block_one(self):
+        authored = replace(self.first, block=None, block_number=None)
+        program = "\n".join(text_plan((authored,), (self.block,), self.units))
+        self.assertIn("make_axlTextOrientation ?rotation", program)
+        self.assertNotIn("?textBlock", program)
+        self.assertNotIn("?textStyle", program)
+
+        verify(
+            (authored,),
+            (self.block,),
+            self.units,
+            self.observation(1, changed={"textBlock": "1", "textStyle": None}),
+        )
+        with self.assertRaises(PlainEDAError):
+            verify(
+                (authored,),
+                (self.block,),
+                self.units,
+                self.observation(1, changed={"textBlock": "2", "textStyle": None}),
+            )
+
     def test_legacy_owner_mapping_rejects_swapped_text_presentations(self):
         second = replace(self.expected[1], value="Different")
         expected = (self.first, second)

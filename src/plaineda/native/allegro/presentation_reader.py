@@ -115,11 +115,7 @@ def match_text_owners(
         )
         if value.font_style is not None:
             return canonical_json(document)
-        if value.block is None:
-            raise PlainEDAError(
-                "NATIVE_TEXT_BLOCK_MISSING", "Text Block owner is not represented.", value.id.value
-            )
-        number = value.block_number or numbers.get(value.block)
+        number = 1 if value.block is None else value.block_number or numbers.get(value.block)
         if number is None:
             raise PlainEDAError("NATIVE_TEXT_BLOCK_MISSING", "Text block number is unobserved.")
         document = document.with_field("text_block", number)
@@ -503,7 +499,7 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
             if style_reference is not None
             else None
         )
-        if font_style is None and (block is None or block not in by_index):
+        if font_style is None and block is not None and block not in by_index:
             raise PlainEDAError(
                 "NATIVE_TEXT_BLOCK_MISSING", "A text block was not observed.", item.locator
             )

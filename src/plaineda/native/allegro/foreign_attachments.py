@@ -357,13 +357,16 @@ def _text_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] |
                 return None
         else:
             if item.block is None:
-                return None
-            matches = [block for block in blocks if block.id == item.block]
-            if len(matches) != 1 or (
-                item.block_number is not None
-                and item.block_number != matches[0].index + 1
-            ):
-                return None
+                # A selector-free source uses the native default presentation.
+                # Allegro 25.1 S010 reopens that route as Text Block 1.
+                pass
+            else:
+                matches = [block for block in blocks if block.id == item.block]
+                if len(matches) != 1 or (
+                    item.block_number is not None
+                    and item.block_number != matches[0].index + 1
+                ):
+                    return None
         color = _layer_rgb(palette, styles, item.layer)
         if color is None:
             return None

@@ -65,9 +65,7 @@ def _numbered_text(item: Text, block_numbers: dict[EntityId, int]) -> Text:
     if item.block_number is not None:
         return updated(item, block_number=item.block_number)
     if item.block is None:
-        raise PlainEDAError(
-            "INVALID_TEXT_PRESENTATION", "A Text Block reference has no typed owner."
-        )
+        return item
     return updated(item, block_number=block_numbers.get(item.block))
 
 

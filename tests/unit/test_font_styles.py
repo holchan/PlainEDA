@@ -118,18 +118,28 @@ class FontStyleSourceTests(unittest.TestCase):
                     FontStyle.read_all(document)
                 self.assertEqual(caught.exception.diagnostic.code, diagnostic)
 
-    def test_text_selects_exactly_one_style_or_numeric_block(self):
+    def test_text_accepts_style_block_or_no_selector_but_not_both(self):
         (styled,) = Text.read_all(text_document(text_row()))
         blocked_row = text_row()
         blocked_row.pop("font_style")
         blocked_row["text_block"] = 1
         (blocked,) = Text.read_all(text_document(blocked_row))
+        no_style_row = text_row()
+        no_style_row.pop("font_style")
+        (unselected,) = Text.read_all(text_document(no_style_row))
 
         self.assertEqual(styled.font_style, "LABEL")
         self.assertIsNone(styled.block)
         self.assertEqual(blocked.block_number, 1)
         self.assertIsNone(blocked.font_style)
+        self.assertIsNone(unselected.block)
+        self.assertIsNone(unselected.font_style)
         self.assertIsNone(styled.source_document().get("text_block"))
+        self.assertIsNone(unselected.source_document().get("text_block"))
+        self.assertIsNone(unselected.source_document().get("font_style"))
+
+        with self.assertRaises(PlainEDAError):
+            replace(unselected, block_number=1)
 
         with self.assertRaises(PlainEDAError):
             Text.read_all(text_document(text_row(text_block=1)))

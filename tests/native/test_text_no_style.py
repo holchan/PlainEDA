@@ -18,8 +18,11 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
+from plaineda.core.values import EntityId
+from plaineda.footprint.artwork import Point
 from plaineda.footprint.package import read as read_package
 from plaineda.footprint.sources import Sources
+from plaineda.footprint.text import Text
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.observation import observe
@@ -30,6 +33,74 @@ from plaineda.native.allegro.source_reader import read as read_native
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeTextNoStyleTests(unittest.TestCase):
+    def test_source_no_style_reopens_as_default_block_and_roundtrips_generation_two(self):
+        evidence_base = Path(
+            os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
+        )
+        root = evidence_base / "task179-text-no-style-source" / str(uuid4())
+        root.mkdir(parents=True)
+        print(f"Task179 source No Style evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=180)
+
+        base = Sources.resolved(read_package(ROOT / "docs/examples/footprint/contacts-basics"))
+        design = base.design.with_field(
+            "extents",
+            table(freeze({"min_x": D(-50), "min_y": D(-50), "max_x": D(50), "max_y": D(50)})),
+        )
+        source_text = Text(
+            EntityId("text:task179-source-no-style"),
+            0,
+            "TASK179_SOURCE_NO_STYLE",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            None,
+        )
+        authored = replace(
+            base,
+            design=design,
+            pins=(),
+            padstacks=(),
+            masters=(),
+            text_blocks=(),
+            texts=(source_text,),
+            font_styles=(),
+        )
+        package = authored.write(root / "source-g1", root / "state-g1")
+        source_row = table(package.section("text").require("texts")[0])
+        self.assertIsNone(source_row.get("text_block"))
+        self.assertIsNone(source_row.get("font_style"))
+
+        first = build(package, root / "first.dra", root / "state-g1", runtime)
+        reopened = observe(first.output, root / "independent-reopen-g1", runtime)
+        native_texts = related(reopened.object(reopened.root).attributes.get("text"), reopened)
+        selected = [
+            item for item in native_texts if item.attributes.get("text") == source_text.value
+        ]
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0].attributes.get("textBlock"), "1")
+        self.assertIsNone(selected[0].attributes.get("textStyle"))
+        extracted = read_native(reopened, authored.id, authored.name).sources
+        actual = next(item for item in extracted.texts if item.value == source_text.value)
+        self.assertEqual(actual.block_number, 1)
+        self.assertIsNone(actual.font_style)
+
+        retired = root / "retired-generation-one"
+        retired.mkdir()
+        for path in (root / "source-g1", root / "state-g1", first.output):
+            path.rename(retired / path.name)
+        second_root = root / "generation-two"
+        second_root.mkdir()
+        second_package = extracted.write(second_root / "source", second_root / "state")
+        second = build(second_package, second_root / "second.dra", second_root / "state", runtime)
+        reopened_two = observe(second.output, second_root / "independent-reopen", runtime)
+        rebuilt = read_native(reopened_two, extracted.id, extracted.name).sources
+        verify_sources(extracted, rebuilt)
+        second_text = next(item for item in rebuilt.texts if item.value == source_text.value)
+        self.assertEqual(second_text.block_number, 1)
+        self.assertIsNone(second_text.font_style)
+
     def test_text_without_style_or_block_selector_is_characterized(self):
         evidence_base = Path(
             os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())

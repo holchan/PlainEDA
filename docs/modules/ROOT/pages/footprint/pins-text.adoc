@@ -89,7 +89,19 @@ Standalone Text property and constraint targets remain unsupported. Build prefli
 
 === Named Font Styles
 
-`text.toml` can declare named Font Styles and standalone text can select one by its native name. A text chooses exactly one presentation source: a numeric `text_block` or a `font_style` name. The style definition owns its font, height, line spacing, width scale and the observed bold, italic and underline flags.
+`text.toml` can declare named Font Styles and standalone text can select one by its native name. A text can select a numeric `text_block` or a `font_style` name, but never both. Omitting both selectors requests the native No Style default; this is a bounded route whose effective presentation must be checked after save and reopen. The style definition owns its font, height, line spacing, width scale and the observed bold, italic and underline flags.
+
+[source,toml]
+----
+[[texts]]
+value = "NOTE"
+x = 0
+y = 0
+rotation = 0
+mirrored = false
+layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+# Omit both text_block and font_style for the characterized No Style route.
+----
 
 [source,toml]
 ----
@@ -114,7 +126,7 @@ font_style = "REF_LABEL"
 
 Use another named entry when a second text needs different typography; style names are the references, so renaming one also requires updating its text rows. A separate numeric Text Block may still exist in the same Footprint for other texts, including pin numbers. It does not combine with the Font Style on a single source text. If a native text was created with both selectors and Cadence reopens it with only the effective Font Style reference, extraction writes that effective named reference and does not invent two layers of formatting.
 
-The Allegro 25.1 route reads and writes these named definitions through the public style API and resolves each text's live reference against the named owners observed in that same open drawing. The live database handle is temporary and never enters TOML. In Allegro 25.1 S010, creating a text without either selector reopens with numeric Text Block 1 and no `textStyle`; extraction writes `text_block = 1`, no Font Style reference, and source-only generation two reproduces that observation for this fixture. This is the characterized No Style case, not a general rule for every native file. Direct per-text font settings remain outside this route.
+The Allegro 25.1 route reads and writes named definitions through the public style API and resolves each text's live reference against owners observed in the same open drawing. The live database handle is temporary and never enters TOML. In Allegro 25.1 S010, a selector-free text reopens with numeric Text Block 1 and no `textStyle`; extraction writes `text_block = 1`, no Font Style reference, and source-only generation two reproduces that observation for the characterized fixture. A selector-free source row uses the same builder behavior. This is the characterized No Style route, not a guarantee for every native profile. Direct per-text font settings remain outside this route.
 
 The native probe also tried textStyle with the string Arial without an Arial Font Style owner. Allegro persisted that text exactly like the no-selector control: Text Block 1, no named style reference and no direct font fields. This is not direct-font support. The public TOML schema rejects a font field on a text row. No imported DRA fixture with independently observed per-text direct-font metadata has been characterized, so that native case remains unsupported and fail-closed.
 
