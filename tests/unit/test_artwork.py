@@ -189,6 +189,50 @@ class ArtworkTests(unittest.TestCase):
         self.assertTrue(all(item.difference_mm == 0 for item in report))
         self.assertEqual(len(report), 31)
 
+    def test_artwork_unit_conversion_rejects_conflicting_path_width_quantization(self):
+        layer = "ETCH/TOP"
+        scoped = Artwork(
+            layer,
+            Units("mil", 4),
+            (
+                Entity(
+                    EntityId("geometry:variable"),
+                    Kind.LINE,
+                    layer,
+                    Path(
+                        (
+                            Line(point(0, 0), point(1, 0)),
+                            Line(point(1, 0), point(2, 0)),
+                        )
+                    ),
+                    Decimal("1.1165"),
+                    segment_widths=(Decimal("1.1165"), Decimal(2)),
+                ),
+            ),
+            layer,
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_artwork_units(
+                scoped,
+                Units("mm", 4),
+                policies={
+                    (
+                        layer,
+                        "geometry:variable",
+                        "width",
+                    ): QuantizationPolicy("ROUND_HALF_UP", "fixture:width-half-up"),
+                    (
+                        layer,
+                        "geometry:variable",
+                        "segment_widths[0]",
+                    ): QuantizationPolicy("ROUND_FLOOR", "fixture:first-segment-floor"),
+                },
+            )
+
+        self.assertEqual(caught.exception.diagnostic.code, "CONFLICTING_WIDTH_QUANTIZATION")
+        self.assertIn("width / segment_widths[0]", caught.exception.diagnostic.location)
+
     def test_artwork_unit_conversion_rejects_a_stale_owner_field_policy(self):
         scoped = Artwork(
             self.line.layer,
