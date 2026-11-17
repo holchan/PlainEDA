@@ -3,6 +3,7 @@
 import os
 import unittest
 from dataclasses import replace
+from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
 
@@ -54,13 +55,20 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
                 base.copper,
                 shapes=(
                     replace(top, properties=(m.Property("COPPER_NOTE", "top pour"),)),
-                    replace(bottom, properties=(m.Property("COPPER_CODE", 17),)),
+                    replace(
+                        bottom,
+                        properties=(
+                            m.Property("COPPER_CODE", 17),
+                            m.Property("COPPER_FACTOR", D("1.23456789")),
+                        ),
+                    ),
                 ),
             ),
             properties=m.BoardProperties(
                 definitions=(
                     m.PropertyDefinition("COPPER_NOTE", "STRING", ("shapes",)),
                     m.PropertyDefinition("COPPER_CODE", "INTEGER", ("shapes",)),
+                    m.PropertyDefinition("COPPER_FACTOR", "REAL", ("shapes",)),
                 )
             ),
         )
@@ -77,7 +85,13 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
         reopened_bottom = next(
             item for item in reopened.board.copper.shapes if item.net == "BOTTOM_NET"
         )
-        self.assertEqual(reopened_bottom.properties, (m.Property("COPPER_CODE", 17),))
+        self.assertEqual(
+            reopened_bottom.properties,
+            (
+                m.Property("COPPER_CODE", 17),
+                m.Property("COPPER_FACTOR", D("1.23456789")),
+            ),
+        )
 
         raw = observe(first, root / "generation-1-raw-observation", runtime)
         self.assertEqual(
@@ -86,12 +100,12 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
         )
         self.assertEqual(
             dict(_shape_for(self, raw, "BOTTOM_NET").properties or ()),
-            {"COPPER_CODE": "17"},
+            {"COPPER_CODE": "17", "COPPER_FACTOR": "1.23456789"},
         )
         definitions = tuple(
             Fields.from_native(row) for row in dict(raw.inventory)["property_definitions"]
         )
-        for name in ("COPPER_NOTE", "COPPER_CODE"):
+        for name in ("COPPER_NOTE", "COPPER_CODE", "COPPER_FACTOR"):
             with self.subTest(definition=name):
                 definition = next(item for item in definitions if item.get("name") == name)
                 self.assertEqual(definition.get("objects"), ("shapes",))
@@ -108,6 +122,13 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
         self.assertEqual(
             generation_one_top.properties,
             authored.copper.shapes[0].properties,
+        )
+        generation_one_bottom = next(
+            item for item in generation_one_source.copper.shapes if item.net == bottom.net
+        )
+        self.assertEqual(
+            generation_one_bottom.properties,
+            authored.copper.shapes[1].properties,
         )
 
         second = engine.build(extracted_one, root / "generation-2.brd", root / "state-2", port)
