@@ -11,6 +11,7 @@ from plaineda.core.constraints import (
     ConstraintRuleValue,
     CSet,
     CSetLayerGroup,
+    RuleCatalog,
     RuleScope,
     RuleType,
 )
@@ -34,6 +35,23 @@ _UNVERIFIED_PHYSICAL_ZERO_RULES = frozenset(
 _ELECTRICAL_MODE_CHECKS = frozenset(
     {"Impedance", "Maximum_Via_Count", "Relative_Propagation_Delay"}
 )
+_NATIVE_CONTEXT = "board_brd_25.1_s010"
+
+
+def _require_board_cset_rule(
+    catalog: RuleCatalog, family: str, rule_name: str, location: str
+) -> None:
+    """Require owner-specific native evidence before emitting a Board CSet rule."""
+    spec = catalog.find(family, rule_name)
+    if _NATIVE_CONTEXT not in spec.verified_contexts:
+        raise PlainEDAError(
+            "BOARD_CSET_RULE_UNVERIFIED",
+            f"Constraint rule {rule_name!r} has no verified Board route for the current "
+            "native profile.",
+            location,
+            "Keep the source unchanged; this rule remains gated until its Board owner is "
+            "characterized.",
+        )
 
 
 def topology(board: m.Board) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -94,7 +112,21 @@ def _state(board: m.Board) -> Constraints:
             unsupported[0],
         )
     validate_zero_special_values(board)
+    catalog = cset_catalog()
     for index, cset in enumerate(board.constraints.csets):
+        authored_groups = [("rules", cset.rules)]
+        authored_groups.extend(
+            (f"layers[{group_index}]", group.rules)
+            for group_index, group in enumerate(cset.layers)
+        )
+        for group_name, rules in authored_groups:
+            for rule in rules:
+                _require_board_cset_rule(
+                    catalog,
+                    cset.family,
+                    rule.name,
+                    f"constraints.csets[{index}].{group_name}.{rule.name}",
+                )
         if cset.family == "electrical":
             if cset.layers:
                 raise PlainEDAError(
@@ -108,7 +140,6 @@ def _state(board: m.Board) -> Constraints:
                     "Electrical CSet definitions in this Board profile must be locked.",
                     f"constraints.csets[{index}].locked",
                 )
-            catalog = cset_catalog()
             for rule in cset.rules:
                 try:
                     spec = catalog.find("electrical", rule.name)

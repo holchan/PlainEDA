@@ -71,6 +71,8 @@ SUPPORTED = {
         "native-profile defaults are canonicalized to absence. Generic Net-owned CSet assignments "
         "remain separately feature-gated; optional CSet/1 locks are supported for "
         "Physical, Spacing and SameNet definitions. "
+        "Board CSet rules are admitted only when the rule profile verifies the Board context; "
+        "Physical vias remains Footprint-only and is refused for Board. "
         "A locked Electrical CSet may be empty or contain only the characterized integer "
         "Maximum_Via_Count value, and may be assigned directly to a named Net; "
         "other Electrical values, owners, and typed Board target overrides remain gated."

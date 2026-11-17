@@ -186,8 +186,11 @@ locked = "true"
         self.assertEqual(physical.native_family, "physical")
         self.assertEqual(physical.query_api, "axlCNSGetPhysical")
         self.assertEqual(physical.setter_api, "axlCNSSetPhysical")
-        self.assertEqual(physical.verified_contexts, ("footprint_dra_25.1_s010",))
-        self.assertEqual(physical.unverified_contexts, ("board_brd",))
+        self.assertEqual(
+            physical.verified_contexts,
+            ("footprint_dra_25.1_s010", "board_brd_25.1_s010"),
+        )
+        self.assertEqual(physical.unverified_contexts, ())
         self.assertEqual(physical.nullability, "uncharacterized")
         self.assertEqual(physical.side_effects_status, "uncharacterized")
         self.assertEqual(spacing_line_line.scope, RuleScope.PER_LAYER)
@@ -201,11 +204,16 @@ locked = "true"
         self.assertEqual(spacing_line_line.setter_api, "axlCNSSetSpacing")
         self.assertEqual(spacing_line_line.api_layer, "layer_argument")
         self.assertEqual(spacing_line_line.profile_default, "Spacing.line_line")
-        self.assertEqual(spacing_line_line.verified_contexts, ("footprint_dra_25.1_s010",))
-        self.assertEqual(spacing_line_line.unverified_contexts, ("board_brd",))
+        self.assertEqual(
+            spacing_line_line.verified_contexts,
+            ("footprint_dra_25.1_s010", "board_brd_25.1_s010"),
+        )
+        self.assertEqual(spacing_line_line.unverified_contexts, ())
         self.assertEqual(vias.owner, ConstraintOwner.CSET)
         self.assertEqual(vias.api_layer, "TOP")
         self.assertEqual(vias.special_values, ("empty_ordered_list",))
+        self.assertEqual(vias.verified_contexts, ("footprint_dra_25.1_s010",))
+        self.assertEqual(vias.unverified_contexts, ("board_brd",))
         electrical_max_via_count = CATALOG.find("electrical", "Maximum_Via_Count")
         self.assertEqual(electrical_max_via_count.owner, ConstraintOwner.CSET)
         self.assertEqual(electrical_max_via_count.value_type, RuleType.INTEGER)
@@ -229,8 +237,11 @@ locked = "true"
                 self.assertEqual(spec.profile_default, f"Physical.{name}")
                 self.assertEqual(spec.special_values, ("zero_means_unused",))
                 self.assertEqual(spec.special_values_status, "characterized")
-                self.assertEqual(spec.verified_contexts, ("footprint_dra_25.1_s010",))
-                self.assertEqual(spec.unverified_contexts, ("board_brd",))
+                self.assertEqual(
+                    spec.verified_contexts,
+                    ("footprint_dra_25.1_s010", "board_brd_25.1_s010"),
+                )
+                self.assertEqual(spec.unverified_contexts, ())
 
         document = source(
             """
