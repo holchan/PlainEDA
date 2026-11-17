@@ -145,6 +145,14 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
             "At most two local Physical width overrides on distinct named Nets are characterized.",
             "constraints.overrides",
         )
+    if len(selected) == 2 and any(
+        override.values.maximum_width is not None for override in selected
+    ):
+        raise PlainEDAError(
+            "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+            "The two-Net profile is characterized only for minimum_width on both Nets.",
+            "constraints.overrides",
+        )
     named_nets = [net.name for net in board.logical.nets]
     folded_names = [name.casefold() for name in named_nets]
     if len(folded_names) != len(set(folded_names)):

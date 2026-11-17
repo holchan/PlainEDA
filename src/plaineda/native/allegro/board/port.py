@@ -76,10 +76,10 @@ SUPPORTED = {
     Feature.CONSTRAINT_OVERRIDES: (
         "At most two local Physical width overrides in total, one on each of two distinct named "
         "Nets that share one populated Physical NetClass with one global width_min CSet value. "
-        "Each owner may specify minimum_width, maximum_width, or both; native MIN_LINE_WIDTH and "
-        "MAX_LINE_WIDTH properties are read and written separately, and maximum_width must "
-        "exceed inherited width_min. Other target owners, a third override, Region precedence, "
-        "rules and other effective-precedence combinations remain gated."
+        "The two-Net proof covers minimum_width on both Nets. Existing single-Net routes separately "
+        "cover maximum_width or combined minimum_width/maximum_width; maximum_width must exceed "
+        "inherited width_min. Other target owners, a third override, Region precedence, rules and "
+        "other effective-precedence combinations remain gated."
     ),
     Feature.CONSTRAINT_MODES: (
         "Global per-check on/off Analysis Modes for profile-enumerated Physical, Spacing and "

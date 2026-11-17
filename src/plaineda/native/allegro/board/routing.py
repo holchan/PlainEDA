@@ -72,6 +72,14 @@ def _validate_net_width_overrides(board: m.Board) -> None:
             "At most two local Physical width overrides on distinct named Nets are characterized.",
             "constraints.overrides",
         )
+    if len(board.constraints.overrides) == 2 and any(
+        override.values.maximum_width is not None
+        for override in board.constraints.overrides
+    ):
+        raise unsupported(
+            "The two-Net profile is characterized only for minimum_width on both Nets.",
+            "constraints.overrides",
+        )
     if board.constraints.regions:
         raise unsupported(
             "Local Net width overrides with Region rules have uncharacterized precedence.",
