@@ -88,6 +88,14 @@ def validate_assignments(
         definition = by_name.get(assignment.property.casefold())
         if definition is None:
             continue  # Predefined dictionaries are checked by the native adapter.
+        if assignment.target == "design" and not {"designs", "layouts"}.intersection(
+            definition.objects
+        ):
+            raise PlainEDAError(
+                "PROPERTY_TARGET_CLASS_MISMATCH",
+                "A design-root assignment needs a definition that permits designs or layouts.",
+                assignment.property,
+            )
         value, data_type = assignment.value, definition.data_type
         if data_type in {
             "SCLASS_INDEX_DBREP_ARRAY",

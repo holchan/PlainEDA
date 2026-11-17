@@ -41,6 +41,17 @@ class PropertyValueTests(unittest.TestCase):
             with self.subTest(value=invalid), self.assertRaises(PlainEDAError):
                 validate_assignments((definition,), (Assignment("design", "TEST", invalid),))
 
+    def test_design_root_assignment_requires_a_design_or_layout_target_class(self):
+        allowed = Definition("DESIGN_NOTE", "STRING", ("layouts",), False, "", None, None)
+        validate_assignments((allowed,), (Assignment("design", "DESIGN_NOTE", "note"),))
+
+        pin_only = Definition("PIN_NOTE", "STRING", ("pins",), False, "", None, None)
+        with self.assertRaises(PlainEDAError) as caught:
+            validate_assignments((pin_only,), (Assignment("design", "PIN_NOTE", "note"),))
+
+        self.assertEqual(caught.exception.diagnostic.code, "PROPERTY_TARGET_CLASS_MISMATCH")
+        self.assertEqual(caught.exception.diagnostic.location, "PIN_NOTE")
+
     def test_composition_deletes_presence_without_a_false_value(self):
         initial = Table((("assignments", (Assignment("design", "TEST", True).document(),)),))
         deleted = resolve(
