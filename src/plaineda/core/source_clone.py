@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from plaineda.core.composition import relationship
 from plaineda.core.diagnostics import PlainEDAError
@@ -17,6 +20,13 @@ from plaineda.core.values import CanonicalPath
 
 type Relocate = Callable[[str, str], str]
 type Visit = Callable[[Value], Value]
+
+_WINDOWS_DIRECTORY_ACCESS = 0x0001 | 0x0080
+_WINDOWS_DIRECTORY_SHARE = 0x00000001 | 0x00000002  # Deliberately excludes FILE_SHARE_DELETE.
+_WINDOWS_OPEN_EXISTING = 3
+_WINDOWS_DIRECTORY_FLAGS = 0x02000000 | 0x00200000
+_WINDOWS_ATTRIBUTE_DIRECTORY = 0x00000010
+_WINDOWS_ATTRIBUTE_REPARSE_POINT = 0x00000400
 
 
 @dataclass(frozen=True)
@@ -46,6 +56,250 @@ def staging_member_path(root: Path, relative: str) -> Path:
             "PATH_ESCAPE", "A package member resolves outside its staging directory.", relative
         )
     return path
+
+
+class _StagingTree:
+    """Create package members through stable, link-free directory handles."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self._windows = os.name == "nt"
+        self._api: Any = None
+        self._handles: list[int] = []
+        self._directories: dict[Path, int] = {}
+        self._written: list[tuple[Path, str, int]] = []
+
+    def open(self) -> None:
+        if self._windows:
+            self._open_windows_chain()
+        else:
+            self._open_posix_chain()
+
+    def close(self) -> None:
+        if self._windows:
+            if self._api is not None:
+                for handle in reversed(self._handles):
+                    self._api.CloseHandle(handle)
+        else:
+            for handle in reversed(self._handles):
+                os.close(handle)
+        self._handles.clear()
+        self._directories.clear()
+
+    def ensure_parent(self, relative: str) -> None:
+        current = self.root
+        for component in PurePosixPath(relative).parts[:-1]:
+            child = current / component
+            if child not in self._directories:
+                parent_handle = self._directories[current]
+                if self._windows:
+                    self._ensure_windows_directory(child)
+                    child_handle = self._open_windows_directory(child)
+                else:
+                    child_handle = self._open_posix_directory(component, parent_handle, child)
+                self._directories[child] = child_handle
+            current = child
+
+    def write_member(self, relative: str, payload: bytes) -> None:
+        parts = PurePosixPath(relative).parts
+        parent = self.root.joinpath(*parts[:-1])
+        name = parts[-1]
+        parent_handle = self._directories[parent]
+        if self._windows:
+            path = parent / name
+            try:
+                stream = path.open("xb")
+            except FileExistsError as exc:
+                raise PlainEDAError(
+                    "DESTINATION_EXISTS",
+                    "A clone cannot overwrite an existing staged member.",
+                    str(path),
+                ) from exc
+            self._written.append((parent, name, parent_handle))
+            with stream:
+                stream.write(payload)
+            return
+
+        no_follow = getattr(os, "O_NOFOLLOW", None)
+        if no_follow is None or os.open not in os.supports_dir_fd:
+            raise PlainEDAError(
+                "SYMLINK_NOT_ALLOWED",
+                "This platform cannot safely create staged files through directory handles.",
+                str(parent),
+            )
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | no_follow
+        try:
+            descriptor = os.open(name, flags, 0o666, dir_fd=parent_handle)
+        except FileExistsError as exc:
+            raise PlainEDAError(
+                "DESTINATION_EXISTS",
+                "A clone cannot overwrite an existing staged member.",
+                str(parent / name),
+            ) from exc
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise PlainEDAError(
+                    "SYMLINK_NOT_ALLOWED",
+                    "A staged package cannot write through a symlink or junction.",
+                    str(parent / name),
+                ) from exc
+            raise
+        self._written.append((parent, name, parent_handle))
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(payload)
+
+    def remove_written(self) -> None:
+        for parent, name, parent_handle in reversed(self._written):
+            if self._windows:
+                (parent / name).unlink(missing_ok=True)
+            else:
+                with suppress(FileNotFoundError):
+                    os.unlink(name, dir_fd=parent_handle)
+        self._written.clear()
+
+    def _open_windows_chain(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        self._api = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._api.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        self._api.CreateFileW.restype = wintypes.HANDLE
+        self._api.CreateDirectoryW.argtypes = [wintypes.LPCWSTR, wintypes.LPVOID]
+        self._api.CreateDirectoryW.restype = wintypes.BOOL
+        self._api.GetFileInformationByHandleEx.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+        ]
+        self._api.GetFileInformationByHandleEx.restype = wintypes.BOOL
+        self._api.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._api.CloseHandle.restype = wintypes.BOOL
+
+        anchor = Path(self.root.anchor)
+        self._directories[anchor] = self._open_windows_directory(anchor)
+        current = anchor
+        for component in self.root.parts[len(anchor.parts) :]:
+            child = current / component
+            self._ensure_windows_directory(child)
+            self._directories[child] = self._open_windows_directory(child)
+            current = child
+
+    def _ensure_windows_directory(self, path: Path) -> None:
+        import ctypes
+
+        if self._api.CreateDirectoryW(_extended_windows_path(path), None):
+            return
+        error = ctypes.get_last_error()
+        if error not in {80, 183}:
+            raise OSError(error, "Could not create a staged directory.", str(path))
+
+    def _open_windows_directory(self, path: Path) -> int:
+        import ctypes
+        from ctypes import wintypes
+
+        handle = self._api.CreateFileW(
+            _extended_windows_path(path),
+            _WINDOWS_DIRECTORY_ACCESS,
+            _WINDOWS_DIRECTORY_SHARE,
+            None,
+            _WINDOWS_OPEN_EXISTING,
+            _WINDOWS_DIRECTORY_FLAGS,
+            None,
+        )
+        invalid = ctypes.c_void_p(-1).value
+        if handle is None or handle == invalid:
+            error = ctypes.get_last_error()
+            raise OSError(error, "Could not lock a staged directory.", str(path))
+
+        class FileAttributeTagInfo(ctypes.Structure):
+            _fields_ = [("attributes", wintypes.DWORD), ("tag", wintypes.DWORD)]
+
+        info = FileAttributeTagInfo()
+        if not self._api.GetFileInformationByHandleEx(
+            handle, 9, ctypes.byref(info), ctypes.sizeof(info)
+        ):
+            error = ctypes.get_last_error()
+            self._api.CloseHandle(handle)
+            raise OSError(error, "Could not inspect a staged directory.", str(path))
+        if info.attributes & _WINDOWS_ATTRIBUTE_REPARSE_POINT:
+            self._api.CloseHandle(handle)
+            raise PlainEDAError(
+                "SYMLINK_NOT_ALLOWED",
+                "A staged package cannot write through a symlink or junction.",
+                str(path),
+            )
+        if not info.attributes & _WINDOWS_ATTRIBUTE_DIRECTORY:
+            self._api.CloseHandle(handle)
+            raise PlainEDAError(
+                "DESTINATION_EXISTS", "A clone member parent is occupied by a file.", str(path)
+            )
+        result = int(handle)
+        self._handles.append(result)
+        return result
+
+    def _open_posix_chain(self) -> None:
+        no_follow = getattr(os, "O_NOFOLLOW", None)
+        directory = getattr(os, "O_DIRECTORY", None)
+        if (
+            no_follow is None
+            or directory is None
+            or os.open not in os.supports_dir_fd
+            or os.mkdir not in os.supports_dir_fd
+        ):
+            raise PlainEDAError(
+                "SYMLINK_NOT_ALLOWED",
+                "This platform cannot safely create staged files through directory handles.",
+                str(self.root),
+            )
+        flags = os.O_RDONLY | directory | no_follow
+        anchor = Path(self.root.anchor)
+        descriptor = os.open(str(anchor), flags)
+        self._handles.append(descriptor)
+        self._directories[anchor] = descriptor
+        current = anchor
+        for component in self.root.parts[len(anchor.parts) :]:
+            child = current / component
+            child_descriptor = self._open_posix_directory(
+                component, self._directories[current], child
+            )
+            self._directories[child] = child_descriptor
+            current = child
+
+    def _open_posix_directory(self, component: str, parent: int, path: Path) -> int:
+        no_follow = os.O_NOFOLLOW
+        directory = os.O_DIRECTORY
+        with suppress(FileExistsError):
+            os.mkdir(component, dir_fd=parent)
+        try:
+            descriptor = os.open(component, os.O_RDONLY | directory | no_follow, dir_fd=parent)
+        except OSError as exc:
+            if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+                raise PlainEDAError(
+                    "SYMLINK_NOT_ALLOWED",
+                    "A staged package cannot write through a symlink or junction.",
+                    str(path),
+                ) from exc
+            raise
+        self._handles.append(descriptor)
+        return descriptor
+
+
+def _extended_windows_path(path: Path) -> str:
+    value = str(path)
+    if value.startswith("\\\\?\\"):
+        return value
+    if value.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + value[2:]
+    return "\\\\?\\" + value
 
 
 @dataclass(frozen=True)
@@ -110,12 +364,21 @@ class Clone:
                     "A clone file cannot also be a parent directory.",
                     name,
                 )
-        root.mkdir(parents=True, exist_ok=True)
-        for (relative, payload), path in zip(self.files, paths, strict=True):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path = staging_member_path(root, relative)
-            path.write_bytes(payload)
-        self.snapshot.verify()
+        tree = _StagingTree(root)
+        try:
+            tree.open()
+            for relative, _payload in self.files:
+                tree.ensure_parent(relative)
+            for relative, payload in self.files:
+                tree.write_member(relative, payload)
+            for relative, _payload in self.files:
+                staging_member_path(root, relative)
+            self.snapshot.verify()
+        except BaseException:
+            tree.remove_written()
+            raise
+        finally:
+            tree.close()
 
 
 def clone(

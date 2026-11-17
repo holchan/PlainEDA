@@ -3,14 +3,17 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from threading import Event, Thread
 from unittest.mock import patch
 
 from plaineda.cli import main
 from plaineda.commands.capture_copy import publish
+from plaineda.core import source_clone
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, load, sequence, table
 from plaineda.core.library import Entry, Index
@@ -117,6 +120,104 @@ class SourceCloneTests(unittest.TestCase):
             finally:
                 if link.is_junction():
                     link.rmdir()
+
+    def test_public_footprint_clone_keeps_raced_link_inside_staging(self):
+        with temporary_directory() as root:
+            template = create(root / "template", "Template", root / "state")
+            destination = root / "copy"
+            protected = root / "protected"
+            protected.mkdir()
+            sentinel = protected / "design.toml"
+            sentinel.write_bytes(b"PROTECTED_SENTINEL")
+
+            ready = Event()
+            changed = Event()
+            mutation_blocked: list[OSError] = []
+            mutation_errors: list[BaseException] = []
+            raced_directories: list[Path] = []
+            original_write = source_clone._StagingTree.write_member
+
+            def pause_before_member_write(
+                tree: source_clone._StagingTree, relative: str, payload: bytes
+            ) -> None:
+                if relative == "footprint.sources/design.toml":
+                    raced_directories.append(tree.root / "footprint.sources")
+                    ready.set()
+                    if not changed.wait(15):
+                        raise TimeoutError("The symlink racer did not finish.")
+                original_write(tree, relative, payload)
+
+            def replace_member_parent() -> None:
+                try:
+                    if not ready.wait(15):
+                        raise TimeoutError("The writer did not reach the member write.")
+                    member_parent = raced_directories[0]
+                    try:
+                        member_parent.rmdir()
+                    except OSError as exc:
+                        mutation_blocked.append(exc)
+                    else:
+                        if os.name == "nt":
+                            directory_junction(member_parent, protected)
+                        else:
+                            member_parent.symlink_to(protected, target_is_directory=True)
+                except BaseException as exc:
+                    mutation_errors.append(exc)
+                finally:
+                    changed.set()
+
+            racer = Thread(target=replace_member_parent)
+            stream = io.StringIO()
+            try:
+                racer.start()
+                with (
+                    contextlib.redirect_stdout(stream),
+                    contextlib.redirect_stderr(stream),
+                    patch.object(
+                        source_clone._StagingTree,
+                        "write_member",
+                        pause_before_member_write,
+                    ),
+                ):
+                    status = main(
+                        [
+                            "--json",
+                            "footprint",
+                            "new",
+                            "Copy",
+                            "--template",
+                            str(template.manifest_path),
+                            "--output",
+                            str(destination),
+                        ]
+                    )
+                racer.join(15)
+
+                self.assertFalse(racer.is_alive())
+                self.assertEqual(mutation_errors, [])
+                self.assertEqual(sentinel.read_bytes(), b"PROTECTED_SENTINEL")
+                self.assertEqual({path.name for path in protected.iterdir()}, {"design.toml"})
+                if os.name == "nt":
+                    self.assertEqual(len(mutation_blocked), 1)
+                    self.assertEqual(mutation_blocked[0].winerror, 32)
+                    self.assertEqual(status, 0, stream.getvalue())
+                    self.assertTrue((destination / "footprint.sources" / "design.toml").is_file())
+                else:
+                    self.assertEqual(mutation_blocked, [])
+                    self.assertEqual(status, 1)
+                    self.assertEqual(
+                        json.loads(stream.getvalue())["error"], "SYMLINK_NOT_ALLOWED"
+                    )
+                    self.assertFalse(destination.exists())
+            finally:
+                changed.set()
+                if racer.is_alive():
+                    racer.join(15)
+                for member_parent in raced_directories:
+                    if member_parent.is_junction():
+                        member_parent.rmdir()
+                    elif member_parent.is_symlink():
+                        member_parent.unlink()
 
     def test_source_publication_rejects_unsafe_clone_members_before_transaction(self):
         with temporary_directory() as root:
