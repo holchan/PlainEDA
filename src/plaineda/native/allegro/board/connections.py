@@ -8,8 +8,9 @@ from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
 from plaineda.board.validation import net_class_cset_family
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Path
+from plaineda.core.geometry import Circle, Path
 from plaineda.core.values import Units, decimal_text
+from plaineda.native.allegro.artwork_plan import path_program
 from plaineda.native.allegro.board import property_dictionary
 from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.electrical import inventory
@@ -18,6 +19,7 @@ from plaineda.native.allegro.observation import Foreign, NativeObject, NativeVal
 from plaineda.native.allegro.property_values import decode as decode_property
 from plaineda.native.allegro.skill import literal, string
 from plaineda.native.allegro.source_reader import read_units
+from plaineda.native.allegro.voids import circle_path
 
 FUNCTIONS = ("axlDBAssignNet",)
 CONSTRAINT_ASSIGNMENT_PROPERTIES = frozenset(
@@ -201,15 +203,13 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
             properties.append(f'(list "MAX_LINE_WIDTH" {decimal_text(maximum)})')
         lines.append(
             f"(unless (axlDBAddProp (list (pedaBoardNet {string(override.target.net)})) "
-            f'(list {" ".join(properties)})) '
+            f"(list {' '.join(properties)})) "
             '(error "BOARD_NET_OVERRIDE_FAILED"))'
         )
     return tuple(lines)
 
 
-def read_net_overrides(
-    observed: Observation, units: Units
-) -> tuple[m.ConstraintOverride, ...]:
+def read_net_overrides(observed: Observation, units: Units) -> tuple[m.ConstraintOverride, ...]:
     """Read local min/max width owners without collapsing equal inherited values."""
     result: list[m.ConstraintOverride] = []
     owners: set[str] = set()
@@ -517,7 +517,7 @@ def _net_csets(properties: NativeValue, name: str) -> m.NetCSetAssignments:
 
 
 def regions_plan(board: m.Board) -> tuple[str, ...]:
-    """Create characterized rectangular Region members and their owned class rule."""
+    """Create Region members and their owned class rule for the gated geometry candidates."""
     if not board.constraints.regions:
         return ()
     board_constraints.require_supported_relations(board)
@@ -532,36 +532,62 @@ def regions_plan(board: m.Board) -> tuple[str, ...]:
         )
         for shape_index, shape in enumerate(region.shapes):
             boundary = shape.geometry
-            if not isinstance(boundary, Path):
+            shape_var = f"pedaRegionShape{index}_{shape_index}"
+            if isinstance(boundary, Path) and board_constraints.characterized_region_rectangle(
+                boundary
+            ):
+                xs = tuple(segment.start.x for segment in boundary.segments)
+                ys = tuple(segment.start.y for segment in boundary.segments)
+                minimum_x, maximum_x = min(xs), max(xs)
+                minimum_y, maximum_y = min(ys), max(ys)
+                for value in (minimum_x, minimum_y, maximum_x, maximum_y):
+                    if value != value.quantize(board.units.quantum):
+                        raise PlainEDAError(
+                            "OFF_NATIVE_GRID",
+                            "A Region coordinate is outside the selected Board grid.",
+                            decimal_text(value),
+                        )
+                rectangle_var = f"pedaRegionRectangle{index}_{shape_index}"
+                coordinate = (
+                    f"(list {decimal_text(minimum_x)}:{decimal_text(minimum_y)} "
+                    f"{decimal_text(maximum_x)}:{decimal_text(maximum_y)})"
+                )
+                lines.extend(
+                    (
+                        f"(setq {rectangle_var} (axlDBCreateRectangle {coordinate} nil "
+                        f"{string(shape.layer)}))",
+                        f"(unless (and {rectangle_var} (car {rectangle_var})) "
+                        '(error "BOARD_REGION_SHAPE_CREATE_FAILED"))',
+                        f"(setq {shape_var} (car {rectangle_var}))",
+                    )
+                )
+            elif board_constraints.characterized_region_general_geometry(boundary):
+                if isinstance(boundary, Circle):
+                    lines.extend(circle_path(boundary, Decimal(0), board.units))
+                else:
+                    assert isinstance(boundary, Path)
+                    lines.extend(path_program(boundary, Decimal(0), board.units))
+                open_var = f"pedaRegionOpen{index}_{shape_index}"
+                close_var = f"pedaRegionClosed{index}_{shape_index}"
+                lines.extend(
+                    (
+                        f"(setq {open_var} (axlDBCreateOpenShape pedaPath t "
+                        f"{string(shape.layer)} nil))",
+                        f'(unless {open_var} (error "BOARD_REGION_SHAPE_OPEN_FAILED"))',
+                        f"(setq {close_var} (axlDBCreateCloseShape {open_var} t))",
+                        f"(unless (and {close_var} (car {close_var})) "
+                        '(error "BOARD_REGION_SHAPE_CLOSE_FAILED"))',
+                        f"(setq {shape_var} (car {close_var}))",
+                    )
+                )
+            else:
                 raise PlainEDAError(
                     "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-                    "Region construction requires characterized polygon members.",
+                    "Region construction requires a supported closed boundary.",
                     f"constraints.regions[{region.name}].shapes[{shape_index}].geometry",
                 )
-            xs = tuple(segment.start.x for segment in boundary.segments)
-            ys = tuple(segment.start.y for segment in boundary.segments)
-            minimum_x, maximum_x = min(xs), max(xs)
-            minimum_y, maximum_y = min(ys), max(ys)
-            for value in (minimum_x, minimum_y, maximum_x, maximum_y):
-                if value != value.quantize(board.units.quantum):
-                    raise PlainEDAError(
-                        "OFF_NATIVE_GRID",
-                        "A Region coordinate is outside the selected Board grid.",
-                        decimal_text(value),
-                    )
-            shape_var = f"pedaRegionShape{index}_{shape_index}"
-            rectangle_var = f"pedaRegionRectangle{index}_{shape_index}"
-            coordinate = (
-                f"(list {decimal_text(minimum_x)}:{decimal_text(minimum_y)} "
-                f"{decimal_text(maximum_x)}:{decimal_text(maximum_y)})"
-            )
             lines.extend(
                 (
-                    f"(setq {rectangle_var} (axlDBCreateRectangle {coordinate} nil "
-                    f"{string(shape.layer)}))",
-                    f"(unless (and {rectangle_var} (car {rectangle_var})) "
-                    '(error "BOARD_REGION_SHAPE_CREATE_FAILED"))',
-                    f"(setq {shape_var} (car {rectangle_var}))",
                     f"(unless (axlRegionAdd {region_var} {shape_var}) "
                     '(error "BOARD_REGION_MEMBER_ADD_FAILED"))',
                 )
@@ -607,11 +633,7 @@ def region_class_rule_fields(
             "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
             "A Region-Class CSet must be an observed nonempty name.",
         )
-    domain = (
-        m.NetClassDomain.PHYSICAL
-        if family == "physical"
-        else m.NetClassDomain.SPACING
-    )
+    domain = m.NetClassDomain.PHYSICAL if family == "physical" else m.NetClassDomain.SPACING
     return domain, value
 
 
@@ -728,12 +750,22 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
                     f"{name}.shapes[{child_index}]",
                 )
             boundary = read_geometry(child, observed, units)
-            if not isinstance(
-                boundary, Path
-            ) or not board_constraints.characterized_region_rectangle(boundary):
+            is_rectangle = board_constraints.characterized_region_rectangle(boundary)
+            is_general = (
+                not is_rectangle
+                and board_constraints.characterized_region_general_geometry(boundary)
+            )
+            if not (is_rectangle or is_general):
                 raise PlainEDAError(
                     "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-                    "The reopened Region member is not the characterized rectangle.",
+                    "The reopened Region member is not a supported closed boundary.",
+                    f"{name}.shapes[{child_index}]",
+                )
+            if is_general and (len(names) != 1 or len(children) != 1):
+                raise PlainEDAError(
+                    "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                    "Unqualified nonrectangular geometry is only accepted in one Region with "
+                    "one geometric member.",
                     f"{name}.shapes[{child_index}]",
                 )
             shapes.append(m.RegionShape(layer, boundary))

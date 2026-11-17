@@ -156,6 +156,10 @@ BLOCKED = {
         "Module definition creation, owned content, extraction, and independent reopen remain "
         "unproved."
     ),
+    Feature.REGION_GENERAL_GEOMETRY: (
+        "Only rectangular Region boundaries have passed independent native save/reopen and "
+        "source-only reconstruction; circle and line-polygon behavior remains unproved."
+    ),
     Feature.DYNAMIC_FILLET: "Causal dynamic-fillet regeneration and reopen remain unproved.",
 }
 
@@ -265,14 +269,14 @@ class AllegroBoardPort:
                 *BASE_FUNCTIONS,
                 "axlDBChangeDesignExtents",
                 *FUNCTIONS,
-                *(('axlDiffPair',) if plan.board.logical.diff_pairs else ()),
+                *(("axlDiffPair",) if plan.board.logical.diff_pairs else ()),
                 *(
-                    ('axlDBCreateGroup',)
+                    ("axlDBCreateGroup",)
                     if plan.board.logical.net_groups or plan.board.logical.buses
                     else ()
                 ),
-                *(('axlScheduleNet',) if plan.board.logical.schedules else ()),
-                *(('axlPinPair',) if plan.board.logical.pin_pairs else ()),
+                *(("axlScheduleNet",) if plan.board.logical.schedules else ()),
+                *(("axlPinPair",) if plan.board.logical.pin_pairs else ()),
                 *(
                     ("axlMatchGroupCreate", "axlMatchGroupAdd")
                     if plan.board.logical.match_groups
@@ -284,7 +288,7 @@ class AllegroBoardPort:
                     else ()
                 ),
                 *(
-                    ('axlDBAddProp',)
+                    ("axlDBAddProp",)
                     if any(
                         net.csets.physical
                         or net.csets.spacing
@@ -331,9 +335,7 @@ class AllegroBoardPort:
                 ),
                 *(
                     ("axlCNSEcsetCreate",)
-                    if any(
-                        cset.family == "electrical" for cset in plan.board.constraints.csets
-                    )
+                    if any(cset.family == "electrical" for cset in plan.board.constraints.csets)
                     else ()
                 ),
                 *(

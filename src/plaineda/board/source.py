@@ -202,9 +202,7 @@ def _region_shapes(content: Table) -> Table:
                         "BOARD_INVALID_REGION_SHAPE",
                         "Legacy Region source cannot contain additional_shapes.",
                     )
-                legacy_layers = tuple(
-                    text(value) for value in sequence(region.get("layers", ()))
-                )
+                legacy_layers = tuple(text(value) for value in sequence(region.get("layers", ())))
                 if len(legacy_layers) != 1:
                     raise PlainEDAError(
                         "BOARD_INVALID_REGION_SHAPE",
@@ -837,6 +835,14 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
         result.add(Feature.CLASS_CLASS_SPACING)
     if board.constraints.regions:
         result.add(Feature.REGIONS)
+        from plaineda.board.constraints import characterized_region_rectangle
+
+        if any(
+            not characterized_region_rectangle(shape.geometry)
+            for region in board.constraints.regions
+            for shape in region.shapes
+        ):
+            result.add(Feature.REGION_GENERAL_GEOMETRY)
     if any(
         net.csets.physical or net.csets.spacing or net.csets.same_net or net.csets.electrical
         for net in board.logical.nets
