@@ -154,6 +154,62 @@ class LogicalPartTests(unittest.TestCase):
             definition.attrib.pop("designator")
         self.assertEqual(symbol_state(read_symbol(node)), symbol_state(self.symbol))
 
+    def test_uncharacterized_numbering_is_refused_before_package_write(self):
+        for numbering in (False, True, -1, 3, 255):
+            with self.subTest(numbering=numbering):
+                root = ET.Element("Lib")
+                invalid = replace(self.symbol, numbering=numbering)
+
+                with self.assertRaises(PlainEDAError) as caught:
+                    write_symbol(root, invalid)
+
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED"
+                )
+                self.assertEqual(list(root), [])
+
+    def test_default_multipart_numbering_requires_explicit_device_names(self):
+        mappings = (
+            replace(self.symbol.mappings[0], designator=""),
+            *self.symbol.mappings[1:],
+        )
+        invalid = replace(self.symbol, mappings=mappings, numbering=2)
+        root = ET.Element("Lib")
+
+        with self.assertRaises(PlainEDAError) as caught:
+            write_symbol(root, invalid)
+
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED")
+        self.assertIn("1", caught.exception.diagnostic.location)
+        self.assertEqual(list(root), [])
+
+    def test_explicit_multipart_designators_allow_default_numbering_mode(self):
+        value = replace(self.symbol, numbering=2)
+        root = ET.Element("Lib")
+
+        write_symbol(root, value)
+        node = root.find("Package")
+
+        if node is None:
+            self.fail("The symbol writer omitted its Package.")
+        self.assertEqual(symbol_state(read_symbol(node)), symbol_state(value))
+
+    def test_reader_rejects_unknown_numbering_even_when_designators_are_explicit(self):
+        root = ET.Element("Lib")
+        write_symbol(root, self.symbol)
+        package = root.find("Package")
+        if package is None:
+            self.fail("The symbol writer omitted its Package.")
+        definition = package.find("Defn")
+        if definition is None:
+            self.fail("The package writer omitted its definition.")
+        definition.set("alphabeticNumbering", "3")
+
+        with self.assertRaises(PlainEDAError) as caught:
+            read_symbol(package)
+
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED")
+
     def test_changed_part_rendering_separates_cells(self):
         changed = replace(self.view, pins=(replace(self.pin, name="OTHER"),))
         symbol = replace(self.symbol, units=(*self.symbol.units[:3], Unit("D", (changed,))))
