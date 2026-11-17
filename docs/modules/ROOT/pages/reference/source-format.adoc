@@ -5871,6 +5871,9 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`graphics`
 |Array of <<type-Graphic,Graphic>>
 |deterministic. Default: `[]`.
+|`labels`
+|Array of <<type-Label,Label>>
+|deterministic. Default: `[]`.
 |===
 
 Legacy `id` is accepted and discarded on decode. Canonical source has no replacement identity; template clone preserves the original text.

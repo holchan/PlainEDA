@@ -28,7 +28,7 @@ from plaineda.schematic.model import (
     wire_data,
 )
 from plaineda.schematic.spans import merged
-from plaineda.symbol.model import Label, Symbol, data, label_data
+from plaineda.symbol.model import GraphicGroup, Label, Symbol, data, group_data, label_data
 
 
 def _without_ids(rows: tuple[Value, ...]) -> tuple[Table, ...]:
@@ -179,16 +179,31 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
             for field in ("pins", "graphics", "labels"):
                 view = view.with_field(field, _without_ids(sequence(view.require(field))))
             if view.get("groups"):
-                view = view.with_field(
-                    "groups",
-                    tuple(
-                        table(group)
-                        .without("id")
-                        .with_field(
-                            "graphics", _without_ids(sequence(table(group).require("graphics")))
+                actual_groups = actual_views[view_name].groups
+                expected_group_buckets: dict[tuple[str, Point], list[GraphicGroup]] = {}
+                if view_name in expected_views:
+                    for group in expected_views[view_name].groups:
+                        expected_group_buckets.setdefault((group.name, group.at), []).append(group)
+                actual_group_counts: Counter[tuple[str, Point]] = Counter(
+                    (group.name, group.at) for group in actual_groups
+                )
+                canonical_groups: list[Table] = []
+                for group in actual_groups:
+                    group_key = (group.name, group.at)
+                    expected_candidates = expected_group_buckets.get(group_key, [])
+                    if len(expected_candidates) == 1 and actual_group_counts[group_key] == 1:
+                        group = replace(
+                            group,
+                            labels=symbol_labels(expected_candidates[0].labels, group.labels),
                         )
-                        for group in sequence(view.require("groups"))
-                    ),
+                    raw_group = group_data(group).without("id")
+                    canonical_groups.append(
+                        raw_group.with_field(
+                            "graphics", _without_ids(sequence(raw_group.require("graphics")))
+                        )
+                    )
+                view = view.with_field(
+                    "groups", tuple(canonical_groups)
                 )
             view = view.with_field(
                 "images",
