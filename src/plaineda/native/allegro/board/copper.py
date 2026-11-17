@@ -8,10 +8,11 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Line, Path, Point
 from plaineda.core.values import Units
 from plaineda.native.allegro.artwork_plan import path_program
+from plaineda.native.allegro.board import property_dictionary
 from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.geometry_reader import read as geometry
 from plaineda.native.allegro.observation import NativeObject, Observation
-from plaineda.native.allegro.skill import string
+from plaineda.native.allegro.skill import literal, string
 from plaineda.native.allegro.voids import circle_path
 
 
@@ -40,7 +41,9 @@ def conductor_layers(technology: m.BoardTechnology) -> frozenset[str]:
 
 
 def validate(
-    shape: m.CopperShape, allowed_layers: frozenset[str] = frozenset({"TOP", "BOTTOM"})
+    shape: m.CopperShape,
+    allowed_layers: frozenset[str] = frozenset({"TOP", "BOTTOM"}),
+    property_definitions: tuple[m.PropertyDefinition, ...] = (),
 ) -> None:
     if (
         shape.kind != m.ShapeKind.STATIC
@@ -48,15 +51,36 @@ def validate(
         or any(not supported(hole) for hole in shape.voids)
         or shape.priority is not None
         or shape.parameters is not None
-        or shape.properties
         or shape.layer not in allowed_layers
     ):
         raise PlainEDAError(
             "BOARD_UNSUPPORTED_NATIVE_SLICE",
             "Static copper requires circles or closed line/arc boundaries on a declared "
-            "conductor, without policy or property overrides.",
+            "conductor, without policy overrides.",
             "copper.shapes",
         )
+
+    definitions = {item.name.casefold(): item for item in property_definitions}
+    for prop in shape.properties:
+        definition = definitions.get(prop.name.casefold())
+        if (
+            definition is None
+            or definition.objects != ("shapes",)
+            or definition.hidden
+            or definition.units
+            or definition.minimum is not None
+            or definition.maximum is not None
+            or not property_dictionary.supported_declaration(
+                definition.data_type, definition.objects
+            )
+            or not property_dictionary.value_matches(definition.data_type, prop.value)
+        ):
+            raise PlainEDAError(
+                "BOARD_PROPERTY_DEFINITION_UNSUPPORTED",
+                "Static copper properties require a visible, unbounded STRING/INTEGER "
+                "dictionary declared for native shapes.",
+                f"copper.shapes[{shape.net},{shape.layer}].properties[{prop.name}]",
+            )
 
 
 def boundary_program(boundary: Circle | Path, units: Units) -> list[str]:
@@ -71,8 +95,9 @@ def plan(
     shape: m.CopperShape,
     units: Units,
     allowed_layers: frozenset[str] = frozenset({"TOP", "BOTTOM"}),
+    property_definitions: tuple[m.PropertyDefinition, ...] = (),
 ) -> tuple[str, ...]:
-    validate(shape, allowed_layers)
+    validate(shape, allowed_layers, property_definitions)
     lines = boundary_program(shape.boundary, units)
     lines.extend(
         (
@@ -86,9 +111,21 @@ def plan(
         lines.append(
             '(unless (axlDBCreateVoid pedaOpenShape pedaPath) (error "BOARD_VOID_FAILED"))'
         )
-    lines.append(
-        '(unless (axlDBCreateCloseShape pedaOpenShape t) (error "BOARD_SHAPE_CLOSE_FAILED"))'
+    lines.extend(
+        (
+            "(setq pedaClosedShapeResult (axlDBCreateCloseShape pedaOpenShape t))",
+            "(unless (and pedaClosedShapeResult (car pedaClosedShapeResult)) "
+            '(error "BOARD_SHAPE_CLOSE_FAILED"))',
+        )
     )
+    if shape.properties:
+        assignments = " ".join(
+            f"(list {string(prop.name)} {literal(prop.value)})" for prop in shape.properties
+        )
+        lines.append(
+            "(unless (axlDBAddProp (list (car pedaClosedShapeResult)) "
+            f'(list {assignments})) (error "BOARD_SHAPE_PROPERTIES_FAILED"))'
+        )
     return tuple(lines)
 
 
@@ -288,8 +325,7 @@ def contains(point: Point, boundary: Circle | Path) -> bool:
             if (
                 _radical_sign(
                     (_fraction(segment.center.x) - px, radial_x[1], discriminant)
-                )
-                <= 0
+                ) <= 0
                 or not _arc_contains_vector(segment, candidate)
                 or _same_arc_point(segment, radial_x, dy, segment.start)
                 or _same_arc_point(segment, radial_x, dy, segment.end)
@@ -341,6 +377,7 @@ def read(
     units: Units,
     net: str,
     allowed_layers: frozenset[str] = frozenset({"TOP", "BOTTOM"}),
+    property_definitions: tuple[m.PropertyDefinition, ...] = (),
 ) -> m.CopperShape:
     boundary = geometry(item, observed, units)
     holes = tuple(
@@ -349,6 +386,14 @@ def read(
     layer = item.attributes.get("layer")
     if not isinstance(layer, str) or not layer.startswith("ETCH/"):
         raise PlainEDAError("BOARD_UNSUPPORTED_NATIVE_SLICE", "Copper layer is unclassified.")
-    shape = m.CopperShape(net, layer.removeprefix("ETCH/"), boundary, voids=holes)
-    validate(shape, allowed_layers)
+    scope = layer.removeprefix("ETCH/")
+    properties = property_dictionary.read_assignments(
+        item.properties,
+        property_definitions,
+        units,
+        "shapes",
+        f"copper.shapes[{net},{scope}]",
+    )
+    shape = m.CopperShape(net, scope, boundary, voids=holes, properties=properties)
+    validate(shape, allowed_layers, property_definitions)
     return shape

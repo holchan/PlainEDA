@@ -314,7 +314,7 @@ def validate(board: m.Board) -> m.Board:
     technology.validate(board.technology, geometry=copper_or_routes, units=board.units)
     conductor_layers = copper.conductor_layers(board.technology)
     for shape in board.copper.shapes:
-        copper.validate(shape, conductor_layers)
+        copper.validate(shape, conductor_layers, board.properties.definitions)
     for route in board.routing.routes:
         if any(
             (
@@ -403,7 +403,14 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
     lines.extend(connections.schedules_plan(board))
     lines.extend(components.pin_assignments_plan(board))
     for shape in board.copper.shapes:
-        lines.extend(copper.plan(shape, board.units, copper.conductor_layers(board.technology)))
+        lines.extend(
+            copper.plan(
+                shape,
+                board.units,
+                copper.conductor_layers(board.technology),
+                board.properties.definitions,
+            )
+        )
     for route in board.routing.routes:
         lines.extend(
             path_program(
@@ -423,7 +430,10 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def read(observed: Observation) -> m.Board:
+def read(
+    observed: Observation,
+    property_definitions: tuple[m.PropertyDefinition, ...] = (),
+) -> m.Board:
     """Read live names, geometry and per-segment widths, never a builder plan/cache."""
     units = read_units(observed)
     observed_technology = stackups.read(observed, units)
@@ -461,7 +471,14 @@ def read(observed: Observation) -> m.Board:
             continue
         if kind == "shape" and item.locator not in holes:
             shapes.append(
-                copper.read(item, observed, units, net_name(item), conductor_layers)
+                copper.read(
+                    item,
+                    observed,
+                    units,
+                    net_name(item),
+                    conductor_layers,
+                    property_definitions,
+                )
             )
         elif kind == "path" and fields.get("isEtch") is True:
             path = geometry(item, observed, units)

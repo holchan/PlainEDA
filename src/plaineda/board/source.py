@@ -840,10 +840,13 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
         for net in board.logical.nets
     ):
         result.add(Feature.CONSTRAINT_ASSIGNMENTS)
-    if board.properties.definitions or any(
-        component.properties
-        or any(override.properties for override in component.pin_overrides)
-        for component in board.placement.components
+    if (
+        board.properties.definitions
+        or any(
+            component.properties or any(override.properties for override in component.pin_overrides)
+            for component in board.placement.components
+        )
+        or any(shape.properties for shape in board.copper.shapes)
     ):
         result.add(Feature.PROPERTY_DICTIONARY)
     if board.properties.values or board.properties.assignments or board.properties.groups:
