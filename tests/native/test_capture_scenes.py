@@ -211,6 +211,84 @@ class NativeCaptureScenesTests(unittest.TestCase):
         )
         self.two_generations(Schematic("s", "Fields", (page,), (symbol,)))
 
+    def test_pwl_comparator_pin_presentation_survives_schematic_cache_generations(self):
+        name_display = Display("Name", Point(2, 8), font=Font(italic=True))
+        pin = Pin(
+            "input",
+            "IN",
+            0,
+            Point(10, 0),
+            Point(0, 0),
+            properties=Table((("FLOAT", "UniqueNet"),)),
+            displays=(name_display,),
+        )
+        symbol = Symbol(
+            "pwl-comparator",
+            "PWL Comparator",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (pin,),
+                            properties=Table((("PSpiceModelingAppType", "PwlComparator"),)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        value = Schematic(
+            "pwl-cache",
+            "PWL Cache",
+            (
+                Page(
+                    "page",
+                    "Page",
+                    (Instance("U1", symbol.id, "main", Point(100, 100)),),
+                ),
+            ),
+            (symbol,),
+        )
+        evidence = Path(
+            os.environ.get(
+                "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            )
+        )
+        directory = evidence / str(uuid4())[:8]
+        print(f"Capture cached PSpice pin presentation evidence: {directory}", flush=True)
+        runtime = connect()
+        source = write_sources(value, directory / "authored")
+        expected = schematic_state(load(source).value)
+
+        for generation in (1, 2):
+            native = directory / f"generation-{generation}.dsn"
+            build(source, native, directory / f"state-{generation}", runtime)
+            previous_source = source
+            source = extract(
+                native,
+                directory / f"extracted-{generation}",
+                directory / f"extract-state-{generation}",
+                runtime,
+            )
+            actual = load(source).value
+            self.assertEqual(expected, schematic_state(actual))
+            observed_symbol = next(
+                definition for definition in actual.definitions if definition.name == symbol.name
+            )
+            observed_view = observed_symbol.units[0].views[0]
+            self.assertEqual(
+                observed_view.properties,
+                Table((("PSpiceModelingAppType", "PwlComparator"),)),
+            )
+            observed_pin = observed_view.pins[0]
+            self.assertEqual(observed_pin.properties, Table((("FLOAT", "UniqueNet"),)))
+            self.assertEqual(observed_pin.displays, (name_display,))
+
+            native.rename(directory / f"unavailable-{generation}.dsn")
+            previous_source.parent.rename(directory / f"unavailable-source-{generation}")
+            self.assertNotEqual(source.parent, previous_source.parent)
+
     def two_generations(self, value):
         evidence = Path(
             os.environ.get(
