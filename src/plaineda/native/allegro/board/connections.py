@@ -292,15 +292,6 @@ def net_classes_plan(board: m.Board) -> tuple[str, ...]:
     """Construct single-domain NetClasses with direct Net membership and optional CSet."""
     if not board.constraints.net_classes:
         return ()
-    if any(
-        value.domain == m.NetClassDomain.ELECTRICAL and value.cset
-        for value in board.constraints.net_classes
-    ):
-        raise PlainEDAError(
-            "BOARD_ELECTRICAL_NET_CLASS_CSET_UNSUPPORTED",
-            "Electrical NetClass membership is supported only without an Electrical CSet link.",
-            "constraints.net_classes",
-        )
     memberships: dict[str, list[str]] = {value.name: [] for value in board.constraints.net_classes}
     for net in board.logical.nets:
         for domain in ("physical", "spacing", "electrical"):
@@ -523,18 +514,6 @@ def _net_csets(properties: NativeValue, name: str) -> m.NetCSetAssignments:
         if row[1] != "DEFAULT":
             values[family] = row[1]
     return m.NetCSetAssignments(**values)
-
-
-def _has_property(properties: NativeValue, expected: str) -> bool:
-    if not isinstance(properties, tuple):
-        return False
-    return any(
-        isinstance(row, tuple)
-        and len(row) == 2
-        and isinstance(row[0], str)
-        and row[0].upper() == expected
-        for row in properties
-    )
 
 
 def regions_plan(board: m.Board) -> tuple[str, ...]:
@@ -956,17 +935,12 @@ def read_net_classes(
                 "Direct group members disagree with the NetClass API query.",
                 f"constraints.net_classes[{name}]",
             )
-        if _has_property(native_class.properties, "ELECTRICAL_CONSTRAINT_SET"):
-            raise PlainEDAError(
-                "BOARD_ELECTRICAL_NET_CLASS_CSET_UNSUPPORTED",
-                "Electrical CSet properties on NetClasses remain outside this Board profile.",
-                f"constraints.net_classes[{name}].cset",
-            )
         csets = _net_csets(native_class.properties, name)
         family_values = {
             "physical": csets.physical,
             "spacing": csets.spacing,
             "same_net": csets.same_net,
+            "electrical": csets.electrical,
         }
         selected_csets = tuple(value for value in family_values.values() if value)
         allowed_families = {

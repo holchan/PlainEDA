@@ -10,6 +10,7 @@ from plaineda.board import engine
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.source import blank, from_data, load, write_source
+from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.runtime import Runtime
 from tests.native.test_board import retire
@@ -30,7 +31,17 @@ def _electrical_netclass_board() -> m.Board:
             )
         ),
         constraints=m.BoardConstraints(
-            net_classes=(m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL),)
+            csets=(
+                CSet(
+                    "SIGNAL_TIMING",
+                    "electrical",
+                    (ConstraintRule("Maximum_Via_Count", 2),),
+                    locked=True,
+                ),
+            ),
+            net_classes=(
+                m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL, "SIGNAL_TIMING"),
+            ),
         ),
     )
 
@@ -51,7 +62,18 @@ class NativeBoardElectricalNetClassTests(unittest.TestCase):
             self.assertEqual(reopened.unknowns, ())
             self.assertEqual(
                 reopened.board.constraints.net_classes,
-                (m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL),),
+                (m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL, "SIGNAL_TIMING"),),
+            )
+            self.assertEqual(
+                reopened.board.constraints.csets,
+                (
+                    CSet(
+                        "SIGNAL_TIMING",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                ),
             )
             self.assertEqual(
                 reopened.board.logical.nets[0].classes.electrical,
