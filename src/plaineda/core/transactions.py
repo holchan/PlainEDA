@@ -80,6 +80,23 @@ def _destination_parent_bindings(
     return tuple(bindings)
 
 
+def _state_path_bindings(
+    transaction_directory: Path,
+) -> tuple[tuple[Path, str, tuple[int, int] | None], ...]:
+    """Capture every directory identity used to write a transaction journal."""
+    bindings: list[tuple[Path, str, tuple[int, int] | None]] = []
+    for alias in (transaction_directory, *transaction_directory.parents):
+        resolved = os.path.normcase(str(alias.resolve(strict=False)))
+        try:
+            info = alias.stat()
+        except FileNotFoundError:
+            identity = None
+        else:
+            identity = (info.st_dev, info.st_ino)
+        bindings.append((alias, resolved, identity))
+    return tuple(bindings)
+
+
 def _nested_writer_lock(destination: Path) -> Path | None:
     """Find an owned-looking descendant lock without opening or following links."""
     if not destination.is_dir():
@@ -155,10 +172,12 @@ class Publication(AbstractContextManager["Publication"]):
         self.destination_bindings: tuple[
             tuple[Path, str, tuple[int, int] | None], ...
         ] = ()
+        self.state_bindings: tuple[tuple[Path, str, tuple[int, int] | None], ...] = ()
         self.previous_retained = False
         self.destination_mutated = False
 
     def _journal(self, phase: str) -> None:
+        self._guard_state_bindings()
         atomic_json(
             self.directory / "journal.json",
             {
@@ -174,8 +193,116 @@ class Publication(AbstractContextManager["Publication"]):
                 "group": self.group,
             },
         )
+        self._guard_state_bindings()
         self.phase = phase
         self.checkpoint(phase)
+
+    def _bind_created_state_path(self) -> None:
+        """Bind state ancestors after transaction-directory creation."""
+        bindings: list[tuple[Path, str, tuple[int, int] | None]] = []
+        for alias, expected_resolved, expected_identity in self.state_bindings:
+            if alias.is_symlink() or alias.is_junction():
+                raise PlainEDAError(
+                    "STATE_CHANGED",
+                    "The transaction state path cannot contain a link.",
+                    str(self.state),
+                    "Restore the original state directories and retry the operation.",
+                )
+            try:
+                resolved = os.path.normcase(str(alias.resolve(strict=False)))
+                info = alias.stat()
+            except OSError as exc:
+                raise PlainEDAError(
+                    "STATE_CHANGED",
+                    "The transaction state path could not be bound after creation.",
+                    str(self.state),
+                    "Restore access to the original state directories and retry.",
+                ) from exc
+            identity = (info.st_dev, info.st_ino)
+            if resolved != expected_resolved or (
+                expected_identity is not None and identity != expected_identity
+            ):
+                raise PlainEDAError(
+                    "STATE_CHANGED",
+                    "The transaction state path changed during the operation.",
+                    str(self.state),
+                    "Restore the original state directories and retry the operation.",
+                )
+            bindings.append((alias, resolved, identity))
+        self.state_bindings = tuple(bindings)
+
+    def _guard_state_precreation_bindings(self) -> None:
+        """Ensure the state path has not changed before creating transaction files."""
+        for alias, expected_resolved, expected_identity in self.state_bindings:
+            if alias.is_symlink() or alias.is_junction():
+                raise PlainEDAError(
+                    "STATE_CHANGED",
+                    "The transaction state path changed before transaction setup.",
+                    str(self.state),
+                    "Restore the original state directories and retry the operation.",
+                )
+            try:
+                resolved = os.path.normcase(str(alias.resolve(strict=False)))
+                info = alias.stat()
+            except FileNotFoundError:
+                if expected_identity is not None:
+                    raise PlainEDAError(
+                        "STATE_CHANGED",
+                        "A transaction state directory disappeared during setup.",
+                        str(self.state),
+                        "Restore the original state directories and retry the operation.",
+                    ) from None
+                continue
+            except OSError as exc:
+                raise PlainEDAError(
+                    "STATE_CHANGED",
+                    "The transaction state path could not be verified before setup.",
+                    str(self.state),
+                    "Restore access to the original state directories and retry.",
+                ) from exc
+            identity = (info.st_dev, info.st_ino)
+            if (
+                resolved != expected_resolved
+                or expected_identity is None
+                or identity != expected_identity
+            ):
+                raise PlainEDAError(
+                    "STATE_CHANGED",
+                    "The transaction state path changed before transaction setup.",
+                    str(self.state),
+                    "Restore the original state directories and retry the operation.",
+                )
+
+    def _guard_state_bindings(self) -> None:
+        """Refuse to write journals through a replaced transaction-state directory."""
+        for alias, expected_resolved, expected_identity in self.state_bindings:
+            if alias.is_symlink() or alias.is_junction():
+                raise PlainEDAError(
+                    "STATE_CHANGED",
+                    "The transaction state path changed during the operation.",
+                    str(self.state),
+                    "Restore the original state directories and retry the operation.",
+                )
+            try:
+                resolved = os.path.normcase(str(alias.resolve(strict=False)))
+                info = alias.stat()
+            except OSError as exc:
+                raise PlainEDAError(
+                    "STATE_CHANGED",
+                    "The transaction state path could not be verified.",
+                    str(self.state),
+                    "Restore access to the original state directories and retry.",
+                ) from exc
+            if resolved != expected_resolved or (
+                expected_identity is not None
+                and (info.st_dev, info.st_ino) != expected_identity
+            ):
+                raise PlainEDAError(
+                    "STATE_CHANGED",
+                    "The transaction state path changed during the operation.",
+                    str(self.state),
+                    "Restore the original state directories and retry the operation.",
+                )
 
     def __enter__(self) -> Publication:
         if self.state.resolve().is_relative_to(
@@ -189,6 +316,7 @@ class Publication(AbstractContextManager["Publication"]):
             for item in (path, *path.parents):
                 if item.is_symlink() or item.is_junction():
                     raise PlainEDAError("SYMLINK_NOT_ALLOWED", "Cannot publish through a link.")
+        self.state_bindings = _state_path_bindings(self.directory)
         lease = DestinationLease.acquire(self.destination)
         transaction_directory_created = False
         try:
@@ -216,8 +344,10 @@ class Publication(AbstractContextManager["Publication"]):
                     str(self.destination),
                     "Select another destination or an explicit update operation.",
                 )
+            self._guard_state_precreation_bindings()
             self.directory.mkdir(parents=True)
             transaction_directory_created = True
+            self._bind_created_state_path()
             # Journal ownership before writing the persistent lock. A crash after
             # this point is visible even if lock creation has not started.
             self._journal("prepared")
