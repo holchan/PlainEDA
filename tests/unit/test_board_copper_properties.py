@@ -99,7 +99,8 @@ class BoardCopperPropertyTests(unittest.TestCase):
 
         self.assertTrue(property_dictionary.supported_declaration("REAL", ("shapes",)))
         self.assertTrue(property_dictionary.supported_declaration("REAL", ("nets",)))
-        for scope in (("symbols",), ("pins",), ("vias",), ("footprints",)):
+        self.assertTrue(property_dictionary.supported_declaration("REAL", ("symbols",)))
+        for scope in (("pins",), ("vias",), ("footprints",)):
             with self.subTest(scope=scope):
                 self.assertFalse(property_dictionary.supported_declaration("REAL", scope))
         self.assertIn('(axlDBCreatePropDictEntry "COPPER_FACTOR" "REAL" (list "shapes")', code)

@@ -50,12 +50,13 @@ SUPPORTED = {
         "fixed state, typed occurrence properties, nets and routing."
     ),
     Feature.PROPERTY_DICTIONARY: (
-        "Visible, design-owned STRING/INTEGER declarations for placed symbols, independently "
-        "physical pins, and named nets, plus scalar REAL declarations for named nets only. "
-        "Assignments are read from and written to the exact declared owner. All declarations "
-        "must omit authored units and ranges; REAL symbol/pin owners and other types or options "
-        "remain gated. The REAL Net route has a prepared public generation-two test pending its "
-        "serial native run."
+        "Visible, design-owned STRING/INTEGER declarations for placed symbols, physical pins, "
+        "named nets, and static copper shapes. Unitless, unbounded scalar REAL assignments are "
+        "characterized for named nets at 1.25, static copper shapes at 1.23457, and placed "
+        "symbols at 1.23457. For a placed symbol, requesting 1.23456789 reopens as 1.23457 and "
+        "fails semantic comparison before publication. No general REAL precision or rounding "
+        "rule is established. Assignments are read from and written to the exact declared owner; "
+        "units, ranges, REAL physical-pin owners, other values, and other options remain gated."
     ),
     Feature.TECHNOLOGY: (
         "Default TOP/BOTTOM signal layers and live thickness, width, conductivity, etch_factor and "
