@@ -8,13 +8,15 @@ from decimal import Decimal as D
 
 from plaineda.board import model as m
 from plaineda.board import source
+from plaineda.board._codec import encode
 from plaineda.board.capabilities import Feature
 from plaineda.board.comparison import compare
-from plaineda.board.constraints import require_supported_relations
+from plaineda.board.constraints import characterized_region_rectangle, require_supported_relations
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.commands.refactor import prepare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table
 from plaineda.core.geometry import Line, Path
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.values import EntityId, Units
@@ -195,6 +197,46 @@ def class_pair_region_board() -> m.Board:
 
 
 class BoardRegionTests(unittest.TestCase):
+    def test_legacy_single_boundary_source_migrates_to_typed_shape(self):
+        legacy = Table(
+            (
+                (
+                    "regions",
+                    (
+                        Table(
+                            (
+                                ("boundary", encode(rectangle())),
+                                ("class_rules", ()),
+                                ("layers", (LAYER,)),
+                                ("name", "REGION_A"),
+                            )
+                        ),
+                    ),
+                ),
+                ("schema", source.section_schema("constraints")),
+            )
+        )
+
+        decoded = source._section("constraints", legacy)
+
+        self.assertEqual(len(decoded.regions), 1)
+        region = decoded.regions[0]
+        self.assertEqual(region.name, "REGION_A")
+        self.assertEqual(region.layers, (LAYER,))
+        self.assertEqual(len(region.shapes), 1)
+        geometry = region.shapes[0].geometry
+        self.assertTrue(characterized_region_rectangle(geometry))
+        points = tuple(segment.start for segment in geometry.segments)
+        self.assertEqual(
+            (
+                min(point.x for point in points),
+                max(point.x for point in points),
+                min(point.y for point in points),
+                max(point.y for point in points),
+            ),
+            (D("100"), D("200"), D("100"), D("200")),
+        )
+
     def test_region_and_region_class_have_readable_source_and_roundtrip(self):
         authored = board()
         with temporary_directory() as root:
