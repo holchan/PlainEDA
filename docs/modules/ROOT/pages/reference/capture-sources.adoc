@@ -82,7 +82,7 @@ Physical mappings may refer to positions declared by either view; instance pin o
 
 A Schematic or Page references a Symbol definition used by an instance or special connection object.
 Private extracted definitions can live under `symbols/`; this path has no implicit semantic effect.
-A Unit has no required parent. A standalone Page declares its own definitions; a Page inside a Schematic may use the definitions declared at that Schematic root. Validate the root when those definitions supply its context.
+A Unit has no required parent. A standalone Page declares its own definitions. A Page inside a Schematic resolves its own local definitions and the definitions declared at the Schematic root; a definition owned only by a sibling Page is not in scope. Validate the root when those definitions supply its context.
 
 == Presentation and defaults
 

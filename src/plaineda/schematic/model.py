@@ -763,8 +763,13 @@ class Schematic:
                     "A Page is not assigned to a scene.",
                     page.id,
                 )
+        # Root Symbols are visible to every Page, while a Page's own local
+        # Symbols remain owned by that Page. Aggregating all Page-local
+        # definitions here would make a sibling's private source an implicit
+        # dependency based only on its presence elsewhere in the Schematic.
+        _ = self.definitions  # Also validate global key collisions.
         for page in self.pages:
-            validate_definitions(page, self.definitions)
+            validate_definitions(page, (*self.symbols, *page.symbols))
         properties(self.properties)
         occurrence_paths = tuple(item.path for item in self.occurrence_overrides)
         if len(set(occurrence_paths)) != len(occurrence_paths):
