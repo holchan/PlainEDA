@@ -110,7 +110,7 @@ class CaptureGroupTextTests(unittest.TestCase):
             write_library(Library((symbol,)), destination)
 
         self.assertEqual(
-            caught.exception.diagnostic.code, "CAPTURE_GROUP_TEXT_NATIVE_UNVERIFIED"
+            caught.exception.diagnostic.code, "CAPTURE_GROUP_TEXT_NATIVE_NOT_PRESERVED"
         )
         self.assertFalse(destination.exists())
 
