@@ -9,10 +9,12 @@ from plaineda.core.library import Index, Registration
 from plaineda.core.package_layout import PackageLayout
 from plaineda.core.publication_group import PublicationGroup
 from plaineda.core.resolution import Resolver
-from plaineda.core.source_clone import Clone, _StagingTree, staging_member_path
+from plaineda.core.source_clone import Clone, StagingTree, staging_member_path
 from plaineda.core.source_graph import SourceGraph
 from plaineda.core.transactions import Publication
 from plaineda.core.values import CanonicalPath
+
+_StagingTree = StagingTree  # Kept as an internal test hook for race orchestration.
 
 
 def _candidate_members(
@@ -109,7 +111,7 @@ def publish(
         publication.staged.write_bytes(payloads.pop(candidate.root))
         locations = [(publication.staged, destination)]
         if owned:
-            tree = _StagingTree(owned.staged)
+            tree = StagingTree(owned.staged)
             try:
                 tree.open()
                 for relative in payloads:
