@@ -704,7 +704,7 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
     if any(
         net.csets.physical or net.csets.spacing or net.csets.same_net
         for net in board.logical.nets
-    ) or any(pair.csets.electrical for pair in board.logical.diff_pairs):
+    ):
         result.add(Feature.CONSTRAINT_ASSIGNMENTS)
     if board.properties.definitions or any(
         component.properties

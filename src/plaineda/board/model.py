@@ -618,23 +618,11 @@ class Net:
 
 
 @dataclass(frozen=True)
-class DiffPairCSetAssignments:
-    """Electrical CSet links owned by a native Differential Pair."""
-
-    electrical: str = ""
-
-    def __post_init__(self) -> None:
-        if self.electrical:
-            named(self.electrical)
-
-
-@dataclass(frozen=True)
 class DiffPair:
     name: str
     positive: str
     negative: str
     gap: Decimal | None = None
-    csets: DiffPairCSetAssignments = DiffPairCSetAssignments()
 
 
 @dataclass(frozen=True)

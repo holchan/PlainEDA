@@ -57,43 +57,6 @@ def write(path, document):
 
 
 class BoardSourceTests(unittest.TestCase):
-    def test_diff_pair_electrical_cset_source_roundtrip_and_semantic_change(self):
-        authored = board(
-            logical=m.BoardLogical(
-                nets=(m.Net("NET_A"), m.Net("NET_B")),
-                diff_pairs=(
-                    m.DiffPair(
-                        "DP_AB",
-                        "NET_A",
-                        "NET_B",
-                        csets=m.DiffPairCSetAssignments(electrical="PAIR_TIMING"),
-                    ),
-                ),
-            ),
-            constraints=m.BoardConstraints(
-                csets=(CSet("PAIR_TIMING", "electrical", locked=True),)
-            ),
-        )
-        with temporary_directory() as root:
-            written = source.write_source(authored, root / "project" / "board.toml")
-            restored = source.load(written).value
-
-        self.assertEqual(restored.logical.diff_pairs, authored.logical.diff_pairs)
-        self.assertEqual(restored.constraints.csets, authored.constraints.csets)
-        self.assertIn(Feature.CONSTRAINT_ASSIGNMENTS, source.required_features(restored))
-        self.assertNotEqual(
-            source.data(restored),
-            source.data(
-                replace(
-                    restored,
-                    logical=replace(
-                        restored.logical,
-                        diff_pairs=(m.DiffPair("DP_AB", "NET_A", "NET_B"),),
-                    ),
-                )
-            ),
-        )
-
     def test_blank_has_only_numeric_contract_and_source_labels(self):
         value = source.blank()
         self.assertEqual(

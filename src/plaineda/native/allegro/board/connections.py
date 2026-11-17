@@ -964,7 +964,7 @@ def diff_pairs_plan(board: m.Board) -> tuple[str, ...]:
         *(bus.name.casefold() for bus in board.logical.buses),
         *(group.name.casefold() for group in board.logical.match_groups),
     }
-    for index, pair in enumerate(board.logical.diff_pairs):
+    for pair in board.logical.diff_pairs:
         if pair.name.casefold() in native_group_names:
             raise PlainEDAError(
                 "BOARD_NATIVE_GROUP_NAME_CONFLICT",
@@ -978,26 +978,10 @@ def diff_pairs_plan(board: m.Board) -> tuple[str, ...]:
                 "to inherit the native constraint.",
                 f"logical.diff_pairs[{pair.name}].gap",
             )
-        create = (
-            f"(axlDiffPair {string(pair.name)} {string(pair.positive)} "
-            f"{string(pair.negative)})"
+        lines.append(
+            f"(unless (axlDiffPair {string(pair.name)} {string(pair.positive)} "
+            f'{string(pair.negative)}) (error "BOARD_DIFF_PAIR_CREATE_FAILED"))'
         )
-        if pair.csets.electrical:
-            variable = f"pedaDiffPair{index}"
-            lines.extend(
-                (
-                    f"(setq {variable} {create})",
-                    f'(unless {variable} (error "BOARD_DIFF_PAIR_CREATE_FAILED"))',
-                    f"(unless (axlDBAddProp (list {variable}) "
-                    f'(list (list "ELECTRICAL_CONSTRAINT_SET" '
-                    f'{string(pair.csets.electrical)}))) '
-                    '(error "BOARD_DIFF_PAIR_CSET_FAILED"))',
-                )
-            )
-        else:
-            lines.append(
-                f'(unless {create} (error "BOARD_DIFF_PAIR_CREATE_FAILED"))'
-            )
     return tuple(lines)
 
 
@@ -1444,7 +1428,6 @@ def read_diff_pairs(observed: Observation) -> tuple[m.DiffPair, ...]:
             "BOARD_DIFF_PAIR_UNCLASSIFIED", "Native differential-pair inventory is missing."
         )
     result: list[m.DiffPair] = []
-    seen: set[str] = set()
     groups = related(root.attributes.get("groups"), observed)
     for pair in (
         item for item in groups if dict(item.attributes.entries).get("type") == "DIFF_PAIR"
@@ -1453,8 +1436,6 @@ def read_diff_pairs(observed: Observation) -> tuple[m.DiffPair, ...]:
         members = related(pair.attributes.get("groupMembers"), observed)
         if (
             not isinstance(name, str)
-            or not name
-            or name.casefold() in seen
             or pair.attributes.get("objType") != "group"
             or pair.attributes.get("type") != "DIFF_PAIR"
             or pair.attributes.get("userDefined") is not True
@@ -1467,46 +1448,20 @@ def read_diff_pairs(observed: Observation) -> tuple[m.DiffPair, ...]:
                 "Only user-defined pairs with two directly named net members are classified.",
                 str(name) if name is not None else "logical.diff_pairs",
             )
-        seen.add(name.casefold())
-        csets = _diff_pair_csets(pair.properties, name)
+        if pair.properties:
+            raise PlainEDAError(
+                "BOARD_DIFF_PAIR_UNCLASSIFIED",
+                "DiffPair-owned native properties have no source representation.",
+                f"logical.diff_pairs[{name}].properties",
+            )
         result.append(
             m.DiffPair(
                 name,
                 str(members[0].attributes.get("name")),
                 str(members[1].attributes.get("name")),
-                csets=csets,
             )
         )
     return tuple(sorted(result, key=lambda item: item.name.casefold()))
-
-
-def _diff_pair_csets(properties: NativeValue, name: str) -> m.DiffPairCSetAssignments:
-    if properties is None:
-        return m.DiffPairCSetAssignments()
-    if not isinstance(properties, tuple):
-        raise PlainEDAError(
-            "BOARD_DIFF_PAIR_UNCLASSIFIED",
-            "DiffPair properties are not an observed association list.",
-            f"logical.diff_pairs[{name}].csets",
-        )
-    electrical = ""
-    for row in properties:
-        if (
-            not isinstance(row, tuple)
-            or len(row) != 2
-            or not isinstance(row[0], str)
-            or row[0].upper() != "ELECTRICAL_CONSTRAINT_SET"
-            or not isinstance(row[1], str)
-            or not row[1]
-            or electrical
-        ):
-            raise PlainEDAError(
-                "BOARD_DIFF_PAIR_UNCLASSIFIED",
-                "Only one named Electrical CSet link is classified on a DiffPair.",
-                f"logical.diff_pairs[{name}].properties",
-            )
-        electrical = row[1]
-    return m.DiffPairCSetAssignments(electrical=electrical)
 
 
 def read_net_groups(observed: Observation) -> tuple[m.NetGroup, ...]:
