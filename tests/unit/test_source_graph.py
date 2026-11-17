@@ -19,6 +19,21 @@ from tests.support import directory_junction, temporary_directory
 
 
 class SourceGraphTests(unittest.TestCase):
+    def test_limited_read_rejects_oversized_input_before_hashing(self):
+        with temporary_directory() as root:
+            path = root / "oversized.bmp"
+            path.write_bytes(b"x" * 1024)
+            graph = SourceGraph()
+
+            with (
+                patch("plaineda.core.source_graph.content_digest") as content_digest,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                graph.read_bytes(path, limit=16)
+
+            self.assertEqual(caught.exception.diagnostic.code, "SOURCE_LIMIT")
+            content_digest.assert_not_called()
+
     def test_provider_junction_retarget_between_logical_selections_is_rejected(self):
         with temporary_directory() as root:
             libraries = (root / "library-a", root / "library-b")
