@@ -585,8 +585,16 @@ def convert_board_units(
     regions = tuple(
         replace(
             item,
-            boundary=conversion.geometry(
-                item.boundary, f"constraints.regions[{item.name}]", "boundary"
+            shapes=tuple(
+                replace(
+                    shape,
+                    geometry=conversion.geometry(
+                        shape.geometry,
+                        f"constraints.regions[{item.name}].shapes[{index}]",
+                        "geometry",
+                    ),
+                )
+                for index, shape in enumerate(item.shapes)
             ),
         )
         for item in constraints.regions

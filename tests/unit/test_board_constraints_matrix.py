@@ -95,7 +95,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
         with MATRIX.open(encoding="utf-8", newline="") as stream:
             rows = list(csv.DictReader(stream, delimiter="\t"))
 
-        self.assertEqual(len(rows), 93)
+        self.assertEqual(len(rows), 92)
         promoted = {
             "BoardConstraints.csets",
             "BoardConstraints.modes",
@@ -114,8 +114,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             "ClassPair.region",
             "BoardConstraints.class_pairs",
             "Region.name",
-            "Region.boundary",
-            "Region.layers",
+            "Region.shapes",
             "Region.class_rules",
             "RegionClassRule.domain",
             "RegionClassRule.class_name",

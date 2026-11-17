@@ -170,20 +170,57 @@ def require_supported_relations(board: m.Board) -> None:
             )
         if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
             raise _region_unsupported(
-                "Each characterized Region has one shape on CONSTRAINT REGION/OUTER_LAYERS.",
+                "Each characterized Region uses CONSTRAINT REGION/OUTER_LAYERS.",
                 f"{location}.layers",
             )
-        if not characterized_region_rectangle(region.boundary):
+        if len(region.shapes) > 2:
             raise _region_unsupported(
-                "Each Region boundary must be one closed axis-aligned rectangle.",
-                f"{location}.boundary",
+                "At most two geometric members of one Region are characterized.",
+                f"{location}.shapes",
             )
+        if len(region.shapes) > 1 and len(regions) != 1:
+            raise _region_unsupported(
+                "Multiple shapes are characterized only for a single Region owner.",
+                f"{location}.shapes",
+            )
+        if len(region.shapes) > 1 and (
+            len(region.class_rules) != 1
+            or region.class_rules[0].domain is not m.NetClassDomain.PHYSICAL
+        ):
+            raise _region_unsupported(
+                "Multiple shapes are characterized only with one Physical Region-Class relation.",
+                f"{location}.class_rules",
+            )
+        shape_bounds: list[tuple[Decimal, Decimal, Decimal, Decimal]] = []
+        for shape_index, shape in enumerate(region.shapes):
+            shape_location = f"{location}.shapes[{shape_index}]"
+            if shape.layer != "CONSTRAINT REGION/OUTER_LAYERS":
+                raise _region_unsupported(
+                    "Every Region shape uses CONSTRAINT REGION/OUTER_LAYERS.",
+                    f"{shape_location}.layer",
+                )
+            if not characterized_region_rectangle(shape.geometry):
+                raise _region_unsupported(
+                    "Each Region shape must be a closed axis-aligned rectangle.",
+                    f"{shape_location}.geometry",
+                )
+            shape_bounds.append(_rectangle_bounds(shape.geometry))
+        for first_index, first in enumerate(shape_bounds):
+            for second in shape_bounds[first_index + 1 :]:
+                if max(first[0], second[0]) < min(first[1], second[1]) and max(
+                    first[2], second[2]
+                ) < min(first[3], second[3]):
+                    raise _region_unsupported(
+                        "Shapes owned by one Region must be disjoint in this profile.",
+                        f"{location}.shapes",
+                    )
         if len(region.class_rules) > 1:
             raise _region_unsupported(
                 "Each Region may own at most one Region-Class relation in this profile.",
                 f"{location}.class_rules",
             )
-        bounds.append((region.name, _rectangle_bounds(region.boundary)))
+        if len(region.shapes) == 1:
+            bounds.append((region.name, shape_bounds[0]))
         for index, rule in enumerate(region.class_rules):
             rule_location = f"{location}.class_rules[{index}]"
             net_class = classes.get(rule.class_name)

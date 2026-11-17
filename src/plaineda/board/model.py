@@ -474,34 +474,91 @@ class RegionClassRule:
 
 
 @dataclass(frozen=True)
-class Region:
-    name: str
-    boundary: Geometry
-    layers: tuple[str, ...] = ()
-    class_rules: tuple[RegionClassRule, ...] = ()
+class RegionShape:
+    """One independently owned geometric member of a named constraint Region."""
+
+    layer: str
+    geometry: Geometry
 
     def __post_init__(self) -> None:
-        named(self.name)
-        closed(self.boundary)
-        for layer in self.layers:
-            named(layer)
-        keys = tuple((rule.domain, rule.class_name.casefold()) for rule in self.class_rules)
+        named(self.layer)
+        closed(self.geometry)
+
+
+@dataclass(frozen=True, init=False)
+class Region:
+    name: str
+    shapes: tuple[RegionShape, ...]
+    class_rules: tuple[RegionClassRule, ...] = ()
+
+    def __init__(
+        self,
+        name: str,
+        boundary: Geometry | None = None,
+        layers: tuple[str, ...] = (),
+        class_rules: tuple[RegionClassRule, ...] = (),
+        *,
+        shapes: tuple[RegionShape, ...] | None = None,
+    ) -> None:
+        named(name)
+        if shapes is None:
+            if boundary is None or len(layers) != 1:
+                raise PlainEDAError(
+                    "BOARD_INVALID_REGION_SHAPE",
+                    "A Region requires shapes, or one legacy boundary and layer.",
+                )
+            shapes = (RegionShape(layers[0], boundary),)
+        if not shapes:
+            raise PlainEDAError(
+                "BOARD_INVALID_REGION_SHAPE", "A Region needs typed geometric child shapes."
+            )
+        if boundary is not None:
+            shapes = (RegionShape(shapes[0].layer, boundary), *shapes[1:])
+        if layers:
+            if len(layers) == 1:
+                layer_values = layers * len(shapes)
+            elif len(layers) == len(shapes):
+                layer_values = layers
+            else:
+                raise PlainEDAError(
+                    "BOARD_INVALID_REGION_SHAPE",
+                    "Legacy layers must name one layer or one layer per Region shape.",
+                )
+            shapes = tuple(
+                RegionShape(layer, shape.geometry)
+                for layer, shape in zip(layer_values, shapes, strict=True)
+            )
+        for shape in shapes:
+            closed(shape.geometry)
+        keys = tuple((rule.domain, rule.class_name.casefold()) for rule in class_rules)
         if len(keys) != len(set(keys)):
             raise PlainEDAError(
                 "BOARD_DUPLICATE_REGION_CLASS_RULE",
                 "A Region can define only one CSet relation per class domain.",
-                f"constraints.regions[{self.name}].class_rules",
+                f"constraints.regions[{name}].class_rules",
             )
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "shapes", tuple(shapes))
         object.__setattr__(
             self,
             "class_rules",
             tuple(
                 sorted(
-                    self.class_rules,
+                    class_rules,
                     key=lambda item: (item.domain.value, item.class_name.casefold()),
                 )
             ),
         )
+
+    @property
+    def boundary(self) -> Geometry:
+        """Compatibility view of the first shape for existing Region consumers."""
+        return self.shapes[0].geometry
+
+    @property
+    def layers(self) -> tuple[str, ...]:
+        """Compatibility view of the distinct layers used by owned shapes."""
+        return tuple(dict.fromkeys(shape.layer for shape in self.shapes))
 
 
 @dataclass(frozen=True)
