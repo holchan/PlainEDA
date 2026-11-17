@@ -51,9 +51,9 @@ class RepositoryTests(unittest.TestCase):
         original = catalog.read_bytes()
         report = repo.capability_evidence_report()
         self.assertEqual(report.errors, ())
-        self.assertEqual(len(report.promoted), 30)
+        self.assertEqual(len(report.promoted), 31)
         self.assertEqual(report.complete, ())
-        self.assertEqual(len(report.gaps), 30)
+        self.assertEqual(len(report.gaps), 31)
         self.assertTrue(all("missing" in gap for gap in report.gaps))
         self.assertEqual(catalog.read_bytes(), original)
 

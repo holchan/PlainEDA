@@ -979,10 +979,19 @@ class BoardNativeAuditTests(unittest.TestCase):
                     f"{selected[0]}.{selected[1]}=batch",
                 )
 
-    def test_board_mode_reader_preserves_documented_electrical_owner(self):
+    def test_board_mode_reader_preserves_characterized_electrical_owner(self):
         defaults = board_constraints.native.DEFAULT_MODES
         electrical_modes = tuple(
-            (name, "batch" if name in {"Impedance", "Maximum_Via_Count"} else value)
+            (
+                name,
+                "batch"
+                if name in {
+                    "Impedance",
+                    "Maximum_Via_Count",
+                    "Relative_Propagation_Delay",
+                }
+                else value,
+            )
             for name, value in defaults.items()
         )
         base = observation()
@@ -1011,6 +1020,7 @@ class BoardNativeAuditTests(unittest.TestCase):
             (
                 m.ConstraintMode("Electrical", "Impedance", "batch"),
                 m.ConstraintMode("Electrical", "Maximum_Via_Count", "batch"),
+                m.ConstraintMode("Electrical", "Relative_Propagation_Delay", "batch"),
             ),
         )
 
@@ -1174,8 +1184,8 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn('(axlCNSPhysicalModeSet "allow_ts" "on")', on_plan[-1])
         self.assertNotEqual(off_plan[-1], on_plan[-1])
 
-    def test_board_mode_plan_supports_only_documented_electrical_checks(self):
-        for name in ("Impedance", "Maximum_Via_Count"):
+    def test_board_mode_plan_supports_only_characterized_electrical_checks(self):
+        for name in ("Impedance", "Maximum_Via_Count", "Relative_Propagation_Delay"):
             for value in ("on", "off", "batch"):
                 with self.subTest(name=name, value=value):
                     authored = replace(
@@ -1195,6 +1205,7 @@ class BoardNativeAuditTests(unittest.TestCase):
             m.ConstraintMode("Electrical", "Not_A_Documented_Check", "batch"),
             m.ConstraintMode("Electrical", "Impedance", "invalid"),
             m.ConstraintMode("Electrical", "Maximum_Via_Count", "invalid"),
+            m.ConstraintMode("Electrical", "Relative_Propagation_Delay", "invalid"),
             m.ConstraintMode("SameNet", "shape_shape", "batch"),
         ):
             with self.subTest(mode=mode):
@@ -1229,6 +1240,10 @@ class BoardNativeAuditTests(unittest.TestCase):
                     m.ConstraintMode("Spacing", "shape_shape", "off"),
                 ),
                 {"axlCNSEcsetModeSet", "axlCNSSpacingModeSet"},
+            ),
+            (
+                (m.ConstraintMode("Electrical", "Relative_Propagation_Delay", "batch"),),
+                {"axlCNSEcsetModeSet"},
             ),
         )
         mode_api_names = {
