@@ -45,6 +45,7 @@ class BoardElectricalCSetTests(unittest.TestCase):
             "TIMING",
             "electrical",
             (ConstraintRule("unclassified_value", Decimal("1")),),
+            locked=True,
         )
 
         with self.assertRaises(PlainEDAError) as caught:

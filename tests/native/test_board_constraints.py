@@ -115,6 +115,60 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         repeated = engine.extract(second, root / "repeated", root / "state", port)
         self.assertEqual(compare(authored, load(repeated).value), ())
 
+    def test_electrical_cset_net_assignment_survives_reopen_and_source_only_generation_two(self):
+        root = ROOT / ".plaineda/native-tests" / f"electrical-net-cset-{uuid4()}"
+        root.mkdir(parents=True)
+        print(f"Board Electrical Net CSet evidence: {root}", flush=True)
+        cset = CSet(
+            "PAIR_TIMING",
+            "electrical",
+            (ConstraintRule("Maximum_Via_Count", 2),),
+            locked=True,
+        )
+        authored = replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            logical=m.BoardLogical(nets=(
+                m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),
+            )),
+            constraints=m.BoardConstraints(csets=(cset,)),
+        )
+        source = write_source(authored, root / "authored/board.toml")
+        runtime = Runtime.discover(timeout=120)
+        port = AllegroBoardPort(runtime)
+
+        def assert_native_assignment(board_path: Path, label: str) -> None:
+            reopened = port.observe_reopened(board_path, root / label)
+            self.assertEqual(reopened.unknowns, ())
+            self.assertEqual(
+                reopened.board.logical.nets[0].csets,
+                m.NetCSetAssignments(electrical="PAIR_TIMING"),
+            )
+            self.assertEqual(
+                tuple(
+                    (item.family, item.name, item.locked, item.rules)
+                    for item in reopened.board.constraints.csets
+                ),
+                (("electrical", "PAIR_TIMING", True, cset.rules),),
+            )
+            observed = self.assert_no_private_identity_or_state(
+                board_path, root / f"{label}-raw", runtime
+            )
+            (electrical_record,) = dict(observed.inventory)["electrical_constraints"]
+            self.assertEqual(electrical_record[1], "PAIR_TIMING")
+            self.assertEqual(dict(electrical_record[3])["Maximum_Via_Count"], 2)
+
+        first = engine.build(source, root / "first.brd", root / "state", port)
+        assert_native_assignment(first, "first-independent")
+        first_source = engine.extract(first, root / "first-extract", root / "state", port)
+        self.assertEqual(compare(authored, load(first_source).value), ())
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source.parent, "retired-authored")
+        second = engine.build(first_source, root / "second.brd", root / "state", port)
+        assert_native_assignment(second, "second-independent")
+        second_source = engine.extract(second, root / "second-extract", root / "state", port)
+        self.assertEqual(compare(authored, load(second_source).value), ())
+
     def test_locked_generic_csets_survive_independent_reopen_and_generation_two(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         root.mkdir(parents=True)

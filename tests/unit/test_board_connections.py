@@ -179,6 +179,45 @@ class BoardConnectionTests(unittest.TestCase):
             self.assertLess(code.index("axlDBCreateComponent"), code.index('pedaBoardPin "R1" "1"'))
             self.assertNotIn("Attachment", code)
 
+    def test_net_electrical_cset_is_read_as_a_typed_assignment(self):
+        baseline = graph()
+        objects = tuple(
+            replace(
+                item,
+                properties=(("ELECTRICAL_CONSTRAINT_SET", "PAIR_TIMING"),),
+            )
+            if item.locator == "a"
+            else item
+            for item in baseline.objects
+        )
+        observed = replace(baseline, objects=objects)
+
+        nets = connections.read(observed)
+        self.assertEqual(nets[0].name, "NET_A")
+        self.assertEqual(nets[0].csets, m.NetCSetAssignments(electrical="PAIR_TIMING"))
+        self.assertEqual(nets[0].properties, ())
+
+    def test_duplicate_net_electrical_cset_properties_are_rejected(self):
+        baseline = graph()
+        objects = tuple(
+            replace(
+                item,
+                properties=(
+                    ("ELECTRICAL_CONSTRAINT_SET", "PAIR_TIMING"),
+                    ("ELECTRICAL_CONSTRAINT_SET", "OTHER_TIMING"),
+                ),
+            )
+            if item.locator == "a"
+            else item
+            for item in baseline.objects
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            connections.read(replace(baseline, objects=objects))
+        self.assertEqual(
+            caught.exception.diagnostic.code,
+            "BOARD_NATIVE_CONSTRAINT_ASSIGNMENT_UNCLASSIFIED",
+        )
+
     def test_read_uses_actual_pin_relations_and_preserves_empty_net_declarations(self):
         value = graph()
         self.assertEqual(

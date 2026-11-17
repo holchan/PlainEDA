@@ -1646,3 +1646,23 @@ special_values = []
 special_values_status = "uncharacterized"
 side_effects_status = "uncharacterized"
 profile_default = "SameNet.shape_shape"
+
+[[rules]]
+family = "electrical"
+name = "Maximum_Via_Count"
+scope = "global_cset"
+type = "integer"
+unit = "count"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_SAVE_REOPEN"
+native_name = "Maximum_Via_Count"
+native_family = "Electrical"
+query_api = "axlCNSEcsetValueGet"
+setter_api = "axlCNSEcsetValueSet"
+api_layer = "cset"
+verified_contexts = ["board_brd_25.1_s010"]
+unverified_contexts = ["footprint_dra_25.1_s010", "other_electrical_rule_values"]
+nullability = "uncharacterized"
+special_values = []
+special_values_status = "uncharacterized"
+side_effects_status = "uncharacterized"
+profile_default = "unset"

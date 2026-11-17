@@ -95,7 +95,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
         with MATRIX.open(encoding="utf-8", newline="") as stream:
             rows = list(csv.DictReader(stream, delimiter="\t"))
 
-        self.assertEqual(len(rows), 92)
+        self.assertEqual(len(rows), 93)
         promoted = {
             "BoardConstraints.csets",
             "BoardConstraints.modes",
@@ -108,6 +108,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             "NetCSetAssignments.physical",
             "NetCSetAssignments.spacing",
             "NetCSetAssignments.same_net",
+            "NetCSetAssignments.electrical",
             "ClassPair.classes",
             "ClassPair.cset",
             "ClassPair.region",

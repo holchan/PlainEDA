@@ -66,9 +66,12 @@ SUPPORTED = {
     ),
     Feature.CONSTRAINT_CSETS: (
         "Sparse Physical, Spacing and SameNet CSet definitions through Allegro's direct CSet APIs; "
-        "native-profile defaults are canonicalized to absence. Net-owned CSet assignment remains "
-        "separately feature-gated; optional CSet/1 locks are supported for Physical, Spacing and "
-        "SameNet definitions. Electrical locks and typed Board target overrides remain gated."
+        "native-profile defaults are canonicalized to absence. Generic Net-owned CSet assignments "
+        "remain separately feature-gated; optional CSet/1 locks are supported for "
+        "Physical, Spacing and SameNet definitions. "
+        "A locked Electrical CSet may be empty or contain only the characterized integer "
+        "Maximum_Via_Count value, and may be assigned directly to a named Net; "
+        "other Electrical values, owners, and typed Board target overrides remain gated."
     ),
     Feature.CONSTRAINT_OVERRIDES: (
         "Exactly one local Physical minimum_width or maximum_width override in total on one "
@@ -273,7 +276,10 @@ class AllegroBoardPort:
                 *(
                     ('axlDBAddProp',)
                     if any(
-                        net.csets.physical or net.csets.spacing or net.csets.same_net
+                        net.csets.physical
+                        or net.csets.spacing
+                        or net.csets.same_net
+                        or net.csets.electrical
                         for net in plan.board.logical.nets
                     )
                     or any(value.cset for value in plan.board.constraints.net_classes)
@@ -316,6 +322,14 @@ class AllegroBoardPort:
                     ("axlCNSEcsetCreate",)
                     if any(
                         cset.family == "electrical" for cset in plan.board.constraints.csets
+                    )
+                    else ()
+                ),
+                *(
+                    ("axlCNSEcsetValueSet",)
+                    if any(
+                        cset.family == "electrical" and cset.rules
+                        for cset in plan.board.constraints.csets
                     )
                     else ()
                 ),

@@ -25,6 +25,7 @@ CONSTRAINT_ASSIGNMENT_PROPERTIES = frozenset(
         "PHYSICAL_CONSTRAINT_SET",
         "SPACING_CONSTRAINT_SET",
         "SAME_NET_SPACING_CONSTRAINT_SET",
+        "ELECTRICAL_CONSTRAINT_SET",
         "MIN_LINE_WIDTH",
         "MAX_LINE_WIDTH",
     }
@@ -33,6 +34,7 @@ _NET_CSET_PROPERTIES = {
     "PHYSICAL_CONSTRAINT_SET": "physical",
     "SPACING_CONSTRAINT_SET": "spacing",
     "SAME_NET_SPACING_CONSTRAINT_SET": "same_net",
+    "ELECTRICAL_CONSTRAINT_SET": "electrical",
 }
 
 LOOKUP = """
@@ -103,7 +105,10 @@ def net_csets_plan(board: m.Board) -> tuple[str, ...]:
     selected = tuple(
         net
         for net in board.logical.nets
-        if any(getattr(net.csets, family) for family in ("physical", "spacing", "same_net"))
+        if any(
+            getattr(net.csets, family)
+            for family in ("physical", "spacing", "same_net", "electrical")
+        )
     )
     if not selected:
         return ()

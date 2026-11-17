@@ -6181,6 +6181,9 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`same_net`
 |String
 |deterministic. Default: `""`.
+|`electrical`
+|String
+|deterministic. Default: `""`.
 |===
 
 [[type-NetClass]]

@@ -20,6 +20,7 @@ from plaineda.core.constraints import (
     CSet,
     CSetLayerGroup,
     RuleScope,
+    RuleType,
     catalog_from_data,
     convert_cset_lengths,
     csets_document,
@@ -205,7 +206,14 @@ locked = "true"
         self.assertEqual(vias.owner, ConstraintOwner.CSET)
         self.assertEqual(vias.api_layer, "TOP")
         self.assertEqual(vias.special_values, ("empty_ordered_list",))
-        self.assertEqual(len(CATALOG.rules), 11)
+        electrical_max_via_count = CATALOG.find("electrical", "Maximum_Via_Count")
+        self.assertEqual(electrical_max_via_count.owner, ConstraintOwner.CSET)
+        self.assertEqual(electrical_max_via_count.value_type, RuleType.INTEGER)
+        self.assertEqual(electrical_max_via_count.unit, "count")
+        self.assertEqual(electrical_max_via_count.query_api, "axlCNSEcsetValueGet")
+        self.assertEqual(electrical_max_via_count.setter_api, "axlCNSEcsetValueSet")
+        self.assertEqual(electrical_max_via_count.verified_contexts, ("board_brd_25.1_s010",))
+        self.assertEqual(len(CATALOG.rules), 12)
 
     def test_physical_zero_means_unused_rules_are_catalogued_and_written_explicitly(self):
         names = ("dp_neck_gap", "dp_primary_gap", "necklength_max", "width_max")

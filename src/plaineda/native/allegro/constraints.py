@@ -700,7 +700,12 @@ def read(
                 raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid Electrical CSet value.")
             value: NativeValue = row[1]
             if isinstance(value, Decimal):
-                value = numeric(value, units)
+                try:
+                    spec = cset_catalog().find("electrical", row[0])
+                except PlainEDAError:
+                    spec = None
+                if spec is not None and spec.value_type is RuleType.LENGTH:
+                    value = numeric(value, units)
             if not isinstance(value, str | int | Decimal | bool):
                 raise PlainEDAError(
                     "NATIVE_CONSTRAINT_UNCLASSIFIED", "Non-scalar constraint state.", row[0]

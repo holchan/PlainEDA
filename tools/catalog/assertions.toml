@@ -148,9 +148,9 @@ reason = "Each cset/layer/key/mode tuple has explicit arity/type/membership chec
 file = "src/plaineda/native/allegro/constraints.py"
 scope = "read"
 kind = "A"
-sha256 = "1ad53751e2ac7d823e0b7a615cc7e201b6aa2465fd884bdadd5e41b9842f1531"
+sha256 = "3d24b1bd3a0302a717b568795774b345ba4b98351c4332ef5894a502627cbb64"
 expressions = ["isinstance(locator, Foreign)"]
-reason = "The generic design/Net assignment reader narrows only an observed Foreign locator; typed NetClass groups are classified and kept in their NetClass owner, while unclassified groups still fail closed."
+reason = "The function now also preserves typed integer Electrical CSet values without design-grid conversion; the assertion still narrows only an observed Foreign locator after tuple arity and element type checks. The added Board CSet route is covered by source and native reopen/source-only G2 tests; unclassified values remain fail-closed."
 
 [[scopes]]
 file = "src/plaineda/native/allegro/constraints.py"

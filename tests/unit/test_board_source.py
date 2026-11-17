@@ -458,6 +458,107 @@ class BoardSourceTests(unittest.TestCase):
         )
         self.assertNotEqual(compare(implicit, no_assignment), ())
 
+    def test_net_electrical_cset_assignment_roundtrips_as_a_typed_reference(self):
+        electrical = CSet(
+            "PAIR_TIMING",
+            "electrical",
+            (ConstraintRule("Maximum_Via_Count", 2),),
+            locked=True,
+        )
+        authored = board(
+            technology=technology(),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),
+                )
+            ),
+            constraints=m.BoardConstraints(csets=(electrical,)),
+        )
+
+        raw_logical = table(source.data(authored).require("logical"))
+        (raw_net,) = sequence(raw_logical.require("nets"))
+        self.assertEqual(
+            table(table(raw_net).require("csets")).require("electrical"), "PAIR_TIMING"
+        )
+        (raw_electrical,) = sequence(
+            table(source.data(authored).require("constraints")).require("csets")
+        )
+        self.assertEqual(
+            table(table(raw_electrical).require("rules")).require("Maximum_Via_Count"), 2
+        )
+        reopened = source.from_data(source.data(authored))
+        self.assertEqual(reopened.logical.nets[0].csets.electrical, "PAIR_TIMING")
+        self.assertEqual(reopened.constraints.csets, (electrical,))
+        self.assertEqual(compare(authored, reopened), ())
+        raw = source.data(authored)
+        raw_constraints = table(raw.require("constraints"))
+        (raw_cset,) = sequence(raw_constraints.require("csets"))
+        raw_cset = table(raw_cset)
+        invalid_rules = table(raw_cset.require("rules")).with_field(
+            "Maximum_Via_Count", D("2.0")
+        )
+        invalid_cset = raw_cset.with_field("rules", invalid_rules)
+        invalid_source = raw.with_field(
+            "constraints", raw_constraints.with_field("csets", (invalid_cset,))
+        )
+        with self.assertRaises(PlainEDAError) as non_integer:
+            source.from_data(invalid_source)
+        self.assertEqual(non_integer.exception.diagnostic.code, "INVALID_RULE_TYPE")
+        self.assertIn(Feature.CONSTRAINT_ASSIGNMENTS, source.required_features(authored))
+        without_assignment = replace(
+            authored,
+            logical=replace(authored.logical, nets=(m.Net("VCORE"),)),
+        )
+        self.assertNotEqual(compare(authored, without_assignment), ())
+
+    def test_net_electrical_cset_must_reference_a_locked_characterized_definition(self):
+        logical = m.BoardLogical(
+            nets=(m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),)
+        )
+        with self.assertRaises(PlainEDAError):
+            board(
+                technology=technology(),
+                logical=logical,
+                constraints=m.BoardConstraints(csets=(CSet("PAIR_TIMING", "spacing"),)),
+            )
+
+        supported = CSet(
+            "PAIR_TIMING",
+            "electrical",
+            (ConstraintRule("Maximum_Via_Count", 2),),
+            locked=True,
+        )
+        board_preflight(
+            board(
+                technology=technology(),
+                logical=logical,
+                constraints=m.BoardConstraints(csets=(supported,)),
+            )
+        )
+
+        for definition in (
+            CSet("PAIR_TIMING", "electrical"),
+            CSet(
+                "PAIR_TIMING",
+                "electrical",
+                (ConstraintRule("impedance", D("50")),),
+                locked=True,
+            ),
+            CSet(
+                "PAIR_TIMING",
+                "electrical",
+                (ConstraintRule("Maximum_Via_Count", D("1.5")),),
+                locked=True,
+            ),
+        ):
+            with self.subTest(definition=definition), self.assertRaises(PlainEDAError):
+                candidate = board(
+                    technology=technology(),
+                    logical=logical,
+                    constraints=m.BoardConstraints(csets=(definition,)),
+                )
+                board_preflight(candidate)
+
     def test_net_cset_assignment_must_reference_its_declared_family(self):
         physical = CSet(
             "POWER",
@@ -542,6 +643,26 @@ class BoardSourceTests(unittest.TestCase):
             changed = source.load(path).value
             self.assertEqual(changed.constraints.csets[0].name, "SUPPLY")
             self.assertEqual(changed.logical.nets[0].csets.physical, "SUPPLY")
+
+    def test_electrical_cset_rename_updates_net_assignment_reference(self):
+        authored = board(
+            technology=technology(),
+            logical=m.BoardLogical(
+                nets=(m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),)
+            ),
+            constraints=m.BoardConstraints(
+                csets=(CSet("PAIR_TIMING", "electrical", locked=True),)
+            ),
+        )
+        with temporary_directory() as root:
+            path = source.write_source(authored, root / "board.toml")
+            plan, validate = prepare(
+                path, "board-cset-electrical", "PAIR_TIMING", "TIMING_MAIN", EMPTY_RESOLVER
+            )
+            plan.apply(root / "state", validate)
+            changed = source.load(path).value
+            self.assertEqual(changed.constraints.csets[0].name, "TIMING_MAIN")
+            self.assertEqual(changed.logical.nets[0].csets.electrical, "TIMING_MAIN")
 
     def test_net_class_rename_updates_net_owned_membership(self):
         authored = board(

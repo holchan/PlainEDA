@@ -440,7 +440,7 @@ def validate(board: m.Board) -> None:
                     "Net class membership must use the field matching the class domain.",
                     location,
                 )
-        for family in ("physical", "spacing", "same_net"):
+        for family in ("physical", "spacing", "same_net", "electrical"):
             name = getattr(logical_net.csets, family)
             if name and name not in cset_names.get(family, set()):
                 raise PlainEDAError(

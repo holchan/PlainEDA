@@ -583,9 +583,10 @@ class NetCSetAssignments:
     physical: str = ""
     spacing: str = ""
     same_net: str = ""
+    electrical: str = ""
 
     def __post_init__(self) -> None:
-        for field_name in ("physical", "spacing", "same_net"):
+        for field_name in ("physical", "spacing", "same_net", "electrical"):
             name = getattr(self, field_name)
             if name:
                 named(name)
