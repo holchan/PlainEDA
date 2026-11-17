@@ -19,11 +19,13 @@ from plaineda.board.capabilities import Feature
 from plaineda.core.constraints import cset_from_document
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, digest, dumps, freeze, sequence, table, text
+from plaineda.core.geometry import Circle, Geometry, Line, Point
+from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.package_layout import PackageLayout
 from plaineda.core.source_clone import clone
 from plaineda.core.source_encoding import filenames
 from plaineda.core.source_graph import File, Inline, Ref, Resolved, SourceGraph, source
-from plaineda.core.values import EntityId, Units, integer
+from plaineda.core.values import EntityId, Units, integer, number
 from plaineda.footprint.constraints import cset_catalog
 from plaineda.footprint.contacts import Padstack, PadstackRef, padstack_registry
 from plaineda.footprint.package import read as read_footprint
@@ -76,8 +78,13 @@ def _section_encoded(value: object) -> Table:
         document = document.with_field("csets", tuple(cset.document() for cset in value.csets))
     if isinstance(value, m.BoardConstraints) and value.regions:
         regions: list[Value] = []
-        for raw_region in sequence(document.get("regions", ())):
+        for raw_region, model_region in zip(
+            sequence(document.get("regions", ())), value.regions, strict=True
+        ):
             region = table(raw_region)
+            shapes = tuple(_region_shape_document(shape) for shape in model_region.shapes)
+            region = region.without("boundary", "layers", "additional_shapes")
+            region = region.with_field("shapes", shapes)
             rules: list[Value] = []
             for raw_rule in sequence(region.get("class_rules", ())):
                 rule = table(raw_rule)
@@ -102,12 +109,135 @@ def _section(name: str, document: Table) -> object:
             cset_from_document(table(row), catalog) for row in sequence(content.get("csets"))
         )
         content = content.without("csets")
+        content = _region_shapes(content)
         content = _region_class_names(content)
         decoded = decode(m.BoardConstraints, content)
         return replace(decoded, csets=csets)
     if name == "constraints":
+        content = _region_shapes(content)
         content = _region_class_names(content)
     return decode(m.SECTIONS[name], content)
+
+
+def _region_shape_document(shape: m.RegionShape) -> Table:
+    geometry = shape.geometry
+    if isinstance(geometry, GeometryPath):
+        from plaineda.board.constraints import characterized_region_rectangle
+
+        if characterized_region_rectangle(geometry):
+            points = tuple(segment.start for segment in geometry.segments)
+            minimum_x = min(point.x for point in points)
+            maximum_x = max(point.x for point in points)
+            minimum_y = min(point.y for point in points)
+            maximum_y = max(point.y for point in points)
+            geometry_data = Table(
+                (
+                    ("origin", (minimum_x, minimum_y)),
+                    ("size", (maximum_x - minimum_x, maximum_y - minimum_y)),
+                    ("type", "rectangle"),
+                )
+            )
+        else:
+            geometry_data = table(encode(geometry))
+    else:
+        geometry_data = table(encode(geometry))
+    return Table((("geometry", geometry_data), ("layer", shape.layer)))
+
+
+def _region_shape_from_document(document: Table) -> m.RegionShape:
+    if {key for key, _ in document.entries} != {"geometry", "layer"}:
+        raise PlainEDAError(
+            "BOARD_INVALID_REGION_SHAPE", "A Region shape requires only geometry and layer."
+        )
+    geometry_document = table(document.require("geometry"))
+    kind = text(geometry_document.get("type"))
+    if kind == "rectangle":
+        if {key for key, _ in geometry_document.entries} != {"origin", "size", "type"}:
+            raise PlainEDAError(
+                "BOARD_INVALID_REGION_SHAPE", "A rectangle requires origin and positive size."
+            )
+        origin = sequence(geometry_document.require("origin"))
+        size = sequence(geometry_document.require("size"))
+        if len(origin) != 2 or len(size) != 2:
+            raise PlainEDAError(
+                "BOARD_INVALID_REGION_SHAPE", "Rectangle origin and size require two values."
+            )
+        x, y = (number(value) for value in origin)
+        width, height = (number(value) for value in size)
+        if width <= 0 or height <= 0:
+            raise PlainEDAError(
+                "BOARD_INVALID_REGION_SHAPE", "Rectangle width and height must be positive."
+            )
+        first = Point(x, y)
+        second = Point(x + width, y)
+        third = Point(x + width, y + height)
+        fourth = Point(x, y + height)
+        geometry: Geometry = GeometryPath(
+            (
+                Line(first, second),
+                Line(second, third),
+                Line(third, fourth),
+                Line(fourth, first),
+            ),
+            closed=True,
+        )
+    else:
+        geometry = decode(cast(type[Geometry], GeometryPath | Circle), geometry_document)
+    return m.RegionShape(text(document.require("layer")), geometry)
+
+
+def _region_shapes(content: Table) -> Table:
+    """Decode canonical shape children and accept the former boundary/layers spelling."""
+    raw_regions = content.get("regions")
+    if raw_regions is None:
+        return content
+    regions: list[Value] = []
+    for raw_region in sequence(raw_regions):
+        region = table(raw_region)
+        raw_shapes = region.get("shapes")
+        if raw_shapes is None:
+            if region.get("boundary") is not None or region.get("layers") is not None:
+                if {key for key, _ in region.entries} & {"additional_shapes"}:
+                    raise PlainEDAError(
+                        "BOARD_INVALID_REGION_SHAPE",
+                        "Legacy Region source cannot contain additional_shapes.",
+                    )
+                legacy_layers = tuple(
+                    text(value) for value in sequence(region.get("layers", ()))
+                )
+                if len(legacy_layers) != 1:
+                    raise PlainEDAError(
+                        "BOARD_INVALID_REGION_SHAPE",
+                        "Legacy Region source requires one layer and one boundary.",
+                    )
+                geometry = decode(
+                    cast(type[Geometry], GeometryPath | Circle),
+                    table(region.require("boundary")),
+                )
+                shape = m.RegionShape(legacy_layers[0], geometry)
+                region = region.without("boundary", "layers")
+                region = region.with_field("shapes", (encode(shape),))
+            regions.append(region)
+            continue
+        if {key for key, _ in region.entries} & {
+            "boundary",
+            "layers",
+            "additional_shapes",
+        }:
+            raise PlainEDAError(
+                "BOARD_INVALID_REGION_SHAPE",
+                "Use either shapes or the legacy boundary/layers fields, not both.",
+            )
+        shapes = tuple(
+            _region_shape_from_document(table(raw_shape)) for raw_shape in sequence(raw_shapes)
+        )
+        if not shapes:
+            raise PlainEDAError(
+                "BOARD_INVALID_REGION_SHAPE", "A Region must own at least one shape."
+            )
+        region = region.with_field("shapes", tuple(encode(shape) for shape in shapes))
+        regions.append(region)
+    return content.with_field("regions", tuple(regions))
 
 
 def _region_class_names(content: Table) -> Table:

@@ -391,8 +391,11 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         reasons.append("region_class_relations=owners_must_be_distinct_and_direct")
 
     for region in regions:
-        if not board_constraints.characterized_region_rectangle(region.boundary):
-            reasons.append(f"region_geometry={region.name}:requires_axis_aligned_rectangle")
+        if not 1 <= len(region.shapes) <= 2 or any(
+            not board_constraints.characterized_region_rectangle(shape.geometry)
+            for shape in region.shapes
+        ):
+            reasons.append(f"region_geometry={region.name}:requires_one_or_two_axis_aligned_rectangles")
         if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
             reasons.append(f"region_layers={region.name}:outside_characterized_outer_layer")
         if len(region.class_rules) > 1:

@@ -387,7 +387,12 @@ class NativeBoardRegionTests(unittest.TestCase):
             )
             self.assertEqual(parent_names.count(expected_region.name), 1)
             geometry = read_geometry(child, observed, expected.units)
-            actual_regions.append(replace(expected_region, boundary=geometry))
+            actual_regions.append(
+                replace(
+                    expected_region,
+                    shapes=(m.RegionShape(REGION_LAYER, geometry),),
+                )
+            )
         actual = replace(
             expected,
             constraints=replace(expected.constraints, regions=tuple(actual_regions)),
@@ -431,6 +436,52 @@ class NativeBoardRegionTests(unittest.TestCase):
         self._assert_region_state(second, root / "second-independent", runtime, expected)
         repeated = engine.extract(second, root / "generation-two-source", root / "state", port)
         self.assertEqual(compare(authored, source.load(repeated).value), ())
+
+    def test_two_region_shapes_reopen_extract_and_rebuild_source_only_generation_two(self):
+        from tests.unit.test_board_regions import rectangle
+
+        root = _native_root("task179-region-multiple-shapes")
+        print(f"Board multi-shape Region evidence: {root}", flush=True)
+        authored = _region_board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(
+                *authored.constraints.regions[0].shapes,
+                m.RegionShape(REGION_LAYER, rectangle(D("300"))),
+            ),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+        source_manifest = source.write_source(authored, root / "authored" / "board.toml")
+        expected = source.load(source_manifest).value
+        runtime = Runtime.discover(timeout=180)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source_manifest, root / "first.brd", root / "state", port)
+        first_reopened = port.observe_reopened(first, root / "first-independent")
+        self.assertEqual(first_reopened.unknowns, ())
+        self.assertEqual(len(first_reopened.board.constraints.regions[0].shapes), 2)
+        self.assertEqual(
+            {shape.geometry for shape in first_reopened.board.constraints.regions[0].shapes},
+            {rectangle(), rectangle(D("300"))},
+        )
+        extracted = engine.extract(first, root / "generation-one-source", root / "state", port)
+        self.assertEqual(compare(expected, source.load(extracted).value), ())
+        constraints_source = (extracted.parent / "board.sources" / "constraints.toml").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(constraints_source.count("[[regions.shapes]]"), 2)
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source_manifest.parent, "retired-authored-source")
+        second = engine.build(extracted, root / "second.brd", root / "state", port)
+        second_reopened = port.observe_reopened(second, root / "second-independent")
+        self.assertEqual(second_reopened.unknowns, ())
+        self.assertEqual(len(second_reopened.board.constraints.regions[0].shapes), 2)
+        repeated = engine.extract(second, root / "generation-two-source", root / "state", port)
+        self.assertEqual(compare(expected, source.load(repeated).value), ())
 
     def test_three_disjoint_region_class_owners_survive_normal_and_debug_extraction(self):
         from tests.unit.test_board_regions import three_region_board

@@ -507,50 +507,55 @@ def _has_property(properties: NativeValue, expected: str) -> bool:
 
 
 def regions_plan(board: m.Board) -> tuple[str, ...]:
-    """Create the characterized named Region rectangle and one Physical class rule."""
+    """Create characterized rectangular Region members and their owned class rule."""
     if not board.constraints.regions:
         return ()
     board_constraints.require_supported_relations(board)
     lines: list[str] = []
     for index, region in enumerate(board.constraints.regions):
-        boundary = region.boundary
-        if not isinstance(boundary, Path):
-            raise PlainEDAError(
-                "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-                "Region construction requires the characterized polygon boundary.",
-                f"constraints.regions[{region.name}].boundary",
-            )
-        xs = tuple(segment.start.x for segment in boundary.segments)
-        ys = tuple(segment.start.y for segment in boundary.segments)
-        minimum_x, maximum_x = min(xs), max(xs)
-        minimum_y, maximum_y = min(ys), max(ys)
-        for value in (minimum_x, minimum_y, maximum_x, maximum_y):
-            if value != value.quantize(board.units.quantum):
-                raise PlainEDAError(
-                    "OFF_NATIVE_GRID",
-                    "A Region coordinate is outside the selected Board grid.",
-                    decimal_text(value),
-                )
         region_var = f"pedaRegion{index}"
-        shape_var = f"pedaRegionShape{index}"
-        rectangle_var = f"pedaRegionRectangle{index}"
-        coordinate = (
-            f"(list {decimal_text(minimum_x)}:{decimal_text(minimum_y)} "
-            f"{decimal_text(maximum_x)}:{decimal_text(maximum_y)})"
-        )
         lines.extend(
             (
                 f"(setq {region_var} (axlRegionCreate {string(region.name)}))",
                 f'(unless {region_var} (error "BOARD_REGION_CREATE_FAILED"))',
-                f"(setq {rectangle_var} (axlDBCreateRectangle {coordinate} nil "
-                f"{string(region.layers[0])}))",
-                f"(unless (and {rectangle_var} (car {rectangle_var})) "
-                '(error "BOARD_REGION_SHAPE_CREATE_FAILED"))',
-                f"(setq {shape_var} (car {rectangle_var}))",
-                f"(unless (axlRegionAdd {region_var} {shape_var}) "
-                '(error "BOARD_REGION_MEMBER_ADD_FAILED"))',
             )
         )
+        for shape_index, shape in enumerate(region.shapes):
+            boundary = shape.geometry
+            if not isinstance(boundary, Path):
+                raise PlainEDAError(
+                    "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                    "Region construction requires characterized polygon members.",
+                    f"constraints.regions[{region.name}].shapes[{shape_index}].geometry",
+                )
+            xs = tuple(segment.start.x for segment in boundary.segments)
+            ys = tuple(segment.start.y for segment in boundary.segments)
+            minimum_x, maximum_x = min(xs), max(xs)
+            minimum_y, maximum_y = min(ys), max(ys)
+            for value in (minimum_x, minimum_y, maximum_x, maximum_y):
+                if value != value.quantize(board.units.quantum):
+                    raise PlainEDAError(
+                        "OFF_NATIVE_GRID",
+                        "A Region coordinate is outside the selected Board grid.",
+                        decimal_text(value),
+                    )
+            shape_var = f"pedaRegionShape{index}_{shape_index}"
+            rectangle_var = f"pedaRegionRectangle{index}_{shape_index}"
+            coordinate = (
+                f"(list {decimal_text(minimum_x)}:{decimal_text(minimum_y)} "
+                f"{decimal_text(maximum_x)}:{decimal_text(maximum_y)})"
+            )
+            lines.extend(
+                (
+                    f"(setq {rectangle_var} (axlDBCreateRectangle {coordinate} nil "
+                    f"{string(shape.layer)}))",
+                    f"(unless (and {rectangle_var} (car {rectangle_var})) "
+                    '(error "BOARD_REGION_SHAPE_CREATE_FAILED"))',
+                    f"(setq {shape_var} (car {rectangle_var}))",
+                    f"(unless (axlRegionAdd {region_var} {shape_var}) "
+                    '(error "BOARD_REGION_MEMBER_ADD_FAILED"))',
+                )
+            )
         for rule in region.class_rules:
             family = board_constraints.region_class_native_family(board, rule)
             native_family = {
@@ -670,57 +675,65 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
                 name,
             )
         children = related(group.attributes.get("groupMembers"), observed)
-        if len(children) != 1:
+        if not 1 <= len(children) <= 2:
             raise PlainEDAError(
                 "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-                "Each characterized Region has exactly one geometric member.",
+                "Each characterized Region has one or two geometric members.",
                 name,
             )
-        child = children[0]
-        if child.locator in child_owners:
-            raise PlainEDAError(
-                "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
-                "One geometric member is shared by multiple Region owners.",
-                name,
+        shapes: list[m.RegionShape] = []
+        for child_index, child in enumerate(children):
+            if child.locator in child_owners:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
+                    "One geometric member is shared by multiple Region owners.",
+                    name,
+                )
+            child_owners.add(child.locator)
+            fields = dict(child.attributes.entries)
+            layer = fields.get("layer")
+            if fields.get("objType") != "polygon" or not isinstance(layer, str):
+                raise PlainEDAError(
+                    "BOARD_NATIVE_REGION_UNCLASSIFIED",
+                    "The Region member is not an observed polygon with a named layer.",
+                    f"{name}.shapes[{child_index}]",
+                )
+            parent_names = tuple(
+                parent.attributes.get("name")
+                for parent in related(fields.get("parentGroups"), observed)
             )
-        child_owners.add(child.locator)
-        fields = dict(child.attributes.entries)
-        layer = fields.get("layer")
-        if fields.get("objType") != "polygon" or not isinstance(layer, str):
-            raise PlainEDAError(
-                "BOARD_NATIVE_REGION_UNCLASSIFIED",
-                "The Region member is not an observed polygon with a named layer.",
-                name,
-            )
-        parent_names = tuple(
-            parent.attributes.get("name")
-            for parent in related(fields.get("parentGroups"), observed)
-        )
-        if parent_names.count(name) != 1:
-            raise PlainEDAError(
-                "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
-                "The geometric child does not report the Region in parentGroups.",
-                name,
-            )
-        observed_region_parents = {
-            parent_name for parent_name in parent_names if parent_name in names
-        }
-        if observed_region_parents != {name}:
-            raise PlainEDAError(
-                "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
-                "The geometric child is linked to a different or multiple Region owners.",
-                name,
-            )
-        boundary = read_geometry(child, observed, units)
-        if not isinstance(boundary, Path) or not board_constraints.characterized_region_rectangle(
-            boundary
-        ):
+            if parent_names.count(name) != 1:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
+                    "The geometric child does not report the Region in parentGroups.",
+                    f"{name}.shapes[{child_index}]",
+                )
+            observed_region_parents = {
+                parent_name for parent_name in parent_names if parent_name in names
+            }
+            if observed_region_parents != {name}:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
+                    "The geometric child is linked to a different or multiple Region owners.",
+                    f"{name}.shapes[{child_index}]",
+                )
+            boundary = read_geometry(child, observed, units)
+            if not isinstance(
+                boundary, Path
+            ) or not board_constraints.characterized_region_rectangle(boundary):
+                raise PlainEDAError(
+                    "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+                    "The reopened Region member is not the characterized rectangle.",
+                    f"{name}.shapes[{child_index}]",
+                )
+            shapes.append(m.RegionShape(layer, boundary))
+        if len({shape.layer for shape in shapes}) != 1:
             raise PlainEDAError(
                 "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-                "The reopened Region member is not the characterized rectangle.",
+                "All characterized members of a Region use the same layer.",
                 name,
             )
-        regions.append(m.Region(name, boundary, (layer,)))
+        regions.append(m.Region(name, shapes=tuple(shapes)))
 
     region_index = {region.name: index for index, region in enumerate(regions)}
     relation_owners: set[str] = set()

@@ -6657,12 +6657,9 @@ Named properties with text values.
 |`name`
 |String
 |Required.
-|`boundary`
-|<<type-Geometry,Geometry>> / <<type-Geometry,Geometry>>
+|`shapes`
+|Array of <<type-RegionShape,RegionShape>>
 |Required.
-|`layers`
-|Array of String
-|deterministic. Default: `[]`.
 |`class_rules`
 |Array of <<type-RegionClassRule,RegionClassRule>>
 |deterministic. Default: `[]`.
@@ -6682,6 +6679,20 @@ Named properties with text values.
 |Required.
 |`cset`
 |String
+|Required.
+|===
+
+[[type-RegionShape]]
+=== `RegionShape`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`layer`
+|String
+|Required.
+|`geometry`
+|<<type-Geometry,Geometry>> / <<type-Geometry,Geometry>>
 |Required.
 |===
 
