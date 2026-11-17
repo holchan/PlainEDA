@@ -12,6 +12,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Point
+from plaineda.footprint.constraints import Assignment as ConstraintAssignment
 from plaineda.footprint.package import blank
 from plaineda.footprint.properties import Definition as PropertyDefinition
 from plaineda.footprint.sources import Sources
@@ -61,6 +62,24 @@ def read_units(observed: Observation) -> Units:
     if not isinstance(unit, str) or unit not in NATIVE_UNITS or type(accuracy) is not int:
         raise PlainEDAError("NATIVE_PARAMETER_UNAVAILABLE", "Unclassified native unit or accuracy.")
     return Units(NATIVE_UNITS[unit], accuracy)
+
+
+def _reject_unmodeled_text_relations(
+    text_ids: frozenset[str],
+    properties: property_reader.Properties,
+    constraint_assignments: tuple[ConstraintAssignment, ...],
+) -> None:
+    """Do not emit source targets keyed only by extraction-local Text ordinals."""
+    targets = {item.target for item in properties.assignments}
+    targets.update(item.target for item in constraint_assignments)
+    if not text_ids.intersection(targets):
+        return
+    raise PlainEDAError(
+        "NATIVE_TEXT_RELATION_UNAVAILABLE",
+        "A standalone Text has a property or constraint assignment, but the source cannot "
+        "preserve that native owner without an extraction-local identity.",
+        "Keep the source unchanged; a stable Text relationship route must be characterized.",
+    )
 
 
 def read(
@@ -179,6 +198,11 @@ def read(
             for value in definition.values
             if value.name == "Minimum_Line_Width"
         ),
+    )
+    _reject_unmodeled_text_relations(
+        frozenset(item.id.value for item in presentation.texts),
+        properties,
+        constraint_state.state.assignments,
     )
     routed = property_reader.route_artwork(
         properties,

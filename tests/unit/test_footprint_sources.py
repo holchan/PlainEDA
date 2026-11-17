@@ -34,11 +34,12 @@ from plaineda.footprint.sources import Sources
 from plaineda.footprint.step import Model, Step
 from plaineda.footprint.technology import PhysicalLayer, Technology
 from plaineda.footprint.text import Text, TextReference
-from plaineda.native.allegro import inspection
+from plaineda.native.allegro import inspection, property_reader
 from plaineda.native.allegro.build import plan as native_build_plan
 from plaineda.native.allegro.observation import Observation
 from plaineda.native.allegro.source_comparator import artwork as compare_artwork
 from plaineda.native.allegro.source_comparator import verify as verify_sources
+from plaineda.native.allegro.source_reader import _reject_unmodeled_text_relations
 from tests.support import temporary_directory
 
 
@@ -301,6 +302,40 @@ class SourceSetTests(unittest.TestCase):
             native_build_plan(package)
         self.assertEqual(
             failure.exception.diagnostic.code, "NATIVE_TEXT_RELATION_UNAVAILABLE"
+        )
+
+    def test_native_extraction_refuses_property_or_constraint_targeted_at_text_ordinal(self):
+        text_ids = frozenset({"text:runtime:0", "text:runtime:1"})
+        empty_properties = property_reader.Properties((), (), ())
+
+        cases = (
+            (
+                property_reader.Properties(
+                    (), (Assignment("text:runtime:0", "LABEL", "value"),), ()
+                ),
+                (),
+            ),
+            (
+                empty_properties,
+                (ConstraintAssignment("text:runtime:1", EntityId("constraint:local")),),
+            ),
+        )
+        for properties, constraints in cases:
+            with self.subTest(properties=bool(properties.assignments)):
+                with self.assertRaises(PlainEDAError) as failure:
+                    _reject_unmodeled_text_relations(text_ids, properties, constraints)
+                self.assertEqual(
+                    failure.exception.diagnostic.code, "NATIVE_TEXT_RELATION_UNAVAILABLE"
+                )
+
+        # The guard is limited to reader-created Text identities; other typed
+        # owners remain unaffected by this unsupported relationship route.
+        _reject_unmodeled_text_relations(
+            text_ids,
+            property_reader.Properties(
+                (), (Assignment("art:circle:TOP:0", "LABEL", "value"),), ()
+            ),
+            (ConstraintAssignment("design", EntityId("constraint:local")),),
         )
 
     def test_same_text_content_with_different_presentation_has_distinct_targets(self):

@@ -85,6 +85,8 @@ Each canonical record represents one native text object and contains one line. C
 
 The native presentation check compares content, text-block number, layer, alignment, mirror, rotation and position as a multiset. Two identical text records remain two occurrences even when native object handles change.
 
+Standalone Text property and constraint targets remain unsupported. Build preflight refuses them, and extraction also refuses if an observed native assignment targets a Text. Extraction creates only a temporary occurrence handle for matching; it is not a source identity and cannot serve as a durable relationship key. This keeps extraction from publishing a TOML package that cannot be rebuilt with the same owner relationship. Root-symbol ownership remains implicit in the package's Text collection and is a separate supported route.
+
 === Named Font Styles
 
 `text.toml` can declare named Font Styles and standalone text can select one by its native name. A text chooses exactly one presentation source: a numeric `text_block` or a `font_style` name. The style definition owns its font, height, line spacing, width scale and the observed bold, italic and underline flags.
