@@ -33,7 +33,7 @@ from plaineda.core.source_graph import (
 )
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import CanonicalPath, EntityId, Units, integer, number
-from plaineda.footprint.artwork import Artwork, semantic_data
+from plaineda.footprint.artwork import Artwork, Kind, semantic_data
 from plaineda.footprint.artwork_io import by_layer
 from plaineda.footprint.constraints import Constraints
 from plaineda.footprint.contacts import (
@@ -82,6 +82,18 @@ DOMAINS = (
     "text",
     "artwork",
     "step",
+)
+
+_PACKAGE_HEIGHT_PROPERTIES = frozenset({"package_height_min", "package_height_max"})
+_PACKAGE_HEIGHT_ARTWORK_LAYERS = frozenset(
+    {
+        "package keepout/any",
+        "package keepout/all",
+        "package keepout/top",
+        "package keepout/bottom",
+        "package geometry/place_bound_top",
+        "package geometry/place_bound_bottom",
+    }
 )
 
 
@@ -706,6 +718,21 @@ def validate_state(footprint: Footprint) -> None:
                     f"Artwork uses undeclared net {entity.net!r}.",
                     entity.id.value if entity.id is not None else entity.layer,
                 )
+            for property_name, _ in entity.properties.entries:
+                if property_name.casefold() not in _PACKAGE_HEIGHT_PROPERTIES:
+                    continue
+                if (
+                    entity.kind not in {Kind.SHAPE, Kind.RECTANGLE}
+                    or entity.layer.casefold() not in _PACKAGE_HEIGHT_ARTWORK_LAYERS
+                ):
+                    raise PlainEDAError(
+                        "PROPERTY_TARGET_CLASS_MISMATCH",
+                        "Package height properties require a shape or rectangle on a "
+                        "PACKAGE_KEEPOUT or PACKAGE_GEOMETRY/PLACE_BOUND layer.",
+                        f"{entity.kind.value} {entity.layer} {property_name}",
+                        "Move PACKAGE_HEIGHT_MIN/MAX to PACKAGE_KEEPOUT/ANY, ALL, TOP, "
+                        "BOTTOM or PACKAGE_GEOMETRY/PLACE_BOUND_TOP/BOTTOM.",
+                    )
     pin_ids = {pin.id for pin in pins}
     for relation in electrical.relations:
         for member in relation.members:
