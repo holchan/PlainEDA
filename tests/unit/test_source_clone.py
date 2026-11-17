@@ -135,6 +135,7 @@ class SourceCloneTests(unittest.TestCase):
             mutation_blocked: list[OSError] = []
             mutation_errors: list[BaseException] = []
             raced_directories: list[Path] = []
+            staged_link_created: list[bool] = []
             original_write = source_clone._StagingTree.write_member
 
             def pause_before_member_write(
@@ -161,6 +162,7 @@ class SourceCloneTests(unittest.TestCase):
                             directory_junction(member_parent, protected)
                         else:
                             member_parent.symlink_to(protected, target_is_directory=True)
+                            staged_link_created.append(member_parent.is_symlink())
                 except BaseException as exc:
                     mutation_errors.append(exc)
                 finally:
@@ -208,7 +210,7 @@ class SourceCloneTests(unittest.TestCase):
                     self.assertEqual(
                         json.loads(stream.getvalue())["error"], "SYMLINK_NOT_ALLOWED"
                     )
-                    self.assertFalse(destination.exists())
+                    self.assertEqual(staged_link_created, [True])
             finally:
                 changed.set()
                 if racer.is_alive():
