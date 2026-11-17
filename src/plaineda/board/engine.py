@@ -24,7 +24,7 @@ from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.core.values import Units, resolve_extraction_units
-from plaineda.footprint.contacts import Pin, PlainFigure
+from plaineda.footprint.contacts import Padstack, Pin, PlainFigure
 
 _INTERRUPTION_CODES = frozenset({"NATIVE_TIMEOUT", "CANCELLED"})
 _CONVERSION_PROOF_STAGES = (
@@ -494,6 +494,25 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
     components_by_refdes = {item.refdes.casefold(): item for item in components}
     if len(components_by_refdes) != len(components):
         reasons.append("component_refdes=ambiguous")
+    authored_pin_overrides = tuple(
+        (component, override)
+        for component in components
+        for override in component.pin_overrides
+    )
+    local_padstack_overrides = tuple(
+        (component, override)
+        for component, override in authored_pin_overrides
+        if override.padstack is not None
+    )
+    local_padstack_override = (
+        local_padstack_overrides[0]
+        if len(authored_pin_overrides) == len(local_padstack_overrides) == 1
+        and local_padstack_overrides[0][1].properties == ()
+        and local_padstack_overrides[0][1].no_connect is None
+        else None
+    )
+    if authored_pin_overrides and local_padstack_override is None:
+        reasons.append("pin_overrides=outside_single_board_owned_circular_TOP_SMD_profile")
     numbered_pins: dict[str, set[str]] = {}
     for component in components:
         if component.footprint not in definitions:
@@ -503,7 +522,6 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
             component.side.value != "top"
             or component.rotation not in {Decimal(0), Decimal(90), Decimal(180), Decimal(270)}
             or component.fixed
-            or component.pin_overrides
         ):
             reasons.append(f"component_pose={component.refdes}:outside_top_quarter_turn_profile")
         footprint = definitions[component.footprint]
@@ -605,7 +623,14 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
                 previous_end = geometry.end
 
         if board.routing.vias:
-            padstack = board.padstacks[0] if len(board.padstacks) == 1 else None
+            padstacks_by_name = {item.name: item for item in board.padstacks}
+            via_padstack_names = {via.padstack for via in board.routing.vias}
+            padstack = (
+                padstacks_by_name.get(next(iter(via_padstack_names)))
+                if len(via_padstack_names) == 1
+                and len(padstacks_by_name) == len(board.padstacks)
+                else None
+            )
             expected_pad_geometry = {
                 "TOP": (
                     "REGULAR",
@@ -650,6 +675,48 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
                 )
             ):
                 reasons.append("routing_padstack=outside_characterized_BOARD_THROUGH_recipe")
+
+            if local_padstack_override is not None:
+                _component, override = local_padstack_override
+                local_recipe: Padstack | None = padstacks_by_name.get(override.padstack or "")
+                allowed_local_pads = {
+                    ("TOP", "REGULAR"),
+                    ("TOP", "ANTIPAD"),
+                    ("PASTEMASK_TOP", "PASTEMASK"),
+                    ("SOLDERMASK_TOP", "SOLDERMASK"),
+                }
+                local_shapes: set[str] = set()
+                if local_recipe is not None:
+                    local_shapes = {pad.shape for pad in local_recipe.pads}
+                if (
+                    (override.padstack or "") in via_padstack_names
+                    or local_recipe is None
+                    or local_recipe.usage != "SMD"
+                    or local_recipe.fixed
+                    or local_recipe.span_locked
+                    or local_recipe.plural_via
+                    or local_recipe.drill.kind != "NONE"
+                    or not any(
+                        pad.selector == "TOP" and pad.category == "REGULAR"
+                        for pad in local_recipe.pads
+                    )
+                    or local_shapes != {"CIRCLE"}
+                    or any(
+                        (pad.selector, pad.category) not in allowed_local_pads
+                        for pad in local_recipe.pads
+                    )
+                    or any(
+                        pad.flash is not None
+                        for pad in local_recipe.pads
+                    )
+                    or set(padstacks_by_name)
+                    != via_padstack_names | {(override.padstack or "")}
+                ):
+                    reasons.append(
+                        "pin_padstack=outside_single_board_owned_circular_TOP_SMD_recipe"
+                    )
+        elif local_padstack_override is not None:
+            reasons.append("pin_padstack=requires_the_integrated_routed_profile")
 
         via_locators: set[tuple[object, ...]] = set()
         padstack_names = {item.name for item in board.padstacks}
