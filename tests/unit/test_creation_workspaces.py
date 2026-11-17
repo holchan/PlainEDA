@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from plaineda.application import Context, CreateRequest, registry
 from plaineda.cli import main
-from plaineda.core import source_publication
+from plaineda.core import source_clone, source_publication
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, freeze, load, table
 from plaineda.core.library import Index, registration
@@ -260,6 +260,49 @@ class CreationWorkspaceTests(unittest.TestCase):
                         member_parent.rmdir()
                     elif member_parent.is_symlink():
                         member_parent.unlink()
+
+    def test_public_symbol_creation_refuses_traversal_from_owned_clone_members(self):
+        with temporary_directory() as root:
+            template = root / "template/symbol.toml"
+            template.parent.mkdir()
+            template.write_text(
+                dumps(blank("symbol:template", "Template")), encoding="utf-8"
+            )
+            destination = root / "copy/symbol.toml"
+            protected = root / "outside/A.toml"
+            protected.parent.mkdir()
+            protected.write_bytes(b"PROTECTED_SENTINEL")
+            state = destination.parent / ".plaineda"
+            malicious = Clone(
+                destination.name,
+                (
+                    (destination.name, b"candidate root"),
+                    (
+                        "symbol.sources/../../../../../../outside/A.toml",
+                        b"must not escape",
+                    ),
+                ),
+                SourceGraph().snapshot(),
+            )
+
+            with patch.object(source_clone, "clone", return_value=malicious):
+                status, result = invoke(
+                    [
+                        "symbol",
+                        "new",
+                        "Copy",
+                        "--template",
+                        str(template),
+                        "--output",
+                        str(destination),
+                    ]
+                )
+
+            self.assertEqual(status, 1)
+            self.assertEqual(result["error"], "INVALID_PATH")
+            self.assertEqual(protected.read_bytes(), b"PROTECTED_SENTINEL")
+            self.assertFalse(destination.exists())
+            self.assertFalse(state.exists())
 
     def test_intentional_shared_ref_in_a_template_stays_shared(self):
         with temporary_directory() as root:
