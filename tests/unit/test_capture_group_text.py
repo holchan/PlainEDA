@@ -5,6 +5,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -13,12 +14,13 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, loads
 from plaineda.core.geometry import DrawingPolyline, Point
 from plaineda.native.capture.semantics import symbol_state
-from plaineda.native.capture.symbols import read_view, write_view
+from plaineda.native.capture.symbols import read_view, write_library, write_view
 from plaineda.symbol.model import (
     Font,
     Graphic,
     GraphicGroup,
     Label,
+    Library,
     Symbol,
     Unit,
     View,
@@ -93,6 +95,24 @@ class CaptureGroupTextTests(unittest.TestCase):
         self.assertEqual(
             caught.exception.diagnostic.code, "CAPTURE_GROUP_TEXT_COLOR_UNSUPPORTED"
         )
+
+    def test_native_library_writer_refuses_unverified_grouped_text_before_materialization(self):
+        label = Label("Inside", Point(3, 5))
+        group = replace(self.group, labels=(label,))
+        symbol = Symbol(
+            "grouped",
+            "Grouped",
+            (Unit("main", (replace(self.view, groups=(group,)),)),),
+        )
+
+        destination = ROOT / ".plaineda/tests" / str(uuid4()) / "grouped.xml"
+        with self.assertRaises(PlainEDAError) as caught:
+            write_library(Library((symbol,)), destination)
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "CAPTURE_GROUP_TEXT_NATIVE_UNVERIFIED"
+        )
+        self.assertFalse(destination.exists())
 
     def test_group_semantics_normalizes_only_generated_unbounded_text_extents(self):
         label = Label("Unbounded", Point(3, 5))
