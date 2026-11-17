@@ -334,12 +334,8 @@ class LogicalPartTests(unittest.TestCase):
         observed = read_symbol(root[0])
         pins = observed.units[0].views[0].pins
 
-        self.assertEqual(
-            tuple(pin.id for pin in pins), ("DUP", "pin-1-2", "pin-1", "pin-1-1")
-        )
-        self.assertEqual(
-            tuple(pin.name for pin in pins), ("DUP", "DUP", "pin-1", "pin-1-1")
-        )
+        self.assertEqual(tuple(pin.id for pin in pins), ("DUP", "pin-1-2", "pin-1", "pin-1-1"))
+        self.assertEqual(tuple(pin.name for pin in pins), ("DUP", "DUP", "pin-1", "pin-1-1"))
         self.assertEqual(len({pin.id for pin in pins}), 4)
         self.assertEqual(symbol_state(observed), symbol_state(symbol))
 
@@ -415,6 +411,71 @@ class LogicalPartTests(unittest.TestCase):
             )
         with self.assertRaises(PlainEDAError):
             PhysicalMapping("A", swaps=((0, -1),))
+
+    def test_physical_mapping_entries_are_typed_and_canonical_by_position(self):
+        authored = PhysicalMapping(
+            "main",
+            numbers=((3, "P9"), (0, "P1")),
+            swaps=((3, 2), (0, 2)),
+            excluded=(3, 0),
+        )
+        expected = PhysicalMapping(
+            "main",
+            numbers=((0, "P1"), (3, "P9")),
+            swaps=((0, 2), (3, 2)),
+            excluded=(0, 3),
+        )
+        self.assertEqual(authored, expected)
+
+        for numbers in (((True, "P1"),), (("0", "P1"),)):
+            with self.subTest(numbers=numbers), self.assertRaises(PlainEDAError):
+                PhysicalMapping("main", numbers=numbers)
+        for swaps in (((0, True),), (("0", 1),)):
+            with self.subTest(swaps=swaps), self.assertRaises(PlainEDAError):
+                PhysicalMapping("main", swaps=swaps)
+
+    def test_reordered_physical_mapping_has_same_source_and_native_xml(self):
+        unit = Unit(
+            "main",
+            (
+                View(
+                    "normal",
+                    (
+                        replace(self.pin, id="first", position=0),
+                        replace(self.pin, id="second", position=3),
+                    ),
+                ),
+            ),
+        )
+        ordered = Symbol(
+            "mapped",
+            "Mapped",
+            (unit,),
+            mappings=(PhysicalMapping("main", ((0, "P1"), (3, "P9")), swaps=((0, 2), (3, 2))),),
+        )
+        reversed_rows = replace(
+            ordered,
+            mappings=(PhysicalMapping("main", ((3, "P9"), (0, "P1")), swaps=((3, 2), (0, 2))),),
+        )
+
+        self.assertEqual(data(ordered), data(reversed_rows))
+        self.assertEqual(dumps(data(ordered)), dumps(data(reversed_rows)))
+        self.assertEqual(symbol_state(ordered), symbol_state(reversed_rows))
+        native = ET.Element("Library")
+        write_symbol(native, reversed_rows)
+        rows = native.findall("./Package/LibPart/PhysicalPart/PinNumber")
+        self.assertEqual(
+            tuple(
+                (
+                    int(row.find("Defn").get("position", "-1")),
+                    row.find("Defn").get("number"),
+                )
+                for row in rows
+            ),
+            ((0, "P1"), (3, "P9")),
+        )
+        observed = read_symbol(native[0])
+        self.assertEqual(symbol_state(observed), symbol_state(ordered))
 
     def test_comparator_detects_pin_numbers_swaps_and_view_changes(self):
         baseline = symbol_state(self.symbol)

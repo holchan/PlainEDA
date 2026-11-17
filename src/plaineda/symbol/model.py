@@ -715,6 +715,16 @@ class PhysicalMapping:
 
     def __post_init__(self) -> None:
         key(self.unit)
+        if any(type(position) is not int for position, _ in self.numbers):
+            raise PlainEDAError(
+                "INVALID_PHYSICAL_MAPPING", "Pin numbers require integer logical positions."
+            )
+        if any(
+            type(position) is not int or type(group) is not int for position, group in self.swaps
+        ):
+            raise PlainEDAError(
+                "INVALID_PIN_SWAP", "Pin swaps require integer positions and groups."
+            )
         unique(tuple(str(position) for position, _ in self.numbers), "physical mapping")
         unique(tuple(str(position) for position, _ in self.swaps), "pin swaps")
         unique(tuple(str(position) for position in self.excluded), "excluded pins")
@@ -728,10 +738,15 @@ class PhysicalMapping:
                 "INVALID_PHYSICAL_MAPPING",
                 "Pin numbers require a nonnegative logical position.",
             )
+        # These are keyed relations, not ordered pin lists. Capture's reader
+        # enumerates the native rows by logical position, so normalize authored
+        # tuple order before source serialization and semantic comparison.
+        object.__setattr__(self, "numbers", tuple(sorted(self.numbers)))
         if any(position < 0 or group < 0 for position, group in self.swaps):
             raise PlainEDAError(
                 "INVALID_PIN_SWAP", "Swap positions and groups must be nonnegative."
             )
+        object.__setattr__(self, "swaps", tuple(sorted(self.swaps)))
 
 
 @dataclass(frozen=True)
