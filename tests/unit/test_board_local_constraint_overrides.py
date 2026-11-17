@@ -379,6 +379,37 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
                 load(source)
         self.assertIn("Semantic target is not declared", caught.exception.diagnostic.message)
 
+    def test_two_net_profile_refuses_uncharacterized_maximum_width_fields(self):
+        board = override_board()
+        second_net = m.Net(
+            "NET_B",
+            classes=m.NetClassMemberships(physical="POWER_RAILS"),
+        )
+        second_override = m.ConstraintOverride(
+            m.Target(net="NET_B"),
+            m.ConstraintValues(maximum_width=D("0.45")),
+            m.ConstraintFamily.PHYSICAL,
+        )
+        two_net_maximum = replace(
+            board,
+            logical=replace(board.logical, nets=(*board.logical.nets, second_net)),
+            constraints=replace(
+                board.constraints,
+                overrides=(*board.constraints.overrides, second_override),
+            ),
+        )
+        for operation in (
+            lambda: plan(two_net_maximum, include_setup=False),
+            lambda: connections.net_overrides_plan(two_net_maximum),
+        ):
+            with self.subTest(operation=operation):
+                with self.assertRaises(PlainEDAError) as caught:
+                    operation()
+                self.assertIn(
+                    "only for minimum_width on both Nets",
+                    caught.exception.diagnostic.message,
+                )
+
     def test_third_distinct_net_override_remains_refused(self):
         board = override_board()
         additional_nets = tuple(
