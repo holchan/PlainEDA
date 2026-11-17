@@ -16,10 +16,10 @@ import sys
 import tempfile
 import threading
 import tomllib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from run_unit_tests import fingerprint
@@ -735,7 +735,7 @@ def _product_diff_snapshot(
         tokens.pop()
     if len(tokens) % 2:
         raise ValueError("The Product diff has an ambiguous name-status encoding.")
-    changed: list[dict[str, Any]] = []
+    changed_paths: list[tuple[str, str]] = []
     for index in range(0, len(tokens), 2):
         try:
             status = tokens[index].decode("ascii")
@@ -746,14 +746,24 @@ def _product_diff_snapshot(
             raise ValueError(
                 f"The Product diff contains an unsupported or unsafe change: {status} {path}."
             )
-        changed.append(
-            {
-                "path": path,
-                "change_type": status,
-                "base_sha256": _product_blob_sha256(base_head, path, root),
-                "review_sha256": _product_blob_sha256(review_head, path, root),
-            }
-        )
+        changed_paths.append((status, path))
+    blob_hashes = _product_blob_sha256_many(
+        (
+            (commit, path)
+            for _, path in changed_paths
+            for commit in (base_head, review_head)
+        ),
+        root,
+    )
+    changed = [
+        {
+            "path": path,
+            "change_type": status,
+            "base_sha256": blob_hashes[(base_head, path)],
+            "review_sha256": blob_hashes[(review_head, path)],
+        }
+        for status, path in changed_paths
+    ]
     diff = subprocess.run(
         [
             GIT_EXECUTABLE,
@@ -778,14 +788,92 @@ def _product_diff_snapshot(
 
 
 def _product_blob_sha256(commit: str, path: str, root: Path) -> str | None:
-    result = subprocess.run(
+    return _product_blob_sha256_many(((commit, path),), root)[(commit, path)]
+
+
+def _product_blob_sha256_many(
+    commit_paths: Iterable[tuple[str, str]],
+    root: Path,
+) -> dict[tuple[str, str], str | None]:
+    """Hash immutable Git blobs in one process, returning None for absent or non-blob paths."""
+    unique_pairs = list(dict.fromkeys(commit_paths))
+    if not unique_pairs:
+        return {}
+
+    # The cat-file batch protocol is line-delimited. Preserve support for unusual Git paths
+    # containing line breaks by resolving those one at a time through argv instead.
+    batch_pairs = [pair for pair in unique_pairs if not any(char.isspace() for char in pair[1])]
+    batch_pair_set = set(batch_pairs)
+    results: dict[tuple[str, str], str | None] = {
+        pair: _product_blob_sha256_unusual_path(pair[0], pair[1], root)
+        for pair in unique_pairs
+        if pair not in batch_pair_set
+    }
+    if not batch_pairs:
+        return results
+
+    request = "".join(f"{commit}:{path}\n" for commit, path in batch_pairs).encode("utf-8")
+    batch = subprocess.run(
+        [GIT_EXECUTABLE, "-C", str(root), "cat-file", "--batch"],
+        input=request,
+        capture_output=True,
+        check=False,
+    )
+    if batch.returncode != 0:
+        return {**results, **dict.fromkeys(batch_pairs, None)}
+
+    output = batch.stdout
+    offset = 0
+    for pair in batch_pairs:
+        header_end = output.find(b"\n", offset)
+        if header_end < 0:
+            raise ValueError("Git returned a truncated Product object batch response.")
+        header_line = output[offset:header_end]
+        offset = header_end + 1
+        if header_line.endswith(b" missing"):
+            results[pair] = None
+            continue
+        header = header_line.split()
+        if len(header) != 3:
+            raise ValueError("Git returned an invalid Product object batch response.")
+        try:
+            object_type = header[1]
+            object_size = int(header[2])
+        except ValueError as exc:
+            raise ValueError("Git returned an invalid Product object batch response.") from exc
+        object_end = offset + object_size
+        if (
+            object_size < 0
+            or object_end >= len(output)
+            or output[object_end : object_end + 1] != b"\n"
+        ):
+            raise ValueError("Git returned a truncated Product object batch response.")
+        object_bytes = output[offset:object_end]
+        results[pair] = (
+            hashlib.sha256(object_bytes).hexdigest() if object_type == b"blob" else None
+        )
+        offset = object_end + 1
+    if offset != len(output):
+        raise ValueError("Git returned trailing data in a Product object batch response.")
+    return results
+
+
+def _product_blob_sha256_unusual_path(commit: str, path: str, root: Path) -> str | None:
+    object_type = subprocess.run(
+        [GIT_EXECUTABLE, "-C", str(root), "cat-file", "-t", f"{commit}:{path}"],
+        capture_output=True,
+        check=False,
+    )
+    if object_type.returncode != 0 or object_type.stdout.strip() != b"blob":
+        return None
+    content = subprocess.run(
         [GIT_EXECUTABLE, "-C", str(root), "show", f"{commit}:{path}"],
         capture_output=True,
         check=False,
     )
-    if result.returncode != 0:
+    if content.returncode != 0:
         return None
-    return hashlib.sha256(result.stdout).hexdigest()
+    return hashlib.sha256(content.stdout).hexdigest()
 
 
 def _control_vault_blob_path(state_path: Path, digest: str) -> Path:
@@ -2130,10 +2218,43 @@ def _validate_acceptance_applicability_reviews(
                     f"{review_id}."
                 )
 
-        dependency_rows = event.get("dependencies")
-        if not isinstance(dependency_rows, list):
+        review_event = cast(dict[str, Any], event)
+        dependency_rows_value = review_event.get("dependencies")
+        if not isinstance(dependency_rows_value, list):
             errors.append(f"Applicability review dependency inventory is malformed: {review_id}.")
-            dependency_rows = []
+            dependency_rows: list[Any] = []
+        else:
+            dependency_rows = cast(list[Any], dependency_rows_value)
+        dependency_hash_pairs: list[tuple[str, str]] = []
+        for dependency in dependency_rows:
+            if not isinstance(dependency, dict):
+                continue
+            dependency_record = cast(dict[str, Any], dependency)
+            path = dependency_record.get("path")
+            if isinstance(path, str) and _safe_product_relative_path(path):
+                dependency_hash_pairs.append((base_head, path))
+                if isinstance(dependency_record.get("sha256"), str):
+                    dependency_hash_pairs.append((review_head, path))
+        review_input_for_hashes: Any = review_event.get("review_input")
+        if isinstance(review_input_for_hashes, dict):
+            review_input_for_hashes = cast(dict[str, Any], review_input_for_hashes)
+            source_dependencies_value = review_input_for_hashes.get("dependencies")
+            if isinstance(source_dependencies_value, list):
+                source_dependencies = cast(list[Any], source_dependencies_value)
+                for dependency in source_dependencies:
+                    if isinstance(dependency, dict):
+                        dependency_record = cast(dict[str, Any], dependency)
+                    else:
+                        continue
+                    dependency_path = dependency_record.get("path")
+                    if isinstance(dependency_path, str) and _safe_product_relative_path(
+                        dependency_path
+                    ):
+                        path = dependency_record["path"]
+                        dependency_hash_pairs.extend(
+                            ((base_head, path), (review_head, path))
+                        )
+        dependency_hashes = _product_blob_sha256_many(dependency_hash_pairs, ROOT)
         dependency_paths: set[str] = set()
         for dependency in dependency_rows:
             if not isinstance(dependency, dict):
@@ -2142,7 +2263,7 @@ def _validate_acceptance_applicability_reviews(
             path = dependency.get("path")
             digest = dependency.get("sha256")
             base_digest = (
-                _product_blob_sha256(base_head, path, ROOT)
+                dependency_hashes.get((base_head, path))
                 if isinstance(path, str) and _safe_product_relative_path(path)
                 else None
             )
@@ -2157,7 +2278,7 @@ def _validate_acceptance_applicability_reviews(
                 or not _safe_product_relative_path(path)
                 or path in dependency_paths
                 or not isinstance(digest, str)
-                or _product_blob_sha256(str(review_revision["head"]), path, ROOT) != digest
+                or dependency_hashes.get((review_head, path)) != digest
                 or not isinstance(dependency.get("symbols"), list)
                 or not dependency["symbols"]
                 or not isinstance(dependency.get("purpose"), str)
@@ -2363,8 +2484,8 @@ def _validate_acceptance_applicability_reviews(
                 expected_dependencies.append(
                     {
                         "path": path,
-                        "base_sha256": _product_blob_sha256(base_head, path, ROOT),
-                        "sha256": _product_blob_sha256(str(review_revision["head"]), path, ROOT),
+                        "base_sha256": dependency_hashes.get((base_head, path)),
+                        "sha256": dependency_hashes.get((review_head, path)),
                         "symbols": [str(item).strip() for item in submitted.get("symbols", [])]
                         if isinstance(submitted.get("symbols"), list)
                         else [],

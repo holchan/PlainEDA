@@ -2,6 +2,7 @@
 
 import contextlib
 import csv
+import hashlib
 import io
 import json
 import os
@@ -853,6 +854,136 @@ def _execute_applicability_review(fixture: dict, payload: dict) -> dict:
 
 
 class ExecutionStateTests(unittest.TestCase):
+    def test_product_blob_batch_matches_git_show_and_refuses_non_blobs(self):
+        with temporary_directory() as root:
+            product = root / "product"
+            product.mkdir()
+            (product / "nested").mkdir()
+            (product / "binary.dat").write_bytes(b"\x00base\r\n")
+            (product / "same content.txt").write_bytes(b"same bytes")
+            (product / "nested" / "child.txt").write_text("child", encoding="utf-8")
+            _git(product, "init", "--quiet")
+            _git(product, "config", "user.email", "fixture@example.invalid")
+            _git(product, "config", "user.name", "Fixture")
+            _git(product, "add", "--", "binary.dat", "same content.txt", "nested/child.txt")
+            _git(product, "commit", "--quiet", "-m", "first revision")
+            base_head = _git(product, "rev-parse", "HEAD")
+
+            (product / "binary.dat").write_bytes(b"\x00reviewed\x00")
+            (product / "same-content.txt").write_bytes(b"same bytes")
+            link_blob = subprocess.run(
+                [
+                    execution_state.GIT_EXECUTABLE,
+                    "-C",
+                    str(product),
+                    "hash-object",
+                    "-w",
+                    "--stdin",
+                ],
+                input=b"binary.dat",
+                capture_output=True,
+                check=True,
+            ).stdout.decode("ascii").strip()
+            _git(
+                product,
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"120000,{link_blob},link-to-binary",
+            )
+            _git(
+                product,
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"160000,{base_head},git-submodule",
+            )
+            _git(product, "add", "--", "binary.dat", "same-content.txt")
+            _git(product, "commit", "--quiet", "-m", "review revision")
+            review_head = _git(product, "rev-parse", "HEAD")
+            (product / "binary.dat").write_bytes(b"working tree only")
+
+            pairs = [
+                (base_head, "binary.dat"),
+                (review_head, "binary.dat"),
+                (review_head, "same-content.txt"),
+                (review_head, "same content.txt"),
+                (review_head, "link-to-binary"),
+                (review_head, "git-submodule"),
+                (review_head, "nested"),
+                (review_head, "missing.dat"),
+                (review_head, "binary.dat"),
+            ]
+            first = execution_state._product_blob_sha256_many(pairs, product)
+            second = execution_state._product_blob_sha256_many(pairs, product)
+            self.assertEqual(first, second)
+            self.assertNotEqual(
+                first[(base_head, "binary.dat")], first[(review_head, "binary.dat")]
+            )
+            self.assertEqual(
+                first[(review_head, "same-content.txt")],
+                first[(review_head, "same content.txt")],
+            )
+            self.assertEqual(
+                first[(review_head, "link-to-binary")],
+                hashlib.sha256(b"binary.dat").hexdigest(),
+            )
+            self.assertEqual(
+                first[(review_head, "binary.dat")],
+                hashlib.sha256(b"\x00reviewed\x00").hexdigest(),
+            )
+            self.assertEqual(
+                execution_state._product_blob_sha256(review_head, "binary.dat", product),
+                first[(review_head, "binary.dat")],
+            )
+            self.assertIsNone(first[(review_head, "nested")])
+            self.assertIsNone(first[(review_head, "git-submodule")])
+            self.assertIsNone(first[(review_head, "missing.dat")])
+
+            for commit, path in dict.fromkeys(pairs):
+                if path in {"nested", "git-submodule"}:
+                    self.assertIsNone(first[(commit, path)])
+                    continue
+                shown = subprocess.run(
+                    [
+                        execution_state.GIT_EXECUTABLE,
+                        "-C",
+                        str(product),
+                        "show",
+                        f"{commit}:{path}",
+                    ],
+                    capture_output=True,
+                    check=False,
+                )
+                expected = (
+                    hashlib.sha256(shown.stdout).hexdigest() if shown.returncode == 0 else None
+                )
+                self.assertEqual(first[(commit, path)], expected, (commit, path))
+
+    def test_product_diff_snapshot_is_idempotent_without_mutating_control_state(self):
+        with temporary_directory() as root:
+            fixture = _applicability_fixture(root)
+            state_before = fixture["state_path"].read_bytes()
+            run_git = execution_state.subprocess.run
+            batch_reads = []
+
+            def record_batch_reads(command, *args, **kwargs):
+                if isinstance(command, (list, tuple)) and "cat-file" in command:
+                    batch_reads.append(command)
+                return run_git(command, *args, **kwargs)
+
+            with patch.object(execution_state.subprocess, "run", side_effect=record_batch_reads):
+                first = execution_state._product_diff_snapshot(
+                    fixture["base_head"], fixture["current_head"], fixture["product"]
+                )
+                second = execution_state._product_diff_snapshot(
+                    fixture["base_head"], fixture["current_head"], fixture["product"]
+                )
+
+            self.assertEqual(first, second)
+            self.assertEqual(len(batch_reads), 2)
+            self.assertEqual(fixture["state_path"].read_bytes(), state_before)
+
     def validate(self, state: dict) -> list[str]:
         return validate_state(
             state,
