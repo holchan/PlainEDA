@@ -58,7 +58,7 @@ def staging_member_path(root: Path, relative: str) -> Path:
     return path
 
 
-class _StagingTree:
+class StagingTree:
     """Create package members through stable, link-free directory handles."""
 
     def __init__(self, root: Path):
@@ -299,6 +299,11 @@ class _StagingTree:
         return descriptor
 
 
+# Compatibility for internal tests that intercept the writer while other core
+# modules use the non-private name for this shared safe staging primitive.
+_StagingTree = StagingTree
+
+
 def _extended_windows_path(path: Path) -> str:
     value = str(path)
     if value.startswith("\\\\?\\"):
@@ -370,7 +375,7 @@ class Clone:
                     "A clone file cannot also be a parent directory.",
                     name,
                 )
-        tree = _StagingTree(root)
+        tree = StagingTree(root)
         try:
             tree.open()
             for relative, _payload in self.files:
