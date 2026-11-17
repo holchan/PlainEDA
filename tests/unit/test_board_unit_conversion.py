@@ -11,6 +11,7 @@ from plaineda.board import source
 from plaineda.board.model import Board, BoardDesign, BoardTechnology, Layer, ShapePolicy
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, sequence, table
 from plaineda.core.geometry import Arc, Circle, Line, Point
 from plaineda.core.geometry import Path as GeometryPath

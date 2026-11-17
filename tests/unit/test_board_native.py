@@ -940,6 +940,45 @@ class BoardNativeAuditTests(unittest.TestCase):
         )
         self.assertEqual(decoded.csets, ())
 
+    def test_board_generic_mode_reader_refuses_batch_for_every_generic_family(self):
+        defaults = board_constraints.native.generic_modes()
+        base = observation()
+        board = from_data(blank(unit="mm", accuracy=4))
+        for selected in (
+            ("Physical", "allow_ts"),
+            ("Spacing", "shape_shape"),
+            ("SameNet", "shape_shape"),
+        ):
+            with self.subTest(selected=selected):
+                by_family = {}
+                for (family, name), value in defaults.items():
+                    if (family, name) == selected:
+                        value = "batch"
+                    by_family.setdefault(family, []).append((name, value))
+                inventory = dict(base.inventory)
+                inventory["generic_constraints"] = (
+                    ("physical", ()),
+                    ("spacing", ()),
+                    ("sameNet", ()),
+                )
+                inventory["generic_constraint_modes"] = tuple(
+                    (family, tuple(rows)) for family, rows in by_family.items()
+                )
+
+                with self.assertRaises(PlainEDAError) as caught:
+                    board_constraints.read_state(
+                        replace(base, inventory=tuple(inventory.items())), board.units, board
+                    )
+
+                self.assertEqual(
+                    caught.exception.diagnostic.code,
+                    "BOARD_NATIVE_CONSTRAINT_MODE_UNCLASSIFIED",
+                )
+                self.assertEqual(
+                    caught.exception.diagnostic.location,
+                    f"{selected[0]}.{selected[1]}=batch",
+                )
+
     def test_board_mode_reader_preserves_documented_electrical_owner(self):
         defaults = board_constraints.native.DEFAULT_MODES
         electrical_modes = tuple(
