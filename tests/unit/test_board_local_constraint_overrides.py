@@ -277,42 +277,6 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
             plan(generic_property, include_setup=False)
         self.assertIn("typed local constraint overrides", caught.exception.diagnostic.message)
 
-    def test_multiple_net_width_overrides_remain_outside_the_characterized_profile(self):
-        board = maximum_override_board()
-        second_net = m.Net(
-            "NET_B",
-            classes=m.NetClassMemberships(physical="POWER_RAILS"),
-        )
-        second_override = m.ConstraintOverride(
-            m.Target(net="NET_B"),
-            m.ConstraintValues(maximum_width=D("0.6")),
-            m.ConstraintFamily.PHYSICAL,
-        )
-        combined_first = replace(
-            board.constraints.overrides[0],
-            values=m.ConstraintValues(minimum_width=D("0.25"), maximum_width=D("0.45")),
-        )
-        multiple = replace(
-            board,
-            logical=replace(board.logical, nets=(*board.logical.nets, second_net)),
-            constraints=replace(
-                board.constraints,
-                overrides=(combined_first, second_override),
-            ),
-        )
-        with self.assertRaises(PlainEDAError) as caught:
-            plan(multiple, include_setup=False)
-        self.assertIn(
-            "Only one total local Physical width override",
-            caught.exception.diagnostic.message,
-        )
-        with self.assertRaises(PlainEDAError) as caught:
-            connections.net_overrides_plan(multiple)
-        self.assertIn(
-            "Only one total local Physical width override",
-            caught.exception.diagnostic.message,
-        )
-
     def test_combined_widths_remain_refused_with_region_precedence(self):
         board = override_board()
         combined = replace(
@@ -342,6 +306,155 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
             plan(with_region, include_setup=False)
 
         self.assertIn("uncharacterized precedence", caught.exception.diagnostic.message)
+
+    def test_two_distinct_net_overrides_roundtrip_equal_and_distinct_values(self):
+        board = override_board()
+        second_net = m.Net(
+            "NET_B",
+            classes=m.NetClassMemberships(physical="POWER_RAILS"),
+        )
+        second_override = m.ConstraintOverride(
+            m.Target(net="NET_B"),
+            m.ConstraintValues(minimum_width=D("0.35")),
+            m.ConstraintFamily.PHYSICAL,
+        )
+        authored = replace(
+            board,
+            logical=replace(board.logical, nets=(*board.logical.nets, second_net)),
+            constraints=replace(
+                board.constraints,
+                overrides=(*board.constraints.overrides, second_override),
+            ),
+        )
+
+        code = "\n".join(plan(authored, include_setup=False))
+        self.assertIn('(pedaBoardNet "NET_A")', code)
+        self.assertIn('(pedaBoardNet "NET_B")', code)
+        self.assertIn('(list "MIN_LINE_WIDTH" 0.2)', code)
+        self.assertIn('(list "MIN_LINE_WIDTH" 0.35)', code)
+
+        with temporary_directory() as temporary:
+            loaded = load(write_source(authored, temporary / "board.toml")).value
+        self.assertEqual(loaded.constraints.overrides, authored.constraints.overrides)
+        self.assertEqual(compare(authored, loaded), ())
+        without_first = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                overrides=authored.constraints.overrides[1:],
+            ),
+        )
+        self.assertNotEqual(compare(authored, without_first), ())
+
+    def test_duplicate_override_owner_and_unknown_net_refuse_before_writing(self):
+        board = override_board()
+        duplicate = replace(
+            board,
+            constraints=replace(
+                board.constraints,
+                overrides=(board.constraints.overrides[0], board.constraints.overrides[0]),
+            ),
+        )
+        for operation in (lambda: plan(duplicate, include_setup=False),
+                          lambda: connections.net_overrides_plan(duplicate)):
+            with self.subTest(operation=operation):
+                with self.assertRaises(PlainEDAError) as caught:
+                    operation()
+                self.assertIn(
+                    "one characterized local override", caught.exception.diagnostic.message
+                )
+
+        with temporary_directory() as temporary:
+            source = write_source(board, temporary / "board.toml")
+            constraint_source = next(
+                path
+                for path in source.parent.rglob("*.toml")
+                if "minimum_width = 0.2" in path.read_text(encoding="utf-8")
+                and "NET_A" in path.read_text(encoding="utf-8")
+            )
+            text = constraint_source.read_text(encoding="utf-8")
+            self.assertIn("[overrides", text)
+            constraint_source.write_text(text.replace("NET_A", "NET_MISSING", 1), encoding="utf-8")
+            with self.assertRaises(PlainEDAError) as caught:
+                load(source)
+        self.assertIn("Semantic target is not declared", caught.exception.diagnostic.message)
+
+    def test_third_distinct_net_override_remains_refused(self):
+        board = override_board()
+        additional_nets = tuple(
+            m.Net(name, classes=m.NetClassMemberships(physical="POWER_RAILS"))
+            for name in ("NET_B", "NET_C")
+        )
+        additional_overrides = tuple(
+            m.ConstraintOverride(
+                m.Target(net=name),
+                m.ConstraintValues(minimum_width=value),
+                m.ConstraintFamily.PHYSICAL,
+            )
+            for name, value in (("NET_B", D("0.35")), ("NET_C", D("0.4")))
+        )
+        third = replace(
+            board,
+            logical=replace(board.logical, nets=(*board.logical.nets, *additional_nets)),
+            constraints=replace(
+                board.constraints,
+                overrides=(*board.constraints.overrides, *additional_overrides),
+            ),
+        )
+        for operation in (lambda: plan(third, include_setup=False),
+                          lambda: connections.net_overrides_plan(third)):
+            with self.subTest(operation=operation):
+                with self.assertRaises(PlainEDAError) as caught:
+                    operation()
+                self.assertIn(
+                    "At most two local Physical width overrides",
+                    caught.exception.diagnostic.message,
+                )
+
+    def test_two_net_overrides_require_one_shared_netclass_and_cset(self):
+        board = override_board()
+        second_net = m.Net(
+            "NET_B",
+            classes=m.NetClassMemberships(physical="OTHER_RAILS"),
+        )
+        second_override = m.ConstraintOverride(
+            m.Target(net="NET_B"),
+            m.ConstraintValues(minimum_width=D("0.35")),
+            m.ConstraintFamily.PHYSICAL,
+        )
+        with_other_class = replace(
+            board,
+            logical=replace(board.logical, nets=(*board.logical.nets, second_net)),
+            constraints=replace(
+                board.constraints,
+                csets=(
+                    *board.constraints.csets,
+                    CSet("CLASS_OTHER", "physical", (ConstraintRule("width_min", D("0.2")),)),
+                ),
+                net_classes=(
+                    *board.constraints.net_classes,
+                    m.NetClass("OTHER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_OTHER"),
+                ),
+                overrides=(*board.constraints.overrides, second_override),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            plan(with_other_class, include_setup=False)
+        self.assertIn("must share one Physical NetClass", caught.exception.diagnostic.message)
+
+    def test_case_ambiguous_net_names_refuse_local_overrides(self):
+        board = override_board()
+        duplicate_name = m.Net(
+            "net_a",
+            classes=m.NetClassMemberships(physical="POWER_RAILS"),
+        )
+        ambiguous = replace(
+            board,
+            logical=replace(board.logical, nets=(*board.logical.nets, duplicate_name)),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            plan(ambiguous, include_setup=False)
+        self.assertIn("ambiguous native names", caught.exception.diagnostic.message)
 
 
 if __name__ == "__main__":
