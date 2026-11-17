@@ -469,6 +469,14 @@ def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardCo
     """Decode Board CSet values and per-check modes as separate native owners."""
     definitions, modes = native.read_generic(observed, units)
     modes = (*modes, *native.read_electrical_modes(observed))
+    try:
+        modes = _profiled_modes(modes)
+    except PlainEDAError as exc:
+        raise PlainEDAError(
+            "BOARD_NATIVE_CONSTRAINT_MODE_UNCLASSIFIED",
+            "The observed mode cannot be represented by the characterized Board profile.",
+            exc.diagnostic.location,
+        ) from exc
     owner_locators: list[tuple[m.EntityId, str]] = []
     for item in observed.objects:
         attributes = dict(item.attributes.entries)
