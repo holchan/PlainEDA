@@ -9,13 +9,14 @@ from uuid import uuid4
 
 from plaineda.board import engine, source
 from plaineda.board import model as m
+from plaineda.board.capabilities import Feature, Profile, Status
 from plaineda.board.comparison import compare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.transactions import content_digest
 from plaineda.native.allegro.board.observation import observe as observe_board
-from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.board.port import PROFILE, AllegroBoardPort
 from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.geometry_reader import read as read_geometry
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
@@ -26,6 +27,26 @@ from tests.native.test_board import retire
 
 ROOT = Path(__file__).resolve().parents[2]
 REGION_LAYER = "CONSTRAINT REGION/OUTER_LAYERS"
+_REGION_GEOMETRY_TEST_PROFILE = replace(
+    PROFILE,
+    name=f"{PROFILE.name}-test-only-region-geometry",
+    gates=tuple(
+        replace(
+            gate,
+            status=Status.SUPPORTED,
+            reason="Explicit test-only override for an opt-in native regression.",
+        )
+        if gate.feature is Feature.REGION_GENERAL_GEOMETRY
+        else gate
+        for gate in PROFILE.gates
+    ),
+)
+
+
+class _RegionGeometryTestPort(AllegroBoardPort):
+    @property
+    def profile(self) -> Profile:
+        return _REGION_GEOMETRY_TEST_PROFILE
 
 
 def _native_root(name: str) -> Path:
@@ -335,6 +356,100 @@ _SPATIAL_REOPEN = (
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardRegionTests(unittest.TestCase):
+    def _exercise_general_region_source_only_generations(
+        self, label: str, authored: m.Board
+    ) -> None:
+        root = _native_root(label)
+        print(f"Board gated Region geometry evidence: {root}", flush=True)
+        source_manifest = source.write_source(authored, root / "authored" / "board.toml")
+        expected = source.load(source_manifest).value
+        source_guard = content_digest(source_manifest.parent)
+        runtime = Runtime.discover(timeout=180)
+        port = _RegionGeometryTestPort(runtime)
+
+        first = engine.build(source_manifest, root / "first.brd", root / "state", port)
+        self.assertEqual(content_digest(source_manifest.parent), source_guard)
+        first_reopened = port.observe_reopened(first, root / "first-independent")
+        self.assertEqual(first_reopened.unknowns, ())
+        self.assertEqual(compare(expected, first_reopened.board), ())
+        raw_observation = (
+            root / "first-independent" / "independent" / "observation.sexp"
+        ).read_text(encoding="utf-8").upper()
+        self.assertNotIn("PLAINEDA_ENTITY_ID", raw_observation)
+        self.assertNotIn("PLAINEDA_STATE_V1", raw_observation)
+
+        generation_one = engine.extract(
+            first,
+            root / "generation-one-source",
+            root / "state",
+            port,
+            operation_report_output=root / "generation-one-report.toml",
+        )
+        self.assertEqual(compare(expected, source.load(generation_one).value), ())
+        generation_one_source = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in generation_one.parent.rglob("*.toml")
+        ).upper()
+        self.assertNotIn("PLAINEDA_ENTITY_ID", generation_one_source)
+        self.assertNotIn("PLAINEDA_STATE_V1", generation_one_source)
+        generation_one_guard = content_digest(generation_one.parent)
+
+        retire(root, source_manifest.parent, "retired-authored-source")
+        retire(root, first, "retired-first.brd")
+        second = engine.build(
+            generation_one,
+            root / "second.brd",
+            root / "generation-two-state",
+            port,
+        )
+        self.assertEqual(content_digest(generation_one.parent), generation_one_guard)
+        second_reopened = port.observe_reopened(second, root / "second-independent")
+        self.assertEqual(second_reopened.unknowns, ())
+        self.assertEqual(compare(expected, second_reopened.board), ())
+        generation_two = engine.extract(
+            second,
+            root / "generation-two-source",
+            root / "generation-two-state",
+            port,
+            operation_report_output=root / "generation-two-report.toml",
+        )
+        self.assertEqual(compare(expected, source.load(generation_two).value), ())
+
+    def test_simple_line_region_polygon_survives_native_reopen_extraction_and_generation_two(self):
+        from tests.unit.test_board_regions import polygon
+
+        authored = _region_board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(m.RegionShape(REGION_LAYER, polygon()),),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+        self._exercise_general_region_source_only_generations(
+            "task179-general-region-line-polygon", authored
+        )
+
+    def test_circle_region_survives_native_reopen_extraction_and_generation_two(self):
+        authored = _region_board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(
+                m.RegionShape(
+                    REGION_LAYER,
+                    Circle(Point(D("100"), D("100")), D("25")),
+                ),
+            ),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+        self._exercise_general_region_source_only_generations(
+            "task179-general-region-circle", authored
+        )
+
     def _assert_region_state(
         self, native: Path, root: Path, runtime: Runtime, expected: m.Board
     ) -> None:

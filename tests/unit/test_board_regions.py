@@ -378,6 +378,60 @@ class BoardRegionTests(unittest.TestCase):
         )
         self.assertIn("simple closed line-only polygon", unsupported.exception.diagnostic.message)
 
+        retracing_points = (
+            m.Point(D("0"), D("0")),
+            m.Point(D("10"), D("0")),
+            m.Point(D("5"), D("0")),
+            m.Point(D("5"), D("5")),
+            m.Point(D("0"), D("5")),
+        )
+        retracing = Path(
+            tuple(
+                Line(start, end)
+                for start, end in zip(
+                    retracing_points,
+                    (*retracing_points[1:], retracing_points[0]),
+                    strict=True,
+                )
+            ),
+            closed=True,
+        )
+        self.assertNotEqual(
+            sum(
+                (
+                    first.x * second.y - second.x * first.y
+                    for first, second in zip(
+                        retracing_points,
+                        (*retracing_points[1:], retracing_points[0]),
+                        strict=True,
+                    )
+                ),
+                D("0"),
+            ),
+            D("0"),
+        )
+        self.assertFalse(characterized_region_general_geometry(retracing))
+
+        straight_through_points = (
+            m.Point(D("0"), D("0")),
+            m.Point(D("5"), D("0")),
+            m.Point(D("10"), D("0")),
+            m.Point(D("10"), D("10")),
+            m.Point(D("0"), D("10")),
+        )
+        straight_through = Path(
+            tuple(
+                Line(start, end)
+                for start, end in zip(
+                    straight_through_points,
+                    (*straight_through_points[1:], straight_through_points[0]),
+                    strict=True,
+                )
+            ),
+            closed=True,
+        )
+        self.assertTrue(characterized_region_general_geometry(straight_through))
+
     def test_legacy_single_boundary_source_migrates_to_typed_shape(self):
         legacy = Table(
             (
