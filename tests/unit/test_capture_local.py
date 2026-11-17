@@ -102,14 +102,39 @@ class LocalDefinitionTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             Page("p", "Page", (first, first))
 
-    def test_local_direction_override_fails_before_native_materialization(self):
-        view = self.unit.views[0]
-        unit = replace(
-            self.unit, views=(replace(view, pins=(replace(view.pins[0], left_pointing=False),)),)
+    def test_local_pin_direction_flags_fail_closed_before_write_and_after_read(self):
+        for left, right in ((False, False), (False, True), (True, False)):
+            pin = replace(self.unit.views[0].pins[0], left_pointing=left, right_pointing=right)
+            unit = replace(self.unit, views=(replace(self.unit.views[0], pins=(pin,)),))
+            instance = replace(self.instance, definition=unit)
+            root = ET.Element("Page")
+
+            with self.subTest(left=left, right=right), self.assertRaises(PlainEDAError) as error:
+                write_local_instance(root, instance, 1000)
+
+            self.assertEqual(
+                error.exception.diagnostic.code, "CAPTURE_LOCAL_PIN_DIRECTION_UNSUPPORTED"
+            )
+            self.assertEqual(len(root), 0)
+
+        valid_root = ET.Element("Page")
+        write_local_instance(valid_root, self.instance, 1000)
+        drawn = valid_root.find("DrawnInst")
+        assert drawn is not None
+        pin_node = drawn.find("PortInstScalar")
+        assert pin_node is not None
+        left_flag = pin_node.find("IsLeftPointing")
+        assert left_flag is not None
+        left_definition = left_flag.find("Defn")
+        assert left_definition is not None
+        left_definition.set("val", "0")
+
+        with self.assertRaises(PlainEDAError) as read_error:
+            read_local_instance(drawn)
+
+        self.assertEqual(
+            read_error.exception.diagnostic.code, "CAPTURE_LOCAL_PIN_DIRECTION_UNSUPPORTED"
         )
-        with self.assertRaises(PlainEDAError) as error:
-            write_local_instance(ET.Element("Page"), replace(self.instance, definition=unit), 1000)
-        self.assertEqual(error.exception.diagnostic.code, "CAPTURE_LOCAL_PIN_DIRECTION_UNSUPPORTED")
 
 
 class ScopedOccurrenceTests(unittest.TestCase):
