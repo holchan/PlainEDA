@@ -28,6 +28,9 @@ from plaineda.native.allegro import constraints as native
 from plaineda.native.allegro.observation import Observation
 
 _SOURCE_FAMILIES = {native_family: source for source, native_family in native.CSET_FAMILIES.items()}
+_UNVERIFIED_PHYSICAL_ZERO_RULES = frozenset(
+    {"width_max", "dp_neck_gap", "dp_primary_gap", "necklength_max"}
+)
 
 
 def topology(board: m.Board) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -47,6 +50,34 @@ def topology(board: m.Board) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return layers, eligible
 
 
+def validate_zero_special_values(board: m.Board) -> None:
+    """Refuse Board builds whose zero-special semantics are characterized only for Footprint."""
+    for index, cset in enumerate(board.constraints.csets):
+        authored_groups = [("rules", cset.rules)]
+        authored_groups.extend(
+            (f"layers[{group_index}]", group.rules)
+            for group_index, group in enumerate(cset.layers)
+        )
+        for group_name, rules in authored_groups:
+            for rule in rules:
+                if (
+                    cset.family == "physical"
+                    and rule.name in _UNVERIFIED_PHYSICAL_ZERO_RULES
+                    and isinstance(rule.value, int | Decimal)
+                    and not isinstance(rule.value, bool)
+                    and rule.value == 0
+                ):
+                    raise PlainEDAError(
+                        "BOARD_CSET_ZERO_SEMANTICS_UNVERIFIED",
+                        "Zero-means-unused behavior for this Physical rule is characterized "
+                        "for Footprint, not for Board. The Board builder refuses this explicit "
+                        "zero until its native meaning is verified.",
+                        f"constraints.csets[{index}].{group_name}.{rule.name}",
+                        "The source remains valid and unchanged; omitting the value preserves "
+                        "Board defaults or inheritance and is not an equivalent conversion.",
+                    )
+
+
 def _state(board: m.Board) -> Constraints:
     unsupported = tuple(
         item.family
@@ -59,6 +90,7 @@ def _state(board: m.Board) -> Constraints:
             "This Board CSet family has no native transport.",
             unsupported[0],
         )
+    validate_zero_special_values(board)
     for index, cset in enumerate(board.constraints.csets):
         if cset.family == "electrical":
             if cset.layers:
