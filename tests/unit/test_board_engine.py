@@ -14,7 +14,7 @@ from plaineda.core.document import dumps, sequence, table
 from plaineda.core.document import load as load_document
 from plaineda.core.geometry import Line, Point
 from plaineda.core.transactions import content_digest
-from plaineda.core.values import Units
+from plaineda.core.values import EntityId, Units
 from plaineda.native.allegro.board.port import PROFILE as TASK138_PROFILE
 from tests.fixtures.board_components_regions import (
     _rectangle_bounds,
@@ -143,6 +143,28 @@ class BoardEngineTests(unittest.TestCase):
                 engine.build(artifact, root / "out.brd", root / "state", port)
             self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_CAPABILITY")
             self.assertEqual(port.calls, [])
+            self.assertFalse((root / "state").exists())
+
+    def test_standalone_module_definition_refuses_before_native_mutation_or_publication(self):
+        with temporary_directory() as root:
+            board = m.Board(
+                EntityId("blank-board"),
+                "BlankBoard",
+                Units("mm", 4),
+                module_definitions=(m.ModuleDefinition(EntityId("module")),),
+            )
+            artifact = source.write_source(board, root / "board.toml")
+            port = FakePort(board)
+            port.profile = TASK138_PROFILE
+
+            with self.assertRaises(PlainEDAError) as caught:
+                engine.build(artifact, root / "out.brd", root / "state", port)
+
+            self.assertEqual(
+                caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_MODULE_DEFINITION"
+            )
+            self.assertEqual(port.calls, [])
+            self.assertFalse((root / "out.brd").exists())
             self.assertFalse((root / "state").exists())
 
     def test_extract_uses_isolated_native_and_source_survives_original_removal(self):
@@ -1017,6 +1039,7 @@ class BoardEngineTests(unittest.TestCase):
     def test_special_feature_gates_have_specific_diagnostics(self):
         expected = {
             Feature.MODULE: "BOARD_UNSUPPORTED_MODULE_OCCURRENCE",
+            Feature.MODULE_DEFINITION: "BOARD_UNSUPPORTED_MODULE_DEFINITION",
             Feature.VIA_STRUCTURE: "BOARD_UNCERTIFIED_VIASTRUCTURE",
             Feature.DYNAMIC_FILLET: "BOARD_UNSUPPORTED_DYNAMIC_FILLET_REGENERATION",
         }

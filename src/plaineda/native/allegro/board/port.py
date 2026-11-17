@@ -152,6 +152,10 @@ SUPPORTED = {
 BLOCKED = {
     Feature.VIA_STRUCTURE: "Development route needs a clean assertion-only certification gate.",
     Feature.MODULE: "Module occurrence placement and independent reopen remain unproved.",
+    Feature.MODULE_DEFINITION: (
+        "Module definition creation, owned content, extraction, and independent reopen remain "
+        "unproved."
+    ),
     Feature.DYNAMIC_FILLET: "Causal dynamic-fillet regeneration and reopen remain unproved.",
 }
 

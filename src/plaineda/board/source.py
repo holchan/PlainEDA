@@ -798,6 +798,8 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
         result.add(Feature.DEFINITIONS)
     if board.via_structure_definitions:
         result.add(Feature.VIA_STRUCTURE)
+    if board.module_definitions:
+        result.add(Feature.MODULE_DEFINITION)
     for name, feature in (
         ("technology", Feature.TECHNOLOGY),
         ("logical", Feature.LOGICAL),
