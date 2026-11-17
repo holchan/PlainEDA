@@ -12,6 +12,7 @@ from uuid import UUID
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.core import transactions as transaction_module
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.publication_group import PublicationGroup
 from plaineda.core.transactions import Publication, atomic_json, content_digest, copy_package
@@ -129,6 +130,109 @@ class PublicationTests(unittest.TestCase):
 
         self.assertEqual(marker.read_bytes(), b"preserve pre-existing state")
         self.assertFalse(transaction.lock.exists())
+
+    def test_transaction_state_parent_retargeted_before_creation_is_rejected(self):
+        state_transactions = self.state / "transactions"
+        state_transactions.mkdir(parents=True)
+        protected = self.root / "protected-state"
+        protected.mkdir()
+        sentinel = protected / "sentinel"
+        sentinel.write_bytes(b"preserve protected state")
+        retired = self.state / "retired-transactions"
+        transaction = Publication(self.root / "new-output", self.state)
+        capture = transaction_module._state_path_bindings
+
+        def capture_then_retarget(path):
+            bindings = capture(path)
+            state_transactions.rename(retired)
+            directory_junction(state_transactions, protected)
+            return bindings
+
+        try:
+            with (
+                patch(
+                    "plaineda.core.transactions._state_path_bindings",
+                    side_effect=capture_then_retarget,
+                ),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                transaction.__enter__()
+
+            self.assertEqual(caught.exception.diagnostic.code, "STATE_CHANGED")
+            self.assertEqual({path.name for path in protected.iterdir()}, {"sentinel"})
+            self.assertFalse(transaction.directory.exists())
+            self.assertFalse(transaction.lock.exists())
+        finally:
+            if state_transactions.is_junction():
+                state_transactions.rmdir()
+            elif state_transactions.is_symlink():
+                state_transactions.unlink()
+            if retired.exists():
+                shutil.rmtree(retired)
+
+    def test_transaction_state_directory_retargeted_to_junction_is_rejected(self):
+        protected = self.root / "protected-state"
+        protected.mkdir()
+        sentinel = protected / "sentinel"
+        sentinel.write_bytes(b"preserve protected state")
+        transaction = Publication(self.root / "new-output", self.state)
+        retired = transaction.directory.with_name("retired")
+
+        def replace_transaction_directory(phase: str) -> None:
+            if phase == "prepared":
+                transaction.directory.rename(retired)
+                directory_junction(transaction.directory, protected)
+
+        transaction.checkpoint = replace_transaction_directory
+        try:
+            with self.assertRaises(PlainEDAError) as caught:
+                transaction.__enter__()
+
+            self.assertEqual(caught.exception.diagnostic.code, "STATE_CHANGED")
+            self.assertEqual(sentinel.read_bytes(), b"preserve protected state")
+            self.assertEqual({path.name for path in protected.iterdir()}, {"sentinel"})
+            self.assertFalse(transaction.lock.exists())
+        finally:
+            if transaction.writer is not None:
+                transaction.writer.release()
+                transaction.writer = None
+            if transaction.directory.is_junction():
+                transaction.directory.rmdir()
+            elif transaction.directory.is_symlink():
+                transaction.directory.unlink()
+            if retired.exists():
+                shutil.rmtree(retired)
+
+    def test_transaction_state_directory_recreated_at_same_path_is_rejected(self):
+        transaction = Publication(self.root / "new-output", self.state)
+        retired = transaction.directory.with_name("retired")
+
+        def replace_transaction_directory(phase: str) -> None:
+            if phase == "prepared":
+                transaction.directory.rename(retired)
+                transaction.directory.mkdir()
+
+        transaction.checkpoint = replace_transaction_directory
+        try:
+            with self.assertRaises(PlainEDAError) as caught:
+                transaction.__enter__()
+
+            self.assertEqual(caught.exception.diagnostic.code, "STATE_CHANGED")
+            self.assertEqual(tuple(transaction.directory.iterdir()), ())
+            self.assertTrue((retired / "journal.json").is_file())
+            self.assertFalse(transaction.lock.exists())
+        finally:
+            if transaction.writer is not None:
+                transaction.writer.release()
+                transaction.writer = None
+            if transaction.directory.is_junction():
+                transaction.directory.rmdir()
+            elif transaction.directory.is_symlink():
+                transaction.directory.unlink()
+            elif transaction.directory.exists():
+                shutil.rmtree(transaction.directory)
+            if retired.exists():
+                shutil.rmtree(retired)
 
     def test_existing_destination_requires_explicit_update(self):
         before = self.original()
