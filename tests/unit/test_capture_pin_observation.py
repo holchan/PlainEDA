@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 import unittest
 import xml.etree.ElementTree as ET
+from dataclasses import replace
+from decimal import Decimal as D
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,15 +16,15 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
 from plaineda.native.capture.schematics import read_instance, write_instance
 from plaineda.native.capture.xml import element
-from plaineda.schematic.model import Instance
-from plaineda.symbol.model import Pin, Symbol, Unit, View
+from plaineda.schematic.model import Instance, PinOverride
+from plaineda.symbol.model import Display, Font, Pin, Symbol, Unit, View
 
 
 class CapturePinObservationTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.pin = Pin("input", "IN", 0, Point(10, 0), Point(0, 0))
+        self.pin = Pin("input", "IN", 0, Point(D(10), D(0)), Point(D(0), D(0)))
         self.symbol = Symbol("gate", "Gate", (Unit("main", (View("normal", (self.pin,)),)),))
-        self.instance = Instance("U1", "gate", "main", Point(100, 100))
+        self.instance = Instance("U1", "gate", "main", Point(D(100), D(100)))
 
     def placed_instance(self) -> tuple[ET.Element, ET.Element]:
         root = ET.Element("Page")
@@ -75,6 +77,79 @@ class CapturePinObservationTests(unittest.TestCase):
                     caught.exception.diagnostic.code, "CAPTURE_PIN_PRESENTATION_CONFLICT"
                 )
                 self.assertIn(name, caught.exception.diagnostic.location)
+
+    def test_instance_pin_display_roundtrips_as_presentation_only(self) -> None:
+        display = Display(
+            "Number",
+            Point(D(3), D(4)),
+            rotation=90,
+            justification=2,
+            font=Font(name="Arial", height=-12, weight=500),
+            color=7,
+            mode=2,
+            value_if_present=True,
+        )
+        override = PinOverride("input", number="17", displays=(display,))
+        instance = Instance("U1", "gate", "main", Point(D(100), D(100)), pins=(override,))
+        root = ET.Element("Page")
+        write_instance(root, instance, (self.symbol,), 1)
+        instance_node = root.find("PartInst")
+        if instance_node is None:
+            self.fail("The instance writer omitted its PartInst.")
+
+        observed, _ = read_instance(instance_node, (self.symbol,))
+
+        self.assertEqual(observed.pins, (override,))
+        self.assertEqual(self.symbol.units[0].views[0].pins[0], self.pin)
+
+    def test_instance_pin_display_assignment_remains_uncharacterized(self) -> None:
+        override = PinOverride("input", displays=(Display("Number", Point(D(3), D(4))),))
+        instance = Instance("U1", "gate", "main", Point(D(100), D(100)), pins=(override,))
+        root = ET.Element("Page")
+        write_instance(root, instance, (self.symbol,), 1)
+        instance_node = root.find("PartInst")
+        if instance_node is None:
+            self.fail("The instance writer omitted its PartInst.")
+        placed_pin = instance_node.find("PortInstScalar")
+        if placed_pin is None:
+            self.fail("The instance writer omitted its placed terminal.")
+        display_node = placed_pin.find("PortInstDisplayProp")
+        if display_node is None:
+            self.fail("The instance writer omitted the pin presentation.")
+        definition = display_node.find("Defn")
+        if definition is None:
+            self.fail("The display writer omitted its definition.")
+        definition.set("useredit", "1")
+
+        with self.assertRaises(PlainEDAError) as caught:
+            read_instance(instance_node, (self.symbol,))
+        self.assertEqual(
+            caught.exception.diagnostic.code, "CAPTURE_DISPLAY_EDIT_UNCHARACTERIZED"
+        )
+
+    def test_instance_no_connect_override_preserves_definition_and_occurrence(self) -> None:
+        definition_pin = replace(self.pin, no_connect=True)
+        symbol = replace(
+            self.symbol,
+            units=(
+                replace(
+                    self.symbol.units[0],
+                    views=(replace(self.symbol.units[0].views[0], pins=(definition_pin,)),),
+                ),
+            ),
+        )
+        override = PinOverride("input", no_connect=False)
+        instance = replace(self.instance, pins=(override,))
+        root = ET.Element("Page")
+        write_instance(root, instance, (symbol,), 1)
+        instance_node = root.find("PartInst")
+        if instance_node is None:
+            self.fail("The instance writer omitted its PartInst.")
+
+        observed, _ = read_instance(instance_node, (symbol,))
+
+        self.assertEqual(observed.pins, (override,))
+        self.assertTrue(symbol.units[0].views[0].pins[0].no_connect)
 
 
 if __name__ == "__main__":
