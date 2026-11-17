@@ -833,9 +833,9 @@ def write_library(library: Library, path: Path) -> None:
                 for group in view.groups:
                     if group.labels:
                         raise PlainEDAError(
-                            "CAPTURE_GROUP_TEXT_NATIVE_UNVERIFIED",
-                            "Grouped Symbol text is preserved in source, but native import and "
-                            "save/reopen have not been characterized.",
+                            "CAPTURE_GROUP_TEXT_NATIVE_NOT_PRESERVED",
+                            "The tested Capture save/reopen route omitted the Symbol Unit for "
+                            "grouped Text; this native build route remains refused.",
                             f"{symbol.name}.{unit.id}.{view.name}.groups[{group.name}].labels",
                         )
     root = ET.Element(
