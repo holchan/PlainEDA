@@ -96,6 +96,13 @@ _PACKAGE_HEIGHT_ARTWORK_LAYERS = frozenset(
         "package geometry/place_bound_bottom",
     }
 )
+# Only owner-to-dictionary mappings with current native evidence are enforced.
+# Cadence also defines the broad ``figures`` target class for geometry owners.
+_ARTWORK_PROPERTY_CLASSES = {
+    Kind.LINE: frozenset({"figures", "lines"}),
+    Kind.SHAPE: frozenset({"figures", "shapes"}),
+    Kind.RECTANGLE: frozenset({"figures", "shapes"}),
+}
 
 
 def blank(domain: str) -> Table:
@@ -493,6 +500,9 @@ def validate_state(footprint: Footprint) -> None:
     text_blocks = TextBlock.read_all(footprint.section("parameters"))
     validate_font_style_references(texts, font_styles)
     property_definitions = Definition.read_all(footprint.section("properties"))
+    definitions_by_name = {
+        definition.name.casefold(): definition for definition in property_definitions
+    }
     Assignment.read_all(footprint.section("properties"))
     technology = Technology.read(footprint.section("technology"))
     all_layers, eligible_layers = constraint_layer_context(technology)
@@ -725,6 +735,19 @@ def validate_state(footprint: Footprint) -> None:
                     raise PlainEDAError(
                         "INVALID_PROPERTY_VALUE",
                         "Artwork properties require scalar values.",
+                        f"{entity.layer} {property_name}",
+                    )
+                definition = definitions_by_name.get(property_name.casefold())
+                native_class = _ARTWORK_PROPERTY_CLASSES.get(entity.kind)
+                if (
+                    definition is not None
+                    and native_class is not None
+                    and not native_class.intersection(definition.objects)
+                ):
+                    raise PlainEDAError(
+                        "PROPERTY_TARGET_CLASS_MISMATCH",
+                        f"Artwork {entity.kind.value} properties require one of the "
+                        f"'{', '.join(sorted(native_class))}' target classes in their definition.",
                         f"{entity.layer} {property_name}",
                     )
                 artwork_property_assignments.append(
