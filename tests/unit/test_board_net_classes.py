@@ -145,6 +145,28 @@ class BoardNetClassTests(unittest.TestCase):
             ),
         )
 
+    def one_electrical_netclass_proven_profile(self) -> m.Board:
+        base = from_data(blank(unit="mm", accuracy=4))
+        return replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),)
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "LIMIT_A",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
+                ),
+            ),
+        )
+
     def test_source_roundtrip_keeps_net_owned_membership_and_class_cset(self):
         value = self.board()
         validate(value)
@@ -376,7 +398,7 @@ class BoardNetClassTests(unittest.TestCase):
             net_classes_plan(empty)
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_NET_CLASS_EMPTY_UNSUPPORTED")
 
-    def test_native_plan_builds_electrical_membership_but_refuses_cset_links(self):
+    def test_native_plan_builds_electrical_membership_and_class_cset(self):
         base = from_data(blank(unit="mm", accuracy=4))
         electrical = replace(
             base,
@@ -642,8 +664,218 @@ class BoardNetClassTests(unittest.TestCase):
             preflight(unsupported)
 
         self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_CSET_FAMILY_UNSUPPORTED"
+            caught.exception.diagnostic.code,
+            "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
         )
+
+    def test_preflight_admits_only_the_proven_one_and_two_class_profiles(self):
+        preflight(self.one_electrical_netclass_proven_profile())
+        preflight(self.two_electrical_netclass_candidate())
+
+        one_class_without_cset = replace(
+            self.one_electrical_netclass_proven_profile(),
+            constraints=m.BoardConstraints(
+                net_classes=(m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL),)
+            ),
+        )
+        two_classes_with_empty_member_set = replace(
+            self.two_electrical_netclass_candidate(),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_B"),
+                )
+            ),
+        )
+        class_with_multiple_direct_nets = replace(
+            self.one_electrical_netclass_proven_profile(),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_B", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                )
+            ),
+        )
+        unassigned_electrical_cset = replace(
+            self.one_electrical_netclass_proven_profile(),
+            constraints=replace(
+                self.one_electrical_netclass_proven_profile().constraints,
+                csets=(
+                    *self.one_electrical_netclass_proven_profile().constraints.csets,
+                    CSet(
+                        "UNASSIGNED",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 4),),
+                        locked=True,
+                    ),
+                ),
+            ),
+        )
+        third_class = self.two_electrical_netclass_candidate()
+        three_classes = replace(
+            third_class,
+            logical=replace(
+                third_class.logical,
+                nets=(
+                    *third_class.logical.nets,
+                    m.Net("NET_C", classes=m.NetClassMemberships(electrical="CLASS_C")),
+                ),
+            ),
+            constraints=replace(
+                third_class.constraints,
+                csets=(
+                    *third_class.constraints.csets,
+                    CSet(
+                        "LIMIT_C",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 4),),
+                        locked=True,
+                    ),
+                ),
+                net_classes=(
+                    *third_class.constraints.net_classes,
+                    m.NetClass("CLASS_C", m.NetClassDomain.ELECTRICAL, "LIMIT_C"),
+                ),
+            ),
+        )
+        reused_cset_owner = replace(
+            self.two_electrical_netclass_candidate(),
+            constraints=replace(
+                self.two_electrical_netclass_candidate().constraints,
+                net_classes=(
+                    m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
+                    m.NetClass("CLASS_B", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
+                ),
+            ),
+        )
+        one_class_uncharacterized_value = replace(
+            self.one_electrical_netclass_proven_profile(),
+            constraints=replace(
+                self.one_electrical_netclass_proven_profile().constraints,
+                csets=(
+                    CSet(
+                        "LIMIT_A",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 3),),
+                        locked=True,
+                    ),
+                ),
+            ),
+        )
+        two_classes_uncharacterized_values = replace(
+            self.two_electrical_netclass_candidate(),
+            constraints=replace(
+                self.two_electrical_netclass_candidate().constraints,
+                csets=(
+                    CSet(
+                        "LIMIT_A",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                    CSet(
+                        "LIMIT_B",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                ),
+            ),
+        )
+        mixed_domains = replace(
+            self.two_electrical_netclass_candidate(),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_B", classes=m.NetClassMemberships(physical="CLASS_B")),
+                )
+            ),
+            constraints=replace(
+                self.two_electrical_netclass_candidate().constraints,
+                csets=(
+                    self.two_electrical_netclass_candidate().constraints.csets[0],
+                    CSet("LIMIT_B", "physical", (ConstraintRule("width_min", D("0.2")),)),
+                ),
+                net_classes=(
+                    m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
+                    m.NetClass("CLASS_B", m.NetClassDomain.PHYSICAL, "LIMIT_B"),
+                ),
+            ),
+        )
+        direct_and_class_owners = replace(
+            self.two_electrical_netclass_candidate(),
+            logical=m.BoardLogical(
+                nets=(
+                    replace(
+                        self.two_electrical_netclass_candidate().logical.nets[0],
+                        csets=m.NetCSetAssignments(electrical="DIRECT_LIMIT"),
+                    ),
+                    self.two_electrical_netclass_candidate().logical.nets[1],
+                )
+            ),
+            constraints=replace(
+                self.two_electrical_netclass_candidate().constraints,
+                csets=(
+                    *self.two_electrical_netclass_candidate().constraints.csets,
+                    CSet(
+                        "DIRECT_LIMIT",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 4),),
+                        locked=True,
+                    ),
+                ),
+            ),
+        )
+
+        rejected = (
+            one_class_without_cset,
+            two_classes_with_empty_member_set,
+            class_with_multiple_direct_nets,
+            unassigned_electrical_cset,
+            three_classes,
+            reused_cset_owner,
+            one_class_uncharacterized_value,
+            two_classes_uncharacterized_values,
+            mixed_domains,
+            direct_and_class_owners,
+        )
+        for value in rejected:
+            with self.subTest(value=value.constraints.net_classes):
+                with self.assertRaises(PlainEDAError) as caught:
+                    preflight(value)
+                self.assertEqual(
+                    caught.exception.diagnostic.code,
+                    "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
+                )
+
+    def test_direct_engine_build_rejects_uncharacterized_electrical_class_before_native_run(self):
+        authored = replace(
+            self.one_electrical_netclass_proven_profile(),
+            constraints=m.BoardConstraints(
+                net_classes=(m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL),)
+            ),
+        )
+        with temporary_directory() as root:
+            source = write_source(authored, root / "source" / "board.toml")
+            source_digest = content_digest(source.parent)
+            destination = root / "published.brd"
+            state = root / "state"
+            port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
+
+            with (
+                patch.object(Runtime, "run") as run,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                engine.build(source, destination, state, port)
+
+            run.assert_not_called()
+            self.assertEqual(
+                caught.exception.diagnostic.code,
+                "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
+            )
+            self.assertFalse(destination.exists())
+            self.assertFalse(state.exists())
+            self.assertEqual(content_digest(source.parent), source_digest)
 
     def test_net_owned_rule_is_refused_before_native_publication(self):
         base = from_data(blank(unit="mm", accuracy=4))

@@ -178,6 +178,9 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
                 self.build_plan = None
                 self.reopened = None
 
+            def preflight(self, board: m.Board) -> None:
+                port.preflight(board)
+
             def materialize(self, plan, staging):
                 self.build_plan = plan
                 return port.materialize(plan, staging)

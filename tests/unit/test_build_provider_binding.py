@@ -29,6 +29,9 @@ class FakeBoardPort:
         )
         self.observed_profile = self.profile.name
 
+    def preflight(self, board):
+        self.profile.require(board_source.required_features(board))
+
     def materialize(self, plan, staging):
         native = staging / "result.brd"
         native.write_bytes(b"native Board")

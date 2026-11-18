@@ -43,6 +43,9 @@ class FakePort:
         self.materialize_error: PlainEDAError | None = None
         self.observed_profile = "fake"
 
+    def preflight(self, board: m.Board) -> None:
+        return None
+
     def materialize(self, plan, staging):
         self.calls.append("materialize")
         if self.materialize_error is not None:

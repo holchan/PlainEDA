@@ -2,8 +2,10 @@
 
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Never
 
 from plaineda.board import constraints
+from plaineda.board import model as m
 from plaineda.board.capabilities import Feature, Gate, Profile, Status
 from plaineda.board.model import Board
 from plaineda.board.ports import BoardBuildPlan, BoardObservation, BoardPort, UnknownPersistent
@@ -77,8 +79,10 @@ SUPPORTED = {
         "Board CSet rules are admitted only when the rule profile verifies the Board context; "
         "Physical vias remains Footprint-only and is refused for Board. "
         "A locked Electrical CSet may be empty or contain only the characterized integer "
-        "Maximum_Via_Count value, and may be assigned directly to a named Net; "
-        "other Electrical values, owners, and typed Board target overrides remain gated."
+        "Maximum_Via_Count value, and may be assigned directly to a named Net. A class-owned "
+        "Electrical CSet is limited to the bounded NetClass profiles documented for "
+        "board.net-classes; mixed direct/class Electrical assignments remain gated. Other "
+        "Electrical values, owners, and typed Board target overrides remain gated."
     ),
     Feature.CONSTRAINT_OVERRIDES: (
         "At most two local Physical width overrides in total, one on each of two distinct named "
@@ -103,8 +107,14 @@ SUPPORTED = {
     Feature.NET_CLASSES: (
         "Single-domain Physical or Spacing NetClasses with direct named-Net membership and an "
         "optional domain-compatible generic CSet. Native class membership is read directly, "
-        "independently reopened and kept distinct from hierarchy-derived membership; Electrical "
-        "classes, non-Net members and empty classes remain gated."
+        "independently reopened and kept distinct from hierarchy-derived membership. Bounded "
+        "Electrical support is limited to either one class with one direct Net and a distinct "
+        "locked class-owned CSet containing Maximum_Via_Count=2, or two classes with one distinct "
+        "direct Net and one distinct locked class-owned CSet each containing Maximum_Via_Count=2 "
+        "and 3. These routes prove persistence and reconstruction, not DRC behavior or precedence. "
+        "Mixed class domains, more classes or members, empty classes, other Electrical values, "
+        "and direct Net Electrical CSet assignments coexisting with class-owned Electrical Csets "
+        "remain gated."
     ),
     Feature.CLASS_CLASS_SPACING: (
         "Global, non-self Class-Class relations between two directly populated Spacing "
@@ -220,15 +230,94 @@ NATIVE_UNITS = {"mm": "millimeters", "mil": "mils", "in": "inches", "um": "micro
 
 def preflight(board: Board) -> None:
     """Check this exact authored state without opening or mutating Allegro."""
+    _preflight_board(board, PROFILE)
+
+
+def _preflight_board(board: Board, profile: Profile) -> None:
     constraints.require_supported_relations(board)
-    PROFILE.require(required_features(board))
+    _require_supported_electrical_netclass_profile(board)
+    profile.require(required_features(board))
     drawing_code = board_drawing.plan(
         board,
         allow_multisegment=(
-            PROFILE.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
+            profile.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
         ),
     )
-    bootstrap(board.units, (*routing_plan(board), *drawing_code, *constraints.plan(board)))
+    constraint_code = constraints.plan(
+        board,
+        allow_physical_via_lists=(
+            profile.gate(Feature.CONSTRAINT_VIA_LIST).status is Status.SUPPORTED
+        ),
+    )
+    bootstrap(board.units, (*routing_plan(board), *drawing_code, *constraint_code))
+
+
+def _require_supported_electrical_netclass_profile(board: Board) -> None:
+    """Fail closed outside the exact Electrical NetClass owner profiles proved natively."""
+    all_classes = board.constraints.net_classes
+    electrical_classes = tuple(
+        net_class
+        for net_class in all_classes
+        if net_class.domain is m.NetClassDomain.ELECTRICAL
+    )
+    if not electrical_classes:
+        return
+
+    def refuse(reason: str) -> Never:
+        raise PlainEDAError(
+            "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
+            "Electrical NetClass construction is limited to the characterized one- and "
+            "two-class CSet profiles.",
+            reason,
+            "Keep the source unchanged and use one class with Maximum_Via_Count=2, or two "
+            "classes with distinct direct Nets and locked class-owned values 2 and 3.",
+        )
+
+    if len(all_classes) != len(electrical_classes):
+        refuse("constraints.net_classes=mixed_domains")
+    if len(electrical_classes) not in {1, 2}:
+        refuse(f"constraints.net_classes.electrical_count={len(electrical_classes)}")
+
+    members_by_class = {
+        net_class.name: tuple(
+            net.name
+            for net in board.logical.nets
+            if net.classes.electrical == net_class.name
+        )
+        for net_class in electrical_classes
+    }
+    if any(len(members) != 1 for members in members_by_class.values()):
+        refuse("constraints.net_classes.electrical_members=requires_one_direct_net_per_class")
+    member_names = tuple(next(iter(members)) for members in members_by_class.values())
+    if len(member_names) != len(set(member_names)):
+        refuse("constraints.net_classes.electrical_members=duplicate_net_owner")
+
+    cset_names = tuple(net_class.cset for net_class in electrical_classes)
+    if any(not name for name in cset_names) or len(set(cset_names)) != len(cset_names):
+        refuse("constraints.net_classes.electrical_csets=requires_distinct_class_owners")
+    electrical_csets = tuple(
+        cset for cset in board.constraints.csets if cset.family == "electrical"
+    )
+    if {cset.name for cset in electrical_csets} != set(cset_names):
+        refuse("constraints.csets.electrical=requires_exact_class_owned_definitions")
+    if any(net.csets.electrical for net in board.logical.nets):
+        refuse("logical.nets.csets.electrical=direct_and_class_owners_coexist")
+
+    values: list[int] = []
+    for net_class in electrical_classes:
+        cset = next((item for item in electrical_csets if item.name == net_class.cset), None)
+        if cset is None or not cset.locked:
+            refuse(f"constraints.net_classes[{net_class.name}].cset=requires_locked_owner")
+        if len(cset.rules) != 1:
+            refuse(f"constraints.csets[{cset.name}].rules=requires_one_value")
+        rule = cset.rules[0]
+        if rule.name != "Maximum_Via_Count" or type(rule.value) is not int:
+            refuse(f"constraints.csets[{cset.name}].rules=Maximum_Via_Count_integer_only")
+        values.append(rule.value)
+
+    expected_values = {2} if len(electrical_classes) == 1 else {2, 3}
+    if set(values) != expected_values:
+        refuse(f"constraints.csets.electrical.Maximum_Via_Count={tuple(sorted(values))}")
 
 
 def bootstrap(units: Units, body: tuple[str, ...] = ()) -> str:
@@ -272,8 +361,12 @@ class AllegroBoardPort:
     def profile(self) -> Profile:
         return PROFILE
 
+    def preflight(self, board: Board) -> None:
+        _preflight_board(board, self.profile)
+
     def materialize(self, plan: BoardBuildPlan, staging: Path) -> Path:
         constraints.require_supported_relations(plan.board)
+        _require_supported_electrical_netclass_profile(plan.board)
         self.profile.require(plan.required)
         self.profile.require(required_features(plan.board))
         drawing_code = board_drawing.plan(

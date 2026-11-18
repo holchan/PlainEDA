@@ -1260,6 +1260,9 @@ class ApplicationTests(unittest.TestCase):
                         ),
                     )
 
+                def preflight(self, board: board_model.Board) -> None:
+                    return None
+
                 def materialize(self, plan: BoardBuildPlan, staging: Path) -> Path:
                     raise PlainEDAError(
                         "NATIVE_TIMEOUT",
@@ -1352,6 +1355,9 @@ class ApplicationTests(unittest.TestCase):
                             ),
                         )
                         self.materialize_calls = 0
+
+                    def preflight(self, board: board_model.Board) -> None:
+                        return None
 
                     def inspect_native(self, source: Path, staging: Path) -> BoardObservation:
                         return BoardObservation(self.observed_board, self.profile.name)
@@ -1498,6 +1504,9 @@ class ApplicationTests(unittest.TestCase):
                     ) -> None:
                         self.observed_board = observed_board
                         self.converted_board = converted_board
+
+                    def preflight(self, board: board_model.Board) -> None:
+                        return None
 
                     def inspect_native(self, source: Path, staging: Path) -> BoardObservation:
                         return BoardObservation(self.observed_board, self.profile.name)
