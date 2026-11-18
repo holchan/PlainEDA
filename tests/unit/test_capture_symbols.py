@@ -14,7 +14,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps
 from plaineda.core.geometry import Point
 from plaineda.native.capture.mapping import cells, unit_for_device
-from plaineda.native.capture.materialize import _display_properties
+from plaineda.native.capture.materialize import _artwork, _display_properties
 from plaineda.native.capture.schematics import read_instance, write_instance
 from plaineda.native.capture.semantics import symbol_state
 from plaineda.native.capture.symbols import read_symbol, write_symbol
@@ -30,6 +30,7 @@ from plaineda.schematic.model import (
 )
 from plaineda.symbol.model import (
     Display,
+    Label,
     PhysicalMapping,
     Pin,
     Symbol,
@@ -41,6 +42,38 @@ from plaineda.symbol.model import (
 
 
 class LogicalPartTests(unittest.TestCase):
+    def test_symbol_text_color_roundtrips_in_source_xml_but_stays_native_gated(self):
+        labels = tuple(
+            Label(name, point, color=color, bounds=(point, point))
+            for name, point, color in (
+                ("Default", Point(D(1), D(2)), 48),
+                ("Warning", Point(D(3), D(4)), 0),
+                ("Accent", Point(D(5), D(6)), 16711680),
+            )
+        )
+        symbol = Symbol(
+            "colored-labels",
+            "Colored labels",
+            (Unit("main", (View("normal", labels=labels),)),),
+        )
+
+        authored = from_data(data(symbol))
+        self.assertEqual(authored, symbol)
+        root = ET.Element("Library")
+        write_symbol(root, symbol)
+        comments = root.findall(".//NormalView/CommentText")
+        self.assertEqual(
+            tuple(node.find("Defn").get("color") for node in comments),
+            (None, "0", "16711680"),
+        )
+        self.assertEqual(symbol_state(read_symbol(root.find("Package"))), symbol_state(symbol))
+
+        with self.assertRaises(PlainEDAError) as caught:
+            _artwork(symbol.units[0].views[0], Path("."))
+        self.assertEqual(
+            caught.exception.diagnostic.code, "CAPTURE_SYMBOL_TEXT_PRESENTATION_UNSUPPORTED"
+        )
+
     def test_value_if_present_display_persists_native_mask_only_when_authored(self):
         conditional = Display(
             "PART_NUMBER",
