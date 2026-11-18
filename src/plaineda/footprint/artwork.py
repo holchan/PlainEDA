@@ -189,6 +189,9 @@ class Artwork:
                 entity = replace(entity, parent="", owner=parent)
             normalized.append(entity)
         members = tuple(normalized)
+        occurrence_counts: dict[int, int] = {}
+        for entity in members:
+            occurrence_counts[id(entity)] = occurrence_counts.get(id(entity), 0) + 1
         for entity in members:
             if entity.owner is not None and (
                 entity.kind is not Kind.VOID
@@ -199,6 +202,13 @@ class Artwork:
                 raise PlainEDAError(
                     "INVALID_VOID_PARENT",
                     "A void must reference one compatible shape in the same Artwork.",
+                    entity.layer,
+                )
+            if entity.owner is not None and occurrence_counts[id(entity.owner)] != 1:
+                raise PlainEDAError(
+                    "INVALID_VOID_PARENT",
+                    "A void owner must identify one occurrence; the same owner object "
+                    "appears more than once.",
                     entity.layer,
                 )
         object.__setattr__(self, "entities", members)

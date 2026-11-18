@@ -332,6 +332,89 @@ class ArtworkTests(unittest.TestCase):
             )
         self.assertEqual(source_failure.exception.diagnostic.code, "INVALID_VOID_PARENT")
 
+    def test_repeated_owner_object_with_void_is_rejected_as_ambiguous(self):
+        layer = "ETCH/TOP"
+        outline = Path(
+            (
+                Line(point(0, 0), point(4, 0)),
+                Line(point(4, 0), point(4, 4)),
+                Line(point(4, 4), point(0, 4)),
+                Line(point(0, 4), point(0, 0)),
+            ),
+            closed=True,
+        )
+        repeated_owner = Entity(None, Kind.SHAPE, layer, outline, filled=True)
+        child = Entity(
+            None,
+            Kind.VOID,
+            layer,
+            Circle(point(1, 1), Decimal("0.25")),
+            owner=repeated_owner,
+        )
+
+        with self.assertRaises(PlainEDAError) as failure:
+            Artwork(
+                layer,
+                Units("mm", 4),
+                (repeated_owner, repeated_owner, child),
+                layer,
+            )
+
+        self.assertEqual(failure.exception.diagnostic.code, "INVALID_VOID_PARENT")
+        self.assertIn(
+            "same owner object appears more than once",
+            failure.exception.diagnostic.message,
+        )
+
+    def test_equal_but_distinct_shape_owners_keep_their_nested_void_bundles(self):
+        layer = "ETCH/TOP"
+        outline = Path(
+            (
+                Line(point(0, 0), point(4, 0)),
+                Line(point(4, 0), point(4, 4)),
+                Line(point(4, 4), point(0, 4)),
+                Line(point(0, 4), point(0, 0)),
+            ),
+            closed=True,
+        )
+        left = Entity(None, Kind.SHAPE, layer, outline, filled=True)
+        right = Entity(None, Kind.SHAPE, layer, outline, filled=True)
+        left_void = Entity(
+            None,
+            Kind.VOID,
+            layer,
+            Circle(point(1, 1), Decimal("0.25")),
+            owner=left,
+        )
+        right_void = Entity(
+            None,
+            Kind.VOID,
+            layer,
+            Circle(point(3, 3), Decimal("0.5")),
+            owner=right,
+        )
+        source = Artwork(layer, Units("mm", 4), (left, right, left_void, right_void), layer)
+
+        artwork_io.write(self.path, source)
+        restored = artwork_io.read(self.path)
+        restored_roots = tuple(item for item in restored.entities if item.owner is None)
+        restored_voids = tuple(item for item in restored.entities if item.owner is not None)
+
+        self.assertEqual(len(restored_roots), 2)
+        self.assertEqual(len(restored_voids), 2)
+        self.assertEqual(artwork_io.source_data(restored), artwork_io.source_data(source))
+        self.assertEqual(
+            frozenset(
+                frozenset(
+                    void.geometry.center
+                    for void in restored_voids
+                    if void.owner is owner and isinstance(void.geometry, Circle)
+                )
+                for owner in restored_roots
+            ),
+            frozenset({frozenset({point(1, 1)}), frozenset({point(3, 3)})}),
+        )
+
     def test_void_source_is_nested_and_migrates_legacy_parent_ids(self):
         layer = "ETCH/TOP"
         outline = Path(
