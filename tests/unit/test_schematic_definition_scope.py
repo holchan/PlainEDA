@@ -9,8 +9,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
-from plaineda.schematic.model import Instance, Page, Schematic
-from plaineda.symbol.model import Symbol, Unit
+from plaineda.schematic.model import Connection, ConnectionRole, Instance, Page, Schematic
+from plaineda.symbol.model import Role, Symbol, Unit
 
 
 class SchematicDefinitionScopeTests(unittest.TestCase):
@@ -56,6 +56,50 @@ class SchematicDefinitionScopeTests(unittest.TestCase):
 
         self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
         self.assertEqual(caught.exception.diagnostic.location, "U1")
+
+    def test_connection_definition_role_must_match_its_special_connection_role(self):
+        roles = (
+            (ConnectionRole.GLOBAL, Role.GLOBAL),
+            (ConnectionRole.OFFPAGE, Role.OFFPAGE),
+            (ConnectionRole.PORT, Role.PORT),
+            (ConnectionRole.ERC, Role.ERC),
+            (ConnectionRole.BOOKMARK, Role.BOOKMARK),
+            (ConnectionRole.TITLEBLOCK, Role.TITLEBLOCK),
+        )
+        symbols = tuple(
+            Symbol(f"symbol-{index}", f"Symbol {index}", role=symbol_role)
+            for index, (_, symbol_role) in enumerate(roles)
+        )
+        connections = tuple(
+            Connection(connection_role, f"CONNECTION_{index}", symbol.id, Point(0, 0))
+            for index, ((connection_role, _), symbol) in enumerate(zip(roles, symbols, strict=True))
+        )
+
+        Schematic(
+            "design",
+            "Design",
+            (Page("page", "Page", connections=connections),),
+            symbols=symbols,
+        )
+
+        for connection_role, _ in roles:
+            with self.subTest(connection_role=connection_role):
+                wrong = Symbol("wrong", "Wrong", role=Role.PIN_SHAPE)
+                connection = Connection(connection_role, "CONNECTION", wrong.id, Point(0, 0))
+                with self.assertRaises(PlainEDAError) as caught:
+                    Schematic(
+                        "design",
+                        "Design",
+                        (Page("page", "Page", connections=(connection,)),),
+                        symbols=(wrong,),
+                    )
+
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "CONNECTION_SYMBOL_ROLE_MISMATCH"
+                )
+                self.assertEqual(
+                    caught.exception.diagnostic.location, "page/connections[0]"
+                )
 
 
 if __name__ == "__main__":
