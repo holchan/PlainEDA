@@ -21,6 +21,7 @@ from plaineda.core.document import dumps, equal, load, loads, sequence, table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.constraints import (
     CONSTRAINTS_SCHEMA,
+    LEGACY_SCHEMA,
     Assignment,
     Constraints,
     Definition,
@@ -262,6 +263,121 @@ layer = "TOP"
         )
         self.assertEqual(readback.document(), canonical)
         self.assertEqual(readback.csets, migrated.csets)
+
+    def test_footprint_readback_migration_normalizes_global_vias_and_global_scalars(self):
+        readback = Constraints(
+            definitions=(
+                Definition(
+                    EntityId("constraint:empty-vias"),
+                    "Physical",
+                    "EMPTY_VIAS",
+                    (Value("vias", "", "TOP"),),
+                ),
+                Definition(
+                    EntityId("constraint:ordered-vias"),
+                    "Physical",
+                    "ORDERED_VIAS",
+                    (Value("vias", "VIA:VIA_B:VIA_A:", "TOP"),),
+                ),
+                Definition(
+                    EntityId("constraint:global-gap"),
+                    "Spacing",
+                    "GLOBAL_GAP",
+                    (Value("bbvia_gap", D("0.20"), "TOP"),),
+                ),
+            )
+        )
+
+        migrated = native_constraints.migrate_footprint_readback_to_cset_v1(
+            readback,
+            Units("mm", 4),
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        csets = {(item.family, item.name): item for item in migrated.csets}
+        self.assertEqual(csets["physical", "EMPTY_VIAS"].rules, (ConstraintRule("vias", ()),))
+        self.assertEqual(
+            csets["physical", "ORDERED_VIAS"].rules,
+            (ConstraintRule("vias", ("VIA_B", "VIA_A")),),
+        )
+        self.assertEqual(
+            csets["spacing", "GLOBAL_GAP"].rules,
+            (ConstraintRule("bbvia_gap", D("0.20")),),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            readback.to_cset_v1(layers=("TOP", "BOTTOM"), eligible_layers=("TOP", "BOTTOM"))
+        self.assertEqual(caught.exception.diagnostic.code, "GLOBAL_RULE_IN_LAYER_SCOPE")
+
+    def test_footprint_readback_migration_refuses_malformed_or_multilayer_global_vias(self):
+        cases = (
+            (("VIA:", "TOP"),),
+            (("", "BOTTOM"),),
+            (("", "TOP"), ("", "BOTTOM")),
+        )
+        for values in cases:
+            with self.subTest(values=values), self.assertRaises(PlainEDAError) as caught:
+                definition = Definition(
+                    EntityId("constraint:via"),
+                    "Physical",
+                    "VIA_SOURCE",
+                    tuple(Value("vias", value, layer) for value, layer in values),
+                )
+                readback = Constraints(definitions=(definition,))
+                native_constraints.migrate_footprint_readback_to_cset_v1(
+                    readback,
+                    Units("mm", 4),
+                    layers=("TOP", "BOTTOM"),
+                    eligible_layers=("TOP", "BOTTOM"),
+                )
+            self.assertEqual(
+                caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED"
+            )
+
+    def test_footprint_readback_migration_validates_units_and_duplicate_raw_values(self):
+        off_grid = Constraints(
+            definitions=(
+                Definition(
+                    EntityId("constraint:gap"),
+                    "Spacing",
+                    "OFF_GRID_GAP",
+                    (Value("bbvia_gap", D("0.20001"), "TOP"),),
+                ),
+            )
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            native_constraints.migrate_footprint_readback_to_cset_v1(
+                off_grid,
+                Units("mm", 4),
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "VALUE_OFF_GRID")
+
+        malformed_definition = Definition(
+            EntityId("constraint:duplicate-gap"),
+            "Spacing",
+            "DUPLICATE_GAP",
+            (
+                Value("bbvia_gap", D("0.2000"), "TOP"),
+                Value("bbvia_gap", D("0.2000"), "TOP"),
+            ),
+        )
+        malformed_state = object.__new__(Constraints)
+        object.__setattr__(malformed_state, "definitions", (malformed_definition,))
+        object.__setattr__(malformed_state, "assignments", ())
+        object.__setattr__(malformed_state, "modes", ())
+        object.__setattr__(malformed_state, "csets", ())
+        object.__setattr__(malformed_state, "source_schema", LEGACY_SCHEMA)
+        with self.assertRaises(PlainEDAError) as caught:
+            native_constraints.migrate_footprint_readback_to_cset_v1(
+                malformed_state,
+                Units("mm", 4),
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            )
+        self.assertEqual(
+            caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED"
+        )
 
     def test_legacy_cset_migration_refuses_unrepresentable_state_and_owners(self):
         document = loads(
