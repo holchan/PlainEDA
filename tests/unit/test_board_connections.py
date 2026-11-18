@@ -7,8 +7,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from plaineda.board import model as m
+from plaineda.board.comparison import compare
 from plaineda.board.ports import BoardBuildPlan
-from plaineda.board.source import load, required_features, write_source
+from plaineda.board.source import (
+    data as board_data,
+    from_data,
+    load,
+    required_features,
+    write_source,
+)
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Line, Point
 from plaineda.native.allegro.board import connections
@@ -17,6 +24,7 @@ from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.board.routing import plan
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.runtime import Runtime
+from tests.fixtures.board_component import component_board
 from tests.fixtures.board_connections import connected_component_board, routed_component_board
 from tests.support import temporary_directory
 
@@ -249,6 +257,60 @@ class BoardConnectionTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             connections.read_pin_pairs(rpd)
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_PIN_PAIR_UNCLASSIFIED")
+
+    def test_match_group_members_are_unordered_through_source_roundtrip(self):
+        with temporary_directory() as root:
+            base = component_board(root, 2)
+            first_pair = m.PinPair(("R1.1", "R1.2"))
+            second_pair = m.PinPair(("R2.1", "R2.2"))
+            members = ("R1.1", "R1.2", "R2.1", "R2.2")
+            first_order = m.MatchGroup(
+                "MG_PIN",
+                (second_pair.name, first_pair.name),
+                ("NET_B", "NET_A"),
+            )
+            reverse_order = m.MatchGroup(
+                "MG_PIN",
+                (first_pair.name, second_pair.name),
+                ("NET_A", "NET_B"),
+            )
+            self.assertEqual(first_order, reverse_order)
+
+            authored = replace(
+                base,
+                logical=m.BoardLogical(
+                    nets=(m.Net("NET_A", members), m.Net("NET_B")),
+                    pin_pairs=(first_pair, second_pair),
+                    match_groups=(first_order,),
+                ),
+            )
+            reordered = replace(
+                base,
+                logical=m.BoardLogical(
+                    nets=(m.Net("NET_A", members), m.Net("NET_B")),
+                    pin_pairs=(first_pair, second_pair),
+                    match_groups=(reverse_order,),
+                ),
+            )
+            self.assertEqual(compare(authored, reordered), ())
+
+            reopened = from_data(board_data(authored), footprints=authored.footprints)
+            self.assertEqual(reopened.logical.match_groups, (first_order,))
+            self.assertEqual(compare(authored, reopened), ())
+
+            duplicates = m.MatchGroup(
+                "MG_PIN",
+                (first_pair.name, first_pair.name),
+                ("NET_A", "NET_A"),
+            )
+            self.assertEqual(duplicates.pin_pairs, (first_pair.name, first_pair.name))
+            self.assertEqual(duplicates.nets, ("NET_A", "NET_A"))
+            with self.assertRaises(PlainEDAError) as caught:
+                replace(
+                    authored,
+                    logical=replace(authored.logical, match_groups=(duplicates,)),
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_DUPLICATE_KEY")
 
     def test_pin_pair_and_match_group_plan_refuses_unowned_or_unmapped_state(self):
         with temporary_directory() as root:
