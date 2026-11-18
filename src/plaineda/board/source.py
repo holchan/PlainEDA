@@ -447,7 +447,7 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
 
 
 def canonical_value(value: Value, context: str = "", owner: str = "") -> Value:
-    """Collection ordering is explicit; segment, stackup and schedule order is semantic."""
+    """Preserve semantic sequences and sort the remaining record collections."""
     if context == "state" and owner == "footprints":
         return value  # Footprint canonical semantics belong to its shared codec.
     if isinstance(value, Table):
@@ -459,6 +459,8 @@ def canonical_value(value: Value, context: str = "", owner: str = "") -> Value:
         # All Board record collections are set-like except these semantic sequences.
         semantic = (
             context == "segments"
+            or context == "vias"
+            and owner in {"rules", "sets"}
             or context == "layers"
             and owner == "stackups"
             or context == "csets"
@@ -827,6 +829,11 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
         result.add(Feature.CONSTRAINT_MODES)
     if board.constraints.csets:
         result.add(Feature.CONSTRAINT_CSETS)
+        if any(
+            cset.family == "physical" and any(rule.name == "vias" for rule in cset.rules)
+            for cset in board.constraints.csets
+        ):
+            result.add(Feature.CONSTRAINT_VIA_LIST)
     if board.constraints.overrides:
         result.add(Feature.CONSTRAINT_OVERRIDES)
     if board.constraints.net_classes:

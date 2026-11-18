@@ -99,7 +99,7 @@ def validate_zero_special_values(board: m.Board) -> None:
                     )
 
 
-def _state(board: m.Board) -> Constraints:
+def _state(board: m.Board, *, allow_physical_via_lists: bool) -> Constraints:
     unsupported = tuple(
         item.family
         for item in board.constraints.csets
@@ -121,6 +121,14 @@ def _state(board: m.Board) -> Constraints:
         )
         for group_name, rules in authored_groups:
             for rule in rules:
+                if allow_physical_via_lists and cset.family == "physical" and rule.name == "vias":
+                    if isinstance(rule.value, tuple) and any(":" in name for name in rule.value):
+                        raise PlainEDAError(
+                            "BOARD_CSET_VIA_NAME_UNREPRESENTABLE",
+                            "A Via List name cannot contain the native ':' separator.",
+                            f"constraints.csets[{index}].{group_name}.{rule.name}",
+                        )
+                    continue
                 _require_board_cset_rule(
                     catalog,
                     cset.family,
@@ -502,7 +510,7 @@ def _closed_rectangles_intersect(
     ) <= min(first[3], second[3])
 
 
-def plan(board: m.Board) -> tuple[str, ...]:
+def plan(board: m.Board, *, allow_physical_via_lists: bool = False) -> tuple[str, ...]:
     require_supported_relations(board)
     if board.constraints.sets:
         raise PlainEDAError(
@@ -513,7 +521,7 @@ def plan(board: m.Board) -> tuple[str, ...]:
     result: list[str] = []
     if board.constraints.csets:
         layers, eligible = topology(board)
-        state = _state(board)
+        state = _state(board, allow_physical_via_lists=allow_physical_via_lists)
         electrical_csets = tuple(cset for cset in state.csets if cset.family == "electrical")
         generic_state = replace(
             state,
@@ -521,7 +529,11 @@ def plan(board: m.Board) -> tuple[str, ...]:
         )
         result.extend(
             native.plan(
-                generic_state, units=board.units, layers=layers, eligible_layers=eligible
+                generic_state,
+                units=board.units,
+                layers=layers,
+                eligible_layers=eligible,
+                via_list_member_prefix="VIA",
             )
         )
         for cset in electrical_csets:

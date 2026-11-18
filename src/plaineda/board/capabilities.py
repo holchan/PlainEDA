@@ -12,6 +12,7 @@ class Feature(StrEnum):
     DEFINITIONS = "board.definitions"
     TECHNOLOGY = "board.technology"
     CONSTRAINT_CSETS = "board.constraint-csets"
+    CONSTRAINT_VIA_LIST = "board.constraint-via-list"
     CONSTRAINT_MODES = "board.constraint-check-modes"
     CONSTRAINT_ASSIGNMENTS = "board.constraint-assignments"
     CONSTRAINT_OVERRIDES = "board.constraint-overrides"
@@ -84,6 +85,7 @@ class Profile:
                 Feature.VIA_STRUCTURE: "BOARD_UNCERTIFIED_VIASTRUCTURE",
                 Feature.REGION_GENERAL_GEOMETRY: "BOARD_REGION_GEOMETRY_UNVERIFIED",
                 Feature.DYNAMIC_FILLET: "BOARD_UNSUPPORTED_DYNAMIC_FILLET_REGENERATION",
+                Feature.CONSTRAINT_VIA_LIST: "BOARD_CSET_RULE_UNVERIFIED",
             }.get(feature, "BOARD_UNSUPPORTED_CAPABILITY")
             raise PlainEDAError(
                 code,
