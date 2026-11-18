@@ -13,7 +13,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import model as board_model
 from plaineda.board.comparison import compare as compare_boards
-from plaineda.board.source import blank as blank_board, from_data as board_from_data
+from plaineda.board.source import blank as blank_board
+from plaineda.board.source import from_data as board_from_data
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, equal, load, loads, sequence, table
@@ -37,7 +38,7 @@ from tests.support import temporary_directory
 
 
 class ConstraintTests(unittest.TestCase):
-    def test_cset_v1_keeps_default_equal_layer_override_during_footprint_verification(self):
+    def test_cset_v1_verifies_effective_values_for_default_equal_layer_override(self):
         units = Units("mm", 4)
         native_default = native_constraints.default_values("Physical", "TOP", units)["width_min"]
         common_value = D("0.2000")
@@ -122,6 +123,27 @@ class ConstraintTests(unittest.TestCase):
         with patch(
             "plaineda.native.allegro.constraints.read",
             return_value=Decoded(Constraints(definitions), ()),
+        ):
+            native_constraints.verify(state, observed, units)
+
+        without_presence_catalog = SimpleNamespace(
+            constraint_sets=(("Physical", "POWER", EntityId("constraint:physical:POWER")),),
+            constraint_values=(),
+            constraint_modes=(),
+        )
+        with patch(
+            "plaineda.native.allegro.constraints.metadata.read",
+            return_value=SimpleNamespace(catalog=without_presence_catalog),
+        ):
+            unmarked_definitions, _modes = native_constraints.read_generic(observed, units)
+        (unmarked_definition,) = unmarked_definitions
+        self.assertEqual(
+            unmarked_definition.values,
+            (Value("width_min", common_value, "BOTTOM"),),
+        )
+        with patch(
+            "plaineda.native.allegro.constraints.read",
+            return_value=Decoded(Constraints(unmarked_definitions), ()),
         ):
             native_constraints.verify(state, observed, units)
 

@@ -809,22 +809,40 @@ def read(
     )
 
 
-def _generic_signature(definitions: tuple[Definition, ...]) -> tuple[tuple[object, ...], ...]:
-    return tuple(
-        sorted(
-            (
-                definition.family,
-                definition.name,
-                definition.locked,
-                tuple(
-                    (value.layer, value.name, value.value)
-                    for value in sorted(definition.values, key=lambda item: (item.layer, item.name))
-                ),
+def _generic_signature(
+    definitions: tuple[Definition, ...], units: Units
+) -> tuple[tuple[object, ...], ...]:
+    """Compare the native CSet values that can be observed after reopen.
+
+    Allegro's inventory reports effective per-layer values. It does not expose
+    whether a value equal to its native default was explicitly authored, so
+    that distinction cannot be required by a source-to-native verifier.
+    """
+    result: list[tuple[object, ...]] = []
+    for definition in definitions:
+        if definition.family not in GENERIC_FAMILIES:
+            continue
+        values: list[tuple[str, str, Scalar]] = []
+        for value in definition.values:
+            baseline = default_values(definition.family, value.layer, units)
+            if value.name not in baseline:
+                raise PlainEDAError(
+                    "NATIVE_CONSTRAINT_PROFILE_UNAVAILABLE",
+                    "Observed CSet rule has no native baseline.",
+                    value.name,
+                )
+            if value.value != baseline[value.name]:
+                values.append((value.layer, value.name, value.value))
+        if values or definition.locked or definition.name != "DEFAULT":
+            result.append(
+                (
+                    definition.family,
+                    definition.name,
+                    definition.locked,
+                    tuple(sorted(values, key=lambda item: (item[0], item[1]))),
+                )
             )
-            for definition in definitions
-            if definition.family in GENERIC_FAMILIES
-        )
-    )
+    return tuple(sorted(result))
 
 
 def _cset_signature(
@@ -832,8 +850,6 @@ def _cset_signature(
     units: Units,
     layers: tuple[str, ...],
     eligible_layers: tuple[str, ...],
-    *,
-    preserve_explicit_defaults: bool = False,
 ) -> tuple[tuple[object, ...], ...]:
     normalized = _normalized_csets(state, units, layers, eligible_layers)
     result: list[tuple[object, ...]] = []
@@ -847,7 +863,7 @@ def _cset_signature(
                 raise PlainEDAError(
                     "NATIVE_CONSTRAINT_PROFILE_UNAVAILABLE", "CSet rule has no native baseline."
                 )
-            if preserve_explicit_defaults or native_value != baseline[rule.name]:
+            if native_value != baseline[rule.name]:
                 values.append(("TOP", rule.name, native_value))
         for layer in layers:
             baseline = default_values(family, layer, units)
@@ -859,7 +875,7 @@ def _cset_signature(
                         "CSet layer rule has no native baseline.",
                         rule.name,
                     )
-                if preserve_explicit_defaults or native_value != baseline[rule.name]:
+                if native_value != baseline[rule.name]:
                     values.append((layer, rule.name, native_value))
         if values or value.source.locked or value.source.name != "DEFAULT":
             result.append(
@@ -920,12 +936,8 @@ def verify(
                 "NATIVE_CONSTRAINT_MISMATCH",
                 "Reopened native constraints contain state outside the authored CSet v1 slice.",
             )
-        if _generic_signature(actual.state.definitions) != _cset_signature(
-            state,
-            units,
-            layers,
-            eligible_layers,
-            preserve_explicit_defaults=True,
+        if _generic_signature(actual.state.definitions, units) != _cset_signature(
+            state, units, layers, eligible_layers
         ):
             raise PlainEDAError(
                 "NATIVE_CONSTRAINT_MISMATCH", "Reopened CSet v1 state differs from its source."
