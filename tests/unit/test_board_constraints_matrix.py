@@ -105,6 +105,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             "NetClass.cset",
             "NetClassMemberships.physical",
             "NetClassMemberships.spacing",
+            "NetClassMemberships.electrical",
             "NetCSetAssignments.physical",
             "NetCSetAssignments.spacing",
             "NetCSetAssignments.same_net",
@@ -147,6 +148,12 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
                     native_test = (
                         "tests/native/test_board_regions.py"
                         if row["source field"].startswith("Region")
+                        else "tests.native.test_board_electrical_netclass"
+                        if row["source field"] in {
+                            "NetClass.domain",
+                            "NetClass.cset",
+                            "NetClassMemberships.electrical",
+                        }
                         else "tests/native/test_board_classclass.py"
                         if row["source field"] in {
                             "ClassPair.classes",
