@@ -236,11 +236,43 @@ def _native_rule_value(name: str, value: Scalar | tuple[str, ...]) -> Scalar:
     return value
 
 
+def clear_via_list_plan(
+    cset_name: str, spec: ConstraintRuleSpec, *, member_prefix: str | None
+) -> tuple[str, ...]:
+    """Delete the authored members and verify the exact native empty value."""
+    cset = string(cset_name)
+    commands = (
+        f"(foreach pedaViaName pedaViaMembers "
+        f"(unless ({spec.member_delete_api} {cset} pedaViaName) "
+        '(error "CONSTRAINT_VIA_DELETE_FAILED")))',
+        f"(unless (equal ({spec.query_api} {cset} "
+        f"{string(spec.api_layer)} '{spec.native_name}) \"\") "
+        '(error "CONSTRAINT_VIA_CLEAR_FAILED"))',
+    )
+    remove_prefix = (
+        (
+            "(when pedaViaMembers "
+            f"(unless (equal (car pedaViaMembers) {string(member_prefix)}) "
+            '(error "CONSTRAINT_VIA_LIST_TAG_INVALID")) '
+            "(setq pedaViaMembers (cdr pedaViaMembers)))",
+        )
+        if member_prefix is not None
+        else ()
+    )
+    return (
+        f"(let ((pedaViaMembers ({spec.member_list_api} {cset})))",
+        *remove_prefix,
+        *commands,
+        ")",
+    )
+
+
 def _generic_cset_plan(
     state: Constraints,
     units: Units,
     layers: tuple[str, ...],
     eligible_layers: tuple[str, ...],
+    via_list_member_prefix: str | None,
 ) -> tuple[str, ...]:
     normalized = _normalized_csets(state, units, layers, eligible_layers)
     catalog = cset_catalog()
@@ -270,13 +302,8 @@ def _generic_cset_plan(
             value = _native_rule_value(rule.name, rule.value)
             if spec.empty_list_strategy == "delete_members_then_verify" and value == "":
                 result.extend(
-                    (
-                        f"(foreach pedaViaName ({spec.member_list_api} {cset_name}) "
-                        f"(unless ({spec.member_delete_api} {cset_name} pedaViaName) "
-                        '(error "CONSTRAINT_VIA_DELETE_FAILED")))',
-                        f"(unless (equal ({spec.query_api} {cset_name} "
-                        f'"{spec.api_layer}" \'{spec.native_name}) "") '
-                        '(error "CONSTRAINT_VIA_CLEAR_FAILED"))',
+                    clear_via_list_plan(
+                        normalized_cset.source.name, spec, member_prefix=via_list_member_prefix
                     )
                 )
             else:
@@ -308,9 +335,10 @@ def plan(
     units: Units = DEFAULT_UNITS,
     layers: tuple[str, ...] = ("TOP", "BOTTOM"),
     eligible_layers: tuple[str, ...] = ("TOP", "BOTTOM"),
+    via_list_member_prefix: str | None = None,
 ) -> tuple[str, ...]:
     if state.source_schema == "plaineda/constraints/1":
-        return _generic_cset_plan(state, units, layers, eligible_layers)
+        return _generic_cset_plan(state, units, layers, eligible_layers, via_list_member_prefix)
     if any(
         item.family not in {"Electrical", *GENERIC_FAMILIES}
         for item in state.definitions + state.modes

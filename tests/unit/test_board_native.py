@@ -773,10 +773,8 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertNotIn(Feature.CONSTRAINTS, required_features(authored))
         preflight(authored)
 
-        # The shared profile also lists Physical vias for Footprint, but there
-        # is no Board save/reopen characterization for that rule yet. The Board
-        # planner must honor the owner-specific profile and refuse it before
-        # emitting an Allegro setter.
+        # Board Via List has a characterization but needs source-only proof
+        # before it can move out of the experimental runtime profile.
         for via_names in ((), ("VIA_A",)):
             with self.subTest(via_names=via_names):
                 physical_vias = replace(
@@ -799,7 +797,7 @@ class BoardNativeAuditTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     caught.exception.diagnostic.location,
-                    "constraints.csets[0].rules.vias",
+                    PROFILE.name,
                 )
 
         electrical = replace(

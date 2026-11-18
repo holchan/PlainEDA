@@ -158,6 +158,7 @@ SUPPORTED = {
 }
 BLOCKED = {
     Feature.ROUTE_FIXED: "Direct CLINE FIXED ownership needs independent native proof.",
+    Feature.CONSTRAINT_VIA_LIST: "Physical Via List needs full Board source-only proof.",
     Feature.VIA_STRUCTURE: "Development route needs a clean assertion-only certification gate.",
     Feature.MODULE: "Module occurrence placement and independent reopen remain unproved.",
     Feature.MODULE_DEFINITION: (
@@ -175,7 +176,7 @@ PROFILE = Profile(
             Status.SUPPORTED
             if feature in SUPPORTED
             else Status.EXPERIMENTAL
-            if feature in {Feature.VIA_STRUCTURE, Feature.ROUTE_FIXED}
+            if feature in {Feature.VIA_STRUCTURE, Feature.ROUTE_FIXED, Feature.CONSTRAINT_VIA_LIST}
             else Status.UNSUPPORTED,
             SUPPORTED.get(
                 feature,
@@ -244,7 +245,12 @@ class AllegroBoardPort:
         constraints.require_supported_relations(plan.board)
         self.profile.require(plan.required)
         self.profile.require(required_features(plan.board))
-        constraint_plan = constraints.plan(plan.board)
+        constraint_plan = constraints.plan(
+            plan.board,
+            allow_physical_via_lists=(
+                self.profile.gate(Feature.CONSTRAINT_VIA_LIST).status is Status.SUPPORTED
+            ),
+        )
         code = bootstrap(
             plan.board.units,
             (
