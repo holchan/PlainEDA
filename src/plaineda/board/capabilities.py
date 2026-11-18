@@ -23,6 +23,7 @@ class Feature(StrEnum):
     LOGICAL = "board.logical"
     PLACEMENT = "board.placement"
     ROUTING = "board.routing"
+    ROUTE_FIXED = "board.route-fixed"
     COPPER_STATIC = "board.copper-static"
     COPPER_DYNAMIC = "board.copper-dynamic"
     RIGID_FLEX = "board.rigid-flex-zones"

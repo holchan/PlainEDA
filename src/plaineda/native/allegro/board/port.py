@@ -157,6 +157,7 @@ SUPPORTED = {
     ),
 }
 BLOCKED = {
+    Feature.ROUTE_FIXED: "Direct CLINE FIXED ownership needs independent native proof.",
     Feature.VIA_STRUCTURE: "Development route needs a clean assertion-only certification gate.",
     Feature.MODULE: "Module occurrence placement and independent reopen remain unproved.",
     Feature.MODULE_DEFINITION: (
@@ -174,7 +175,7 @@ PROFILE = Profile(
             Status.SUPPORTED
             if feature in SUPPORTED
             else Status.EXPERIMENTAL
-            if feature == Feature.VIA_STRUCTURE
+            if feature in {Feature.VIA_STRUCTURE, Feature.ROUTE_FIXED}
             else Status.UNSUPPORTED,
             SUPPORTED.get(
                 feature,

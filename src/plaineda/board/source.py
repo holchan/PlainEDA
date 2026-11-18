@@ -876,6 +876,8 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
     if board.technology.dynamic_fillet is not None:
         result.add(Feature.DYNAMIC_FILLET)
     for route in board.routing.routes:
+        if route.fixed:
+            result.add(Feature.ROUTE_FIXED)
         if route.dynamic_fillet is not None:
             result.add(Feature.DYNAMIC_FILLET)
         for segment in route.segments:
