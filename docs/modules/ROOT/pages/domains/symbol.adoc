@@ -44,6 +44,7 @@ An independent drawing line can retain coincident endpoints; path segments keep 
 Drawing arcs retain the ellipse frame and their radial direction points, including full revolutions, inverted frames and degenerate extents.
 Polylines and polygons retain their ordered vertices, including empty collections and repeated points.
 Text and property displays preserve placement, font and visibility as authored presentation.
+Symbol text color is retained in typed sources and the XML projection. Non-default Symbol text color remains gated for native builds until Capture persistence is independently verified.
 Definition-level properties remain distinct from view-local properties.
 Pin names, physical pin numbers, property values and view values retain authored spaces and literal quotation marks.
 Each pin owns its property displays, including placement, orientation, color and explicit or default fonts.

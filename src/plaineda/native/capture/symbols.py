@@ -380,15 +380,9 @@ def write_label(parent: ET.Element, value: Label) -> None:
         y2=bounds[1].y,
     )
     write_font(node, "TextFont", value.font)
-    if parent.tag == "Page":
+    if parent.tag == "Page" or value.color != 48:
         definition = require_definition(node)
         definition.set("color", str(value.color))
-    elif value.color != 48:
-        raise PlainEDAError(
-            "CAPTURE_SYMBOL_TEXT_COLOR_UNSUPPORTED",
-            "Symbol text uses the containing scene's color.",
-            "Symbol.labels",
-        )
 
 
 def read_view(node: ET.Element, name: str) -> View:
