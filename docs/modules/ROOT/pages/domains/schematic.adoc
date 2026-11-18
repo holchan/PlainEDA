@@ -23,6 +23,7 @@ A Page may use explicit composition at its supported reusable scope. Create an i
 == Authored scene
 
 A Page distinguishes drawing graphics and text from electrical wires, buses, entries, junctions, aliases, no-connects and special connection objects.
+Each special connection object references a Symbol with the matching role; a Normal Symbol or a different special role cannot stand in for its native interface.
 Hierarchy blocks and ports carry typed relationships to child scenes and terminals.
 Geometrically similar objects can have different electrical classes.
 The class is explicit and is never inferred from appearance.

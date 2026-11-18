@@ -22,6 +22,7 @@ from plaineda.symbol.model import (
     Font,
     Graphic,
     Label,
+    Role,
     Symbol,
     Unit,
     boolean,
@@ -379,6 +380,16 @@ class ConnectionRole(StrEnum):
     ERC = "erc"
     BOOKMARK = "bookmark"
     TITLEBLOCK = "titleblock"
+
+
+_CONNECTION_SYMBOL_ROLES = {
+    ConnectionRole.GLOBAL: Role.GLOBAL,
+    ConnectionRole.OFFPAGE: Role.OFFPAGE,
+    ConnectionRole.PORT: Role.PORT,
+    ConnectionRole.ERC: Role.ERC,
+    ConnectionRole.BOOKMARK: Role.BOOKMARK,
+    ConnectionRole.TITLEBLOCK: Role.TITLEBLOCK,
+}
 
 
 @dataclass(frozen=True)
@@ -793,10 +804,19 @@ def validate_definitions(page: Page, definitions: tuple[Symbol, ...]) -> None:
                 instance.reference,
             )
     for index, connection in enumerate(page.connections):
-        if connection.definition not in {symbol.id for symbol in definitions}:
+        definition = next(
+            (symbol for symbol in definitions if symbol.id == connection.definition), None
+        )
+        if definition is None:
             raise PlainEDAError(
                 "REFERENCE_NOT_FOUND",
                 "Missing connection Symbol.",
+                f"{page.id}/connections[{index}]",
+            )
+        if definition.role != _CONNECTION_SYMBOL_ROLES[connection.role]:
+            raise PlainEDAError(
+                "CONNECTION_SYMBOL_ROLE_MISMATCH",
+                "A connection must reference a Symbol with its matching special role.",
                 f"{page.id}/connections[{index}]",
             )
 
