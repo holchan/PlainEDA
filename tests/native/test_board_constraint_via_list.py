@@ -77,9 +77,11 @@ class NativeBoardConstraintViaListTests(unittest.TestCase):
             source=saved,
             required=(*BASE_FUNCTIONS, "axlCnsGetViaList", "axlCNSGetPhysical"),
         )
-        design, rows, padstacks = parse(
-            (reopened.directory / "via-list-facts.sexp").read_text(encoding="utf-8")
-        )
+        self._assert_reopened_via_list_facts(reopened.directory / "via-list-facts.sexp")
+        self.assertEqual(content_digest(saved), guard)
+
+    def _assert_reopened_via_list_facts(self, facts: Path) -> None:
+        design, rows, padstacks = parse(facts.read_text(encoding="utf-8"))
         self.assertEqual(design, ("LAYOUT", "BOARD"))
         self.assertCountEqual(
             [name for name in padstacks if name.startswith("BOARD_")],
@@ -96,8 +98,8 @@ class NativeBoardConstraintViaListTests(unittest.TestCase):
         for (name, listed, top, bottom), (want_name, want_list) in zip(rows, expected, strict=True):
             with self.subTest(cset=want_name):
                 self.assertEqual(name, want_name)
-                self.assertEqual(listed or (), want_list)
-                self.assertIsInstance(top, str)
-                self.assertEqual(top.removeprefix("VIA:").removesuffix(":"), ":".join(want_list))
-                self.assertIn(bottom, (None, ""))
-        self.assertEqual(content_digest(saved), guard)
+                # Each getter has its own native grammar. The leading VIA token
+                # tags a populated list and must not count as a padstack name.
+                self.assertEqual(listed, ("VIA", *want_list) if want_list else None)
+                self.assertEqual(top, f"VIA:{':'.join(want_list)}:" if want_list else "")
+                self.assertIsNone(bottom)
