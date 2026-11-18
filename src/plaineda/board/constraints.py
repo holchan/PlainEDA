@@ -99,7 +99,7 @@ def validate_zero_special_values(board: m.Board) -> None:
                     )
 
 
-def _state(board: m.Board, *, allow_physical_via_lists: bool) -> Constraints:
+def _state(board: m.Board, *, allow_physical_via_lists: bool = False) -> Constraints:
     unsupported = tuple(
         item.family
         for item in board.constraints.csets
@@ -128,6 +128,8 @@ def _state(board: m.Board, *, allow_physical_via_lists: bool) -> Constraints:
                             "A Via List name cannot contain the native ':' separator.",
                             f"constraints.csets[{index}].{group_name}.{rule.name}",
                         )
+                    continue
+                if cset.family == "electrical":
                     continue
                 _require_board_cset_rule(
                     catalog,
