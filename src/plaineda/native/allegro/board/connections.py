@@ -516,8 +516,22 @@ def _net_csets(properties: NativeValue, name: str) -> m.NetCSetAssignments:
     return m.NetCSetAssignments(**values)
 
 
+def _region_general_shape_program(
+    boundary: object, units: Units, location: str
+) -> list[str]:
+    if isinstance(boundary, Circle):
+        return circle_path(boundary, Decimal(0), units)
+    if isinstance(boundary, Path):
+        return path_program(boundary, Decimal(0), units)
+    raise PlainEDAError(
+        "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        "Region construction requires a supported circle or closed line path.",
+        location,
+    )
+
+
 def regions_plan(board: m.Board) -> tuple[str, ...]:
-    """Create Region members and their owned class rule for the gated geometry candidates."""
+    """Create Region members and their owned class rule for characterized geometries."""
     if not board.constraints.regions:
         return ()
     board_constraints.require_supported_relations(board)
@@ -562,11 +576,13 @@ def regions_plan(board: m.Board) -> tuple[str, ...]:
                     )
                 )
             elif board_constraints.characterized_region_general_geometry(boundary):
-                if isinstance(boundary, Circle):
-                    lines.extend(circle_path(boundary, Decimal(0), board.units))
-                else:
-                    assert isinstance(boundary, Path)
-                    lines.extend(path_program(boundary, Decimal(0), board.units))
+                lines.extend(
+                    _region_general_shape_program(
+                        boundary,
+                        board.units,
+                        f"constraints.regions[{region.name}].shapes[{shape_index}].geometry",
+                    )
+                )
                 open_var = f"pedaRegionOpen{index}_{shape_index}"
                 close_var = f"pedaRegionClosed{index}_{shape_index}"
                 lines.extend(

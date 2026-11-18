@@ -5,6 +5,8 @@ from __future__ import annotations
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from plaineda.board import model as m
 from plaineda.board import source
@@ -337,6 +339,33 @@ class BoardRegionTests(unittest.TestCase):
         self.assertIn("axlPathStartCircle", plan)
         self.assertIn("axlDBCreateOpenShape pedaPath nil", plan)
         preflight(authored)
+
+    def test_region_planner_fails_closed_on_unrecognized_geometry_type(self):
+        authored = board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(
+                m.RegionShape(
+                    LAYER, SimpleNamespace(closed=True, segments=polygon().segments)
+                ),
+            ),
+        )
+        candidate = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+
+        with patch(
+            "plaineda.native.allegro.board.connections.board_constraints."
+            "characterized_region_general_geometry",
+            return_value=True,
+        ), self.assertRaises(PlainEDAError) as unsupported:
+            regions_plan(candidate)
+
+        self.assertEqual(
+            unsupported.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
 
     def test_general_region_polygon_refuses_self_intersection(self):
         points = (
