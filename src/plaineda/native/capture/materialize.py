@@ -320,7 +320,7 @@ def finish_library(
         )
     )
     runtime.run("\n".join(script), directory / "runtime")
-    if schematic is not None:
+    if schematic is not None and schematic.occurrence_overrides:
         _occurrences(schematic, native, runtime, directory / "occurrences")
 
 
