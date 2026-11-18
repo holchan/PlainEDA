@@ -17,7 +17,7 @@ class BoardFixedRouteTests(unittest.TestCase):
         self.assertIn('"SIG_A" nil (list (list "FIXED" t))', create[0])
         self.assertIn('"SIG_A" nil) (error "BOARD_ROUTE_FAILED")', create[1])
 
-    def test_public_profile_refuses_unproved_fixed_route_before_mutation(self):
+    def test_public_profile_keeps_characterized_fixed_route_experimental(self):
         board = fixed_route_board()
         self.assertIn(Feature.ROUTE_FIXED, required_features(board))
         self.assertEqual(PROFILE.gate(Feature.ROUTE_FIXED).status, Status.EXPERIMENTAL)
