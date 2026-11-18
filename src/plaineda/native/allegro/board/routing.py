@@ -23,6 +23,9 @@ from plaineda.native.allegro.board import (
     technology,
     vias,
 )
+from plaineda.native.allegro.board import (
+    drawing as board_drawing,
+)
 from plaineda.native.allegro.contacts import numeric, related
 from plaineda.native.allegro.electrical import inventory as net_inventory
 from plaineda.native.allegro.geometry_reader import read as geometry
@@ -209,6 +212,7 @@ def validate(board: m.Board) -> m.Board:
         "padstacks",
         "footprints",
         "placement",
+        "drawing",
         "properties",
     }
     extra = {name for name, _ in data(board).entries} - allowed
@@ -537,6 +541,7 @@ def read(
             logical=m.BoardLogical(nets),
             routing=m.BoardRouting(tuple(routes), placed_vias),
             copper=m.BoardCopper(tuple(shapes)),
+            drawing=board_drawing.read(observed, units),
             padstacks=recipes,
         )
     )

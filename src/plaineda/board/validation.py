@@ -583,7 +583,7 @@ def validate(board: m.Board) -> None:
         net(shape.net)
         layer(shape.layer)
     for drawing in board.drawing.geometry:
-        if drawing.layer:
+        if drawing.layer and "/" not in drawing.layer:
             layer(drawing.layer)
     for text in board.drawing.texts:
         layer(text.layer)
