@@ -21,6 +21,7 @@ Pins and drawing fields sit directly in that source, without a `views` wrapper.
 A single Normal-only Unit can stay inline in a small Symbol.
 Numeric Unit names and device designators retain their native spelling, including `1` through `37`.
 Each view declares its own pins by logical position; the usual case shares those positions across both views.
+The view writes pin rows in position order. Rearranging rows leaves the authored positions and per-device mappings intact.
 An alternate view can explicitly use a different position without creating a hidden pin in the other view.
 Physical mappings connect the positions declared by either view to package pin numbers and device designators.
 An instance uses the pins and overrides of its selected view.

@@ -578,6 +578,9 @@ class View:
             raise PlainEDAError("INVALID_VIEW", "Select normal or convert.")
         unique(tuple(v.id for v in self.pins), "pins")
         unique(tuple(str(v.position) for v in self.pins), "pin positions")
+        # Capture observes native pins in position order. Preserve each position
+        # while accepting equivalent ordering in authored view rows.
+        object.__setattr__(self, "pins", tuple(sorted(self.pins, key=lambda pin: pin.position)))
 
         properties(self.properties)
 

@@ -121,6 +121,58 @@ class LogicalPartTests(unittest.TestCase):
         self.assertEqual(len(node.findall("./LibPart/PhysicalPart")), 4)
         self.assertEqual(symbol_state(read_symbol(node)), symbol_state(self.symbol))
 
+    def test_homogeneous_devices_use_pin_positions_to_share_render_cells(self):
+        first = replace(self.pin, id="a-input", position=0)
+        second = replace(self.pin, id="a-output", position=4, name="OUT", hotspot=Point(0, 20))
+        sibling_first = replace(first, id="b-input")
+        sibling_second = replace(second, id="b-output")
+        symbol = replace(
+            self.symbol,
+            units=(
+                Unit("A", (View("normal", (second, first)),)),
+                Unit("B", (View("normal", (sibling_first, sibling_second)),)),
+            ),
+            mappings=(
+                PhysicalMapping("A", ((0, "1"), (4, "2")), "A", excluded=(4,)),
+                PhysicalMapping("B", ((0, "3"), (4, "4")), "B", swaps=((4, 2),)),
+            ),
+        )
+
+        self.assertEqual([pin.position for pin in symbol.units[0].views[0].pins], [0, 4])
+        self.assertEqual(len(cells(symbol)), 1)
+        self.assertEqual(from_data(data(symbol)), symbol)
+        root = ET.Element("Library")
+        write_symbol(root, symbol)
+        package = root[0]
+        self.assertEqual(len(package.findall("LibPart")), 1)
+        observed = read_symbol(package)
+        self.assertEqual(symbol_state(observed), symbol_state(symbol))
+
+        page = Page("p", "Page")
+        a = Instance("U1", symbol.id, "A", Point(100, 100), device="A")
+        b = replace(a, unit="B", reference="U2", device="B")
+        self.assertEqual([pin.number for pin in resolve_pins(page, a, symbol)], ["1"])
+        self.assertEqual([pin.number for pin in resolve_pins(page, b, symbol)], ["3", "4"])
+        self.assertEqual(observed.mappings[0].excluded, (4,))
+        self.assertEqual(observed.mappings[1].swaps, ((4, 2),))
+
+        changed_mapping = replace(symbol.mappings[0], excluded=(0,))
+        different_terminal = replace(symbol, mappings=(changed_mapping, symbol.mappings[1]))
+        self.assertEqual(len(cells(different_terminal)), 1)
+        self.assertEqual([pin.number for pin in resolve_pins(page, a, different_terminal)], ["2"])
+        self.assertEqual(
+            [pin.number for pin in resolve_pins(page, b, different_terminal)], ["3", "4"]
+        )
+        self.assertNotEqual(symbol_state(different_terminal), symbol_state(symbol))
+
+        changed_pin = replace(second, name="OTHER")
+        changed = replace(
+            symbol,
+            units=(Unit("A", (View("normal", (changed_pin, first)),)), symbol.units[1]),
+        )
+        self.assertEqual(len(cells(changed)), 2)
+        self.assertNotEqual(symbol_state(changed), symbol_state(symbol))
+
     def test_alias_order_is_derived_but_membership_and_spelling_are_authored(self):
         first = replace(self.symbol, aliases=("Zeta", "alpha", "Beta"))
         second = replace(self.symbol, aliases=("Beta", "Zeta", "alpha"))

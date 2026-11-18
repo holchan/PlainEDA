@@ -9,6 +9,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.core.document import dumps, load, sequence, table, text
 from plaineda.core.geometry import Point
 from plaineda.native.capture.port import connect
 from plaineda.native.capture.runtime import Runtime, quoted
@@ -87,20 +88,27 @@ def default_port_pin_positions(
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
 class NativeCaptureExcludedMappingTests(unittest.TestCase):
     def test_excluded_position_is_absent_from_default_port_iterator_after_reopen(self) -> None:
+        self.exercise_device_mappings(reordered_rows=False)
+
+    def test_reordered_authored_pin_rows_preserve_device_mapping_and_exclusion(self) -> None:
+        self.exercise_device_mappings(reordered_rows=True)
+
+    def exercise_device_mappings(self, *, reordered_rows: bool) -> None:
         evidence = Path(
             os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
             )
         )
-        directory = evidence / f"excluded-device-pins-{uuid4().hex[:8]}"
+        label = "reordered-device-pins" if reordered_rows else "excluded-device-pins"
+        directory = evidence / f"{label}-{uuid4().hex[:8]}"
         print(f"Capture excluded-device pin evidence: {directory}", flush=True)
         directory.mkdir(parents=True)
-        runtime = connect()
 
         pins = (
             Pin("signal", "SIG", 0, Point(0, 0), Point(10, 0)),
             Pin("supply", "VDD", 1, Point(0, 20), Point(10, 20)),
         )
+        b_numbers = ((0, "3"), (1, "4")) if reordered_rows else ((0, "1"), (1, "2"))
         symbol = Symbol(
             "two-device-package",
             "Two device package",
@@ -110,13 +118,23 @@ class NativeCaptureExcludedMappingTests(unittest.TestCase):
             ),
             mappings=(
                 PhysicalMapping("A", ((0, "1"), (1, "2")), "A", excluded=(1,)),
-                PhysicalMapping("B", ((0, "1"), (1, "2")), "B"),
+                PhysicalMapping("B", b_numbers, "B"),
             ),
             numbering=1,
         )
         source = directory / "authored" / "symbol.toml"
         write_source(symbol, source, directory / "authored" / "assets")
+        if reordered_rows:
+            mapping_a = table(sequence(load(source).require("units"))[0])
+            unit_source = source.parent / text(mapping_a.require("file"))
+            document = load(unit_source)
+            pin_rows = sequence(document.require("pins"))
+            self.assertEqual(tuple(table(row).require("position") for row in pin_rows), (0, 1))
+            reordered = document.with_field("pins", tuple(reversed(pin_rows)))
+            unit_source.write_text(dumps(reordered), encoding="utf-8", newline="\n")
         expected_symbol = load_collection(source).value.symbols[0]
+        self.assertEqual(expected_symbol, symbol)
+        runtime = connect()
         native_olb = directory / "native" / "generation-1.olb"
         native_olb.parent.mkdir(parents=True)
         build_symbol(source, native_olb, directory / "state-symbol-1", runtime)
@@ -168,6 +186,15 @@ class NativeCaptureExcludedMappingTests(unittest.TestCase):
                 ("U2", "B", 1, False),
             },
         )
+        if reordered_rows:
+            self.assertEqual(
+                {
+                    (pin.reference, pin.position): pin.number
+                    for pin in all_pins.pins
+                    if not pin.excluded
+                },
+                {("U1", 0): "1", ("U2", 0): "3", ("U2", 1): "4"},
+            )
         default_positions = default_port_pin_positions(
             native_dsn, runtime.runtime, directory / "default-portiter"
         )
