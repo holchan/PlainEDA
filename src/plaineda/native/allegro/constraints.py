@@ -261,7 +261,7 @@ def _footprint_via_names(value: Scalar, location: str) -> tuple[str, ...]:
     return names
 
 
-def migrate_footprint_readback_to_cset_v1(
+def migrate_footprint_generic_readback_to_cset_v1(
     state: Constraints,
     units: Units,
     *,
@@ -297,7 +297,7 @@ def migrate_footprint_readback_to_cset_v1(
         if family is None:
             raise PlainEDAError(
                 "NATIVE_CONSTRAINT_UNCLASSIFIED",
-                "The extracted Footprint CSet family has no CSet v1 owner.",
+                "The extracted Footprint CSet family is outside the supported generic readback slice.",
                 f"sets[{index}].family",
             )
         common_rules: list[ConstraintRule] = []
