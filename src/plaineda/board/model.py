@@ -715,6 +715,18 @@ class MatchGroup:
     tolerance: Decimal | None = None
     target_delay: Decimal | None = None
 
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "pin_pairs",
+            tuple(sorted(self.pin_pairs, key=lambda item: (item.casefold(), item))),
+        )
+        object.__setattr__(
+            self,
+            "nets",
+            tuple(sorted(self.nets, key=lambda item: (item.casefold(), item))),
+        )
+
 
 @dataclass(frozen=True)
 class Schedule:
