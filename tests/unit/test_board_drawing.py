@@ -126,7 +126,7 @@ class BoardDrawingTests(unittest.TestCase):
         self.assertTrue(any("10 10" in line for line in program))
         preflight(value)
 
-    def test_multisegment_chain_is_source_gated_and_plans_as_one_path(self):
+    def test_multisegment_chain_is_profile_supported_and_plans_as_one_path(self):
         geometry = Path(
             (
                 Line(P("10", "10"), P("12", "10")),
@@ -139,11 +139,8 @@ class BoardDrawingTests(unittest.TestCase):
             (Feature.BLANK, Feature.DRAWING, Feature.DRAWING_MULTI_SEGMENT),
         )
         self.assertEqual(compare(value, source.from_data(source.data(value))), ())
-        self.assertEqual(PROFILE.gate(Feature.DRAWING_MULTI_SEGMENT).status, Status.UNSUPPORTED)
-        with self.assertRaises(PlainEDAError) as caught:
-            preflight(value)
-        self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_CAPABILITY")
-        self.assertIn("multi-segment", caught.exception.diagnostic.message)
+        self.assertEqual(PROFILE.gate(Feature.DRAWING_MULTI_SEGMENT).status, Status.SUPPORTED)
+        preflight(value)
         with self.assertRaises(PlainEDAError):
             plan(value)
 

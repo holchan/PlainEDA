@@ -148,7 +148,17 @@ SUPPORTED = {
         "One direct design-owned ordinary Drawing path on BOARD GEOMETRY/OUTLINE: one open "
         "straight segment, positive on-grid width, no fixed state or text. Allegro 25.1 S010 "
         "proves mm/4 at 0.2 mm through save, independent reopen, extraction and source-only "
-        "generation two. Other roles, layers, paths, multiplicities and Text remain gated."
+        "generation two. Multi-segment chains use the separate DRAWING_MULTI_SEGMENT gate; other "
+        "roles, layers, multiple Drawing objects and Text remain gated."
+    ),
+    Feature.DRAWING_MULTI_SEGMENT: (
+        "One direct design-owned ordinary Drawing path on BOARD GEOMETRY/OUTLINE may contain a "
+        "continuous open chain of straight Line segments with one positive shared width, no fixed "
+        "state or Text. Allegro 25.1 S010 proves the two-segment chain (10,10)->(12,10)->(14,12) "
+        "at 0.2 mm through save, independent reopen, extraction and source-only generation two. "
+        "Longer chains are implemented by the same path route but are not separately "
+        "characterized. Other roles, layers, curved, closed or disconnected paths, multiple "
+        "Drawing objects, fixed state and Text remain gated."
     ),
     Feature.ROUTING: (
         "Line/arc paths with mixed widths connected to explicitly authored same-net static copper "
@@ -181,10 +191,6 @@ BLOCKED = {
         "unproved."
     ),
     Feature.DYNAMIC_FILLET: "Causal dynamic-fillet regeneration and reopen remain unproved.",
-    Feature.DRAWING_MULTI_SEGMENT: (
-        "Open continuous Line-chain planning is implemented, but multi-segment native build, "
-        "independent reopen and extraction remain unproved."
-    ),
 }
 
 PROFILE = Profile(
