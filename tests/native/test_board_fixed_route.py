@@ -9,6 +9,7 @@ from uuid import uuid4
 from plaineda.board import engine, source
 from plaineda.board.capabilities import Feature, Profile, Status
 from plaineda.board.comparison import compare
+from plaineda.board.model import Board
 from plaineda.core.transactions import content_digest
 from plaineda.native.allegro.board.observation import observe
 from plaineda.native.allegro.board.port import PROFILE, AllegroBoardPort
@@ -19,17 +20,27 @@ from tests.fixtures.board_fixed_route import fixed_route_board
 from tests.native.test_board import retire
 
 _REMOVE_FIXED = """
+(defun pedaClineFixedProperty (object)
+  (let ((result nil) (key nil))
+    (foreach row (axlDBGetProperties object)
+      (setq key (car row))
+      (when (symbolp key) (setq key (get_pname key)))
+      (when (equal key "FIXED")
+        (when result (error "DUPLICATE_FIXED_PROPERTY"))
+        (setq result row)))
+    result))
 (let ((net (axlDBFindByName 'net "SIG_A")) (paths nil) (fixed nil))
   (unless net (error "CLINE_NET_MISSING"))
   (foreach branch net->branches
     (foreach child branch->children
       (when (and (equal child->objType "path") child->isEtch)
         (setq paths (cons child paths))
-        (when (equal (cadr (assoc "FIXED" (axlDBGetProperties child))) t)
+        (when (equal (cadr (pedaClineFixedProperty child)) t)
           (setq fixed (cons child fixed))))))
+  (printf "CLINE_FIXED_FACTS paths=%d directFixed=%d\\n" (length paths) (length fixed))
   (unless (and (equal (length paths) 2) (equal (length fixed) 1))
     (error "CLINE_FIXED_OWNER_CARDINALITY"))
-  (when (assoc "FIXED" (axlDBGetProperties net)) (error "FIXED_WRONG_NET_OWNER"))
+  (when (pedaClineFixedProperty net) (error "FIXED_WRONG_NET_OWNER"))
   (unless (car (axlDBDeleteProp fixed "FIXED")) (error "CLINE_FIXED_DELETE_FAILED")))
 (unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t)
   (error "CLINE_FIXED_EDIT_SAVE_FAILED"))
@@ -83,11 +94,16 @@ class NativeBoardFixedRouteTests(unittest.TestCase):
         retire(root, first, "retired-first.brd")
         retire(root, manifest.parent, "retired-authored")
         second = engine.build(extracted, root / "second.brd", root / "g2-state", port)
-        second_guard = content_digest(second)
         reopened = port.observe_reopened(second, root / "g2-reopen")
         self.assertEqual(reopened.unknowns, ())
         self.assertEqual(compare(authored, reopened.board), ())
+        self._assert_native_removal(root, runtime, second, authored)
+        self.assertEqual(content_digest(root / "retired-first.brd"), first_guard)
 
+    def _assert_native_removal(
+        self, root: Path, runtime: Runtime, second: Path, authored: Board
+    ) -> None:
+        second_guard = content_digest(second)
         runtime.run(
             root / "native-remove-fixed",
             _REMOVE_FIXED,
@@ -111,4 +127,3 @@ class NativeBoardFixedRouteTests(unittest.TestCase):
         self.assertNotEqual(compare(authored, observed), ())
         self.assertEqual(content_digest(edited), edited_guard)
         self.assertEqual(content_digest(second), second_guard)
-        self.assertEqual(content_digest(root / "retired-first.brd"), first_guard)
