@@ -5,7 +5,8 @@ from dataclasses import replace
 
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
-from plaineda.board.source import blank, data as board_data, from_data
+from plaineda.board.source import blank, from_data
+from plaineda.board.source import data as board_data
 from plaineda.core.diagnostics import PlainEDAError
 from tests.fixtures.board_component import component_board
 from tests.support import temporary_directory

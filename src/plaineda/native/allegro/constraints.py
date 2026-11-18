@@ -297,7 +297,8 @@ def migrate_footprint_generic_readback_to_cset_v1(
         if family is None:
             raise PlainEDAError(
                 "NATIVE_CONSTRAINT_UNCLASSIFIED",
-                "The extracted Footprint CSet family is outside the supported generic readback slice.",
+                "The extracted Footprint CSet family is outside "
+                "the supported generic readback slice.",
                 f"sets[{index}].family",
             )
         common_rules: list[ConstraintRule] = []
