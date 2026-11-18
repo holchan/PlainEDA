@@ -15,6 +15,7 @@ from plaineda.core.document import Table
 from plaineda.core.geometry import DrawingArc, DrawingLine, DrawingPolyline, Ellipse, Point
 from plaineda.native.capture.port import connect
 from plaineda.native.capture.semantics import schematic_state
+from plaineda.native.capture.topology import observe
 from plaineda.schematic.engine import build, extract, load, write_sources
 from plaineda.schematic.model import (
     Alias,
@@ -50,6 +51,62 @@ from tests.fixtures.capture_images import native_bitmap
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
 class NativeCaptureScenesTests(unittest.TestCase):
+    def test_bus_endpoint_at_scalar_crossing_preserves_three_native_groups(self):
+        center = Point(200, 200)
+        horizontal = Wire(
+            (Point(100, 200), Point(300, 200)),
+            aliases=(Alias("HORIZONTAL", Point(100, 200)),),
+        )
+        vertical = Wire(
+            (Point(200, 100), Point(200, 300)),
+            aliases=(Alias("VERTICAL", Point(200, 100)),),
+        )
+        bus = Wire(
+            (center, Point(300, 300)),
+            bus=True,
+            aliases=(Alias("DATA[1..0]", center),),
+        )
+        value = Schematic(
+            "mixed-crossing",
+            "Mixed crossing",
+            (Page("page", "Page", wires=(horizontal, vertical, bus)),),
+        )
+        evidence = Path(
+            os.environ.get(
+                "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            )
+        )
+        directory = evidence / f"crossing-{uuid4().hex[:8]}"
+        print(f"Capture wire crossing evidence: {directory}", flush=True)
+        source = write_sources(value, directory / "authored")
+        runtime = connect()
+
+        for generation in (1, 2):
+            native = directory / f"g{generation}.dsn"
+            build(source, native, directory / f"build{generation}", runtime)
+            facts = observe(native, runtime.runtime, directory / f"reopen{generation}")
+            scalar_groups = {wire.group for wire in facts.wires if not wire.bus}
+            bus_groups = {wire.group for wire in facts.wires if wire.bus}
+            self.assertEqual(len(scalar_groups), 2)
+            self.assertEqual(len(bus_groups), 1)
+            self.assertTrue(scalar_groups.isdisjoint(bus_groups))
+            self.assertEqual(
+                {wire.effective_name for wire in facts.wires if not wire.bus},
+                {"HORIZONTAL", "VERTICAL"},
+            )
+
+            extracted = extract(
+                native,
+                directory / f"source{generation}",
+                directory / f"extract{generation}",
+                runtime,
+            )
+            actual = load(extracted).value
+            self.assertEqual(schematic_state(actual, expected=value), schematic_state(value))
+            native.rename(directory / f"retired{generation}.dsn")
+            source.parent.rename(directory / f"retired-source{generation}")
+            source = extracted
+
     def test_page_text_generated_and_explicit_bounds_two_generations(self):
         value = Schematic(
             "text-bounds",

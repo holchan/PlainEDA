@@ -103,11 +103,11 @@ def _presentation(value: Value) -> Value:
 def _wires(
     page: Page, symbols: tuple[Symbol, ...]
 ) -> tuple[tuple[Table, ...], tuple[tuple[Value, ...], ...]]:
-    """Capture splits a wire at branches and derives dots where at least three spans meet."""
-    spans: list[tuple[Point, Point]] = []
+    """Capture splits paths at branches and derives dots per conductor class."""
+    endpoints: Counter[tuple[bool, Point]] = Counter()
     groups: dict[str, tuple[Table, list[tuple[Point, Point]], list[Value]]] = {}
     for wire in split_wires(page, symbols):
-        spans.append((wire.points[0], wire.points[1]))
+        endpoints.update((wire.bus, point) for point in wire.points)
         document = wire_data(wire)
         payload = document.without("id", "junctions", "points", "aliases")
         group = groups.setdefault(canonical_json(payload), (payload, [], []))
@@ -126,9 +126,12 @@ def _wires(
         )
         for payload, selected, aliases in groups.values()
     )
-    junctions = {p for wire in page.wires for p in wire.junctions}
-    junctions.update(p for span in spans for p in span if sum(p in pair for pair in spans) >= 3)
-    authored = tuple((p.x, p.y) for p in sorted(junctions, key=lambda p: (p.x, p.y)))
+    junctions = {(wire.bus, at) for wire in page.wires for at in wire.junctions}
+    junctions.update(key for key, count in endpoints.items() if count >= 3)
+    authored = tuple(
+        (is_bus, at.x, at.y)
+        for is_bus, at in sorted(junctions, key=lambda item: (item[0], item[1].x, item[1].y))
+    )
     return tuple(sorted(rows, key=canonical_json)), authored
 
 

@@ -15,7 +15,8 @@ from plaineda.native.capture.semantics import schematic_state
 from plaineda.native.capture.topology import NativeMember, NativeWire, Observation, verify
 from plaineda.schematic.comparison import state as source_state
 from plaineda.schematic.connectivity import compile, split_wires
-from plaineda.schematic.model import Alias, Bus, Page, Scene, Schematic, Wire
+from plaineda.schematic.model import Alias, Bus, Instance, Page, Scene, Schematic, Wire
+from plaineda.symbol.model import Pin, Unit, View
 from plaineda.schematic.spans import merged, overlap
 
 
@@ -67,6 +68,72 @@ class WireRulesTests(unittest.TestCase):
         self.assertNotEqual(schematic_state(crossing), schematic_state(joined))
         dot = scene((replace(first, junctions=(first.points[0],)),))
         self.assertNotEqual(schematic_state(scene((first,))), schematic_state(dot))
+
+    def test_bus_endpoint_cannot_turn_a_scalar_crossing_into_a_short(self):
+        at = point(200, 200)
+        horizontal = Wire((point(100, 200), point(300, 200)))
+        vertical = Wire((point(200, 100), point(200, 300)))
+        bus = Wire((at, point(300, 300)), bus=True)
+        authored = scene((horizontal, vertical, bus))
+        divided = split_wires(authored.pages[0], ())
+        self.assertCountEqual(divided, (horizontal, vertical, bus))
+        self.assertEqual(len(compile(authored).nets), 3)
+        self.assertEqual(len(compile(scene(divided)).nets), 3)
+
+        scalar_branch = replace(bus, bus=False)
+        actual_branch = scene((horizontal, vertical, scalar_branch))
+        divided_branch = split_wires(actual_branch.pages[0], ())
+        self.assertEqual(len(divided_branch), 5)
+        self.assertEqual(len(compile(scene(divided_branch)).nets), 1)
+
+    def test_scalar_endpoint_cannot_turn_a_bus_crossing_into_a_short(self):
+        at = point(200, 200)
+        horizontal = Wire((point(100, 200), point(300, 200)), bus=True)
+        vertical = Wire((point(200, 100), point(200, 300)), bus=True)
+        scalar = Wire((at, point(300, 300)))
+        authored = scene((horizontal, vertical, scalar))
+        divided = split_wires(authored.pages[0], ())
+        self.assertCountEqual(divided, (horizontal, vertical, scalar))
+        self.assertEqual(len(compile(authored).nets), 3)
+        self.assertEqual(len(compile(scene(divided)).nets), 3)
+
+        bus_branch = replace(scalar, bus=True)
+        actual_branch = scene((horizontal, vertical, bus_branch))
+        divided_branch = split_wires(actual_branch.pages[0], ())
+        self.assertEqual(len(divided_branch), 5)
+        self.assertEqual(len(compile(scene(divided_branch)).nets), 1)
+
+    def test_bus_and_no_connect_pins_cannot_connect_unrelated_scalar_crossings(self):
+        horizontal = Wire((point(100, 200), point(300, 200)))
+        vertical = Wire((point(200, 100), point(200, 300)))
+        terminal = Pin("terminal", "TERMINAL", 0, point(0, 10), point(0, 0))
+        for pin in (
+            replace(terminal, bus=True, name="DATA[1..0]"),
+            replace(terminal, no_connect=True),
+        ):
+            with self.subTest(pin=pin):
+                unit = Unit("local", (View("normal", (pin,)),))
+                instance = Instance("U1", unit, unit.id, point(200, 200))
+                page = Page("p", "Page", (instance,), (horizontal, vertical))
+                self.assertCountEqual(split_wires(page, ()), (horizontal, vertical))
+                expected_nets = 5 if pin.bus else 2
+                design = Schematic("pin-crossing", "Pin crossing", (page,))
+                self.assertEqual(len(compile(design).nets), expected_nets)
+
+        unit = Unit("local", (View("normal", (terminal,)),))
+        instance = Instance("U1", unit, unit.id, point(200, 200))
+        page = Page("p", "Page", (instance,), (horizontal, vertical))
+        self.assertEqual(len(split_wires(page, ())), 4)
+        self.assertEqual(len(compile(Schematic("pin-branch", "Pin branch", (page,))).nets), 1)
+
+    def test_source_and_native_comparison_retain_junction_conductor_class(self):
+        at = point(200, 200)
+        scalar = Wire((point(100, 200), point(300, 200)))
+        bus = Wire((point(200, 100), point(200, 300)), bus=True)
+        scalar_dot = scene((replace(scalar, junctions=(at,)), bus))
+        bus_dot = scene((scalar, replace(bus, junctions=(at,))))
+        self.assertNotEqual(source_state(scalar_dot), source_state(bus_dot))
+        self.assertNotEqual(schematic_state(scalar_dot), schematic_state(bus_dot))
 
     def test_source_comparison_tracks_junction_location_not_wire_storage_owner(self):
         location = point(200, 100)

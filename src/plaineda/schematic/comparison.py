@@ -11,7 +11,11 @@ def state(value: Schematic) -> Table:
     for raw in sequence(document.require("pages")):
         page = table(raw)
         wires = tuple(table(item) for item in sequence(page.require("wires")))
-        junctions = {point for wire in wires for point in sequence(wire.require("junctions"))}
+        junctions = {
+            (wire.require("bus"), point)
+            for wire in wires
+            for point in sequence(wire.require("junctions"))
+        }
         page = page.with_field(
             "wires",
             tuple(wire.with_field("junctions", ()) for wire in wires),
