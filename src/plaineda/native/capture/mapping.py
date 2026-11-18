@@ -134,7 +134,10 @@ def unit_for_device(symbol: Symbol, designator: str) -> Unit:
     mappings = [mapping for mapping in symbol.mappings if mapping.designator == designator]
     if len(mappings) == 1:
         return next(unit for unit in symbol.units if unit.id == mappings[0].unit)
-    if not mappings and len(symbol.units) == 1:
+    # A one-Unit Symbol may omit a physical mapping entirely. Once mappings
+    # exist, however, an unknown native designator cannot safely select that
+    # Unit by fallback: it may be a stale or foreign device reference.
+    if not mappings and not symbol.mappings and len(symbol.units) == 1:
         return symbol.units[0]
     raise PlainEDAError(
         "REFERENCE_AMBIGUOUS", "The physical device does not select one logical part.", designator
