@@ -26,7 +26,7 @@ from plaineda.native.allegro.board import (
 from plaineda.native.allegro.contacts import numeric, related
 from plaineda.native.allegro.electrical import inventory as net_inventory
 from plaineda.native.allegro.geometry_reader import read as geometry
-from plaineda.native.allegro.observation import Foreign, NativeObject, Observation
+from plaineda.native.allegro.observation import Foreign, NativeObject, NativeValue, Observation
 from plaineda.native.allegro.skill import string
 from plaineda.native.allegro.source_reader import read_units
 
@@ -322,7 +322,6 @@ def validate(board: m.Board) -> m.Board:
                 route.end_pin,
                 route.start_via,
                 route.end_via,
-                route.fixed,
                 route.dynamic_fillet,
             )
         ):
@@ -423,11 +422,34 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
                 ),
             )
         )
+        # Set the property as part of creation: otherwise Allegro can merge
+        # this CLINE with a neighbor before a property can be assigned.
+        properties = ' (list (list "FIXED" t))' if route.fixed else ""
         lines.append(
             f"(unless (axlDBCreatePath pedaPath {string('ETCH/' + route.layer)} "
-            f'{string(route.net)} nil) (error "BOARD_ROUTE_FAILED"))'
+            f'{string(route.net)} nil{properties}) (error "BOARD_ROUTE_FAILED"))'
         )
     return tuple(lines)
+
+
+def read_fixed(path: NativeObject) -> bool:
+    """Read the CLINE's own property without inferring effective fixed state."""
+    raw = path.properties
+    if raw is None:
+        return False
+    if not isinstance(raw, tuple):
+        raise unsupported("Observed CLINE properties are malformed.", path.locator)
+    values: list[NativeValue] = []
+    for row in raw:
+        if isinstance(row, tuple) and row and row[0] == "FIXED":
+            if len(row) != 2:
+                raise unsupported("Observed CLINE FIXED property is malformed.", path.locator)
+            values.append(row[1])
+    if not values:
+        return False
+    if len(values) != 1 or values[0] is not True:
+        raise unsupported("Observed CLINE FIXED property is ambiguous or invalid.", path.locator)
+    return True
 
 
 def read(
@@ -498,7 +520,13 @@ def read(
                     )
                 segments.append(m.RouteSegment(part, width if width != widths[0] else None))
             routes.append(
-                m.Route(net_name(item), layer.removeprefix("ETCH/"), widths[0], tuple(segments))
+                m.Route(
+                    net_name(item),
+                    layer.removeprefix("ETCH/"),
+                    widths[0],
+                    tuple(segments),
+                    fixed=read_fixed(item),
+                )
             )
     base = from_data(blank(unit=units.name, accuracy=units.accuracy))
     recipes, placed_vias = vias.read(observed)
