@@ -20,8 +20,8 @@ def unsupported(message: str, location: str = "drawing") -> PlainEDAError:
         "BOARD_UNSUPPORTED_NATIVE_DRAWING",
         message,
         location,
-        "Use one unfixed straight drawing path on BOARD GEOMETRY/OUTLINE; other Drawing owners "
-        "remain gated.",
+        "Use one unfixed ordinary Drawing path with an open straight Line chain on "
+        "BOARD GEOMETRY/OUTLINE; other Drawing owners remain gated.",
     )
 
 
