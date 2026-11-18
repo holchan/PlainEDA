@@ -42,7 +42,7 @@ def scenario(*, fixed=True, display=True):
 
 
 class CaptureReferenceAssignmentTests(unittest.TestCase):
-    def test_unit_mapping_determines_omitted_device_without_hiding_a_conflict(self):
+    def test_unit_mapping_determines_omitted_device_and_rejects_conflict(self):
         value = scenario()
         page = value.pages[0]
 
@@ -53,7 +53,9 @@ class CaptureReferenceAssignmentTests(unittest.TestCase):
             )
 
         self.assertEqual(schematic_state(value), schematic_state(selected("A")))
-        self.assertNotEqual(schematic_state(value), schematic_state(selected("B")))
+        with self.assertRaises(PlainEDAError) as caught:
+            selected("B")
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_PHYSICAL_MAPPING")
 
     def test_source_keeps_fixed_intent_sparse_and_rejects_non_boolean(self):
         for fixed in (False, True):

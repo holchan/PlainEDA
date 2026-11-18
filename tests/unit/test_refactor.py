@@ -301,6 +301,13 @@ class RefactorTests(unittest.TestCase):
 
     def test_instance_package_reference_updates_device_occurrences(self):
         with temporary_directory() as root:
+            symbol = replace(
+                simple_symbol(),
+                mappings=(
+                    PhysicalMapping("A", ((1, "1"),), designator="A"),
+                    PhysicalMapping("A", ((1, "1"),), designator="B"),
+                ),
+            )
             value = Schematic(
                 "design",
                 "Design",
@@ -314,7 +321,7 @@ class RefactorTests(unittest.TestCase):
                         ),
                     ),
                 ),
-                (simple_symbol(),),
+                (symbol,),
                 occurrence_overrides=(
                     OccurrenceOverride(("main", "U1.A"), Table()),
                     OccurrenceOverride(("main", "U1.B"), Table()),
