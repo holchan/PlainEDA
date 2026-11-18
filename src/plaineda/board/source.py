@@ -814,6 +814,11 @@ def required_features(board: m.Board) -> tuple[Feature, ...]:
             else getattr(board, name) != m.SECTIONS[name]()
         ):
             result.add(feature)
+    if any(
+        isinstance(item.geometry, GeometryPath) and len(item.geometry.segments) > 1
+        for item in board.drawing.geometry
+    ):
+        result.add(Feature.DRAWING_MULTI_SEGMENT)
     constraint_model = replace(
         board.constraints,
         csets=(),
