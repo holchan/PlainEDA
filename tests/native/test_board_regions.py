@@ -5,12 +5,14 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from plaineda.board import engine, source
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.core.constraints import ConstraintRule, CSet
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.transactions import content_digest
@@ -611,6 +613,105 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(compare(expected, source.load(normal).value), ())
         self.assertEqual(compare(expected, source.load(debug).value), ())
         self.assertEqual(compare(source.load(normal).value, source.load(debug).value), ())
+
+    @unittest.skipUnless(
+        os.environ.get("PLAINEDA_TASK179_FOUR_REGION_NATIVE") == "1",
+        "Awaiting the coordinator's serialized Allegro selector.",
+    )
+    def test_four_disjoint_region_class_owners_survive_reopen_extraction_and_generation_two(self):
+        from tests.unit.test_board_regions import region_collection_board
+
+        root = _native_root("task179-four-region-class-profile")
+        print(f"Board four-Region candidate evidence: {root}", flush=True)
+        authored = region_collection_board(4)
+        source_manifest = source.write_source(authored, root / "authored" / "board.toml")
+        expected = source.load(source_manifest).value
+        runtime = Runtime.discover(timeout=180)
+        port = AllegroBoardPort(runtime)
+
+        # This candidate selector relaxes only the unqualified Region count limit.
+        # Public build and extraction keep that guard until this exact profile passes.
+        with patch(
+            "plaineda.native.allegro.board.port.constraints.require_characterized_region_owner_count",
+            lambda _regions: None,
+        ):
+            first = engine.build(source_manifest, root / "first.brd", root / "state", port)
+            first_reopened = port.observe_reopened(first, root / "first-independent")
+            self.assertEqual(first_reopened.unknowns, ())
+            self.assertEqual(compare(expected, first_reopened.board), ())
+            self.assertEqual(len(first_reopened.board.constraints.regions), 4)
+            observed_rules = {
+                (region.name, rule.class_name, rule.cset)
+                for region in first_reopened.board.constraints.regions
+                for rule in region.class_rules
+            }
+            self.assertEqual(
+                observed_rules,
+                {
+                    (f"REGION_{letter}", f"POWER_{letter}", f"REGION_PHYSICAL_{letter}")
+                    for letter in "ABCD"
+                },
+            )
+
+            generation_one = engine.extract(
+                first,
+                root / "generation-one-source",
+                root / "state",
+            )
+            self.assertEqual(compare(expected, source.load(generation_one).value), ())
+            constraints_source = (
+                generation_one.parent / "board.sources" / "constraints.toml"
+            ).read_text(encoding="utf-8")
+            self.assertEqual(constraints_source.count("[[regions]]"), 4)
+
+            retire(root, first, "retired-first.brd")
+            retire(root, source_manifest.parent, "retired-authored-source")
+            second = engine.build(
+                generation_one,
+                root / "second.brd",
+                root / "state",
+                port,
+            )
+            second_reopened = port.observe_reopened(second, root / "second-independent")
+            self.assertEqual(second_reopened.unknowns, ())
+            self.assertEqual(compare(expected, second_reopened.board), ())
+            generation_two = engine.extract(
+                second,
+                root / "generation-two-source",
+                root / "state",
+            )
+            self.assertEqual(compare(expected, source.load(generation_two).value), ())
+
+        overlap = replace(
+            expected.constraints.regions[1],
+            shapes=(
+                m.RegionShape(
+                    REGION_LAYER,
+                    expected.constraints.regions[0].shapes[0].geometry,
+                ),
+            ),
+        )
+        invalid = replace(
+            expected,
+            constraints=replace(
+                expected.constraints,
+                regions=(
+                    expected.constraints.regions[0],
+                    overlap,
+                    *expected.constraints.regions[2:],
+                ),
+            ),
+        )
+        invalid_manifest = source.write_source(
+            invalid,
+            root / "overlap-candidate" / "board.toml",
+        )
+        with self.assertRaises(PlainEDAError) as rejected:
+            engine.build(invalid_manifest, root / "invalid.brd", root / "state", port)
+        self.assertEqual(
+            rejected.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
 
     def test_spacing_and_same_net_region_class_survive_reopen_and_generation_two(self):
         root = _native_root("task179-spacing-region-class-generation-two")

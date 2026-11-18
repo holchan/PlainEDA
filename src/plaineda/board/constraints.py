@@ -226,10 +226,6 @@ def require_supported_relations(board: m.Board) -> None:
     if not board.constraints.regions:
         return
     regions = board.constraints.regions
-    if len(regions) > 3:
-        raise _region_unsupported(
-            "At most three Region owners are characterized.", "constraints.regions"
-        )
     folded_names = [region.name.casefold() for region in regions]
     if len(folded_names) != len(set(folded_names)):
         raise _region_unsupported(
@@ -389,6 +385,15 @@ def _region_unsupported(message: str, location: str) -> PlainEDAError:
         "Keep the source; this Allegro profile is limited to the independently "
         "characterized Region slice.",
     )
+
+
+def require_characterized_region_owner_count(regions: tuple[m.Region, ...]) -> None:
+    """Keep public Allegro operations inside the native owner-count oracle."""
+    if len(regions) > 3:
+        raise _region_unsupported(
+            "At most three Region owners have a public native oracle.",
+            "constraints.regions",
+        )
 
 
 def characterized_region_rectangle(boundary: object) -> bool:
