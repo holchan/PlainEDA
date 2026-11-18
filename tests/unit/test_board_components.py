@@ -10,6 +10,7 @@ from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.source import load, write_source
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import Point
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.properties import Definition
 from plaineda.footprint.sources import Sources
@@ -26,6 +27,20 @@ from tests.unit.test_board_order import graph
 
 
 class BoardComponentTests(unittest.TestCase):
+    def test_fixed_occurrence_model_requires_an_exact_boolean(self):
+        unfixed = m.Component("R1", "R0402", Point(D(0), D(0)))
+        fixed = m.Component("R2", "R0402", Point(D(1), D(0)), fixed=True)
+        self.assertIs(unfixed.fixed, False)
+        self.assertIs(fixed.fixed, True)
+
+        for value in (1, 0, "true", None):
+            with self.subTest(value=value), self.assertRaises(PlainEDAError) as caught:
+                replace(unfixed, fixed=value)
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_EXPECTED_BOOLEAN")
+            self.assertEqual(
+                caught.exception.diagnostic.location, "placement.components.fixed"
+            )
+
     def test_two_distinct_real_package_masters_keep_natural_pin_and_unit_facts(self):
         with temporary_directory() as root:
             board = real_component_region_board(root)

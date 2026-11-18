@@ -779,6 +779,12 @@ class Component:
     def __post_init__(self) -> None:
         named(self.refdes)
         named(self.footprint)
+        if type(self.fixed) is not bool:
+            raise PlainEDAError(
+                "BOARD_EXPECTED_BOOLEAN",
+                "A boolean is required.",
+                "placement.components.fixed",
+            )
         object.__setattr__(self, "rotation", number(self.rotation) % Decimal(360))
         object.__setattr__(
             self,
