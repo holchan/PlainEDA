@@ -37,7 +37,6 @@ from plaineda.native.capture.xml import (
 )
 from plaineda.symbol.model import (
     ElectricalType,
-    Font,
     Graphic,
     Label,
     PhysicalMapping,
@@ -769,28 +768,16 @@ def read_defaults(node: ET.Element | None, domain: str = "symbol") -> Table:
     values.append(("field_mappings", tuple(mappings)))
     reader.finish()
     result = Table(tuple(sorted(values)))
-    builtin = Table(
-        (
-            ("drawn_primitive", False),
-            ("field_mappings", ()),
-            (
-                "fonts",
-                tuple(
-                    Table((("index", index), ("style", font_data(Font(height=8)))))
-                    for index in range(24)
-                ),
-            ),
-            ("placed_primitive", False),
-        )
-    )
-    from plaineda.native.capture.defaults import sparse
+    from plaineda.capture.defaults import effective, sparse
 
-    return Table() if result == builtin else sparse(result, domain)
+    # Validate native rows against the same typed slot inventory as source/build,
+    # then canonicalize factory-equivalent entries away.
+    return sparse(effective(result, domain), domain)
 
 
 def write_defaults(parent: ET.Element, defaults: Table, domain: str = "symbol") -> None:
+    from plaineda.capture.defaults import effective
     from plaineda.core.document import sequence, text
-    from plaineda.native.capture.defaults import effective
     from plaineda.symbol.model import font_from_data, integer
 
     defaults = effective(defaults, domain)

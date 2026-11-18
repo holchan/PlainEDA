@@ -9,6 +9,8 @@ from dataclasses import replace as replaced
 from pathlib import Path
 from typing import Literal
 
+from plaineda.capture.defaults import effective as effective_defaults
+from plaineda.capture.defaults import sparse as sparse_defaults
 from plaineda.capture.report import CaptureExtractionReport
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, digest, dumps, sequence, table, text
@@ -107,6 +109,9 @@ def load_collection(path: Path, graph: SourceGraph | None = None) -> Resolved[Li
         )
         symbols.append(resolve_document(document, graph, path))
     value = Library(tuple(symbols), table(root.get("defaults", COLLECTION.default("defaults"))))
+    # Fail before native planning when authored collection defaults select an
+    # ambiguous or profile-unknown indexed slot.
+    effective_defaults(value.defaults, "symbol")
     identities = [(str(symbol.role), symbol.name) for symbol in value.symbols]
     if len(set(identities)) != len(identities):
         raise PlainEDAError("DUPLICATE_SYMBOL", "A collection cannot select a Symbol twice.")
@@ -127,6 +132,7 @@ def collection_data(value: Library) -> Table:
 
 def semantic_state(value: Library, *, expected: Library | None = None) -> Table:
     # Native collection ordering is not semantic; Unit and pin mappings preserve their order.
+    defaults = sparse_defaults(effective_defaults(value.defaults, "symbol"), "symbol")
     expected_symbols = (
         {(str(symbol.role), symbol.name): symbol for symbol in expected.symbols}
         if expected is not None
@@ -134,7 +140,7 @@ def semantic_state(value: Library, *, expected: Library | None = None) -> Table:
     )
     return Table(
         (
-            ("defaults", value.defaults),
+            ("defaults", defaults),
             (
                 "symbols",
                 tuple(

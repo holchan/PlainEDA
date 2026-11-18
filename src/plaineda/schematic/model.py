@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
+from plaineda.capture.defaults import validate_page_settings
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, sequence, table, text
 from plaineda.core.geometry import Point
@@ -518,6 +519,7 @@ class Page:
     def __post_init__(self) -> None:
         key(self.id)
         key(self.name)
+        validate_page_settings(self.settings)
         unique(tuple(instance.key for instance in self.instances), "instances")
         properties(self.properties)
         unique(tuple(symbol.id for symbol in self.symbols), "local Symbols")
