@@ -146,7 +146,7 @@ class NativeBoardConstraintViaListTests(unittest.TestCase):
 
         # Reuse the real writer's clear operation against the populated G2 CSet.
         spec = cset_catalog().find("physical", "vias")
-        clear = clear_via_list_plan("VIA_OWNER", spec, member_prefix="VIA")
+        clear = clear_via_list_plan("VIA_OWNER", spec)
         edit = runtime.run(
             root / "clear",
             "\n".join(

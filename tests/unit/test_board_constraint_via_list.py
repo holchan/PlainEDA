@@ -130,11 +130,11 @@ class BoardConstraintViaListTests(unittest.TestCase):
         with self.assertRaisesRegex(PlainEDAError, "native ':' separator"):
             constraints.plan(_board(("VIA:BOARD_GENERIC",)), allow_physical_via_lists=True)
 
-    def test_empty_list_removes_only_members_after_the_native_tag(self):
+    def test_empty_default_deletes_the_complete_getter_list_and_checks_empty_readback(self):
+        self.assertEqual(constraints._vias("VIA:", "vias"), ())
         plan = "\n".join(constraints.plan(_board(()), allow_physical_via_lists=True))
-        self.assertIn('(axlCnsGetViaList "VIA_OWNER")', plan)
-        self.assertIn('(equal (car pedaViaMembers) "VIA")', plan)
-        self.assertIn("(setq pedaViaMembers (cdr pedaViaMembers))", plan)
-        self.assertLess(plan.index("(cdr pedaViaMembers)"), plan.index("axlCnsDeleteVia"))
+        self.assertIn('(foreach pedaViaName (axlCnsGetViaList "VIA_OWNER")', plan)
         self.assertIn('(axlCnsDeleteVia "VIA_OWNER" pedaViaName)', plan)
+        self.assertNotIn('(equal (car pedaViaMembers) "VIA")', plan)
+        self.assertNotIn("(setq pedaViaMembers (cdr pedaViaMembers))", plan)
         self.assertIn("""(equal (axlCNSGetPhysical "VIA_OWNER" "TOP" 'vias) "")""", plan)
