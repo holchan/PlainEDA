@@ -132,7 +132,12 @@ class Runtime:
             raise PlainEDAError("NATIVE_PROCESS_FAILURE", str(exc), str(source)) from exc
         finally:
             _remove_cache_alias(home)
-        (directory / "native.log").write_text(process.stdout + process.stderr, encoding="utf-8")
+        (directory / "native.log").write_text(
+            f"process_returncode={process.returncode}\n"
+            + process.stdout
+            + process.stderr,
+            encoding="utf-8",
+        )
         if (
             process.returncode
             or "PLAINEDA_COMPLETE" not in process.stdout
@@ -141,7 +146,7 @@ class Runtime:
         ):
             raise PlainEDAError(
                 "NATIVE_PROCESS_FAILURE",
-                "Headless Capture did not complete.",
+                f"Headless Capture did not complete (exit code {process.returncode}).",
                 str(directory / "native.log"),
             )
         return process.stdout
