@@ -15,7 +15,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from plaineda.core.document import freeze, table
+from plaineda.core.document import freeze, sequence, table
 from plaineda.core.values import EntityId
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.package import read as read_package
@@ -31,6 +31,138 @@ from plaineda.native.allegro.source_reader import read as read_native
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeFontStyleTests(unittest.TestCase):
+    def test_both_source_selectors_prefer_style_through_source_only_g2(self):
+        configured_root = os.environ.get("PLAINEDA_TASK179_TX1_003_EVIDENCE_ROOT")
+        root = (
+            Path(configured_root)
+            if configured_root
+            else (
+                Path(tempfile.gettempdir())
+                / "task179-tx1-003-font-style-precedence"
+                / str(uuid4())
+            )
+        )
+        root.mkdir(parents=True, exist_ok=False)
+        print(f"TX1-003 Font Style precedence evidence: {root}", flush=True)
+        runtime = Runtime.discover(timeout=180)
+
+        base = Sources.resolved(read_package(ROOT / "docs/examples/footprint/contacts-basics"))
+        design = base.design.with_field(
+            "extents",
+            table(
+                freeze(
+                    {
+                        "min_x": D(-50),
+                        "min_y": D(-50),
+                        "max_x": D(50),
+                        "max_y": D(50),
+                    }
+                )
+            ),
+        )
+        block = TextBlock(
+            EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2")
+        )
+        style = FontStyle(
+            "PLAINEDA_TASK179_TX1_003_STYLE",
+            "Arial",
+            D("1.25"),
+            D("1.75"),
+            83,
+            bold=True,
+        )
+        both_selectors = Text(
+            EntityId("text:tx1-003-precedence"),
+            0,
+            "TX1_003_PRECEDENCE",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            block.id,
+            block_number=1,
+            font_style=style.name,
+        )
+        authored = replace(
+            base,
+            design=design,
+            pins=(),
+            padstacks=(),
+            masters=(),
+            text_blocks=(block,),
+            texts=(both_selectors,),
+            font_styles=(style,),
+        )
+        self.assertEqual(authored.texts[0].block_number, 1)
+        self.assertEqual(authored.texts[0].font_style, style.name)
+
+        authored_root = root / "authored-source"
+        first_package = authored.write(authored_root, root / "authored-state")
+        first = build(
+            first_package,
+            root / "generation-one.dra",
+            root / "authored-state",
+            runtime,
+        )
+        first_observation = observe(
+            first.output, root / "independent-reopen-generation-one", runtime
+        )
+        extracted = read_native(first_observation, authored.id, authored.name).sources
+        self.assertEqual(len(extracted.texts), 1)
+        first_text = extracted.texts[0]
+        self.assertEqual(first_text.value, "TX1_003_PRECEDENCE")
+        self.assertEqual(first_text.font_style, style.name)
+        self.assertIsNone(first_text.block)
+        self.assertIsNone(first_text.block_number)
+        self.assertEqual(len(extracted.text_blocks), 1)
+        self.assertEqual(extracted.text_blocks[0].index, 0)
+
+        extracted_root = root / "generation-one-extracted-source"
+        extracted.write(extracted_root, root / "generation-one-extracted-state")
+        source_only_package = read_package(extracted_root)
+        source_only = Sources.resolved(source_only_package)
+        (text_row,) = tuple(
+            table(item)
+            for item in sequence(source_only_package.section("text").require("texts"))
+        )
+        self.assertEqual(text_row.get("font_style"), style.name)
+        self.assertIsNone(text_row.get("text_block"))
+        self.assertEqual(len(source_only.text_blocks), 1)
+        self.assertEqual(
+            len(sequence(source_only_package.section("parameters").require("text_blocks"))), 1
+        )
+
+        # Generation two uses only the canonical extracted TOML package and a
+        # new state directory. The original authored and native inputs are retired.
+        for name in (
+            "authored-source",
+            "authored-state",
+            "generation-one.dra",
+            "independent-reopen-generation-one",
+            "generation-one-extracted-state",
+        ):
+            (root / name).rename(root / f"retired-{name}")
+        second_root = root / "generation-two"
+        second_root.mkdir()
+        second = build(
+            source_only_package,
+            second_root / "generation-two.dra",
+            second_root / "fresh-state",
+            runtime,
+        )
+        second_observation = observe(
+            second.output, second_root / "independent-reopen", runtime
+        )
+        rebuilt = read_native(second_observation, authored.id, authored.name).sources
+        verify_sources(source_only, rebuilt)
+        self.assertEqual(len(rebuilt.texts), 1)
+        second_text = rebuilt.texts[0]
+        self.assertEqual(second_text.value, "TX1_003_PRECEDENCE")
+        self.assertEqual(second_text.font_style, style.name)
+        self.assertIsNone(second_text.block)
+        self.assertIsNone(second_text.block_number)
+        self.assertEqual(rebuilt.text_blocks, source_only.text_blocks)
+
     def test_named_styles_reopen_extract_and_rebuild_with_effective_precedence(self):
         configured_root = os.environ.get("PLAINEDA_TASK132_EVIDENCE_ROOT")
         root = Path(configured_root) if configured_root else Path(tempfile.gettempdir())
