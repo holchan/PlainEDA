@@ -288,7 +288,7 @@ layer = "TOP"
             )
         )
 
-        migrated = native_constraints.migrate_footprint_readback_to_cset_v1(
+        migrated = native_constraints.migrate_footprint_generic_readback_to_cset_v1(
             readback,
             Units("mm", 4),
             layers=("TOP", "BOTTOM"),
@@ -323,7 +323,7 @@ layer = "TOP"
                     tuple(Value("vias", value, layer) for value, layer in values),
                 )
                 readback = Constraints(definitions=(definition,))
-                native_constraints.migrate_footprint_readback_to_cset_v1(
+                native_constraints.migrate_footprint_generic_readback_to_cset_v1(
                     readback,
                     Units("mm", 4),
                     layers=("TOP", "BOTTOM"),
@@ -345,7 +345,7 @@ layer = "TOP"
             )
         )
         with self.assertRaises(PlainEDAError) as caught:
-            native_constraints.migrate_footprint_readback_to_cset_v1(
+            native_constraints.migrate_footprint_generic_readback_to_cset_v1(
                 off_grid,
                 Units("mm", 4),
                 layers=("TOP", "BOTTOM"),
@@ -369,7 +369,7 @@ layer = "TOP"
         object.__setattr__(malformed_state, "csets", ())
         object.__setattr__(malformed_state, "source_schema", LEGACY_SCHEMA)
         with self.assertRaises(PlainEDAError) as caught:
-            native_constraints.migrate_footprint_readback_to_cset_v1(
+            native_constraints.migrate_footprint_generic_readback_to_cset_v1(
                 malformed_state,
                 Units("mm", 4),
                 layers=("TOP", "BOTTOM"),
