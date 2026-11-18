@@ -826,7 +826,7 @@ def read(observed: Observation, units: Units, board: m.Board) -> tuple[CSet, ...
 def signature(
     board: m.Board, csets: tuple[CSet, ...] | None = None
 ) -> tuple[tuple[object, ...], ...]:
-    """Compare sparse source CSets in native units while retaining explicit values."""
+    """Compare sparse source CSets after native-profile default canonicalization."""
     layers, eligible = topology(board)
     selected = board.constraints.csets if csets is None else csets
     generic_selected = tuple(cset for cset in selected if cset.family != "electrical")

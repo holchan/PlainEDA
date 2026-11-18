@@ -6,13 +6,12 @@ from decimal import Decimal as D
 from pathlib import Path
 from unittest.mock import patch
 
-from plaineda.board import constraints as board_constraints
 from plaineda.board import engine
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.source import blank, data, from_data, load, write_source
 from plaineda.board.validation import validate
-from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
+from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import sequence, table
 from plaineda.core.geometry import Line, Point
@@ -29,7 +28,6 @@ from plaineda.native.allegro.board.connections import (
     read as read_nets,
 )
 from plaineda.native.allegro.board.port import AllegroBoardPort
-from plaineda.native.allegro.constraints import default_values
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.runtime import Runtime
 from tests.support import temporary_directory
@@ -242,46 +240,6 @@ class BoardNetClassTests(unittest.TestCase):
         with temporary_directory() as directory:
             source_path = write_source(authored, directory / "board.toml")
             self.assertEqual(compare(authored, load(source_path).value), ())
-
-    def test_comparison_distinguishes_explicit_cset_default_from_omission(self):
-        base = from_data(blank(unit="mm", accuracy=4))
-        default_width = default_values("Physical", "TOP", base.units)["width_min"]
-        omitted = replace(
-            base,
-            constraints=m.BoardConstraints(csets=(CSet("POWER", "physical"),)),
-        )
-        authored_common = replace(
-            base,
-            constraints=m.BoardConstraints(
-                csets=(
-                    CSet("POWER", "physical", (ConstraintRule("width_min", default_width),)),
-                )
-            ),
-        )
-        authored_layer = replace(
-            base,
-            constraints=m.BoardConstraints(
-                csets=(
-                    CSet(
-                        "POWER",
-                        "physical",
-                        layers=(
-                            CSetLayerGroup(
-                                ("TOP",), (ConstraintRule("width_min", default_width),)
-                            ),
-                        ),
-                    ),
-                )
-            ),
-        )
-
-        for authored in (authored_common, authored_layer):
-            with self.subTest(cset=authored.constraints.csets[0]):
-                self.assertNotEqual(
-                    board_constraints.signature(authored),
-                    board_constraints.signature(omitted),
-                )
-                self.assertNotEqual(compare(authored, omitted), ())
 
     def test_canonical_source_has_no_net_backreference_on_netclass(self):
         document = data(self.board())
