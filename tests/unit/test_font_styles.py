@@ -12,10 +12,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, freeze, table
+from plaineda.core.document import Table, freeze, sequence, table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.package import blank
+from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.text import (
     FontStyle,
@@ -26,6 +27,7 @@ from plaineda.footprint.text import (
 from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro.fontstyles import read as read_native_styles
 from plaineda.native.allegro.observation import Fields, NativeObject, Observation
+from plaineda.native.allegro.text import plan as text_plan
 
 
 def style_document(*, name: str = "LABEL", **changes: object) -> Table:
@@ -172,7 +174,7 @@ class FontStyleSourceTests(unittest.TestCase):
                     FontStyle.read_all(document)
                 self.assertEqual(caught.exception.diagnostic.code, diagnostic)
 
-    def test_text_accepts_style_block_or_no_selector_but_not_both(self):
+    def test_text_prefers_named_style_when_style_and_block_are_both_supplied(self):
         (styled,) = Text.read_all(text_document(text_row()))
         blocked_row = text_row()
         blocked_row.pop("font_style")
@@ -192,11 +194,69 @@ class FontStyleSourceTests(unittest.TestCase):
         self.assertIsNone(unselected.source_document().get("text_block"))
         self.assertIsNone(unselected.source_document().get("font_style"))
 
+        combined_row = text_row(text_block=1)
+        (combined,) = Text.read_all(text_document(combined_row))
+        self.assertEqual(combined.font_style, "LABEL")
+        self.assertEqual(combined.block, EntityId("text-block:1"))
+        self.assertEqual(combined.block_number, 1)
+        self.assertEqual(combined.source_document().get("font_style"), "LABEL")
+        self.assertIsNone(combined.source_document().get("text_block"))
+        constructed_combined = replace(combined)
+        self.assertEqual(constructed_combined.font_style, "LABEL")
+        self.assertEqual(constructed_combined.block, EntityId("text-block:1"))
+        self.assertEqual(constructed_combined.block_number, 1)
+
+        style = FontStyle("LABEL", "Arial", D("1.25"), D("1.75"), 83)
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(0))
+        empty = Sources.empty(
+            EntityId("footprint:text-selector-precedence"), "Text", Units("mm", 4)
+        )
+        resolved = replace(
+            empty,
+            texts=(combined,),
+            text_blocks=(block,),
+            font_styles=(style,),
+        )
+        text_source = dict(resolved.documents())["text"]
+        (canonical_row,) = sequence(text_source.require("texts"))
+        canonical_text = table(canonical_row)
+        self.assertEqual(canonical_text.require("font_style"), "LABEL")
+        self.assertIsNone(canonical_text.get("text_block"))
+        self.assertEqual(resolved.text_blocks, (block,))
+        validate_font_style_references(resolved.texts, resolved.font_styles)
+        program = "\n".join(
+            text_plan((combined,), (block,), Units("mm", 4), styles=(style,))
+        )
+        self.assertIn('?textStyle "LABEL"', program)
+        self.assertNotIn("?textBlock", program)
+
         with self.assertRaises(PlainEDAError):
             replace(unselected, block_number=1)
 
-        with self.assertRaises(PlainEDAError):
-            Text.read_all(text_document(text_row(text_block=1)))
+    def test_style_precedence_does_not_fall_back_or_hide_invalid_block_data(self):
+        (combined,) = Text.read_all(text_document(text_row(text_block=1, font_style="MISSING")))
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(0))
+        empty = Sources.empty(
+            EntityId("footprint:text-selector-missing-style"), "Text", Units("mm", 4)
+        )
+        with self.assertRaises(PlainEDAError) as missing:
+            replace(empty, texts=(combined,), text_blocks=(block,))
+        self.assertEqual(missing.exception.diagnostic.code, "FONT_STYLE_NOT_FOUND")
+
+        with self.assertRaises(PlainEDAError) as invalid_block:
+            Text.read_all(text_document(text_row(text_block=129)))
+        self.assertEqual(invalid_block.exception.diagnostic.code, "SCHEMA_VIOLATION")
+
+        (styled_with_dangling_block,) = Text.read_all(
+            text_document(text_row(text_block="text-block:missing", font_style="LABEL"))
+        )
+        style = FontStyle("LABEL", "Arial", D("1.25"), D("1.75"), 83)
+        empty = Sources.empty(
+            EntityId("footprint:text-selector-dangling-block"), "Text", Units("mm", 4)
+        )
+        with self.assertRaises(PlainEDAError) as dangling:
+            replace(empty, texts=(styled_with_dangling_block,), font_styles=(style,))
+        self.assertEqual(dangling.exception.diagnostic.code, "TEXT_BLOCK_NOT_FOUND")
 
     def test_dangling_natural_name_reference_is_rejected(self):
         (styled,) = Text.read_all(text_document(text_row()))

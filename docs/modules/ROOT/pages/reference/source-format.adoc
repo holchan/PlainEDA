@@ -4121,7 +4121,7 @@ Optional
 |`texts`
 |array +
 Required
-|Exclusive action: `text_block`. Exclusive action: `font_style`.
+|Use the semantic contract for field meaning.
 |`texts[].id`
 |string +
 Optional

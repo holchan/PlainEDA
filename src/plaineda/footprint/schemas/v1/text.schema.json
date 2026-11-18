@@ -87,19 +87,7 @@
             ]
           }
         },
-        "required": ["value", "x", "y", "rotation", "mirrored", "layer"],
-        "oneOf": [
-          {"required": ["text_block"], "not": {"required": ["font_style"]}},
-          {"required": ["font_style"], "not": {"required": ["text_block"]}},
-          {
-            "not": {
-              "anyOf": [
-                {"required": ["text_block"]},
-                {"required": ["font_style"]}
-              ]
-            }
-          }
-        ]
+        "required": ["value", "x", "y", "rotation", "mirrored", "layer"]
       }
     }
   }
