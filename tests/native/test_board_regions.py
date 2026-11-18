@@ -9,14 +9,13 @@ from uuid import uuid4
 
 from plaineda.board import engine, source
 from plaineda.board import model as m
-from plaineda.board.capabilities import Feature, Profile, Status
 from plaineda.board.comparison import compare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.transactions import content_digest
 from plaineda.native.allegro.board.observation import observe as observe_board
-from plaineda.native.allegro.board.port import PROFILE, AllegroBoardPort
+from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.geometry_reader import read as read_geometry
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
@@ -27,28 +26,6 @@ from tests.native.test_board import retire
 
 ROOT = Path(__file__).resolve().parents[2]
 REGION_LAYER = "CONSTRAINT REGION/OUTER_LAYERS"
-_REGION_GEOMETRY_TEST_PROFILE = replace(
-    PROFILE,
-    name=f"{PROFILE.name}-test-only-region-geometry",
-    gates=tuple(
-        replace(
-            gate,
-            status=Status.SUPPORTED,
-            reason="Explicit test-only override for an opt-in native regression.",
-        )
-        if gate.feature is Feature.REGION_GENERAL_GEOMETRY
-        else gate
-        for gate in PROFILE.gates
-    ),
-)
-
-
-class _RegionGeometryTestPort(AllegroBoardPort):
-    @property
-    def profile(self) -> Profile:
-        return _REGION_GEOMETRY_TEST_PROFILE
-
-
 def _native_root(name: str) -> Path:
     configured = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
     base = Path(configured) if configured else Path(os.environ["TEMP"]) / "plaineda-native-tests"
@@ -365,7 +342,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         expected = source.load(source_manifest).value
         source_guard = content_digest(source_manifest.parent)
         runtime = Runtime.discover(timeout=180)
-        port = _RegionGeometryTestPort(runtime)
+        port = AllegroBoardPort(runtime)
 
         first = engine.build(source_manifest, root / "first.brd", root / "state", port)
         self.assertEqual(content_digest(source_manifest.parent), source_guard)

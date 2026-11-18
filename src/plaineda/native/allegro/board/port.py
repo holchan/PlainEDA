@@ -148,6 +148,13 @@ SUPPORTED = {
         "floating routes and endpoint/managed controls are refused. "
         "Unfixed TOP-to-BOTTOM through vias use the shared explicit primitive recipes."
     ),
+    Feature.REGION_GENERAL_GEOMETRY: (
+        "One Region with one circle or one simple closed line-only polygon on "
+        "CONSTRAINT REGION/OUTER_LAYERS; Allegro 25.1 S010 build, independent reopen, normal "
+        "extraction and source-only generation two passed. Arc-based Region paths, additional "
+        "general-geometry children, and general geometry in the rectangular debug profiles "
+        "remain refused."
+    ),
 }
 BLOCKED = {
     Feature.VIA_STRUCTURE: "Development route needs a clean assertion-only certification gate.",
@@ -155,10 +162,6 @@ BLOCKED = {
     Feature.MODULE_DEFINITION: (
         "Module definition creation, owned content, extraction, and independent reopen remain "
         "unproved."
-    ),
-    Feature.REGION_GENERAL_GEOMETRY: (
-        "Only rectangular Region boundaries have passed independent native save/reopen and "
-        "source-only reconstruction; circle and line-polygon behavior remains unproved."
     ),
     Feature.DYNAMIC_FILLET: "Causal dynamic-fillet regeneration and reopen remain unproved.",
 }
