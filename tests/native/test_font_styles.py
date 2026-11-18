@@ -114,8 +114,10 @@ class NativeFontStyleTests(unittest.TestCase):
         self.assertEqual(first_text.font_style, style.name)
         self.assertIsNone(first_text.block)
         self.assertIsNone(first_text.block_number)
-        self.assertEqual(len(extracted.text_blocks), 1)
-        self.assertEqual(extracted.text_blocks[0].index, 0)
+        observed_block = next(
+            (item for item in extracted.text_blocks if item.index == block.index), None
+        )
+        self.assertEqual(observed_block, block)
 
         extracted_root = root / "generation-one-extracted-source"
         extracted.write(extracted_root, root / "generation-one-extracted-state")
@@ -127,10 +129,22 @@ class NativeFontStyleTests(unittest.TestCase):
         )
         self.assertEqual(text_row.get("font_style"), style.name)
         self.assertIsNone(text_row.get("text_block"))
-        self.assertEqual(len(source_only.text_blocks), 1)
         self.assertEqual(
-            len(sequence(source_only_package.section("parameters").require("text_blocks"))), 1
+            next(
+                (item for item in source_only.text_blocks if item.index == block.index), None
+            ),
+            block,
         )
+        parameter_blocks = tuple(
+            table(item)
+            for item in sequence(source_only_package.section("parameters").require("text_blocks"))
+        )
+        self.assertEqual(len(parameter_blocks), len(source_only.text_blocks))
+        authored_block_row = next(
+            (item for item in parameter_blocks if item.get("number") == block.index + 1), None
+        )
+        self.assertIsNotNone(authored_block_row)
+        self.assertEqual(authored_block_row.get("height"), block.height)
 
         # Generation two uses only the canonical extracted TOML package and a
         # new state directory. The original authored and native inputs are retired.
