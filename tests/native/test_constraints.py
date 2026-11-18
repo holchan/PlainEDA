@@ -489,9 +489,22 @@ class NativeConstraintsTests(unittest.TestCase):
             self.assertEqual(frame.catalog.constraint_sets, ())
             self.assertEqual(frame.catalog.constraint_values, ())
 
-        def assert_default_equal_override_survived(observed: Observation) -> None:
+        def assert_default_equal_override_effective_value(observed: Observation) -> None:
+            generic = dict(observed.inventory)["generic_constraints"]
+            physical = next(values for family, values in generic if family == "physical")
+            power_detail = next(cset for cset in physical if cset[0] == "POWER_DETAIL")
+            layers = {layer: dict(values) for layer, values in power_detail[2]}
+            self.assertEqual(
+                native_constraints.numeric(layers["TOP"]["width_min"], authored.units),
+                D("0.1270"),
+            )
+            self.assertEqual(
+                native_constraints.numeric(layers["BOTTOM"]["width_min"], authored.units),
+                D("0.20"),
+            )
+
             decoded = native_constraints.read(observed, authored.units)
-            power_detail = next(
+            decoded_power_detail = next(
                 item
                 for item in decoded.state.definitions
                 if item.family == "Physical" and item.name == "POWER_DETAIL"
@@ -499,13 +512,13 @@ class NativeConstraintsTests(unittest.TestCase):
             self.assertEqual(
                 {
                     value.layer: value.value
-                    for value in power_detail.values
+                    for value in decoded_power_detail.values
                     if value.name == "width_min"
                 },
-                {"BOTTOM": D("0.20"), "TOP": D("0.1270")},
+                {"BOTTOM": D("0.20")},
             )
 
-        assert_default_equal_override_survived(first_observed)
+        assert_default_equal_override_effective_value(first_observed)
         self.assertEqual(
             native_constraints.verify(
                 state,
@@ -527,7 +540,7 @@ class NativeConstraintsTests(unittest.TestCase):
         )
         second = build(second_package, root / "second.dra", root / "state", runtime)
         second_observed = observe(second.output, root / "second-independent", runtime)
-        assert_default_equal_override_survived(second_observed)
+        assert_default_equal_override_effective_value(second_observed)
         self.assertEqual(
             native_constraints.verify(
                 state,
