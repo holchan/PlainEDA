@@ -533,7 +533,6 @@ def plan(board: m.Board, *, allow_physical_via_lists: bool = False) -> tuple[str
                 units=board.units,
                 layers=layers,
                 eligible_layers=eligible,
-                via_list_member_prefix="VIA",
             )
         )
         for cset in electrical_csets:
@@ -622,7 +621,7 @@ def _vias(value: Scalar, name: str) -> Scalar | tuple[str, ...]:
         return value
     if not isinstance(value, str):
         raise PlainEDAError("BOARD_NATIVE_CSET_UNCLASSIFIED", "Native via lists must be strings.")
-    if value == "":
+    if value in {"", "VIA:"}:
         return ()
     if not value.startswith("VIA:") or not value.endswith(":"):
         raise PlainEDAError("BOARD_NATIVE_CSET_UNCLASSIFIED", "Native via list syntax is unknown.")
