@@ -832,6 +832,8 @@ def _cset_signature(
     units: Units,
     layers: tuple[str, ...],
     eligible_layers: tuple[str, ...],
+    *,
+    preserve_explicit_defaults: bool = False,
 ) -> tuple[tuple[object, ...], ...]:
     normalized = _normalized_csets(state, units, layers, eligible_layers)
     result: list[tuple[object, ...]] = []
@@ -845,7 +847,7 @@ def _cset_signature(
                 raise PlainEDAError(
                     "NATIVE_CONSTRAINT_PROFILE_UNAVAILABLE", "CSet rule has no native baseline."
                 )
-            if native_value != baseline[rule.name]:
+            if preserve_explicit_defaults or native_value != baseline[rule.name]:
                 values.append(("TOP", rule.name, native_value))
         for layer in layers:
             baseline = default_values(family, layer, units)
@@ -857,7 +859,7 @@ def _cset_signature(
                         "CSet layer rule has no native baseline.",
                         rule.name,
                     )
-                if native_value != baseline[rule.name]:
+                if preserve_explicit_defaults or native_value != baseline[rule.name]:
                     values.append((layer, rule.name, native_value))
         if values or value.source.locked or value.source.name != "DEFAULT":
             result.append(
@@ -919,7 +921,11 @@ def verify(
                 "Reopened native constraints contain state outside the authored CSet v1 slice.",
             )
         if _generic_signature(actual.state.definitions) != _cset_signature(
-            state, units, layers, eligible_layers
+            state,
+            units,
+            layers,
+            eligible_layers,
+            preserve_explicit_defaults=True,
         ):
             raise PlainEDAError(
                 "NATIVE_CONSTRAINT_MISMATCH", "Reopened CSet v1 state differs from its source."
