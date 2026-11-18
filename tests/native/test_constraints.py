@@ -21,7 +21,7 @@ from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro import constraints as native_constraints
 from plaineda.native.allegro import metadata
 from plaineda.native.allegro.build import build
-from plaineda.native.allegro.observation import observe
+from plaineda.native.allegro.observation import Observation, observe
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_comparator import verify
 from plaineda.native.allegro.source_reader import read
@@ -451,7 +451,7 @@ class NativeConstraintsTests(unittest.TestCase):
                         CSetLayerGroup(
                             ("TOP",),
                             (
-                                ConstraintRule("width_min", D("0.25")),
+                                ConstraintRule("width_min", D("0.1270")),
                                 ConstraintRule("neckwidth_min", D("0.15")),
                                 ConstraintRule("necklength_max", D("0.5")),
                             ),
@@ -488,22 +488,55 @@ class NativeConstraintsTests(unittest.TestCase):
         if frame is not None:
             self.assertEqual(frame.catalog.constraint_sets, ())
             self.assertEqual(frame.catalog.constraint_values, ())
-        native_constraints.verify(
-            state,
-            first_observed,
-            authored.units,
-            layers=("TOP", "BOTTOM"),
-            eligible_layers=("TOP", "BOTTOM"),
+
+        def assert_default_equal_override_survived(observed: Observation) -> None:
+            decoded = native_constraints.read(observed, authored.units)
+            power_detail = next(
+                item
+                for item in decoded.state.definitions
+                if item.family == "Physical" and item.name == "POWER_DETAIL"
+            )
+            self.assertEqual(
+                {
+                    value.layer: value.value
+                    for value in power_detail.values
+                    if value.name == "width_min"
+                },
+                {"BOTTOM": D("0.20"), "TOP": D("0.1270")},
+            )
+
+        assert_default_equal_override_survived(first_observed)
+        self.assertEqual(
+            native_constraints.verify(
+                state,
+                first_observed,
+                authored.units,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            ),
+            (),
         )
         second_package = authored.write(root / "relocated/sources", root / "state")
+        self.assertEqual(
+            Constraints.read(
+                second_package.section("constraints"),
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            ),
+            state,
+        )
         second = build(second_package, root / "second.dra", root / "state", runtime)
         second_observed = observe(second.output, root / "second-independent", runtime)
-        native_constraints.verify(
-            state,
-            second_observed,
-            authored.units,
-            layers=("TOP", "BOTTOM"),
-            eligible_layers=("TOP", "BOTTOM"),
+        assert_default_equal_override_survived(second_observed)
+        self.assertEqual(
+            native_constraints.verify(
+                state,
+                second_observed,
+                authored.units,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            ),
+            (),
         )
 
     def test_locked_generic_csets_survive_independent_reopen_and_generation_two(self):
