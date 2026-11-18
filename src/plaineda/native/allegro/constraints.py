@@ -6,8 +6,12 @@ from functools import lru_cache
 from pathlib import Path
 
 from plaineda.core.constraints import (
+    ConstraintRule,
     ConstraintRuleSpec,
+    CSet,
+    CSetLayerGroup,
     NormalizedCSet,
+    RuleScope,
     RuleType,
     normalize_cset,
 )
@@ -68,6 +72,7 @@ CSET_FAMILIES = {
     "same_net": "SameNet",
 }
 DEFAULT_UNITS = Units("mm", 4)
+FOOTPRINT_CSET_CONTEXT = "footprint_dra_25.1_s010"
 ASSIGNMENT_PROPERTIES = {
     "Electrical": "ELECTRICAL_CONSTRAINT_SET",
     "Physical": "PHYSICAL_CONSTRAINT_SET",
@@ -234,6 +239,128 @@ def _native_rule_value(name: str, value: Scalar | tuple[str, ...]) -> Scalar:
             "INVALID_RULE_TYPE", "Only the via rule accepts an ordered name list.", name
         )
     return value
+
+
+def _footprint_via_names(value: Scalar, location: str) -> tuple[str, ...]:
+    """Decode the characterized Footprint API representation of a global via list."""
+    if value == "":
+        return ()
+    if not isinstance(value, str) or not value.startswith("VIA:") or not value.endswith(":"):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_UNCLASSIFIED",
+            "The native Footprint via list has an unclassified encoding.",
+            location,
+        )
+    names = tuple(value[4:-1].split(":"))
+    if not names or any(not name.strip() for name in names):
+        raise PlainEDAError(
+            "NATIVE_CONSTRAINT_UNCLASSIFIED",
+            "The native Footprint via list contains an empty member.",
+            location,
+        )
+    return names
+
+
+def migrate_footprint_readback_to_cset_v1(
+    state: Constraints,
+    units: Units,
+    *,
+    layers: tuple[str, ...],
+    eligible_layers: tuple[str, ...],
+) -> Constraints:
+    """Convert extracted legacy generic constraints using the Footprint native profile.
+
+    Allegro reports global rules through their profiled API layer. This adapter
+    removes that transport layer marker and decodes the characterized ordered
+    ``vias`` token before applying the source model's ordinary CSet validation.
+    The generic legacy migration remains unaware of native transport strings.
+    """
+    if state.source_schema == CONSTRAINTS_SCHEMA:
+        return state
+    if state.assignments or state.modes:
+        return state.to_cset_v1(layers=layers, eligible_layers=eligible_layers)
+
+    source_families = {name.casefold(): source for source, name in CSET_FAMILIES.items()}
+    catalog = cset_catalog()
+    csets: list[CSet] = []
+    for index, definition in enumerate(state.definitions):
+        raw_value_keys = {
+            (value.layer.casefold(), value.name.casefold()) for value in definition.values
+        }
+        if len(raw_value_keys) != len(definition.values):
+            raise PlainEDAError(
+                "NATIVE_CONSTRAINT_UNCLASSIFIED",
+                "The extracted Footprint CSet contains duplicate raw rule values.",
+                f"sets[{index}].values",
+            )
+        family = source_families.get(definition.family.casefold())
+        if family is None:
+            raise PlainEDAError(
+                "NATIVE_CONSTRAINT_UNCLASSIFIED",
+                "The extracted Footprint CSet family has no CSet v1 owner.",
+                f"sets[{index}].family",
+            )
+        common_rules: list[ConstraintRule] = []
+        layer_rules: dict[str, list[ConstraintRule]] = {}
+        for value in definition.values:
+            spec = catalog.find(family, value.name)
+            location = f"sets[{index}].values.{value.name}"
+            rule_value: Scalar | tuple[str, ...] = value.value
+            if spec.scope is RuleScope.GLOBAL_CSET:
+                if FOOTPRINT_CSET_CONTEXT not in spec.verified_contexts:
+                    raise PlainEDAError(
+                        "NATIVE_CONSTRAINT_UNCLASSIFIED",
+                        "The global rule lacks a verified Footprint API route.",
+                        value.name,
+                    )
+                if value.layer != spec.api_layer:
+                    raise PlainEDAError(
+                        "NATIVE_CONSTRAINT_UNCLASSIFIED",
+                        "The global rule was not observed on its profiled API layer.",
+                        f"{location}.layer={value.layer}",
+                    )
+                if spec.value_type is RuleType.ORDERED_PADSTACK_LIST:
+                    if (
+                        value.name != "vias"
+                        or spec.special_values_status != "characterized"
+                        or "empty_ordered_list" not in spec.special_values
+                    ):
+                        raise PlainEDAError(
+                            "NATIVE_CONSTRAINT_UNCLASSIFIED",
+                            "The global ordered list has no characterized Footprint encoding.",
+                            value.name,
+                        )
+                    rule_value = _footprint_via_names(rule_value, location)
+                common_rules.append(ConstraintRule(value.name, rule_value))
+                continue
+
+            rule = ConstraintRule(value.name, rule_value)
+            if value.layer:
+                layer_rules.setdefault(value.layer, []).append(rule)
+            else:
+                common_rules.append(rule)
+        csets.append(
+            CSet(
+                definition.name,
+                family,
+                tuple(common_rules),
+                tuple(
+                    CSetLayerGroup((layer,), tuple(rules))
+                    for layer, rules in layer_rules.items()
+                ),
+                definition.locked,
+            )
+        )
+
+    candidate = Constraints(
+        csets=tuple(csets),
+        source_schema=CONSTRAINTS_SCHEMA,
+    )
+    normalized = _normalized_csets(candidate, units, layers, eligible_layers)
+    return Constraints(
+        csets=tuple(item.source for item in normalized),
+        source_schema=CONSTRAINTS_SCHEMA,
+    )
 
 
 def clear_via_list_plan(cset_name: str, spec: ConstraintRuleSpec) -> tuple[str, ...]:

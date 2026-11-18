@@ -530,7 +530,9 @@ class NativeConstraintsTests(unittest.TestCase):
             (),
         )
         first_extracted = read(first_observed, authored.id, authored.name).sources
-        extracted_csets = first_extracted.constraints.to_cset_v1(
+        extracted_csets = native_constraints.migrate_footprint_readback_to_cset_v1(
+            first_extracted.constraints,
+            authored.units,
             layers=("TOP", "BOTTOM"),
             eligible_layers=("TOP", "BOTTOM"),
         )
