@@ -11,7 +11,10 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from plaineda.core.constraints import ConstraintRule, CSet
+from plaineda.board import model as board_model
+from plaineda.board.comparison import compare as compare_boards
+from plaineda.board.source import blank as blank_board, from_data as board_from_data
+from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, equal, load, loads, sequence, table
 from plaineda.core.values import EntityId, Units
@@ -34,6 +37,150 @@ from tests.support import temporary_directory
 
 
 class ConstraintTests(unittest.TestCase):
+    def test_cset_v1_keeps_default_equal_layer_override_during_footprint_verification(self):
+        units = Units("mm", 4)
+        native_default = native_constraints.default_values("Physical", "TOP", units)["width_min"]
+        common_value = D("0.2000")
+        state = Constraints(
+            csets=(
+                CSet(
+                    "POWER",
+                    "physical",
+                    (ConstraintRule("width_min", common_value),),
+                    (
+                        CSetLayerGroup(
+                            ("TOP",), (ConstraintRule("width_min", native_default),)
+                        ),
+                    ),
+                ),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        observed = Observation(
+            "root",
+            ("SYMBOL", "PACKAGE"),
+            (NativeObject("root", Fields(()), None),),
+            (),
+            (),
+        )
+
+        top_values = native_constraints.default_values("Physical", "TOP", units)
+        bottom_values = native_constraints.default_values("Physical", "BOTTOM", units)
+        top_values["width_min"] = native_default
+        bottom_values["width_min"] = common_value
+        modes_by_family: dict[str, list[tuple[str, object]]] = {}
+        for (family, name), value in native_constraints.generic_modes().items():
+            modes_by_family.setdefault(family, []).append((name, value))
+        observed = replace(
+            observed,
+            inventory=(
+                (
+                    "generic_constraints",
+                    (
+                        (
+                            "physical",
+                            (
+                                (
+                                    "POWER",
+                                    None,
+                                    (
+                                        ("TOP", tuple(top_values.items())),
+                                        ("BOTTOM", tuple(bottom_values.items())),
+                                    ),
+                                ),
+                            ),
+                        ),
+                        ("spacing", ()),
+                        ("sameNet", ()),
+                    ),
+                ),
+                (
+                    "generic_constraint_modes",
+                    tuple((family, tuple(rows)) for family, rows in modes_by_family.items()),
+                ),
+            ),
+        )
+        catalog = SimpleNamespace(
+            constraint_sets=(("Physical", "POWER", EntityId("constraint:physical:POWER")),),
+            constraint_values=(("Physical", "POWER", "TOP", "width_min"),),
+            constraint_modes=(),
+        )
+        with patch(
+            "plaineda.native.allegro.constraints.metadata.read",
+            return_value=SimpleNamespace(catalog=catalog),
+        ):
+            definitions, _modes = native_constraints.read_generic(observed, units)
+
+        (actual_definition,) = definitions
+        self.assertEqual(
+            actual_definition.values,
+            (
+                Value("width_min", common_value, "BOTTOM"),
+                Value("width_min", native_default, "TOP"),
+            ),
+        )
+        with patch(
+            "plaineda.native.allegro.constraints.read",
+            return_value=Decoded(Constraints(definitions), ()),
+        ):
+            native_constraints.verify(state, observed, units)
+
+        mutated_definition = replace(
+            actual_definition,
+            values=(
+                Value("width_min", common_value, "BOTTOM"),
+                Value("width_min", D("0.1280"), "TOP"),
+            ),
+        )
+        with (
+            patch(
+                "plaineda.native.allegro.constraints.read",
+                return_value=Decoded(Constraints((mutated_definition,)), ()),
+            ),
+            self.assertRaises(PlainEDAError) as caught,
+        ):
+            native_constraints.verify(state, observed, units)
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_MISMATCH")
+
+        plan = native_constraints.plan(state, units=units)
+        self.assertIn(
+            '(unless (axlCNSSetPhysical "POWER" "TOP" \'width_min 0.127) '
+            '(error "CONSTRAINT_VALUE_FAILED"))',
+            plan,
+        )
+        self.assertEqual(
+            native_constraints.cset_signature(
+                state,
+                units,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            ),
+            (("Physical", "POWER", False, (("BOTTOM", "width_min", common_value),)),),
+        )
+
+    def test_board_cset_comparison_keeps_its_existing_default_canonicalization(self):
+        units = Units("mm", 4)
+        native_default = native_constraints.default_values("Physical", "TOP", units)["width_min"]
+        common_value = D("0.2000")
+        board = board_from_data(blank_board(unit="mm", accuracy=4))
+        common = CSet("POWER", "physical", (ConstraintRule("width_min", common_value),))
+        override = CSet(
+            "POWER",
+            "physical",
+            (ConstraintRule("width_min", common_value),),
+            (CSetLayerGroup(("TOP",), (ConstraintRule("width_min", native_default),)),),
+        )
+        before = replace(board, constraints=board_model.BoardConstraints(csets=(common,)))
+        after = replace(board, constraints=board_model.BoardConstraints(csets=(override,)))
+
+        changes = tuple(
+            (change.path, change.before, change.after) for change in compare_boards(before, after)
+        )
+        self.assertEqual(
+            changes,
+            (("constraint_cset_signature[0][3][1]", ("TOP", "width_min", common_value), None),),
+        )
+
     def test_legacy_constraints_explicitly_migrate_to_cset_v1_without_loss(self):
         legacy_document = loads(
             '''
