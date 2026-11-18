@@ -654,7 +654,7 @@ def region_class_rule_fields(
 
 
 def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m.Region, ...]:
-    """Read up to three rectangular Region owners and classRegion facts by natural name."""
+    """Read Region owners and classRegion facts by natural name and explicit ownership."""
     inventories = dict(observed.inventory)
     if "board_regions" not in inventories or "board_region_class_rules" not in inventories:
         raise PlainEDAError(
@@ -685,12 +685,6 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
                 raw_name,
             )
         names.append(raw_name)
-    if len(names) > 3:
-        raise PlainEDAError(
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-            "At most three native Region owners are characterized in this Board profile.",
-        )
-
     object_groups: dict[str, NativeObject] = {}
     for item in (
         item

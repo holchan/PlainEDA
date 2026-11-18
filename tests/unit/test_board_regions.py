@@ -16,6 +16,7 @@ from plaineda.board.comparison import compare
 from plaineda.board.constraints import (
     characterized_region_general_geometry,
     characterized_region_rectangle,
+    require_characterized_region_owner_count,
     require_supported_relations,
 )
 from plaineda.board.unit_conversion import convert_board_units
@@ -258,6 +259,142 @@ def three_region_board() -> m.Board:
                 )
                 for index, name in enumerate(names)
             ),
+        ),
+    )
+
+
+def region_collection_board(count: int) -> m.Board:
+    if not 1 <= count <= 5:
+        raise ValueError("test fixture supports one to five Regions")
+    base = source.from_data(source.blank(unit="mm", accuracy=4))
+    letters = "ABCDE"[:count]
+    names = tuple(f"POWER_{letter}" for letter in letters)
+    return replace(
+        base,
+        logical=m.BoardLogical(
+            nets=tuple(
+                m.Net(
+                    f"N_{letter}",
+                    classes=m.NetClassMemberships(physical=name),
+                )
+                for letter, name in zip(letters, names, strict=True)
+            )
+        ),
+        constraints=m.BoardConstraints(
+            csets=tuple(
+                CSet(
+                    f"REGION_PHYSICAL_{letter}",
+                    "physical",
+                    (ConstraintRule("width_min", D("0.20")),),
+                )
+                for letter in letters
+            ),
+            net_classes=tuple(m.NetClass(name, m.NetClassDomain.PHYSICAL) for name in names),
+            regions=tuple(
+                m.Region(
+                    f"REGION_{letter}",
+                    rectangle(D(index * 300)),
+                    (LAYER,),
+                    (
+                        m.RegionClassRule(
+                            m.NetClassDomain.PHYSICAL,
+                            name,
+                            f"REGION_PHYSICAL_{letter}",
+                        ),
+                    ),
+                )
+                for index, (letter, name) in enumerate(zip(letters, names, strict=True))
+            ),
+        ),
+    )
+
+
+def region_collection_observation(authored: m.Board) -> Observation:
+    objects: list[NativeObject] = []
+    relation_rows: list[tuple[str, None, str, str | None, str | None, str | None]] = []
+    region_names: list[str] = []
+    for region_index, region in enumerate(authored.constraints.regions):
+        group_locator = f"region-group-{region_index}"
+        region_names.append(region.name)
+        children: list[Foreign] = []
+        for shape_index, shape in enumerate(region.shapes):
+            if not isinstance(shape.geometry, Path):
+                raise ValueError("test observation supports path geometry")
+            shape_ref = f"region-shape-{region_index}-{shape_index}"
+            children.append(Foreign(shape_ref))
+            segment_refs = tuple(
+                Foreign(f"region-edge-{region_index}-{shape_index}-{edge_index}")
+                for edge_index, _ in enumerate(shape.geometry.segments)
+            )
+            objects.append(
+                NativeObject(
+                    shape_ref,
+                    Fields(
+                        (
+                            ("layer", shape.layer),
+                            ("objType", "polygon"),
+                            ("parentGroups", (Foreign(group_locator),)),
+                            ("segments", segment_refs),
+                        )
+                    ),
+                    None,
+                )
+            )
+            for edge_index, segment in enumerate(shape.geometry.segments):
+                if not isinstance(segment, Line):
+                    raise ValueError("test observation supports line geometry")
+                objects.append(
+                    NativeObject(
+                        segment_refs[edge_index].representation,
+                        Fields(
+                            (
+                                ("objType", "line"),
+                                (
+                                    "startEnd",
+                                    (
+                                        (segment.start.x, segment.start.y),
+                                        (segment.end.x, segment.end.y),
+                                    ),
+                                ),
+                            )
+                        ),
+                        None,
+                    )
+                )
+        objects.append(
+            NativeObject(
+                group_locator,
+                Fields(
+                    (
+                        ("groupMembers", tuple(children)),
+                        ("name", region.name),
+                        ("objType", "group"),
+                        ("type", "REGION"),
+                    )
+                ),
+                None,
+            )
+        )
+        for rule in region.class_rules:
+            relation_rows.append(
+                (
+                    rule.class_name,
+                    None,
+                    region.name,
+                    rule.cset if rule.domain is m.NetClassDomain.PHYSICAL else None,
+                    rule.cset if rule.domain is m.NetClassDomain.SPACING else None,
+                    rule.cset if rule.domain is m.NetClassDomain.SPACING else None,
+                )
+            )
+    return Observation(
+        objects[0].locator if objects else "root",
+        ("LAYOUT", "BOARD"),
+        tuple(objects),
+        (),
+        (),
+        inventory=(
+            ("board_regions", tuple(region_names)),
+            ("board_region_class_rules", tuple(relation_rows)),
         ),
     )
 
@@ -797,55 +934,55 @@ class BoardRegionTests(unittest.TestCase):
         self.assertEqual(plan.count("axlDBCreateRectangle"), 3)
         self.assertEqual(plan.count("axlCnsClassTableCreate"), 3)
 
-    def test_native_region_reader_admits_three_but_still_rejects_more_than_three(self):
-        authored = three_region_board()
-        names = tuple(region.name for region in authored.constraints.regions)
-        incomplete = Observation(
-            "",
-            ("board", ""),
-            (),
-            (),
-            (),
-            inventory=(
-                ("board_regions", names),
-                ("board_region_class_rules", ()),
-            ),
-        )
-        with self.assertRaises(PlainEDAError) as observed:
-            read_regions(incomplete, authored.units, authored)
-        self.assertEqual(observed.exception.diagnostic.code, "BOARD_NATIVE_REGION_UNCLASSIFIED")
-        self.assertEqual(
-            observed.exception.diagnostic.message,
-            "Observed Region groups and the design Region inventory do not agree.",
-        )
+    def test_four_region_source_plan_and_readback_preserve_cardinality_behind_public_gate(self):
+        authored = region_collection_board(4)
+        require_supported_relations(authored)
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+        self.assertEqual(source.data(loaded), source.data(authored))
 
-        fourth_owner = replace(
+        plan = "\n".join(regions_plan(authored))
+        self.assertEqual(plan.count("axlRegionCreate"), 4)
+        self.assertEqual(plan.count("axlDBCreateRectangle"), 4)
+        self.assertEqual(plan.count("axlCnsClassTableCreate"), 4)
+
+        observed = read_regions(region_collection_observation(authored), authored.units, authored)
+        self.assertEqual(observed, authored.constraints.regions)
+        changed_region = replace(
             authored.constraints.regions[-1],
-            name="REGION_D",
-            shapes=(m.RegionShape(LAYER, rectangle(D("900"))),),
+            shapes=(m.RegionShape(LAYER, rectangle(D("1300"))),),
         )
-        too_many = replace(
+        changed = replace(
             authored,
             constraints=replace(
                 authored.constraints,
-                regions=(*authored.constraints.regions, fourth_owner),
+                regions=(*authored.constraints.regions[:-1], changed_region),
             ),
         )
-        over_limit = replace(
-            incomplete,
-            inventory=(
-                ("board_regions", tuple(region.name for region in too_many.constraints.regions)),
-                ("board_region_class_rules", ()),
-            ),
-        )
-        with self.assertRaises(PlainEDAError) as rejected:
-            read_regions(over_limit, too_many.units, too_many)
+        self.assertTrue(compare(authored, changed))
+
+        with self.assertRaises(PlainEDAError) as public_gate:
+            preflight(authored)
         self.assertEqual(
-            rejected.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
+            public_gate.exception.diagnostic.message,
+            "At most three Region owners have a public native oracle.",
         )
+        with self.assertRaises(PlainEDAError):
+            require_characterized_region_owner_count(authored.constraints.regions)
+
+    def test_n_plus_one_region_source_is_representable_but_native_gate_refuses_it(self):
+        authored = region_collection_board(5)
+        require_supported_relations(authored)
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+        self.assertEqual(source.data(loaded), source.data(authored))
+        with self.assertRaises(PlainEDAError) as public_gate:
+            preflight(authored)
         self.assertEqual(
-            rejected.exception.diagnostic.message,
-            "At most three native Region owners are characterized in this Board profile.",
+            public_gate.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
         )
 
     def test_region_slice_rejects_overlap_duplicate_names_fourth_owner_and_extra_relation(self):
@@ -888,7 +1025,9 @@ class BoardRegionTests(unittest.TestCase):
             board_constraints = replace(
                 three.constraints, regions=(*three.constraints.regions, fourth)
             )
-            require_supported_relations(replace(three, constraints=board_constraints))
+            four = replace(three, constraints=board_constraints)
+            require_supported_relations(four)
+            preflight(four)
         self.assertEqual(
             too_many.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
         )

@@ -235,6 +235,7 @@ def preflight(board: Board) -> None:
 
 def _preflight_board(board: Board, profile: Profile) -> None:
     constraints.require_supported_relations(board)
+    constraints.require_characterized_region_owner_count(board.constraints.regions)
     _require_supported_electrical_netclass_profile(board)
     profile.require(required_features(board))
     drawing_code = board_drawing.plan(
@@ -366,6 +367,7 @@ class AllegroBoardPort:
 
     def materialize(self, plan: BoardBuildPlan, staging: Path) -> Path:
         constraints.require_supported_relations(plan.board)
+        constraints.require_characterized_region_owner_count(plan.board.constraints.regions)
         _require_supported_electrical_netclass_profile(plan.board)
         self.profile.require(plan.required)
         self.profile.require(required_features(plan.board))
@@ -582,6 +584,7 @@ class AllegroBoardPort:
                 constraints=replace(board.constraints, overrides=observed_overrides),
             )
             regions = connections.read_regions(observed, units, board)
+            constraints.require_characterized_region_owner_count(regions)
             board = replace(
                 board,
                 constraints=replace(board.constraints, regions=regions),
