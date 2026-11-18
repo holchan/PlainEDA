@@ -325,7 +325,7 @@ def schematic_state(value: Schematic, *, expected: Schematic | None = None) -> T
     # Native library Views are a set; Page order inside each Schematic is a list.
     for page in sorted(value.pages, key=lambda page: memberships[page.id]):
         document = page_data(page).without("id", "symbols")
-        from plaineda.native.capture.defaults import page_state
+        from plaineda.capture.defaults import page_state
 
         document = document.with_field("settings", page_state(page.settings))
         instances: list[Table] = []

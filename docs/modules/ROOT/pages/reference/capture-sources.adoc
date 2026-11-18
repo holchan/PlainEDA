@@ -73,6 +73,7 @@ Do not simulate composition by adding arbitrary native metadata or recursively m
 `new --template` copies owned content and exact assets without flattening split packages. Shared refs keep their targets, including provider qualification. Explicit preexisting scoped composition remains explicit; the command creates no new template inheritance.
 Known deterministic defaults and empty optional collections are omitted by source writers. Explicit sparse pin and occurrence overrides retain false, zero and empty strings where they affect meaning.
 Native numeric fields retain their exact vocabulary and values.
+Symbol collection font defaults use unique slots 0 through 23, and part-field mappings use unique slots 1 through 8. Factory-equivalent slot overrides compare as the same effective library defaults; duplicate or out-of-profile native slots are rejected during read.
 
 == Ownership and identity
 

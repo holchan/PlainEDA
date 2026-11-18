@@ -43,9 +43,9 @@ def provide(request: ReferenceRequest) -> Table:
 
 
 def type_graph() -> TypeGraph:
+    from plaineda.capture.defaults import collection
     from plaineda.core.source_reference import Field
     from plaineda.core.type_reference import node, reference
-    from plaineda.native.capture.defaults import collection
     from plaineda.schematic import model as m
     from plaineda.schematic.contracts import CONTRACTS
     from plaineda.symbol.contracts import CONTRACTS as SYMBOL_CONTRACTS

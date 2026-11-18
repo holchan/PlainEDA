@@ -1,0 +1,11 @@
+schema = "plaineda/collection/1"
+domain = "symbol"
+symbols = []
+
+[[defaults.fonts]]
+index = 5
+style = {}
+
+[[defaults.fonts]]
+index = 5
+style = {}

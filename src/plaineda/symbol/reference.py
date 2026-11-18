@@ -49,10 +49,10 @@ def type_graph(
     extra_defaults: tuple[tuple[str, Table], ...] = (),
 ) -> TypeGraph:
     """Project shared immutable models into authored records, without shadow models."""
+    from plaineda.capture.defaults import PAGE, collection
     from plaineda.core import geometry as g
     from plaineda.core.source_reference import Field
     from plaineda.core.type_reference import encoded, node, reference
-    from plaineda.native.capture.defaults import PAGE, collection
     from plaineda.symbol import model as m
     from plaineda.symbol.images import Image
 

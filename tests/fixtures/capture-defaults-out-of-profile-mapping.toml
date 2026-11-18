@@ -1,0 +1,7 @@
+schema = "plaineda/collection/1"
+domain = "symbol"
+symbols = []
+
+[[defaults.field_mappings]]
+index = 9
+value = "Part Reference"

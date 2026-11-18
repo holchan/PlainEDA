@@ -270,10 +270,13 @@ def read_instance(
     if use_convert is not None and use_convert != graphic.endswith(".Convert"):
         raise PlainEDAError("CAPTURE_VIEW_CONFLICT", "Instance view selectors disagree.", graphic)
     reference = read_scalar(reader, "Reference", attribute="name")
-    value = read_scalar(reader, "PartValue", attribute="name")
+    part_value = reader.one("PartValue")
+    value: str | None = None
+    if part_value is not None:
+        value_reader = Reader(part_value)
+        value = value_reader.text("name")
+        value_reader.finish()
     props = read_properties(reader, "PartInstUserProp")
-    if value:
-        props = props.with_field("Value", value)
     from plaineda.native.capture.xml import read_display_state
 
     displays, assigned = read_display_state(reader, "PartInstDisplayProp")
@@ -324,6 +327,13 @@ def read_instance(
     view = next((view for view in unit.views if view.name == view_name), None)
     if view is None:
         raise PlainEDAError("REFERENCE_NOT_FOUND", "Cache view is missing.", graphic)
+    default_value = view.value or definition.name
+    if value is not None:
+        props = (
+            props.without("Value")
+            if value == default_value
+            else props.with_field("Value", value)
+        )
     pin_lookup = {pin.position: pin for pin in view.pins}
     overrides: list[PinOverride] = []
     for pin_node in [*reader.take("PortInstScalar"), *reader.take("PortInstBus")]:
@@ -463,7 +473,11 @@ def write_instance(
         name=cell.name + (".Normal" if instance.view == "normal" else ".Convert"),
     )
     element(node, "Reference", name=instance.reference)
-    element(node, "PartValue", name=instance.properties.get("Value", view.value))
+    element(
+        node,
+        "PartValue",
+        name=instance.properties.get("Value", view.value or definition.name),
+    )
     element(
         node, "IsPrimitiveProp", type=2 if instance.primitive is None else int(instance.primitive)
     )
@@ -787,13 +801,13 @@ def read_settings(reader: Reader) -> Table:
         node = reader.one(tag)
         if node is not None:
             settings.append((field, font_data(read_font(node))))
-    from plaineda.native.capture.defaults import page_state
+    from plaineda.capture.defaults import page_state
 
     return page_state(Table(tuple(sorted(settings))))
 
 
 def write_settings(parent: ET.Element, settings: Table) -> None:
-    from plaineda.native.capture.defaults import effective_page
+    from plaineda.capture.defaults import effective_page
 
     settings = effective_page(settings)
     allowed = {

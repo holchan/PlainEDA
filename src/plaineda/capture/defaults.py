@@ -1,8 +1,15 @@
-"""Characterized 25.1 factory defaults; authored overrides remain sparse and explicit."""
+"""Typed Capture collection and page defaults shared by public domain engines."""
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, freeze, sequence, table
-from plaineda.symbol.model import Font, font_data, integer
+from plaineda.core.document import Table, Value, freeze, sequence, table, text
+from plaineda.symbol.model import (
+    Font,
+    fields,
+    font_data,
+    font_from_data,
+    integer,
+    point,
+)
 
 _PAGE_RECORD = table(
     freeze(
@@ -67,6 +74,26 @@ PAGE = table(
         }
     )
 )
+
+_PAGE_TEXT_FIELDS = frozenset({"paper_size"})
+_PAGE_POINT_FIELDS = frozenset({"inner_margin", "outer_margin"})
+_PAGE_FONT_FIELDS = frozenset({"font", "label_font"})
+
+
+def validate_page_settings(settings: Table) -> None:
+    """Validate the public PageSettings fields without importing the native adapter."""
+    settings = table(settings, "Page.settings")
+    fields(settings, {key for key, _ in PAGE.entries}, "Page.settings")
+    for key, value in settings.entries:
+        location = f"Page.settings.{key}"
+        if key in _PAGE_TEXT_FIELDS:
+            text(value, location)
+        elif key in _PAGE_POINT_FIELDS:
+            point(value)
+        elif key in _PAGE_FONT_FIELDS:
+            font_from_data(table(value, location))
+        else:
+            integer(value, location)
 
 
 def collection(domain: str) -> Table:
@@ -162,8 +189,11 @@ def sparse(document: Table, domain: str) -> Table:
 
 
 def page_state(document: Table) -> Table:
+    validate_page_settings(document)
     return Table(tuple((key, value) for key, value in document.entries if value != PAGE.get(key)))
 
 
 def effective_page(document: Table) -> Table:
-    return Table(tuple(sorted({**dict(PAGE.entries), **dict(document.entries)}.items())))
+    result = Table(tuple(sorted({**dict(PAGE.entries), **dict(document.entries)}.items())))
+    validate_page_settings(result)
+    return result
