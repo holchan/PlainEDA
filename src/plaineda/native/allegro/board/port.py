@@ -157,8 +157,14 @@ SUPPORTED = {
     ),
 }
 BLOCKED = {
-    Feature.ROUTE_FIXED: "Direct CLINE FIXED ownership needs independent native proof.",
-    Feature.CONSTRAINT_VIA_LIST: "Physical Via List needs full Board source-only proof.",
+    Feature.ROUTE_FIXED: (
+        "Direct CLINE FIXED ownership has native G1/G2 and causal owner-removal evidence for one "
+        "profile; the capability remains EXPERIMENTAL."
+    ),
+    Feature.CONSTRAINT_VIA_LIST: (
+        "Physical Via List has native setter/getter and Product G1/G2/clear characterization for "
+        "one global Physical CSet; the capability remains EXPERIMENTAL."
+    ),
     Feature.VIA_STRUCTURE: "Development route needs a clean assertion-only certification gate.",
     Feature.MODULE: "Module occurrence placement and independent reopen remain unproved.",
     Feature.MODULE_DEFINITION: (

@@ -4,12 +4,13 @@ import unittest
 from dataclasses import replace
 
 from plaineda.board import constraints, source
-from plaineda.board.capabilities import Feature
+from plaineda.board.capabilities import Feature, Status
 from plaineda.board.comparison import compare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units
 from plaineda.native.allegro import constraints as native_constraints
+from plaineda.native.allegro.board.port import PROFILE
 from plaineda.native.allegro.observation import Fields, NativeObject, Observation
 from tests.fixtures.board_vias import via_board
 
@@ -24,6 +25,9 @@ def _board(names: tuple[str, ...]):
 
 
 class BoardConstraintViaListTests(unittest.TestCase):
+    def test_public_profile_keeps_characterized_via_list_experimental(self):
+        self.assertEqual(PROFILE.gate(Feature.CONSTRAINT_VIA_LIST).status, Status.EXPERIMENTAL)
+
     def test_native_reader_preserves_order_missing_names_and_empty_lists(self):
         expected_values = {
             "VIA_ORDER": ("BOARD_GENERIC", "PLAINEDA_MISSING_BOARD_VIA", "BOARD_THROUGH"),
