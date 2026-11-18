@@ -108,11 +108,13 @@ SUPPORTED = {
         "Single-domain Physical or Spacing NetClasses with direct named-Net membership and an "
         "optional domain-compatible generic CSet. Native class membership is read directly, "
         "independently reopened and kept distinct from hierarchy-derived membership. Bounded "
-        "Electrical support is limited to either one class with one direct Net and a distinct "
-        "locked class-owned CSet containing Maximum_Via_Count=2, or two classes with one distinct "
-        "direct Net and one distinct locked class-owned CSet each containing Maximum_Via_Count=2 "
-        "and 3. These routes prove persistence and reconstruction, not DRC behavior or precedence. "
-        "Mixed class domains, more classes or members, empty classes, other Electrical values, "
+        "Electrical support is limited to either one class with one or two direct Nets and a "
+        "distinct locked class-owned CSet containing Maximum_Via_Count=2, or two classes with one "
+        "distinct direct Net and one distinct locked class-owned CSet each containing "
+        "Maximum_Via_Count=2 and 3. The existing one-Net-per-class routes prove persistence and "
+        "reconstruction, not DRC behavior or precedence; the one-class/two-Net extension still "
+        "requires its native roundtrip proof. "
+        "Mixed class domains, more than two total members, empty classes, other Electrical values, "
         "and direct Net Electrical CSet assignments coexisting with class-owned Electrical Csets "
         "remain gated."
     ),
@@ -253,7 +255,7 @@ def _preflight_board(board: Board, profile: Profile) -> None:
 
 
 def _require_supported_electrical_netclass_profile(board: Board) -> None:
-    """Fail closed outside the exact Electrical NetClass owner profiles proved natively."""
+    """Fail closed outside the bounded Electrical NetClass source/build profiles."""
     all_classes = board.constraints.net_classes
     electrical_classes = tuple(
         net_class
@@ -266,10 +268,10 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
     def refuse(reason: str) -> Never:
         raise PlainEDAError(
             "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
-            "Electrical NetClass construction is limited to the characterized one- and "
-            "two-class CSet profiles.",
+            "Electrical NetClass construction is limited to the bounded one- and two-class "
+            "CSet profiles.",
             reason,
-            "Keep the source unchanged and use one class with Maximum_Via_Count=2, or two "
+            "Use one class with one or two direct Nets and Maximum_Via_Count=2, or two "
             "classes with distinct direct Nets and locked class-owned values 2 and 3.",
         )
 
@@ -286,9 +288,12 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
         )
         for net_class in electrical_classes
     }
-    if any(len(members) != 1 for members in members_by_class.values()):
+    if len(electrical_classes) == 1:
+        if len(next(iter(members_by_class.values()))) not in {1, 2}:
+            refuse("constraints.net_classes.electrical_members=requires_one_or_two_direct_nets")
+    elif any(len(members) != 1 for members in members_by_class.values()):
         refuse("constraints.net_classes.electrical_members=requires_one_direct_net_per_class")
-    member_names = tuple(next(iter(members)) for members in members_by_class.values())
+    member_names = tuple(member for members in members_by_class.values() for member in members)
     if len(member_names) != len(set(member_names)):
         refuse("constraints.net_classes.electrical_members=duplicate_net_owner")
 
