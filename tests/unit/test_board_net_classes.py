@@ -27,7 +27,7 @@ from plaineda.native.allegro.board.connections import (
 from plaineda.native.allegro.board.connections import (
     read as read_nets,
 )
-from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.board.port import AllegroBoardPort, preflight
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.runtime import Runtime
 from tests.support import temporary_directory
@@ -109,6 +109,39 @@ class BoardNetClassTests(unittest.TestCase):
                     ),
                 ),
                 net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "POWER"),),
+            ),
+        )
+
+    def two_electrical_netclass_candidate(self) -> m.Board:
+        """Two direct Net owners with distinct locked class-owned CSet values."""
+        base = from_data(blank(unit="mm", accuracy=4))
+        return replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_B", classes=m.NetClassMemberships(electrical="CLASS_B")),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "LIMIT_A",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                    CSet(
+                        "LIMIT_B",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 3),),
+                        locked=True,
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
+                    m.NetClass("CLASS_B", m.NetClassDomain.ELECTRICAL, "LIMIT_B"),
+                ),
             ),
         )
 
@@ -383,6 +416,233 @@ class BoardNetClassTests(unittest.TestCase):
             '(axlDBAddProp (list pedaNetClass0) '
             '(list (list "ELECTRICAL_CONSTRAINT_SET" "TIMING")))',
             with_cset_plan,
+        )
+
+    def test_two_electrical_classes_keep_direct_nets_and_locked_cset_owners_separate(self):
+        authored = self.two_electrical_netclass_candidate()
+        validate(authored)
+        preflight(authored)
+
+        reopened_source = from_data(data(authored))
+
+        self.assertEqual(reopened_source.logical.nets[0].classes.electrical, "CLASS_A")
+        self.assertEqual(reopened_source.logical.nets[1].classes.electrical, "CLASS_B")
+        self.assertEqual(
+            reopened_source.constraints.net_classes,
+            (
+                m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
+                m.NetClass("CLASS_B", m.NetClassDomain.ELECTRICAL, "LIMIT_B"),
+            ),
+        )
+        self.assertEqual(
+            reopened_source.constraints.csets,
+            (
+                CSet(
+                    "LIMIT_A",
+                    "electrical",
+                    (ConstraintRule("Maximum_Via_Count", 2),),
+                    locked=True,
+                ),
+                CSet(
+                    "LIMIT_B",
+                    "electrical",
+                    (ConstraintRule("Maximum_Via_Count", 3),),
+                    locked=True,
+                ),
+            ),
+        )
+
+        planned = "\n".join(net_classes_plan(reopened_source))
+        self.assertIn('(axlNetClassCreate "CLASS_A" \'electrical)', planned)
+        self.assertIn('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_A"))', planned)
+        self.assertIn(
+            '(axlDBAddProp (list pedaNetClass0) '
+            '(list (list "ELECTRICAL_CONSTRAINT_SET" "LIMIT_A")))',
+            planned,
+        )
+        self.assertIn('(axlNetClassCreate "CLASS_B" \'electrical)', planned)
+        self.assertIn('(axlNetClassAdd pedaNetClass1 (pedaBoardNet "NET_B"))', planned)
+        self.assertIn(
+            '(axlDBAddProp (list pedaNetClass1) '
+            '(list (list "ELECTRICAL_CONSTRAINT_SET" "LIMIT_B")))',
+            planned,
+        )
+        self.assertNotIn('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_B"))', planned)
+        self.assertNotIn('(axlNetClassAdd pedaNetClass1 (pedaBoardNet "NET_A"))', planned)
+
+    def test_native_read_keeps_two_electrical_class_owners_distinct(self):
+        root = NativeObject("root", Fields((("objType", "design"),)), None)
+        net_a = NativeObject("net-a", Fields((("name", "NET_A"), ("objType", "net"))), None)
+        net_b = NativeObject("net-b", Fields((("name", "NET_B"), ("objType", "net"))), None)
+        class_a = NativeObject(
+            "class-a",
+            Fields(
+                (
+                    ("groupMembers", (Foreign("net-a"),)),
+                    ("name", "CLASS_A"),
+                    ("objType", "group"),
+                    ("type", "NETCLASS"),
+                )
+            ),
+            (("ELECTRICAL_CONSTRAINT_SET", "LIMIT_A"),),
+        )
+        class_b = NativeObject(
+            "class-b",
+            Fields(
+                (
+                    ("groupMembers", (Foreign("net-b"),)),
+                    ("name", "CLASS_B"),
+                    ("objType", "group"),
+                    ("type", "NETCLASS"),
+                )
+            ),
+            (("ELECTRICAL_CONSTRAINT_SET", "LIMIT_B"),),
+        )
+        observed = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (root, net_a, net_b, class_a, class_b),
+            (),
+            (),
+            (
+                (
+                    "board_net_classes",
+                    (
+                        (
+                            "CLASS_A",
+                            (("physical", ()), ("spacing", ()), ("electrical", ("NET_A",))),
+                        ),
+                        (
+                            "CLASS_B",
+                            (("physical", ()), ("spacing", ()), ("electrical", ("NET_B",))),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        classes, memberships = read_net_classes(observed)
+
+        self.assertEqual(
+            classes,
+            (
+                m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
+                m.NetClass("CLASS_B", m.NetClassDomain.ELECTRICAL, "LIMIT_B"),
+            ),
+        )
+        self.assertEqual(memberships["NET_A"].electrical, "CLASS_A")
+        self.assertEqual(memberships["NET_B"].electrical, "CLASS_B")
+
+        swapped = replace(
+            observed,
+            objects=(
+                root,
+                net_a,
+                net_b,
+                replace(
+                    class_a,
+                    properties=(("ELECTRICAL_CONSTRAINT_SET", "LIMIT_B"),),
+                ),
+                replace(
+                    class_b,
+                    properties=(("ELECTRICAL_CONSTRAINT_SET", "LIMIT_A"),),
+                ),
+            ),
+        )
+        swapped_classes, _ = read_net_classes(swapped)
+        self.assertNotEqual(swapped_classes, classes)
+
+    def test_electrical_netclass_candidate_rejects_scope_and_reference_mixups(self):
+        authored = self.two_electrical_netclass_candidate()
+        with self.assertRaises(PlainEDAError) as wrong_domain_error:
+            replace(
+                authored,
+                constraints=replace(
+                    authored.constraints,
+                    net_classes=(
+                        m.NetClass("CLASS_A", m.NetClassDomain.PHYSICAL),
+                        authored.constraints.net_classes[1],
+                    ),
+                ),
+            ),
+        self.assertEqual(
+            wrong_domain_error.exception.diagnostic.code,
+            "BOARD_NET_CLASS_DOMAIN_MISMATCH",
+        )
+
+        with self.assertRaises(PlainEDAError) as dangling_error:
+            replace(
+                authored,
+                constraints=replace(
+                    authored.constraints,
+                    net_classes=(
+                        m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "MISSING_LIMIT"),
+                        authored.constraints.net_classes[1],
+                    ),
+                ),
+            )
+        self.assertEqual(
+            dangling_error.exception.diagnostic.code,
+            "BOARD_DANGLING_CONSTRAINT_REFERENCE",
+        )
+
+        with self.assertRaises(PlainEDAError) as family_error:
+            replace(
+                authored,
+                constraints=replace(
+                    authored.constraints,
+                    csets=(
+                        CSet("LIMIT_A", "physical"),
+                        authored.constraints.csets[1],
+                    ),
+                ),
+            )
+        self.assertEqual(
+            family_error.exception.diagnostic.code,
+            "BOARD_DANGLING_CONSTRAINT_REFERENCE",
+        )
+
+        with self.assertRaises(PlainEDAError) as class_error:
+            replace(
+                authored,
+                logical=replace(
+                    authored.logical,
+                    nets=(
+                        replace(
+                            authored.logical.nets[0],
+                            classes=m.NetClassMemberships(electrical="MISSING_CLASS"),
+                        ),
+                        authored.logical.nets[1],
+                    ),
+                ),
+            )
+        self.assertEqual(
+            class_error.exception.diagnostic.code,
+            "BOARD_DANGLING_NET_CLASS_REFERENCE",
+        )
+
+    def test_default_preflight_still_rejects_unlocked_electrical_cset_owner(self):
+        authored = self.two_electrical_netclass_candidate()
+        unsupported = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                csets=(
+                    CSet("UNLOCKED", "electrical"),
+                    authored.constraints.csets[1],
+                ),
+                net_classes=(
+                    m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "UNLOCKED"),
+                    authored.constraints.net_classes[1],
+                ),
+            ),
+        )
+
+        with self.assertRaises(PlainEDAError) as caught:
+            preflight(unsupported)
+
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_CSET_FAMILY_UNSUPPORTED"
         )
 
     def test_net_owned_rule_is_refused_before_native_publication(self):
