@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import DrawingArc, DrawingLine, DrawingPolyline, Ellipse, Point
+from plaineda.core.transactions import content_digest
 from plaineda.native.capture.port import connect
 from plaineda.native.capture.semantics import schematic_state
 from plaineda.schematic.engine import build, extract, load, write_sources
@@ -83,11 +84,13 @@ class NativeCaptureScenesTests(unittest.TestCase):
         source = write_sources(value, directory / "authored")
         runtime = connect()
         native = directory / "unrepresentable.dsn"
+        source_guard = content_digest(source.parent)
         with self.assertRaises(PlainEDAError) as caught:
             build(source, native, directory / "build", runtime)
 
         self.assertEqual(caught.exception.diagnostic.code, "NATIVE_TOPOLOGY_MISMATCH")
         self.assertIn("Native pin net membership differs", caught.exception.diagnostic.message)
+        self.assertEqual(content_digest(source.parent), source_guard)
         self.assertTrue(source.is_file())
         self.assertFalse(native.exists())
 
