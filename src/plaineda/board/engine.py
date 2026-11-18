@@ -23,7 +23,8 @@ from plaineda.core.document import Table, dumps, freeze, table
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
-from plaineda.core.values import Units, number as exact_number, resolve_extraction_units
+from plaineda.core.values import Units, resolve_extraction_units
+from plaineda.core.values import number as exact_number
 from plaineda.footprint.contacts import Padstack, Pin, PlainFigure
 
 _INTERRUPTION_CODES = frozenset({"NATIVE_TIMEOUT", "CANCELLED"})
