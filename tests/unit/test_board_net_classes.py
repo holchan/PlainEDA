@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 from plaineda.board import engine
 from plaineda.board import model as m
-from plaineda.board.source import blank, data, from_data, write_source
+from plaineda.board.comparison import compare
+from plaineda.board.source import blank, data, from_data, load, write_source
 from plaineda.board.validation import validate
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
@@ -22,6 +23,9 @@ from plaineda.native.allegro.board.connections import (
     net_csets_plan,
     read_class_pairs,
     read_net_classes,
+)
+from plaineda.native.allegro.board.connections import (
+    read as read_nets,
 )
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
@@ -116,6 +120,126 @@ class BoardNetClassTests(unittest.TestCase):
         self.assertEqual(reopened.logical.nets[0].csets.physical, "POWER_DIRECT")
         self.assertEqual(reopened.constraints.net_classes[0].domain, m.NetClassDomain.PHYSICAL)
         self.assertEqual(reopened.constraints.net_classes[0].cset, "POWER")
+
+    def test_spacing_direct_and_class_csets_remain_separate_in_source_and_observation(self):
+        base = from_data(blank(unit="mm", accuracy=4))
+        authored = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "SIG_A",
+                        classes=m.NetClassMemberships(spacing="SIGNALS"),
+                        csets=m.NetCSetAssignments(spacing="DIRECT_SPACING"),
+                    ),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "CLASS_SPACING",
+                        "spacing",
+                        (ConstraintRule("line_line", D("0.30")),),
+                    ),
+                    CSet(
+                        "DIRECT_SPACING",
+                        "spacing",
+                        (ConstraintRule("line_line", D("0.05")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("SIGNALS", m.NetClassDomain.SPACING, "CLASS_SPACING"),
+                ),
+            ),
+        )
+        validate(authored)
+
+        class_plan = "\n".join(net_classes_plan(authored))
+        direct_plan = "\n".join(net_csets_plan(authored))
+        self.assertIn('"SPACING_CONSTRAINT_SET" "CLASS_SPACING"', class_plan)
+        self.assertIn('"SPACING_CONSTRAINT_SET" "DIRECT_SPACING"', direct_plan)
+
+        root = NativeObject(
+            "root",
+            Fields(
+                (
+                    ("components", ()),
+                    ("nets", (Foreign("net-1"),)),
+                    ("objType", "design"),
+                )
+            ),
+            None,
+        )
+        net = NativeObject(
+            "net-1",
+            Fields((("name", "SIG_A"), ("objType", "net"))),
+            (("SPACING_CONSTRAINT_SET", "DIRECT_SPACING"),),
+        )
+        net_class = NativeObject(
+            "class-1",
+            Fields(
+                (
+                    ("groupMembers", (Foreign("net-1"),)),
+                    ("name", "SIGNALS"),
+                    ("objType", "group"),
+                    ("type", "NETCLASS"),
+                )
+            ),
+            (("SPACING_CONSTRAINT_SET", "CLASS_SPACING"),),
+        )
+        observed = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (root, net, net_class),
+            (("paramDesign", Fields((("accuracy", 4), ("units", "millimeters")))),),
+            (),
+            (
+                (
+                    "board_net_classes",
+                    (("SIGNALS", (("physical", ()), ("spacing", ("SIG_A",)), ("electrical", ()))),),
+                ),
+            ),
+        )
+        native_classes, memberships = read_net_classes(observed)
+        native_nets = read_nets(observed, class_memberships=memberships)
+        reread = replace(
+            authored,
+            logical=replace(authored.logical, nets=native_nets),
+            constraints=replace(authored.constraints, net_classes=native_classes),
+        )
+        self.assertEqual(native_classes, authored.constraints.net_classes)
+        self.assertEqual(native_nets[0].classes.spacing, "SIGNALS")
+        self.assertEqual(native_nets[0].csets.spacing, "DIRECT_SPACING")
+        self.assertEqual(compare(authored, reread), ())
+
+        missing_direct = replace(
+            observed,
+            objects=(root, replace(net, properties=()), net_class),
+        )
+        missing_direct_classes, missing_direct_memberships = read_net_classes(missing_direct)
+        missing_direct_nets = read_nets(
+            missing_direct, class_memberships=missing_direct_memberships
+        )
+        self.assertEqual(missing_direct_nets[0].classes.spacing, "SIGNALS")
+        self.assertEqual(missing_direct_nets[0].csets.spacing, "")
+        self.assertEqual(missing_direct_classes[0].cset, "CLASS_SPACING")
+        self.assertNotEqual(
+            compare(
+                authored,
+                replace(
+                    authored,
+                    logical=replace(authored.logical, nets=missing_direct_nets),
+                    constraints=replace(
+                        authored.constraints, net_classes=missing_direct_classes
+                    ),
+                ),
+            ),
+            (),
+        )
+
+        with temporary_directory() as directory:
+            source_path = write_source(authored, directory / "board.toml")
+            self.assertEqual(compare(authored, load(source_path).value), ())
 
     def test_canonical_source_has_no_net_backreference_on_netclass(self):
         document = data(self.board())
