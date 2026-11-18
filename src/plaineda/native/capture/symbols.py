@@ -648,6 +648,21 @@ def write_symbol(parent: ET.Element, value: Symbol) -> None:
             )
         write_view(node, value.units[0].views[0], wrapper=False)
         return
+    repeated_unit = next(
+        (
+            unit.id
+            for unit in value.units
+            if sum(mapping.unit == unit.id for mapping in value.mappings) > 1
+        ),
+        None,
+    )
+    if repeated_unit is not None:
+        raise PlainEDAError(
+            "CAPTURE_DEVICE_VARIANTS_UNCHARACTERIZED",
+            "Multiple physical devices for one logical Unit need an independent native mapping "
+            "oracle.",
+            f"{value.name}/{repeated_unit}",
+        )
     from plaineda.native.capture.mapping import cells, validate_device_numbering
 
     symbol_cells = cells(value)

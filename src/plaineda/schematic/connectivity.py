@@ -19,7 +19,7 @@ from plaineda.schematic.model import (
     symbol_for,
     wire_selector,
 )
-from plaineda.symbol.model import Pin, Symbol
+from plaineda.symbol.model import Pin, Symbol, select_mapping
 
 if TYPE_CHECKING:
     from plaineda.schematic.hierarchy import FlatConnectivity
@@ -105,23 +105,9 @@ def resolve_pins(
 ) -> tuple[ResolvedPin, ...]:
     unit = next(unit for unit in symbol.units if unit.id == instance.unit)
     view = next(view for view in unit.views if view.name == instance.view)
-    mapping = next(
-        (
-            mapping
-            for mapping in symbol.mappings
-            if mapping.unit == unit.id and mapping.designator == instance.device
-        ),
-        None,
+    mapping = select_mapping(
+        symbol, unit.id, instance.device, allow_single_fallback=True
     )
-    if mapping is None:
-        candidates = [mapping for mapping in symbol.mappings if mapping.unit == unit.id]
-        if len(candidates) > 1:
-            raise PlainEDAError(
-                "PHYSICAL_MAPPING_AMBIGUOUS",
-                "Select the instance's device mapping.",
-                instance.key,
-            )
-        mapping = candidates[0] if candidates else None
     numbers = dict(mapping.numbers) if mapping is not None else {}
     excluded: set[int] = set(mapping.excluded) if mapping is not None else set()
     overrides = {override.pin: override for override in instance.pins}

@@ -40,6 +40,7 @@ from plaineda.symbol.model import (
     pair,
     point,
     properties,
+    select_mapping,
     unique,
     unit_data,
     unit_from_data,
@@ -803,6 +804,10 @@ def validate_definitions(page: Page, definitions: tuple[Symbol, ...]) -> None:
                 "Pin override targets an unknown pin.",
                 instance.reference,
             )
+        # A variant set needs an explicit binding. A single-map edit remains
+        # source-comparable and is rejected by the pin resolver/native writer.
+        if sum(mapping.unit == unit.id for mapping in definition.mappings) > 1:
+            select_mapping(definition, unit.id, instance.device)
     for index, connection in enumerate(page.connections):
         definition = next(
             (symbol for symbol in definitions if symbol.id == connection.definition), None

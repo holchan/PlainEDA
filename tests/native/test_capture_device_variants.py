@@ -1,0 +1,95 @@
+"""Characterize direct OLB XML transport for device rows sharing one LibPart."""
+
+import copy
+import os
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+from decimal import Decimal as D
+from pathlib import Path
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.core.geometry import Point
+from plaineda.native.capture.runtime import Runtime
+from plaineda.native.capture.symbols import write_symbol
+from plaineda.native.capture.xml import require_definition, save
+from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View
+
+
+@unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
+class NativeCaptureDeviceVariantXmlTests(unittest.TestCase):
+    def test_direct_olb_xml_retains_two_physical_parts_on_one_libpart(self):
+        base = Path(
+            os.environ.get(
+                "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            )
+        )
+        evidence = base / f"capture-device-variants-xml-{uuid4().hex[:8]}"
+        source_root = evidence / "source"
+        materialize_root = evidence / "materialize"
+        reopen_root = evidence / "reopen"
+        source_root.mkdir(parents=True)
+        materialize_root.mkdir()
+        reopen_root.mkdir()
+
+        pin = Pin("signal", "SIG", 0, Point(D(10), D(0)), Point(D(0), D(0)))
+        symbol = Symbol(
+            "device-variant-probe",
+            "Device variant probe",
+            (Unit("main", (View("normal", (pin,)),)),),
+            mappings=(PhysicalMapping("main", ((0, "1"),), "A"),),
+        )
+        source_xml = source_root / "minimal.xml"
+        source_root_xml = ET.Element("Lib")
+        write_symbol(source_root_xml, symbol)
+        libpart = source_root_xml.find("./Package/LibPart")
+        self.assertIsNotNone(libpart)
+        physical = libpart.find("PhysicalPart")
+        self.assertIsNotNone(physical)
+        second = copy.deepcopy(physical)
+        require_definition(second).set("designator", "B")
+        require_definition(second.find("PinNumber")).set("number", "2")
+        libpart.append(second)
+        save(source_root_xml, source_xml)
+
+        source_physical_parts = source_root_xml.findall("./Package/LibPart/PhysicalPart")
+        self.assertEqual(len(source_root_xml.findall("Package")), 1)
+        self.assertEqual(len(source_root_xml.findall("./Package/LibPart")), 1)
+        self.assertEqual(
+            {
+                (
+                    require_definition(part).get("designator"),
+                    require_definition(part.find("PinNumber")).get("number"),
+                )
+                for part in source_physical_parts
+            },
+            {("A", "1"), ("B", "2")},
+        )
+
+        native = materialize_root / "device-variant-probe.olb"
+        reopened_xml = reopen_root / "reopened.xml"
+        runtime = Runtime.discover()
+        print(f"Capture direct Device variant XML evidence: {evidence}", flush=True)
+        runtime.materialize(source_xml, native, materialize_root / "runtime")
+        runtime.export(native, reopened_xml, reopen_root / "runtime")
+
+        reopened = ET.parse(reopened_xml).getroot()
+        packages = reopened.findall("Package")
+        self.assertEqual(len(packages), 1)
+        libparts = packages[0].findall("LibPart")
+        self.assertEqual(len(libparts), 1)
+        physical_parts = libparts[0].findall("PhysicalPart")
+        self.assertEqual(len(physical_parts), 2)
+        self.assertEqual(
+            {
+                (
+                    require_definition(part).get("designator"),
+                    require_definition(part.find("PinNumber")).get("number"),
+                )
+                for part in physical_parts
+            },
+            {("A", "1"), ("B", "2")},
+        )
