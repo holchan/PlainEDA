@@ -1004,7 +1004,7 @@ class SourceSetTests(unittest.TestCase):
             failure.exception.diagnostic.code, "AMBIGUOUS_CONTACT_OWNER_REFERENCE"
         )
 
-    def test_text_comparison_still_detects_presentation_changes(self):
+    def test_text_presentation_with_mismatched_block_number_is_rejected_early(self):
         block = TextBlock(
             EntityId("text-block:1"), 0, D("0.6"), D(1), D("0.15"), D(0), D("1.2")
         )
@@ -1019,14 +1019,12 @@ class SourceSetTests(unittest.TestCase):
             definitions=(),
             assignments=(),
         )
-        changed = replace(
-            expected,
-            texts=(replace(item, block_number=2),),
-        )
-
         with self.assertRaises(PlainEDAError) as failure:
-            verify_sources(expected, changed)
-        self.assertEqual(failure.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
+            replace(expected, texts=(replace(item, block_number=2),))
+        self.assertEqual(
+            failure.exception.diagnostic.code,
+            "TEXT_BLOCK_NUMBER_MISMATCH",
+        )
 
     @staticmethod
     def _snapshot(value):
