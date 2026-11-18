@@ -529,14 +529,57 @@ class NativeConstraintsTests(unittest.TestCase):
             ),
             (),
         )
-        second_package = authored.write(root / "relocated/sources", root / "state")
+        first_extracted = read(first_observed, authored.id, authored.name).sources
+        extracted_csets = first_extracted.constraints.to_cset_v1(
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        power_detail = next(
+            item
+            for item in extracted_csets.csets
+            if item.family == "physical" and item.name == "POWER_DETAIL"
+        )
+        self.assertNotIn(
+            "width_min",
+            {
+                rule.name
+                for group in power_detail.layers
+                if "TOP" in group.names
+                for rule in group.rules
+            },
+        )
+        self.assertEqual(
+            {
+                rule.name: rule.value
+                for group in power_detail.layers
+                if "BOTTOM" in group.names
+                for rule in group.rules
+            }["width_min"],
+            D("0.20"),
+        )
+        self.assertEqual(
+            native_constraints.cset_signature(
+                state,
+                authored.units,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            ),
+            native_constraints.cset_signature(
+                extracted_csets,
+                authored.units,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            ),
+        )
+        second_authored = replace(first_extracted, constraints=extracted_csets)
+        second_package = second_authored.write(root / "relocated/sources", root / "state")
         self.assertEqual(
             Constraints.read(
                 second_package.section("constraints"),
                 layers=("TOP", "BOTTOM"),
                 eligible_layers=("TOP", "BOTTOM"),
             ),
-            state,
+            extracted_csets,
         )
         second = build(second_package, root / "second.dra", root / "state", runtime)
         second_observed = observe(second.output, root / "second-independent", runtime)
@@ -551,6 +594,18 @@ class NativeConstraintsTests(unittest.TestCase):
             ),
             (),
         )
+        self.assertEqual(
+            native_constraints.verify(
+                extracted_csets,
+                second_observed,
+                authored.units,
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            ),
+            (),
+        )
+        second_extracted = read(second_observed, authored.id, authored.name).sources
+        self.assertEqual(verify(first_extracted, second_extracted), ())
 
     def test_locked_generic_csets_survive_independent_reopen_and_generation_two(self):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
