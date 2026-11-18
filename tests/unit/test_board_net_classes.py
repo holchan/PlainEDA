@@ -167,6 +167,19 @@ class BoardNetClassTests(unittest.TestCase):
             ),
         )
 
+    def one_electrical_netclass_two_net_candidate(self) -> m.Board:
+        """One Electrical class owns two direct Nets and one locked CSet."""
+        authored = self.one_electrical_netclass_proven_profile()
+        return replace(
+            authored,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_B", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                )
+            ),
+        )
+
     def test_source_roundtrip_keeps_net_owned_membership_and_class_cset(self):
         value = self.board()
         validate(value)
@@ -492,6 +505,93 @@ class BoardNetClassTests(unittest.TestCase):
         self.assertNotIn('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_B"))', planned)
         self.assertNotIn('(axlNetClassAdd pedaNetClass1 (pedaBoardNet "NET_A"))', planned)
 
+    def test_one_electrical_class_keeps_two_direct_net_membership_owners(self):
+        authored = self.one_electrical_netclass_two_net_candidate()
+        validate(authored)
+        preflight(authored)
+
+        with temporary_directory() as root:
+            manifest = write_source(authored, root / "source" / "board.toml")
+            reopened_source = load(manifest).value
+
+        self.assertEqual(
+            {net.name: net.classes.electrical for net in reopened_source.logical.nets},
+            {"NET_A": "CLASS_A", "NET_B": "CLASS_A"},
+        )
+        self.assertEqual(
+            reopened_source.constraints.net_classes,
+            (m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),),
+        )
+        self.assertEqual(
+            reopened_source.constraints.csets,
+            (
+                CSet(
+                    "LIMIT_A",
+                    "electrical",
+                    (ConstraintRule("Maximum_Via_Count", 2),),
+                    locked=True,
+                ),
+            ),
+        )
+
+        planned = "\n".join(net_classes_plan(reopened_source))
+        self.assertEqual(planned.count('(axlNetClassCreate "CLASS_A" \'electrical)'), 1)
+        self.assertEqual(
+            planned.count('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_A"))'), 1
+        )
+        self.assertEqual(
+            planned.count('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_B"))'), 1
+        )
+        self.assertIn(
+            "(axlDBAddProp (list pedaNetClass0) "
+            '(list (list "ELECTRICAL_CONSTRAINT_SET" "LIMIT_A")))',
+            planned,
+        )
+
+    def test_native_read_preserves_two_members_of_one_electrical_class(self):
+        root = NativeObject("root", Fields((("objType", "design"),)), None)
+        net_a = NativeObject("net-a", Fields((("name", "NET_A"), ("objType", "net"))), None)
+        net_b = NativeObject("net-b", Fields((("name", "NET_B"), ("objType", "net"))), None)
+        net_class = NativeObject(
+            "class-a",
+            Fields(
+                (
+                    ("groupMembers", (Foreign("net-a"), Foreign("net-b"))),
+                    ("name", "CLASS_A"),
+                    ("objType", "group"),
+                    ("type", "NETCLASS"),
+                )
+            ),
+            (("ELECTRICAL_CONSTRAINT_SET", "LIMIT_A"),),
+        )
+        observed = Observation(
+            "root",
+            ("LAYOUT", "BOARD"),
+            (root, net_a, net_b, net_class),
+            (),
+            (),
+            (
+                (
+                    "board_net_classes",
+                    (
+                        (
+                            "CLASS_A",
+                            (("physical", ()), ("spacing", ()), ("electrical", ("NET_A", "NET_B"))),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        classes, memberships = read_net_classes(observed)
+
+        self.assertEqual(
+            classes,
+            (m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),),
+        )
+        self.assertEqual(memberships["NET_A"].electrical, "CLASS_A")
+        self.assertEqual(memberships["NET_B"].electrical, "CLASS_A")
+
     def test_native_read_keeps_two_electrical_class_owners_distinct(self):
         root = NativeObject("root", Fields((("objType", "design"),)), None)
         net_a = NativeObject("net-a", Fields((("name", "NET_A"), ("objType", "net"))), None)
@@ -668,8 +768,9 @@ class BoardNetClassTests(unittest.TestCase):
             "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
         )
 
-    def test_preflight_admits_only_the_proven_one_and_two_class_profiles(self):
+    def test_preflight_admits_only_the_bounded_electrical_netclass_profiles(self):
         preflight(self.one_electrical_netclass_proven_profile())
+        preflight(self.one_electrical_netclass_two_net_candidate())
         preflight(self.two_electrical_netclass_candidate())
 
         one_class_without_cset = replace(
@@ -687,12 +788,23 @@ class BoardNetClassTests(unittest.TestCase):
                 )
             ),
         )
-        class_with_multiple_direct_nets = replace(
-            self.one_electrical_netclass_proven_profile(),
+        class_with_three_direct_nets = replace(
+            self.one_electrical_netclass_two_net_candidate(),
             logical=m.BoardLogical(
                 nets=(
                     m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
                     m.Net("NET_B", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_C", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                )
+            ),
+        )
+        two_classes_with_multiple_members = replace(
+            self.two_electrical_netclass_candidate(),
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_B", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_C", classes=m.NetClassMemberships(electrical="CLASS_B")),
                 )
             ),
         )
@@ -830,7 +942,8 @@ class BoardNetClassTests(unittest.TestCase):
         rejected = (
             one_class_without_cset,
             two_classes_with_empty_member_set,
-            class_with_multiple_direct_nets,
+            class_with_three_direct_nets,
+            two_classes_with_multiple_members,
             unassigned_electrical_cset,
             three_classes,
             reused_cset_owner,
