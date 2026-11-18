@@ -11,11 +11,11 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import DrawingArc, DrawingLine, DrawingPolyline, Ellipse, Point
 from plaineda.native.capture.port import connect
 from plaineda.native.capture.semantics import schematic_state
-from plaineda.native.capture.topology import observe
 from plaineda.schematic.engine import build, extract, load, write_sources
 from plaineda.schematic.model import (
     Alias,
@@ -51,7 +51,9 @@ from tests.fixtures.capture_images import native_bitmap
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
 class NativeCaptureScenesTests(unittest.TestCase):
-    def test_bus_endpoint_at_scalar_crossing_preserves_three_native_groups(self):
+    def test_mixed_scalar_crossing_and_bus_endpoint_fails_closed(self):
+        # Capture joins the scalar crossing at this bus endpoint, so the authored
+        # crossing rule cannot be represented by the observed native topology.
         center = Point(200, 200)
         horizontal = Wire(
             (Point(100, 200), Point(300, 200)),
@@ -80,32 +82,14 @@ class NativeCaptureScenesTests(unittest.TestCase):
         print(f"Capture wire crossing evidence: {directory}", flush=True)
         source = write_sources(value, directory / "authored")
         runtime = connect()
+        native = directory / "unrepresentable.dsn"
+        with self.assertRaises(PlainEDAError) as caught:
+            build(source, native, directory / "build", runtime)
 
-        for generation in (1, 2):
-            native = directory / f"g{generation}.dsn"
-            build(source, native, directory / f"build{generation}", runtime)
-            facts = observe(native, runtime.runtime, directory / f"reopen{generation}")
-            scalar_groups = {wire.group for wire in facts.wires if not wire.bus}
-            bus_groups = {wire.group for wire in facts.wires if wire.bus}
-            self.assertEqual(len(scalar_groups), 2)
-            self.assertEqual(len(bus_groups), 1)
-            self.assertTrue(scalar_groups.isdisjoint(bus_groups))
-            self.assertEqual(
-                {wire.effective_name for wire in facts.wires if not wire.bus},
-                {"HORIZONTAL", "VERTICAL"},
-            )
-
-            extracted = extract(
-                native,
-                directory / f"source{generation}",
-                directory / f"extract{generation}",
-                runtime,
-            )
-            actual = load(extracted).value
-            self.assertEqual(schematic_state(actual, expected=value), schematic_state(value))
-            native.rename(directory / f"retired{generation}.dsn")
-            source.parent.rename(directory / f"retired-source{generation}")
-            source = extracted
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_TOPOLOGY_MISMATCH")
+        self.assertIn("Native pin net membership differs", caught.exception.diagnostic.message)
+        self.assertTrue(source.is_file())
+        self.assertFalse(native.exists())
 
     def test_page_text_generated_and_explicit_bounds_two_generations(self):
         value = Schematic(

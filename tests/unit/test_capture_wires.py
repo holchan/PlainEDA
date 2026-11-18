@@ -15,9 +15,19 @@ from plaineda.native.capture.semantics import schematic_state
 from plaineda.native.capture.topology import NativeMember, NativeWire, Observation, verify
 from plaineda.schematic.comparison import state as source_state
 from plaineda.schematic.connectivity import compile, split_wires
-from plaineda.schematic.model import Alias, Bus, Instance, Page, Scene, Schematic, Wire
-from plaineda.symbol.model import Pin, Unit, View
+from plaineda.schematic.model import (
+    Alias,
+    Bus,
+    Connection,
+    ConnectionRole,
+    Instance,
+    Page,
+    Scene,
+    Schematic,
+    Wire,
+)
 from plaineda.schematic.spans import merged, overlap
+from plaineda.symbol.model import Pin, Role, Symbol, Unit, View
 
 
 def point(x, y):
@@ -125,6 +135,32 @@ class WireRulesTests(unittest.TestCase):
         page = Page("p", "Page", (instance,), (horizontal, vertical))
         self.assertEqual(len(split_wires(page, ())), 4)
         self.assertEqual(len(compile(Schematic("pin-branch", "Pin branch", (page,))).nets), 1)
+
+    def test_only_electrical_connection_roles_create_wire_split_points(self):
+        at = point(200, 200)
+        horizontal = Wire((point(100, 200), point(300, 200)))
+        vertical = Wire((point(200, 100), point(200, 300)))
+        pin = Pin("pin", "PIN", 0, point(0, 0), point(0, 0))
+        unit = Unit("main", (View("normal", (pin,)),))
+        for connection_role, symbol_role in (
+            (ConnectionRole.ERC, Role.ERC),
+            (ConnectionRole.BOOKMARK, Role.BOOKMARK),
+            (ConnectionRole.TITLEBLOCK, Role.TITLEBLOCK),
+        ):
+            with self.subTest(connection_role=connection_role):
+                symbol = Symbol("special", "Special", (unit,), symbol_role)
+                connection = Connection(connection_role, "MARK", symbol.id, at)
+                page = Page(
+                    "p", "Page", wires=(horizontal, vertical), connections=(connection,)
+                )
+                self.assertCountEqual(split_wires(page, (symbol,)), (horizontal, vertical))
+
+        port = Symbol("port", "Port", (unit,), Role.PORT)
+        connection = Connection(ConnectionRole.PORT, "LOCAL", port.id, at)
+        page = Page("p", "Page", wires=(horizontal, vertical), connections=(connection,))
+        self.assertEqual(len(split_wires(page, (port,))), 4)
+        design = Schematic("local-port", "Local port", (page,), symbols=(port,))
+        self.assertEqual(len(compile(design).nets), 1)
 
     def test_source_and_native_comparison_retain_junction_conductor_class(self):
         at = point(200, 200)

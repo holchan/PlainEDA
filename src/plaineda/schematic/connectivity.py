@@ -175,6 +175,7 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
             if pin.physical and not pin.no_connect:
                 cuts[pin.bus].add(pin.at)
     for connection in page.connections:
+        # Match compile(): ERC, bookmark, and title-block symbols do not define nets.
         if connection.role not in (
             ConnectionRole.GLOBAL,
             ConnectionRole.OFFPAGE,
