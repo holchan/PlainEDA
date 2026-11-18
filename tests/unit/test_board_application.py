@@ -71,11 +71,21 @@ class BoardApplicationTests(unittest.TestCase):
         self.assertEqual(result["origins"][0]["category"], "owned-file")
         self.assertTrue(result["origins"][0]["source"].replace("\\", "/").endswith("design.toml"))
 
-    def test_native_unsupported_features_visible_in_source_inspect(self):
-        status, result = invoke(["board", "inspect", str(EXAMPLE / "board.toml")])
-        self.assertEqual(status, 0)
-        required = result["native_capabilities"]["required"]
-        self.assertTrue(any(row["status"] != "supported" for row in required))
+    def test_native_preflight_unsupported_drawing_visible_in_source_inspect(self):
+        with temporary_directory() as root:
+            base = source.load(EXAMPLE / "board.toml").value
+            unsupported = replace(
+                base,
+                drawing=m.BoardDrawing(
+                    texts=(m.Text("NOTE", Point(Decimal(0), Decimal(0)), "TOP", Decimal(1)),)
+                ),
+            )
+            path = source.write_source(unsupported, root / "unsupported-board.toml")
+            status, result = invoke(["board", "inspect", str(path)])
+            self.assertEqual(status, 0)
+            preflight = result["native_capabilities"]["preflight"]
+            self.assertEqual(preflight["status"], "unsupported")
+            self.assertEqual(preflight["code"], "BOARD_UNSUPPORTED_NATIVE_DRAWING")
 
     def test_template_copies_owned_footprints_without_original_package(self):
         with temporary_directory() as root:

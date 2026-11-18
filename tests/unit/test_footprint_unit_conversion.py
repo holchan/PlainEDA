@@ -19,6 +19,7 @@ from plaineda.core.values import EntityId, QuantizationPolicy, Units
 from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints
 from plaineda.footprint.package import blank
+from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.text import Text
@@ -35,6 +36,17 @@ class FootprintUnitConversionTests(unittest.TestCase):
                 EntityId("footprint:ambiguous-text-policy"),
                 "Ambiguous text policy",
                 source_units,
+            ),
+            text_blocks=(
+                TextBlock(
+                    EntityId("textblock:default"),
+                    0,
+                    D("1"),
+                    D("1"),
+                    D("0"),
+                    D("0"),
+                    D("0"),
+                ),
             ),
             texts=(
                 Text(
