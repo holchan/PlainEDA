@@ -387,15 +387,6 @@ def _region_unsupported(message: str, location: str) -> PlainEDAError:
     )
 
 
-def require_characterized_region_owner_count(regions: tuple[m.Region, ...]) -> None:
-    """Keep public Allegro operations inside the native owner-count oracle."""
-    if len(regions) > 3:
-        raise _region_unsupported(
-            "At most three Region owners have a public native oracle.",
-            "constraints.regions",
-        )
-
-
 def characterized_region_rectangle(boundary: object) -> bool:
     if not isinstance(boundary, Path) or not boundary.closed or len(boundary.segments) != 4:
         return False

@@ -16,7 +16,6 @@ from plaineda.board.comparison import compare
 from plaineda.board.constraints import (
     characterized_region_general_geometry,
     characterized_region_rectangle,
-    require_characterized_region_owner_count,
     require_supported_relations,
 )
 from plaineda.board.unit_conversion import convert_board_units
@@ -934,9 +933,10 @@ class BoardRegionTests(unittest.TestCase):
         self.assertEqual(plan.count("axlDBCreateRectangle"), 3)
         self.assertEqual(plan.count("axlCnsClassTableCreate"), 3)
 
-    def test_four_region_source_plan_and_readback_preserve_cardinality_behind_public_gate(self):
+    def test_four_region_collection_roundtrips_public_source_plan_and_readback(self):
         authored = region_collection_board(4)
         require_supported_relations(authored)
+        preflight(authored)
         with temporary_directory() as root:
             manifest = source.write_source(authored, root / "board" / "board.toml")
             loaded = source.load(manifest).value
@@ -962,30 +962,22 @@ class BoardRegionTests(unittest.TestCase):
         )
         self.assertTrue(compare(authored, changed))
 
-        with self.assertRaises(PlainEDAError) as public_gate:
-            preflight(authored)
-        self.assertEqual(
-            public_gate.exception.diagnostic.message,
-            "At most three Region owners have a public native oracle.",
-        )
-        with self.assertRaises(PlainEDAError):
-            require_characterized_region_owner_count(authored.constraints.regions)
-
-    def test_n_plus_one_region_source_is_representable_but_native_gate_refuses_it(self):
+    def test_n_plus_one_five_region_collection_roundtrips_public_preflight_plan_and_readback(self):
         authored = region_collection_board(5)
         require_supported_relations(authored)
+        preflight(authored)
         with temporary_directory() as root:
             manifest = source.write_source(authored, root / "board" / "board.toml")
             loaded = source.load(manifest).value
         self.assertEqual(source.data(loaded), source.data(authored))
-        with self.assertRaises(PlainEDAError) as public_gate:
-            preflight(authored)
-        self.assertEqual(
-            public_gate.exception.diagnostic.code,
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-        )
+        plan = "\n".join(regions_plan(authored))
+        self.assertEqual(plan.count("axlRegionCreate"), 5)
+        self.assertEqual(plan.count("axlDBCreateRectangle"), 5)
+        self.assertEqual(plan.count("axlCnsClassTableCreate"), 5)
+        observed = read_regions(region_collection_observation(authored), authored.units, authored)
+        self.assertEqual(observed, authored.constraints.regions)
 
-    def test_region_slice_rejects_overlap_duplicate_names_fourth_owner_and_extra_relation(self):
+    def test_region_slice_rejects_overlap_duplicate_names_and_extra_relation(self):
         two = two_region_board(region_class_relations=True)
         overlapping = replace(
             two.constraints.regions[1],
@@ -1016,22 +1008,6 @@ class BoardRegionTests(unittest.TestCase):
             )
 
         three = three_region_board()
-        fourth = replace(
-            three.constraints.regions[2],
-            name="REGION_D",
-            shapes=(m.RegionShape(LAYER, rectangle(D("900"))),),
-        )
-        with self.assertRaises(PlainEDAError) as too_many:
-            board_constraints = replace(
-                three.constraints, regions=(*three.constraints.regions, fourth)
-            )
-            four = replace(three, constraints=board_constraints)
-            require_supported_relations(four)
-            preflight(four)
-        self.assertEqual(
-            too_many.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
-        )
-
         overlapping_third = replace(
             three.constraints.regions[2],
             shapes=(m.RegionShape(LAYER, rectangle(D("250"))),),
