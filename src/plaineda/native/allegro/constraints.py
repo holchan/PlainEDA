@@ -845,8 +845,10 @@ def _cset_signature(
                 raise PlainEDAError(
                     "NATIVE_CONSTRAINT_PROFILE_UNAVAILABLE", "CSet rule has no native baseline."
                 )
-            if native_value != baseline[rule.name]:
-                values.append(("TOP", rule.name, native_value))
+            # The source records explicit presence separately from the native
+            # default. Keep that distinction in comparisons so a lost authored
+            # value equal to today's default cannot pass as an omitted value.
+            values.append(("TOP", rule.name, native_value))
         for layer in layers:
             baseline = default_values(family, layer, units)
             for rule in value.values_for(layer):
@@ -857,8 +859,7 @@ def _cset_signature(
                         "CSet layer rule has no native baseline.",
                         rule.name,
                     )
-                if native_value != baseline[rule.name]:
-                    values.append((layer, rule.name, native_value))
+                values.append((layer, rule.name, native_value))
         if values or value.source.locked or value.source.name != "DEFAULT":
             result.append(
                 (
@@ -878,7 +879,7 @@ def cset_signature(
     layers: tuple[str, ...],
     eligible_layers: tuple[str, ...],
 ) -> tuple[tuple[object, ...], ...]:
-    """Expose the profile-canonical semantic signature to other native domains."""
+    """Expose a normalized CSet signature that retains explicit value presence."""
     if state.source_schema != CONSTRAINTS_SCHEMA:
         raise PlainEDAError(
             "NATIVE_CONSTRAINT_SCHEMA_MISMATCH", "Expected the shared CSet v1 schema."
