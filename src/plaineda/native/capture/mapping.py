@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, sequence, table
-from plaineda.symbol.model import PhysicalMapping, Symbol, Unit, view_data
+from plaineda.symbol.model import PhysicalMapping, Symbol, Unit, select_mapping, view_data
 
 
 def validate_device_numbering(numbering: int, designators: tuple[str, ...]) -> None:
@@ -143,11 +143,7 @@ def unit_for_device(symbol: Symbol, designator: str) -> Unit:
 
 def device_for(symbol: Symbol, unit: str, selected: str = "") -> str:
     """The selected logical Unit determines an omitted native device designator."""
-    mapping = next((item for item in symbol.mappings if item.unit == unit), None)
+    mapping = select_mapping(symbol, unit, selected)
     if mapping is None:
         return selected
-    if selected and selected != mapping.designator:
-        raise PlainEDAError(
-            "INVALID_PHYSICAL_MAPPING", "Instance device conflicts with its logical part.", unit
-        )
     return mapping.designator

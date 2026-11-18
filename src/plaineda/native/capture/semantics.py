@@ -139,18 +139,21 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
     """Local selectors stay typed while vendor-generated text bounds stay contextual."""
     document = data(value).without("id")
 
-    def selectors(symbol: Symbol) -> dict[str, str]:
-        return {
-            unit.id: next(
-                (
-                    mapping.designator or "main"
+    def selectors(symbol: Symbol) -> dict[str, str | tuple[str, ...]]:
+        result: dict[str, str | tuple[str, ...]] = {}
+        for unit in symbol.units:
+            designators = tuple(
+                sorted(
+                    mapping.designator
                     for mapping in symbol.mappings
                     if mapping.unit == unit.id
-                ),
-                "main",
+                )
             )
-            for unit in symbol.units
-        }
+            if len(designators) > 1:
+                result[unit.id] = ("physical-devices", *designators)
+            else:
+                result[unit.id] = designators[0] if designators and designators[0] else "main"
+        return result
 
     selected = selectors(value)
     expected_units = (

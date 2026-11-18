@@ -777,8 +777,19 @@ class Symbol:
         unique(tuple(unit.id for unit in self.units), "units")
         if not self.units:
             raise PlainEDAError("INVALID_SYMBOL", "A Symbol requires a Unit.")
-        unique(tuple(mapping.unit for mapping in self.mappings), "physical parts")
         unique(tuple(mapping.designator for mapping in self.mappings), "device designators")
+        mapping_counts = {
+            unit.id: sum(mapping.unit == unit.id for mapping in self.mappings)
+            for unit in self.units
+        }
+        if any(
+            mapping_counts.get(mapping.unit, 0) > 1 and not mapping.designator
+            for mapping in self.mappings
+        ):
+            raise PlainEDAError(
+                "INVALID_PHYSICAL_MAPPING",
+                "Multiple device mappings for one Unit require explicit designators.",
+            )
         if len(self.units) > 1 and {mapping.unit for mapping in self.mappings} != {
             unit.id for unit in self.units
         }:
@@ -797,6 +808,39 @@ class Symbol:
                 raise PlainEDAError(
                     "REFERENCE_NOT_FOUND", "Physical mapping targets an unknown pin.", mapping.unit
                 )
+
+
+def select_mapping(
+    symbol: Symbol,
+    unit: str,
+    designator: str = "",
+    *,
+    allow_single_fallback: bool = False,
+) -> PhysicalMapping | None:
+    """Resolve a Unit's physical mapping, requiring a selector when it has variants."""
+    candidates = tuple(mapping for mapping in symbol.mappings if mapping.unit == unit)
+    if designator:
+        selected = next(
+            (mapping for mapping in candidates if mapping.designator == designator), None
+        )
+        if selected is not None:
+            return selected
+        if candidates:
+            if allow_single_fallback and len(candidates) == 1:
+                return candidates[0]
+            raise PlainEDAError(
+                "INVALID_PHYSICAL_MAPPING",
+                "Selected device does not map to the logical Unit.",
+                f"{unit}/{designator}",
+            )
+        return None
+    if len(candidates) > 1:
+        raise PlainEDAError(
+            "PHYSICAL_MAPPING_AMBIGUOUS",
+            "Select a device mapping for the logical Unit.",
+            unit,
+        )
+    return candidates[0] if candidates else None
 
 
 def data(value: Symbol) -> Table:
