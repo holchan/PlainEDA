@@ -125,6 +125,46 @@ class SourceSetTests(unittest.TestCase):
             (None, None),
         )
 
+    def test_multiline_native_occurrences_remain_separate_source_lines(self):
+        block = TextBlock(
+            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
+        )
+        lines = tuple(
+            Text(
+                EntityId(f"legacy-text:{index}"),
+                index,
+                value,
+                Point(D(0), D(index)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                block.id,
+                block_number=1,
+            )
+            for index, value in enumerate(("LINE_A", "LINE_B"))
+        )
+        authored = replace(
+            self.sources,
+            texts=lines,
+            text_blocks=(block,),
+            font_styles=(),
+        )
+
+        generation_one = authored.write(
+            self.root / "multiline-generation-one", self.root / "multiline-state-one"
+        )
+        rows = tuple(
+            table(row) for row in sequence(generation_one.section("text").require("texts"))
+        )
+        self.assertCountEqual([row.require("value") for row in rows], ["LINE_A", "LINE_B"])
+        self.assertTrue(all("\n" not in row.require("value") for row in rows))
+        self.assertTrue(all(row.get("id") is None and row.get("index") is None for row in rows))
+
+        generation_two = Sources.resolved(read(generation_one.root)).write(
+            self.root / "multiline-generation-two", self.root / "multiline-state-two"
+        )
+        self.assertEqual(generation_one.semantic_state, generation_two.semantic_state)
+
     def test_duplicate_mechanical_pins_remain_a_multiset_without_occurrence_ids(self):
         mechanical = next(pin for pin in self.sources.pins if pin.kind == "MECHANICAL")
         duplicate = replace(mechanical, id=EntityId("pin:legacy-duplicate"), index=99)
