@@ -692,6 +692,13 @@ class NetGroup:
     name: str
     nets: tuple[str, ...]
 
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "nets",
+            tuple(sorted(self.nets, key=lambda item: (item.casefold(), item))),
+        )
+
 
 @dataclass(frozen=True)
 class PinPair:

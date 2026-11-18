@@ -10,6 +10,7 @@ from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.ports import BoardBuildPlan
 from plaineda.board.source import (
+    blank,
     data as board_data,
     from_data,
     load,
@@ -609,6 +610,39 @@ class BoardConnectionTests(unittest.TestCase):
         )
         self.assertEqual(connections.read_net_groups(reversed_observation), expected)
         self.assertEqual(records(value), records(reversed_observation))
+
+    def test_net_group_members_are_unordered_through_source_roundtrip(self):
+        base = from_data(blank("NetGroup membership", "net-group-membership"))
+        members = ("NET_A", "NET_B")
+        authored = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(m.Net("NET_A"), m.Net("NET_B")),
+                net_groups=(m.NetGroup("NG_SIGNAL", ("NET_B", "NET_A")),),
+            ),
+        )
+        reordered = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(m.Net("NET_A"), m.Net("NET_B")),
+                net_groups=(m.NetGroup("NG_SIGNAL", members),),
+            ),
+        )
+        self.assertEqual(authored.logical.net_groups, reordered.logical.net_groups)
+        self.assertEqual(compare(authored, reordered), ())
+
+        reopened = from_data(board_data(authored))
+        self.assertEqual(reopened.logical.net_groups, (m.NetGroup("NG_SIGNAL", members),))
+        self.assertEqual(compare(authored, reopened), ())
+
+        duplicate = m.NetGroup("NG_SIGNAL", ("NET_A", "NET_A"))
+        self.assertEqual(duplicate.nets, ("NET_A", "NET_A"))
+        with self.assertRaises(PlainEDAError) as caught:
+            replace(
+                authored,
+                logical=replace(authored.logical, net_groups=(duplicate,)),
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_DUPLICATE_KEY")
 
     def test_net_group_plan_refuses_empty_overlap_and_name_collision_before_native_work(self):
         with temporary_directory() as root:
