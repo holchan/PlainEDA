@@ -163,20 +163,28 @@ def resolve_pins(
 
 
 def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
-    """Represent exact authored paths as native spans at electrical connection points."""
+    """Split exact paths at same-class electrical contacts and BusEntry terminals."""
     definitions = {symbol.id: symbol for symbol in symbols}
-    cuts = {p for wire in page.wires for p in (*wire.points, *wire.junctions)}
-    cuts.update(p for entry in page.bus_entries for p in (entry.start, entry.end))
-    cuts.update(
-        pin.at
-        for instance in page.instances
-        for pin in resolve_pins(page, instance, symbol_for(instance, symbols))
-        if pin.physical
-    )
+    entry_points = {p for entry in page.bus_entries for p in (entry.start, entry.end)}
+    # A BusEntry physically meets one scalar and one bus conductor at its terminals.
+    cuts: dict[bool, set[Point]] = {False: set(entry_points), True: set(entry_points)}
+    for wire in page.wires:
+        cuts[wire.bus].update((*wire.points, *wire.junctions))
+    for instance in page.instances:
+        for pin in resolve_pins(page, instance, symbol_for(instance, symbols)):
+            if pin.physical and not pin.no_connect:
+                cuts[pin.bus].add(pin.at)
     for connection in page.connections:
+        if connection.role not in (
+            ConnectionRole.GLOBAL,
+            ConnectionRole.OFFPAGE,
+            ConnectionRole.PORT,
+        ):
+            continue
         definition = definitions[connection.definition]
         view = definition.units[0].views[0]
-        cuts.update(
+        is_bus = Bus.recognize(connection.name) is not None
+        cuts[is_bus].update(
             transform(
                 pin.hotspot, connection.at, connection.rotation, connection.mirror, view.bounds
             )
@@ -186,7 +194,10 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
     for wire in page.wires:
         spans: list[tuple[Point, Point]] = []
         for first, last in zip(wire.points, wire.points[1:], strict=False):
-            points = sorted((p for p in cuts if contains(first, last, p)), key=lambda p: (p.x, p.y))
+            points = sorted(
+                (p for p in cuts[wire.bus] if contains(first, last, p)),
+                key=lambda p: (p.x, p.y),
+            )
             spans.extend(zip(points, points[1:], strict=False))
         spans.sort(key=lambda pair: tuple((p.x, p.y) for p in pair))
         for index, span in enumerate(spans):
