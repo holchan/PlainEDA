@@ -15,9 +15,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.geometry import Point
 from plaineda.native.capture.runtime import Runtime
 from plaineda.native.capture.semantics import symbol_state
-from plaineda.native.capture.symbols import read_symbol, write_symbol
+from plaineda.native.capture.symbols import read_symbol, write_library
 from plaineda.native.capture.xml import require_definition, save
-from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View
+from plaineda.symbol.model import Library, PhysicalMapping, Pin, Symbol, Unit, View
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
@@ -44,8 +44,8 @@ class NativeCaptureDeviceVariantXmlTests(unittest.TestCase):
             mappings=(PhysicalMapping("main", ((0, "1"),), "A"),),
         )
         source_xml = source_root / "minimal.xml"
-        source_root_xml = ET.Element("Lib")
-        write_symbol(source_root_xml, symbol)
+        write_library(Library((symbol,)), source_xml)
+        source_root_xml = ET.parse(source_xml).getroot()
         libpart = source_root_xml.find("./Package/LibPart")
         self.assertIsNotNone(libpart)
         physical = libpart.find("PhysicalPart")
@@ -92,30 +92,31 @@ class NativeCaptureDeviceVariantXmlTests(unittest.TestCase):
                 )
                 for part in physical_parts
             },
-            {("A", "1"), ("B", "2")},
+            {(None, "1"), (None, "2")},
         )
 
-        # The native reader currently treats each PhysicalPart as a logical Unit.
-        # The XML has no additional binding that distinguishes that interpretation
-        # from two physical devices belonging to one authored Unit.
+        # Capture drops the authored designators in this direct XML import. The
+        # reader therefore reports native numeric defaults 1/2 by row order; this
+        # observes two rows, not persisted identity labels or same-Unit variants.
         observed = read_symbol(packages[0])
-        self.assertEqual(tuple(unit.id for unit in observed.units), ("A", "B"))
+        self.assertEqual(tuple(unit.id for unit in observed.units), ("1", "2"))
         self.assertEqual(
             tuple(
                 (mapping.unit, mapping.designator, mapping.numbers)
                 for mapping in observed.mappings
             ),
-            (("A", "A", ((0, "1"),)), ("B", "B", ((0, "2"),))),
+            (("1", "1", ((0, "1"),)), ("2", "2", ((0, "2"),))),
         )
         view = symbol.units[0].views
         expected_reader_observation = Symbol(
             "Device variant probe",
             "Device variant probe",
-            (Unit("A", view), Unit("B", view)),
+            (Unit("1", view), Unit("2", view)),
             mappings=(
-                PhysicalMapping("A", ((0, "1"),), "A"),
-                PhysicalMapping("B", ((0, "2"),), "B"),
+                PhysicalMapping("1", ((0, "1"),), "1"),
+                PhysicalMapping("2", ((0, "2"),), "2"),
             ),
+            numbering=0,
         )
         self.assertEqual(
             symbol_state(observed, expected=expected_reader_observation),
