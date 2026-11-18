@@ -105,9 +105,7 @@ def resolve_pins(
 ) -> tuple[ResolvedPin, ...]:
     unit = next(unit for unit in symbol.units if unit.id == instance.unit)
     view = next(view for view in unit.views if view.name == instance.view)
-    mapping = select_mapping(
-        symbol, unit.id, instance.device, allow_single_fallback=True
-    )
+    mapping = select_mapping(symbol, unit.id, instance.device)
     numbers = dict(mapping.numbers) if mapping is not None else {}
     excluded: set[int] = set(mapping.excluded) if mapping is not None else set()
     overrides = {override.pin: override for override in instance.pins}
