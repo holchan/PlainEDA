@@ -25,6 +25,12 @@ def cstring(value: str | Path) -> str:
     return f"[DboTclHelper_sMakeCString {quoted(value)}]"
 
 
+def _needs_exact_native_property(value: object) -> bool:
+    """XMATIC may trim property strings or reinterpret quotes during import."""
+    content = str(value)
+    return content != content.strip() or '"' in content
+
+
 def coordinate(value: Decimal) -> str:
     if not value.is_finite() or value != value.to_integral_value():
         raise PlainEDAError("CAPTURE_OFF_GRID_COORDINATE", "Capture requires integer grid points.")
@@ -660,8 +666,15 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
         for instance in page.instances
         if isinstance(instance.definition, str)
         and (
-            any(str(value) != str(value).strip() for _, value in instance.properties.entries)
-            or any(pin.number is not None for pin in instance.pins)
+            any(
+                _needs_exact_native_property(str(value))
+                for _, value in instance.properties.entries
+            )
+            or any(
+                pin.number is not None
+                or any(_needs_exact_native_property(value) for _, value in pin.properties.entries)
+                for pin in instance.pins
+            )
             or instance.reference_fixed
         )
     )
@@ -688,7 +701,7 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
             + "} {"
         )
         for name, content in instance.properties.entries:
-            if str(content) != str(content).strip():
+            if _needs_exact_native_property(str(content)):
                 result.append(
                     f"  $instance SetEffectivePropStringValue "
                     f"{cstring(name)} {cstring(str(content))}"
@@ -702,31 +715,57 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
                     "  $instance MarkModified",
                 )
             )
-        if any(pin.number is not None for pin in instance.pins):
-            view = next(
-                v
-                for u in symbol.units
-                if u.id == instance.unit
-                for v in u.views
-                if v.name == instance.view
+        view = next(
+            v
+            for u in symbol.units
+            if u.id == instance.unit
+            for v in u.views
+            if v.name == instance.view
+        )
+        selected_pin_fields = tuple(
+            override
+            for override in instance.pins
+            if override.number is not None
+            or any(
+                _needs_exact_native_property(content)
+                for _, content in override.properties.entries
             )
+        )
+        if selected_pin_fields:
             result.extend(
                 (
                     "  set pins [$instance NewPinsIter $status 1 1]",
                     "  set pin [$pins NextPin $status]",
+                    "  set restored_pin_fields 0",
                     '  while {$pin ne "NULL"} {',
                 )
             )
-            for override in instance.pins:
-                if override.number is None:
-                    continue
+            for override in selected_pin_fields:
                 pin = next(p for p in view.pins if p.id == override.pin)
+                actions: list[str] = []
+                if override.number is not None:
+                    actions.extend(
+                        (
+                            f"    set changed [$pin SetPinNumber {cstring(override.number)}]",
+                            "    if {[$changed Failed]} {error INSTANCE_PIN_NUMBER_WRITE_FAILED}",
+                        )
+                    )
+                for name, content in override.properties.entries:
+                    if not _needs_exact_native_property(content):
+                        continue
+                    actions.extend(
+                        (
+                            f"    set changed [$pin SetEffectivePropStringValue "
+                            f"{cstring(name)} {cstring(str(content))}]",
+                            "    if {[$changed Failed]} {error INSTANCE_PIN_PROPERTY_WRITE_FAILED}",
+                        )
+                    )
                 result.extend(
                     (
                         f"   if {{[$pin GetPinPosition $status] == {pin.position}}} {{",
-                        f"    set changed [$pin SetPinNumber {cstring(override.number)}]",
-                        "    if {[$changed Failed]} {error INSTANCE_PIN_NUMBER_WRITE_FAILED}",
+                        *actions,
                         "    $pin MarkModified",
+                        "    incr restored_pin_fields",
                         "   }",
                     )
                 )
@@ -735,6 +774,8 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
                     "   set pin [$pins NextPin $status]",
                     "  }",
                     "  delete_DboPartInstPinsIter $pins",
+                    f"  if {{$restored_pin_fields != {len(selected_pin_fields)}}} "
+                    "{error INSTANCE_PIN_FIELDS_MISSING}",
                 )
             )
         result.append(" }")

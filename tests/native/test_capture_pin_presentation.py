@@ -12,6 +12,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.core.document import Table
 from plaineda.core.geometry import Point
 from plaineda.native.capture.port import connect
 from plaineda.native.capture.semantics import schematic_state
@@ -54,6 +55,11 @@ class NativeCapturePinPresentationTests(unittest.TestCase):
         instance_pin = PinOverride(
             "input",
             number="1",
+            # PSpice values can contain significant surrounding whitespace and
+            # literal quotes; XMATIC may alter these while importing DSN XML.
+            properties=Table(
+                (("USER_PIN_NOTE", '  "literal pin annotation"  '),)
+            ),
             displays=(
                 Display("Name", Point(D(5), D(6)), font=Font(italic=True)),
                 Display("Number", Point(D(3), D(4))),
@@ -71,7 +77,13 @@ class NativeCapturePinPresentationTests(unittest.TestCase):
                             "U1",
                             symbol.id,
                             "main",
-                            Point(100, 100),
+                            Point(D(100), D(100)),
+                            properties=Table(
+                                (
+                                    ("PSpiceModelingAppType", "PwlComparator"),
+                                    ("PSpiceTemplate", 'X^@REFDES "%1" @MODEL'),
+                                )
+                            ),
                             pins=(instance_pin,),
                         ),
                     ),
@@ -102,8 +114,11 @@ class NativeCapturePinPresentationTests(unittest.TestCase):
             )
             observed = load(source).value
             self.assertEqual(schematic_state(observed, expected=value), expected)
-            observed_override = observed.pages[0].instances[0].pins[0]
+            observed_instance = observed.pages[0].instances[0]
+            self.assertEqual(observed_instance.properties, value.pages[0].instances[0].properties)
+            observed_override = observed_instance.pins[0]
             self.assertEqual(observed_override.number, instance_pin.number)
+            self.assertEqual(observed_override.properties, instance_pin.properties)
             self.assertEqual(
                 {display.property: display for display in observed_override.displays},
                 {display.property: display for display in instance_pin.displays},

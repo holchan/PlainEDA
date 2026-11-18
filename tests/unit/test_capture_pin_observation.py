@@ -13,10 +13,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table
 from plaineda.core.geometry import Point
+from plaineda.native.capture.materialize import _instance_fields, cstring
 from plaineda.native.capture.schematics import read_instance, write_instance
 from plaineda.native.capture.xml import element
-from plaineda.schematic.model import Instance, PinOverride
+from plaineda.schematic.model import Instance, Page, PinOverride
 from plaineda.symbol.model import Display, Font, Pin, Symbol, Unit, View
 
 
@@ -126,6 +128,48 @@ class CapturePinObservationTests(unittest.TestCase):
         self.assertEqual(
             caught.exception.diagnostic.code, "CAPTURE_DISPLAY_EDIT_UNCHARACTERIZED"
         )
+
+    def test_native_restore_repairs_only_exact_pin_property_text(self) -> None:
+        exact = '  "literal pin annotation"  '
+        override = PinOverride(
+            "input",
+            properties=Table(
+                (
+                    ("USER_PIN_NOTE", exact),
+                )
+            ),
+        )
+        instance = replace(
+            self.instance,
+            properties=Table((("PSpiceTemplate", 'X^@REFDES "%1" @MODEL'),)),
+            pins=(override,),
+        )
+        root = ET.Element("Page")
+        write_instance(root, instance, (self.symbol,), 1)
+        native_instance = root.find("PartInst")
+        if native_instance is None:
+            self.fail("The instance writer omitted its PartInst.")
+        observed, _ = read_instance(native_instance, (self.symbol,))
+        self.assertEqual(observed.pins, (override,))
+
+        script = "\n".join(_instance_fields(Page("page", "Page", (instance,)), (self.symbol,)))
+
+        self.assertIn("$instance NewPinsIter $status 1 1", script)
+        self.assertIn("[$pin GetPinPosition $status] == 0", script)
+        self.assertIn("$pin SetEffectivePropStringValue", script)
+        self.assertIn(cstring("USER_PIN_NOTE"), script)
+        self.assertIn(cstring(exact), script)
+        self.assertIn("PSpiceTemplate", script)
+        self.assertIn("INSTANCE_PIN_PROPERTY_WRITE_FAILED", script)
+        self.assertIn("INSTANCE_PIN_FIELDS_MISSING", script)
+
+    def test_native_restore_skips_plain_pin_properties(self) -> None:
+        override = PinOverride(
+            "input", properties=Table((("PSpiceModelingAppType", "PwlComparator"),))
+        )
+        instance = replace(self.instance, pins=(override,))
+
+        self.assertEqual(_instance_fields(Page("page", "Page", (instance,)), (self.symbol,)), [])
 
     def test_instance_no_connect_override_preserves_definition_and_occurrence(self) -> None:
         definition_pin = replace(self.pin, no_connect=True)
