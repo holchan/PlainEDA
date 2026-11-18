@@ -29,7 +29,7 @@ from plaineda.native.allegro.board.connections import (
     region_class_rule_fields,
     regions_plan,
 )
-from plaineda.native.allegro.board.port import preflight
+from plaineda.native.allegro.board.port import PROFILE, preflight
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from tests.support import temporary_directory
 
@@ -285,7 +285,7 @@ def class_pair_region_board() -> m.Board:
 
 
 class BoardRegionTests(unittest.TestCase):
-    def test_simple_line_region_uses_shared_shape_pipeline_but_remains_gated(self):
+    def test_simple_line_region_uses_supported_shared_shape_pipeline(self):
         authored = board()
         region = replace(
             authored.constraints.regions[0],
@@ -298,12 +298,8 @@ class BoardRegionTests(unittest.TestCase):
 
         self.assertTrue(characterized_region_general_geometry(polygon()))
         self.assertIn(Feature.REGION_GENERAL_GEOMETRY, source.required_features(authored))
-        with self.assertRaises(PlainEDAError) as unsupported:
-            preflight(authored)
-        self.assertEqual(
-            unsupported.exception.diagnostic.code,
-            "BOARD_REGION_GEOMETRY_UNVERIFIED",
-        )
+        self.assertEqual(PROFILE.gate(Feature.REGION_GENERAL_GEOMETRY).status.value, "supported")
+        preflight(authored)
 
         plan = "\n".join(regions_plan(authored))
         self.assertIn("axlPathLine", plan)
@@ -323,7 +319,7 @@ class BoardRegionTests(unittest.TestCase):
         observed = read_regions(region_observation(polygon()), Units("mm", 4), authored)
         self.assertEqual(observed, (region,))
 
-    def test_circle_region_path_is_generated_but_remains_gated(self):
+    def test_circle_region_path_is_supported(self):
         authored = board()
         circle = Circle(m.Point(D("100"), D("100")), D("25"))
         region = replace(
@@ -336,15 +332,11 @@ class BoardRegionTests(unittest.TestCase):
         )
         self.assertTrue(characterized_region_general_geometry(circle))
         self.assertIn(Feature.REGION_GENERAL_GEOMETRY, source.required_features(authored))
+        self.assertEqual(PROFILE.gate(Feature.REGION_GENERAL_GEOMETRY).status.value, "supported")
         plan = "\n".join(regions_plan(authored))
         self.assertIn("axlPathStartCircle", plan)
         self.assertIn("axlDBCreateOpenShape pedaPath nil", plan)
-        with self.assertRaises(PlainEDAError) as unsupported:
-            preflight(authored)
-        self.assertEqual(
-            unsupported.exception.diagnostic.code,
-            "BOARD_REGION_GEOMETRY_UNVERIFIED",
-        )
+        preflight(authored)
 
     def test_general_region_polygon_refuses_self_intersection(self):
         points = (

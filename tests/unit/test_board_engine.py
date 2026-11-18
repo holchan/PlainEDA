@@ -12,7 +12,7 @@ from plaineda.board.ports import BoardObservation, UnknownPersistent
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, sequence, table
 from plaineda.core.document import load as load_document
-from plaineda.core.geometry import Line, Point
+from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
 from plaineda.native.allegro.board.port import PROFILE as TASK138_PROFILE
@@ -948,6 +948,26 @@ class BoardEngineTests(unittest.TestCase):
             self.assert_debug_scope_refuses(
                 unsupported_shape, "static_copper=requires_one_TOP_circle_anchor_per_via"
             )
+
+    def test_debug_scope_still_refuses_general_region_geometry(self):
+        rectangular = _region_board()
+        region = replace(
+            rectangular.constraints.regions[0],
+            shapes=(
+                m.RegionShape(
+                    "CONSTRAINT REGION/OUTER_LAYERS",
+                    Circle(Point(Decimal("100"), Decimal("100")), Decimal("25")),
+                ),
+            ),
+        )
+        candidate = replace(
+            rectangular,
+            constraints=replace(rectangular.constraints, regions=(region,)),
+        )
+        self.assert_debug_scope_refuses(
+            candidate,
+            "region_geometry=REGION_A:requires_one_or_two_axis_aligned_rectangles",
+        )
 
     def test_debug_scope_admits_two_distinct_real_package_masters(self):
         with temporary_directory() as root:
