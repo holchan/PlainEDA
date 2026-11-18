@@ -181,6 +181,10 @@ BLOCKED = {
         "unproved."
     ),
     Feature.DYNAMIC_FILLET: "Causal dynamic-fillet regeneration and reopen remain unproved.",
+    Feature.DRAWING_MULTI_SEGMENT: (
+        "Open continuous Line-chain planning is implemented, but multi-segment native build, "
+        "independent reopen and extraction remain unproved."
+    ),
 }
 
 PROFILE = Profile(
@@ -212,7 +216,12 @@ def preflight(board: Board) -> None:
     """Check this exact authored state without opening or mutating Allegro."""
     constraints.require_supported_relations(board)
     PROFILE.require(required_features(board))
-    drawing_code = board_drawing.plan(board)
+    drawing_code = board_drawing.plan(
+        board,
+        allow_multisegment=(
+            PROFILE.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
+        ),
+    )
     bootstrap(board.units, (*routing_plan(board), *drawing_code, *constraints.plan(board)))
 
 
@@ -261,7 +270,12 @@ class AllegroBoardPort:
         constraints.require_supported_relations(plan.board)
         self.profile.require(plan.required)
         self.profile.require(required_features(plan.board))
-        drawing_code = board_drawing.plan(plan.board)
+        drawing_code = board_drawing.plan(
+            plan.board,
+            allow_multisegment=(
+                self.profile.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
+            ),
+        )
         constraint_plan = constraints.plan(
             plan.board,
             allow_physical_via_lists=(
@@ -406,7 +420,12 @@ class AllegroBoardPort:
             raise PlainEDAError("BOARD_NATIVE_TYPE_MISMATCH", "The native design is not a Board.")
         units = read_units(observed)
         try:
-            board = read_board(observed)
+            board = read_board(
+                observed,
+                allow_multisegment_drawing=(
+                    self.profile.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
+                ),
+            )
             definitions, placement = components.read(
                 observed, native, staging / "footprints", self.runtime
             )
@@ -414,7 +433,13 @@ class AllegroBoardPort:
             property_definitions = property_dictionary.read(observed, board)
             # Property declarations are board-global, so read static copper a
             # second time only after package-owned dictionary names are known.
-            board = read_board(observed, property_definitions)
+            board = read_board(
+                observed,
+                property_definitions,
+                allow_multisegment_drawing=(
+                    self.profile.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
+                ),
+            )
             board = replace(board, footprints=definitions)
             placement = components.read_placement(observed, property_definitions)
             board = replace(

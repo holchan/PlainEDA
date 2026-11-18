@@ -1,4 +1,6 @@
-"""One characterized Board-owned mechanical drawing path."""
+"""Bounded Board-owned mechanical drawing paths."""
+
+from itertools import pairwise
 
 from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
@@ -23,7 +25,7 @@ def unsupported(message: str, location: str = "drawing") -> PlainEDAError:
     )
 
 
-def validate(board: m.Board) -> m.Drawing | None:
+def validate(board: m.Board, *, allow_multisegment: bool = False) -> m.Drawing | None:
     drawing = board.drawing
     if drawing == m.BoardDrawing():
         return None
@@ -34,21 +36,25 @@ def validate(board: m.Board) -> m.Drawing | None:
         raise unsupported("The drawing role and exact native layer are not characterized.")
     if item.fixed:
         raise unsupported("Fixed state on Board drawing geometry is not characterized.")
-    if (
-        not isinstance(item.geometry, Path)
-        or item.geometry.closed
-        or len(item.geometry.segments) != 1
-        or not isinstance(item.geometry.segments[0], Line)
-    ):
-        raise unsupported("Only one straight, open drawing path is characterized.")
+    if not isinstance(item.geometry, Path) or item.geometry.closed or not item.geometry.segments:
+        raise unsupported("Only an open straight Line drawing path is characterized.")
+    segments = item.geometry.segments
+    if any(not isinstance(segment, Line) for segment in segments):
+        raise unsupported("Drawing paths may contain only straight Line segments.")
+    if any(left.end != right.start for left, right in pairwise(segments)):
+        raise unsupported("Drawing Line segments must form one continuous chain.")
+    if segments[0].start == segments[-1].end:
+        raise unsupported("Drawing Line chains must remain open.")
+    if len(segments) > 1 and not allow_multisegment:
+        raise unsupported("Multi-segment Board drawing paths require the unproved profile gate.")
     if item.width <= 0:
         raise unsupported("A positive drawing width is required by the characterized route.")
     return item
 
 
-def plan(board: m.Board) -> tuple[str, ...]:
-    """Create the exact path independently demonstrated by the Board discriminator."""
-    item = validate(board)
+def plan(board: m.Board, *, allow_multisegment: bool = False) -> tuple[str, ...]:
+    """Create one open straight path after its required profile gate is satisfied."""
+    item = validate(board, allow_multisegment=allow_multisegment)
     if item is None:
         return ()
     if not isinstance(item.geometry, Path):
@@ -65,7 +71,9 @@ def plan(board: m.Board) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def read(observed: Observation, units: Units) -> m.BoardDrawing:
+def read(
+    observed: Observation, units: Units, *, allow_multisegment: bool = False
+) -> m.BoardDrawing:
     """Read only direct design-owned paths; child geometry is never a Drawing owner."""
     selected = related(observed.selected, observed)
     selected_paths = {
@@ -95,19 +103,24 @@ def read(observed: Observation, units: Units) -> m.BoardDrawing:
         raise unsupported("Multiple direct design-owned drawing paths are not characterized.")
     item = direct_paths[0]
     geometry = read_geometry(item, observed, units)
-    if (
-        not isinstance(geometry, Path)
-        or geometry.closed
-        or len(geometry.segments) != 1
-        or not isinstance(geometry.segments[0], Line)
-    ):
-        raise unsupported("The reopened native drawing is not one straight open path.")
+    if not isinstance(geometry, Path) or geometry.closed or not geometry.segments:
+        raise unsupported("The reopened native drawing is not an open straight path.")
+    if any(not isinstance(segment, Line) for segment in geometry.segments):
+        raise unsupported("The reopened native drawing contains a non-Line segment.")
+    if any(left.end != right.start for left, right in pairwise(geometry.segments)):
+        raise unsupported("The reopened native drawing is not one continuous Line chain.")
+    if geometry.segments[0].start == geometry.segments[-1].end:
+        raise unsupported("The reopened native drawing Line chain is closed.")
+    if len(geometry.segments) > 1 and not allow_multisegment:
+        raise unsupported("Multi-segment Board drawing paths require the unproved profile gate.")
     segments = related(item.attributes.get("segments"), observed)
-    if len(segments) != 1:
+    if len(segments) != len(geometry.segments) or any(
+        segment.attributes.get("objType") != "line" for segment in segments
+    ):
         raise unsupported("Native drawing path segment acquisition is incomplete.")
-    width = numeric(segments[0].attributes.get("width"), units)
-    if width <= 0:
-        raise unsupported("Native drawing path width is not positive.")
+    widths = tuple(numeric(segment.attributes.get("width"), units) for segment in segments)
+    if not widths or widths[0] <= 0 or any(width != widths[0] for width in widths[1:]):
+        raise unsupported("Native drawing path widths are not one positive shared value.")
     return m.BoardDrawing(
-        geometry=(m.Drawing(m.MechanicalRole.DRAWING, geometry, LAYER, width),)
+        geometry=(m.Drawing(m.MechanicalRole.DRAWING, geometry, LAYER, widths[0]),)
     )

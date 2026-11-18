@@ -459,6 +459,8 @@ def read_fixed(path: NativeObject) -> bool:
 def read(
     observed: Observation,
     property_definitions: tuple[m.PropertyDefinition, ...] = (),
+    *,
+    allow_multisegment_drawing: bool = False,
 ) -> m.Board:
     """Read live names, geometry and per-segment widths, never a builder plan/cache."""
     units = read_units(observed)
@@ -541,7 +543,9 @@ def read(
             logical=m.BoardLogical(nets),
             routing=m.BoardRouting(tuple(routes), placed_vias),
             copper=m.BoardCopper(tuple(shapes)),
-            drawing=board_drawing.read(observed, units),
+            drawing=board_drawing.read(
+                observed, units, allow_multisegment=allow_multisegment_drawing
+            ),
             padstacks=recipes,
         )
     )

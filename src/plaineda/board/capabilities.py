@@ -39,6 +39,7 @@ class Feature(StrEnum):
     MODULE_DEFINITION = "board.module-definition"
     ATTACHMENTS = "board.attachments"
     DRAWING = "board.drawing"
+    DRAWING_MULTI_SEGMENT = "board.drawing-multi-segment"
     MANUFACTURING = "board.manufacturing"
     PROPERTY_DICTIONARY = "board.property-dictionary"
     PROPERTIES = "board.properties"

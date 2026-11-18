@@ -51,7 +51,17 @@ def native_observation(
     width: D = D("0.2"),
     selected: bool = True,
     net=None,
+    points: tuple[tuple[tuple[D, D], tuple[D, D]], ...] = (
+        ((D("10"), D("10")), (D("14"), D("12"))),
+    ),
+    widths: tuple[D, ...] | None = None,
+    segment_kinds: tuple[str, ...] | None = None,
 ) -> Observation:
+    if widths is None:
+        widths = (width,) * len(points)
+    if segment_kinds is None:
+        segment_kinds = ("line",) * len(points)
+    segment_locators = tuple(f"segment-{index}" for index in range(len(points)))
     path_fields = Fields.from_native(
         (
             "objType",
@@ -65,23 +75,36 @@ def native_observation(
             "net",
             net,
             "segments",
-            (Foreign("segment"),),
+            tuple(Foreign(locator) for locator in segment_locators),
         )
     )
-    segment_fields = Fields.from_native(
-        (
-            "objType",
-            "line",
-            "startEnd",
-            ((D("10"), D("10")), (D("14"), D("12"))),
-            "width",
-            width,
+    segment_objects = tuple(
+        NativeObject(
+            locator,
+            Fields.from_native(
+                (
+                    "objType",
+                    kind,
+                    "startEnd",
+                    endpoints,
+                    "width",
+                    segment_width,
+                    "xy",
+                    (D("10"), D("10")),
+                    "isClockwise",
+                    False,
+                )
+            ),
+            None,
+        )
+        for locator, kind, endpoints, segment_width in zip(
+            segment_locators, segment_kinds, points, widths, strict=True
         )
     )
     objects = (
         NativeObject("design", Fields.from_native(("objType", "design")), None),
         NativeObject("path", path_fields, None),
-        NativeObject("segment", segment_fields, None),
+        *segment_objects,
     )
     return Observation(
         "design",
@@ -103,6 +126,40 @@ class BoardDrawingTests(unittest.TestCase):
         self.assertTrue(any("10 10" in line for line in program))
         preflight(value)
 
+    def test_multisegment_chain_is_source_gated_and_plans_as_one_path(self):
+        geometry = Path(
+            (
+                Line(P("10", "10"), P("12", "10")),
+                Line(P("12", "10"), P("14", "12")),
+            )
+        )
+        value = board(drawing(geometry))
+        self.assertEqual(
+            source.required_features(value),
+            (Feature.BLANK, Feature.DRAWING, Feature.DRAWING_MULTI_SEGMENT),
+        )
+        self.assertEqual(compare(value, source.from_data(source.data(value))), ())
+        self.assertEqual(PROFILE.gate(Feature.DRAWING_MULTI_SEGMENT).status, Status.UNSUPPORTED)
+        with self.assertRaises(PlainEDAError) as caught:
+            preflight(value)
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_CAPABILITY")
+        self.assertIn("multi-segment", caught.exception.diagnostic.message)
+        with self.assertRaises(PlainEDAError):
+            plan(value)
+
+        program = plan(value, allow_multisegment=True)
+        self.assertEqual(sum("(axlPathStart" in line for line in program), 1)
+        self.assertEqual(sum("axlPathLine pedaPath" in line for line in program), 2)
+        self.assertEqual(sum("axlDBCreatePath" in line for line in program), 1)
+        loop = Path(
+            (
+                Line(P("10", "10"), P("12", "10")),
+                Line(P("12", "10"), P("10", "10")),
+            )
+        )
+        with self.assertRaises(PlainEDAError):
+            plan(board(drawing(loop)), allow_multisegment=True)
+
     def test_drawing_profile_refuses_other_owners_shapes_and_multiplicity(self):
         closed = Path(
             (
@@ -123,8 +180,8 @@ class BoardDrawingTests(unittest.TestCase):
                 "exact native layer",
             ),
             (board(drawing(fixed=True)), "Fixed state"),
-            (board(drawing(geometry=closed)), "straight, open drawing path"),
-            (board(drawing(geometry=curved)), "straight, open drawing path"),
+            (board(drawing(geometry=closed)), "open straight Line drawing path"),
+            (board(drawing(geometry=curved)), "only straight Line segments"),
             (board(drawing(width=D("0"))), "positive drawing width"),
         )
         for value, message in cases:
@@ -160,6 +217,47 @@ class BoardDrawingTests(unittest.TestCase):
             with self.subTest(observation=invalid), self.assertRaises(PlainEDAError) as caught:
                 read(invalid, Units("mm", 4))
             self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_DRAWING")
+
+    def test_multisegment_reader_recovers_open_chain_and_rejects_unproved_or_ambiguous_state(self):
+        points = (
+            ((D("10"), D("10")), (D("12"), D("10"))),
+            ((D("12"), D("10")), (D("14"), D("12"))),
+        )
+        observed = native_observation(points=points)
+        expected = drawing(
+            Path(
+                (
+                    Line(P("10", "10"), P("12", "10")),
+                    Line(P("12", "10"), P("14", "12")),
+                )
+            )
+        )
+        with self.assertRaises(PlainEDAError):
+            read(observed, Units("mm", 4))
+        recovered = read(observed, Units("mm", 4), allow_multisegment=True)
+        self.assertEqual(recovered.geometry, (expected,))
+
+        cases = (
+            native_observation(
+                points=(
+                    ((D("10"), D("10")), (D("12"), D("10"))),
+                    ((D("12.0001"), D("10")), (D("14"), D("12"))),
+                )
+            ),
+            native_observation(points=points, widths=(D("0.2"), D("0.3"))),
+            native_observation(points=points, segment_kinds=("line", "arc")),
+            native_observation(
+                points=(
+                    ((D("10"), D("10")), (D("12"), D("10"))),
+                    ((D("12"), D("10")), (D("10"), D("10"))),
+                )
+            ),
+            native_observation(points=points, layer="BOARD GEOMETRY/CONTOUR"),
+            native_observation(points=points, selected=False),
+        )
+        for invalid in cases:
+            with self.subTest(observation=invalid), self.assertRaises(PlainEDAError):
+                read(invalid, Units("mm", 4), allow_multisegment=True)
 
 
 if __name__ == "__main__":
