@@ -33,7 +33,7 @@ class NativeBoardPinPairMatchGroupTests(unittest.TestCase):
                 base.logical,
                 nets=(m.Net("NET_A", ("R1.1", "R1.2")), m.Net("NET_B")),
                 pin_pairs=(m.PinPair(("R1.2", "R1.1")),),
-                match_groups=(m.MatchGroup("MG_PIN", ("R1.1:R1.2",), ("NET_B",)),),
+                match_groups=(m.MatchGroup("MG_PIN", ("R1.1:R1.2",), ("NET_B", "NET_A")),),
             ),
         )
         source = write_source(authored, root / "authored/board.toml")
@@ -46,7 +46,7 @@ class NativeBoardPinPairMatchGroupTests(unittest.TestCase):
         self.assertEqual(pairs, (m.PinPair(("R1.1", "R1.2")),))
         self.assertEqual(
             read_match_groups(initial, pairs),
-            (m.MatchGroup("MG_PIN", ("R1.1:R1.2",), ("NET_B",)),),
+            (m.MatchGroup("MG_PIN", ("R1.1:R1.2",), ("NET_A", "NET_B")),),
         )
         initial_extracted = engine.extract(first, root / "initial-extracted", root / "state", port)
         self.assertEqual(compare(authored, load(initial_extracted).value), ())
@@ -83,7 +83,7 @@ class NativeBoardPinPairMatchGroupTests(unittest.TestCase):
             authored,
             logical=replace(
                 authored.logical,
-                match_groups=(m.MatchGroup("MG_PIN", ("R1.1:R1.2",)),),
+                match_groups=(m.MatchGroup("MG_PIN", ("R1.1:R1.2",), ("NET_A",)),),
             ),
         )
         self.assertEqual(
