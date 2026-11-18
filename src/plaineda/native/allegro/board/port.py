@@ -18,6 +18,9 @@ from plaineda.native.allegro.board import (
     stackups,
     technology,
 )
+from plaineda.native.allegro.board import (
+    drawing as board_drawing,
+)
 from plaineda.native.allegro.board.audit import differences
 from plaineda.native.allegro.board.observation import observe
 from plaineda.native.allegro.board.routing import FUNCTIONS
@@ -141,6 +144,12 @@ SUPPORTED = {
         "Static circles and closed line polygons on TOP/BOTTOM, with explicit circle/polygon "
         "voids, without policy or property overrides."
     ),
+    Feature.DRAWING: (
+        "One direct design-owned ordinary Drawing path on BOARD GEOMETRY/OUTLINE: one open "
+        "straight segment, positive on-grid width, no fixed state or text. Allegro 25.1 S010 "
+        "proves mm/4 at 0.2 mm through save, independent reopen, extraction and source-only "
+        "generation two. Other roles, layers, paths, multiplicities and Text remain gated."
+    ),
     Feature.ROUTING: (
         "Line/arc paths with mixed widths connected to explicitly authored same-net static copper "
         "or through vias, plus same-net component pin origins at exact quarter turns or the "
@@ -203,7 +212,8 @@ def preflight(board: Board) -> None:
     """Check this exact authored state without opening or mutating Allegro."""
     constraints.require_supported_relations(board)
     PROFILE.require(required_features(board))
-    bootstrap(board.units, (*routing_plan(board), *constraints.plan(board)))
+    drawing_code = board_drawing.plan(board)
+    bootstrap(board.units, (*routing_plan(board), *drawing_code, *constraints.plan(board)))
 
 
 def bootstrap(units: Units, body: tuple[str, ...] = ()) -> str:
@@ -251,6 +261,7 @@ class AllegroBoardPort:
         constraints.require_supported_relations(plan.board)
         self.profile.require(plan.required)
         self.profile.require(required_features(plan.board))
+        drawing_code = board_drawing.plan(plan.board)
         constraint_plan = constraints.plan(
             plan.board,
             allow_physical_via_lists=(
@@ -273,6 +284,7 @@ class AllegroBoardPort:
                 *stackups.plan(plan.board.technology, plan.board.units),
                 *constraint_plan,
                 *routing_plan(plan.board, include_setup=False),
+                *drawing_code,
             ),
         )
         resources = components.resources(plan.board, staging / "footprints", self.runtime)
