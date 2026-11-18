@@ -11,14 +11,77 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
-from plaineda.core.values import EntityId
+from plaineda.core.values import EntityId, Units
+from plaineda.footprint.artwork import Point
 from plaineda.footprint.contacts import Pin
 from plaineda.footprint.parameters import Settings, TextBlock
+from plaineda.footprint.sources import Sources
+from plaineda.footprint.text import Text
 from plaineda.native.allegro.metadata import Catalog
 from plaineda.native.allegro.presentation_reader import _block
 
 
 class TextBlockLimitTests(unittest.TestCase):
+    def test_direct_text_block_model_rejects_invalid_native_numbers_and_dimensions(self):
+        block = TextBlock(EntityId("block:valid"), 0, D(1), D(2), D("0.1"), D(0), D(2))
+        cases = (
+            ({"index": -1}, "INVALID_TEXT_BLOCK_NUMBER"),
+            ({"index": 128}, "INVALID_TEXT_BLOCK_NUMBER"),
+            ({"index": True}, "INVALID_INTEGER"),
+            ({"width": D(0)}, "INVALID_TEXT_BLOCK_DIMENSION"),
+            ({"height": D(-1)}, "INVALID_TEXT_BLOCK_DIMENSION"),
+            ({"line_width": D(-1)}, "INVALID_TEXT_BLOCK_DIMENSION"),
+            ({"character_spacing": D(-1)}, "INVALID_TEXT_BLOCK_DIMENSION"),
+            ({"line_spacing": D(-1)}, "INVALID_TEXT_BLOCK_DIMENSION"),
+        )
+        for changes, expected_code in cases:
+            with self.subTest(changes=changes), self.assertRaises(PlainEDAError) as caught:
+                replace(block, **changes)
+            self.assertEqual(caught.exception.diagnostic.code, expected_code)
+
+    def test_sources_resolves_numeric_text_block_references_before_serialization(self):
+        source = Sources.empty(
+            EntityId("footprint:text-block-relations"), "Text block relations", Units("mm", 4)
+        )
+        block = TextBlock(
+            EntityId("text-block:65"), 64, D(1), D(2), D("0.1"), D(0), D(2)
+        )
+        text = Text(
+            EntityId("text:block-65"),
+            0,
+            "REF*",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "REF DES/ASSEMBLY_TOP",
+            block.id,
+            block_number=65,
+        )
+
+        with self.assertRaises(PlainEDAError) as missing:
+            replace(source, texts=(text,))
+        self.assertEqual(missing.exception.diagnostic.code, "TEXT_BLOCK_NOT_FOUND")
+
+        valid = replace(source, text_blocks=(block,), texts=(text,))
+        text_document = dict(valid.documents())["text"]
+        (row,) = text_document.require("texts")
+        self.assertEqual(table(row).get("text_block"), 65)
+
+        with self.assertRaises(PlainEDAError) as wrong_number:
+            replace(valid, texts=(replace(text, block_number=64),))
+        self.assertEqual(
+            wrong_number.exception.diagnostic.code,
+            "TEXT_BLOCK_NUMBER_MISMATCH",
+        )
+
+        duplicate_number = replace(block, id=EntityId("text-block:other"))
+        with self.assertRaises(PlainEDAError) as duplicate:
+            replace(valid, text_blocks=(block, duplicate_number))
+        self.assertEqual(
+            duplicate.exception.diagnostic.code,
+            "DUPLICATE_TEXT_BLOCK_NUMBER",
+        )
+
     def test_source_and_reader_accept_native_128_and_reject_129(self):
         block = TextBlock(EntityId("block:last"), 127, D(1), D(2), D("0.1"), D(0), D(2))
         canonical = replace(block, id=EntityId("text-block:128"))

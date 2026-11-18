@@ -58,6 +58,7 @@ from plaineda.footprint.text import (
     Text,
     TextReference,
     matching_text_ids,
+    validate_font_style_references,
 )
 
 
@@ -154,6 +155,38 @@ class Sources:
             "font_styles",
             tuple(sorted(self.font_styles, key=lambda item: item.name.casefold())),
         )
+        style_names = tuple(item.name for item in self.font_styles)
+        if len(style_names) != len(set(style_names)):
+            raise PlainEDAError("DUPLICATE_FONT_STYLE_NAME", "Font Style names must be unique.")
+        validate_font_style_references(self.texts, self.font_styles)
+        block_ids = tuple(block.id for block in self.text_blocks)
+        if len(block_ids) != len(set(block_ids)):
+            raise PlainEDAError("DUPLICATE_TEXT_BLOCK_ID", "Text Block source IDs must be unique.")
+        block_numbers = tuple(block.index + 1 for block in self.text_blocks)
+        if len(block_numbers) != len(set(block_numbers)):
+            raise PlainEDAError(
+                "DUPLICATE_TEXT_BLOCK_NUMBER", "A native Text Block number may be defined once."
+            )
+        block_names = tuple(block.name.casefold() for block in self.text_blocks if block.name)
+        if len(block_names) != len(set(block_names)):
+            raise PlainEDAError("DUPLICATE_TEXT_BLOCK_NAME", "Text Block names must be unique.")
+        blocks_by_id = {block.id: block for block in self.text_blocks}
+        for item in self.texts:
+            if item.block is None:
+                continue
+            block = blocks_by_id.get(item.block)
+            if block is None:
+                raise PlainEDAError(
+                    "TEXT_BLOCK_NOT_FOUND",
+                    "Text references an undeclared numeric Text Block.",
+                    item.block.value,
+                )
+            if item.block_number is not None and item.block_number != block.index + 1:
+                raise PlainEDAError(
+                    "TEXT_BLOCK_NUMBER_MISMATCH",
+                    "Text Block reference and its native number disagree.",
+                    item.id.value,
+                )
         owners: dict[str, list[Assignment]] = {}
         artwork_ids = {
             entity.id.value

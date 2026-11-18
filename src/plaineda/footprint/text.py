@@ -26,6 +26,7 @@ from plaineda.core.values import (
     Units,
     convert_length,
     integer,
+    number,
 )
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.contacts import scalar
@@ -44,6 +45,45 @@ class FontStyle:
     bold: bool = False
     italic: bool = False
     underline: bool = False
+
+    def __post_init__(self) -> None:
+        if (
+            not self.name.strip()
+            or len(self.name) > 1024
+            or any(ord(char) < 32 or ord(char) == 127 for char in self.name)
+        ):
+            raise PlainEDAError("INVALID_FONT_STYLE_NAME", "Font Style needs a printable name.")
+        if (
+            not self.font.strip()
+            or len(self.font) > 1024
+            or any(ord(char) < 32 or ord(char) == 127 for char in self.font)
+        ):
+            raise PlainEDAError("INVALID_FONT_STYLE_FONT", "Font Style needs a font name.")
+        height = number(self.height)
+        line_spacing = number(self.line_spacing)
+        if height <= 0 or line_spacing <= 0:
+            raise PlainEDAError(
+                "INVALID_FONT_STYLE_DIMENSION",
+                "Font Style height and line spacing must be positive.",
+                self.name,
+            )
+        width_scale = integer(self.width_scale_percent)
+        if width_scale <= 0:
+            raise PlainEDAError(
+                "INVALID_FONT_STYLE_WIDTH_SCALE",
+                "Font Style width_scale_percent must be positive.",
+                self.name,
+            )
+        for field_name in ("bold", "italic", "underline"):
+            if not isinstance(getattr(self, field_name), bool):
+                raise PlainEDAError(
+                    "INVALID_FONT_STYLE_ATTRIBUTE",
+                    f"Font Style {field_name} must be a boolean.",
+                    self.name,
+                )
+        object.__setattr__(self, "height", height)
+        object.__setattr__(self, "line_spacing", line_spacing)
+        object.__setattr__(self, "width_scale_percent", width_scale)
 
     def document(self) -> Table:
         return table(
@@ -70,33 +110,6 @@ class FontStyle:
             row = table(raw)
             name = text(row.require("name"))
             font = text(row.require("font"))
-            if (
-                not name.strip()
-                or len(name) > 1024
-                or any(ord(char) < 32 or ord(char) == 127 for char in name)
-            ):
-                raise PlainEDAError("INVALID_FONT_STYLE_NAME", "Font Style needs a printable name.")
-            if (
-                not font.strip()
-                or len(font) > 1024
-                or any(ord(char) < 32 or ord(char) == 127 for char in font)
-            ):
-                raise PlainEDAError("INVALID_FONT_STYLE_FONT", "Font Style needs a font name.")
-            height = scalar(row, "height")
-            line_spacing = scalar(row, "line_spacing")
-            if height <= 0 or line_spacing <= 0:
-                raise PlainEDAError(
-                    "INVALID_FONT_STYLE_DIMENSION",
-                    "Font Style height and line spacing must be positive.",
-                    name,
-                )
-            width_scale = integer(row.require("width_scale_percent"))
-            if width_scale <= 0:
-                raise PlainEDAError(
-                    "INVALID_FONT_STYLE_WIDTH_SCALE",
-                    "Font Style width_scale_percent must be positive.",
-                    name,
-                )
             attributes: dict[str, bool] = {}
             for field in ("bold", "italic", "underline"):
                 value = row.get(field, False)
@@ -108,7 +121,14 @@ class FontStyle:
                     )
                 attributes[field] = value
             result.append(
-                cls(name, font, height, line_spacing, width_scale, **attributes)
+                cls(
+                    name,
+                    font,
+                    scalar(row, "height"),
+                    scalar(row, "line_spacing"),
+                    integer(row.require("width_scale_percent")),
+                    **attributes,
+                )
             )
         keys = [item.name for item in result]
         if len(keys) != len(set(keys)):
@@ -142,6 +162,14 @@ class Text:
                 "INVALID_TEXT_PRESENTATION",
                 "A numeric Text Block observation requires a typed owner.",
             )
+        if self.block_number is not None:
+            block_number = integer(self.block_number)
+            if not 1 <= block_number <= 128:
+                raise PlainEDAError(
+                    "INVALID_TEXT_BLOCK_NUMBER",
+                    "Text requires a native text block number from 1 through 128.",
+                )
+            object.__setattr__(self, "block_number", block_number)
         if self.font_style is not None and not self.font_style.strip():
             raise PlainEDAError("INVALID_FONT_STYLE_REFERENCE", "Font Style name is required.")
 

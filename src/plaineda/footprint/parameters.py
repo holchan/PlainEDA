@@ -323,6 +323,36 @@ class TextBlock:
             raise PlainEDAError(
                 "INVALID_TEXT_BLOCK_NAME", "A text block name must be printable text."
             )
+        index = integer(self.index)
+        if not 0 <= index < 128:
+            raise PlainEDAError(
+                "INVALID_TEXT_BLOCK_NUMBER",
+                "A text block requires one native number from 1 through 128.",
+            )
+        dimensions = {
+            "width": number(self.width),
+            "height": number(self.height),
+            "line_width": number(self.line_width),
+            "character_spacing": number(self.character_spacing),
+            "line_spacing": number(self.line_spacing),
+        }
+        if (
+            dimensions["width"] <= 0
+            or dimensions["height"] <= 0
+            or any(
+                dimensions[field] < 0
+                for field in ("line_width", "character_spacing", "line_spacing")
+            )
+        ):
+            raise PlainEDAError(
+                "INVALID_TEXT_BLOCK_DIMENSION",
+                "Text Block width and height must be positive; "
+                "other dimensions cannot be negative.",
+                self.name,
+            )
+        object.__setattr__(self, "index", index)
+        for field, value in dimensions.items():
+            object.__setattr__(self, field, value)
 
     def document(self) -> Table:
         result = table(

@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, freeze, table
 from plaineda.core.values import EntityId, Units
+from plaineda.footprint.artwork import Point
 from plaineda.footprint.package import blank
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.text import (
@@ -93,6 +94,59 @@ class FontStyleSourceTests(unittest.TestCase):
             FontStyle("LABEL", "Arial", D("1.25"), D("1.75"), 83, True, False, True),
         )
         self.assertEqual(style.document().require("name"), "LABEL")
+
+    def test_direct_font_style_construction_enforces_typed_source_invariants(self):
+        cases = (
+            ({"name": " "}, "INVALID_FONT_STYLE_NAME"),
+            ({"font": ""}, "INVALID_FONT_STYLE_FONT"),
+            ({"height": D(0)}, "INVALID_FONT_STYLE_DIMENSION"),
+            ({"line_spacing": D(-1)}, "INVALID_FONT_STYLE_DIMENSION"),
+            ({"width_scale_percent": 0}, "INVALID_FONT_STYLE_WIDTH_SCALE"),
+            ({"bold": "true"}, "INVALID_FONT_STYLE_ATTRIBUTE"),
+        )
+        for changes, expected_code in cases:
+            with self.subTest(expected_code=expected_code):
+                values = {
+                    "name": "LABEL",
+                    "font": "Arial",
+                    "height": D("1.25"),
+                    "line_spacing": D("1.75"),
+                    "width_scale_percent": 83,
+                }
+                values.update(changes)
+                with self.assertRaises(PlainEDAError) as caught:
+                    FontStyle(**values)
+                self.assertEqual(caught.exception.diagnostic.code, expected_code)
+
+        normalized = FontStyle("LABEL", "Arial", "1.25", 2, D(83))
+        self.assertEqual(normalized.height, D("1.25"))
+        self.assertEqual(normalized.line_spacing, D(2))
+        self.assertEqual(normalized.width_scale_percent, 83)
+
+    def test_sources_validates_font_style_references_and_definition_uniqueness(self):
+        empty = Sources.empty(EntityId("footprint:text-style-source"), "Text style", Units("mm", 4))
+        text = Text(
+            EntityId("text:label"),
+            0,
+            "LABEL",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            None,
+            font_style="LABEL",
+        )
+        style = FontStyle("LABEL", "Arial", D("1.25"), D("1.75"), 83)
+
+        with self.assertRaises(PlainEDAError) as missing:
+            replace(empty, texts=(text,))
+        self.assertEqual(missing.exception.diagnostic.code, "FONT_STYLE_NOT_FOUND")
+
+        resolved = replace(empty, texts=(text,), font_styles=(style,))
+        self.assertEqual(resolved.font_styles, (style,))
+        with self.assertRaises(PlainEDAError) as duplicate:
+            replace(resolved, font_styles=(style, style))
+        self.assertEqual(duplicate.exception.diagnostic.code, "DUPLICATE_FONT_STYLE_NAME")
 
     def test_duplicate_natural_names_are_rejected(self):
         document = blank("text").with_field(
