@@ -14,14 +14,15 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.geometry import Point
 from plaineda.native.capture.runtime import Runtime
-from plaineda.native.capture.symbols import write_symbol
+from plaineda.native.capture.semantics import symbol_state
+from plaineda.native.capture.symbols import read_symbol, write_symbol
 from plaineda.native.capture.xml import require_definition, save
 from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
 class NativeCaptureDeviceVariantXmlTests(unittest.TestCase):
-    def test_direct_olb_xml_retains_two_physical_parts_on_one_libpart(self):
+    def test_direct_olb_xml_reader_observes_two_units_from_two_physical_parts(self):
         base = Path(
             os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
@@ -92,4 +93,31 @@ class NativeCaptureDeviceVariantXmlTests(unittest.TestCase):
                 for part in physical_parts
             },
             {("A", "1"), ("B", "2")},
+        )
+
+        # The native reader currently treats each PhysicalPart as a logical Unit.
+        # The XML has no additional binding that distinguishes that interpretation
+        # from two physical devices belonging to one authored Unit.
+        observed = read_symbol(packages[0])
+        self.assertEqual(tuple(unit.id for unit in observed.units), ("A", "B"))
+        self.assertEqual(
+            tuple(
+                (mapping.unit, mapping.designator, mapping.numbers)
+                for mapping in observed.mappings
+            ),
+            (("A", "A", ((0, "1"),)), ("B", "B", ((0, "2"),))),
+        )
+        view = symbol.units[0].views
+        expected_reader_observation = Symbol(
+            "Device variant probe",
+            "Device variant probe",
+            (Unit("A", view), Unit("B", view)),
+            mappings=(
+                PhysicalMapping("A", ((0, "1"),), "A"),
+                PhysicalMapping("B", ((0, "2"),), "B"),
+            ),
+        )
+        self.assertEqual(
+            symbol_state(observed, expected=expected_reader_observation),
+            symbol_state(expected_reader_observation),
         )
