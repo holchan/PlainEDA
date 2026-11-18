@@ -88,6 +88,6 @@ class NativeCaptureSymbolTextColorXmlTests(unittest.TestCase):
         self.assertEqual(len(packages), 1)
         package_definition = packages[0].find("Defn")
         self.assertIsNotNone(package_definition)
-        self.assertEqual(package_definition.get("name"), "text-color-probe")
+        self.assertEqual(package_definition.get("name"), "Text color probe")
         self.assertEqual(packages[0].findall(".//NormalView"), [])
         self.assertEqual(packages[0].findall(".//CommentText"), [])
