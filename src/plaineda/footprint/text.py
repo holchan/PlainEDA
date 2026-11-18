@@ -152,11 +152,6 @@ class Text:
     font_style: str | None = None
 
     def __post_init__(self) -> None:
-        if self.block is not None and self.font_style is not None:
-            raise PlainEDAError(
-                "INVALID_TEXT_PRESENTATION",
-                "Text can select only one numeric Text Block or named Font Style.",
-            )
         if self.block is None and self.block_number is not None:
             raise PlainEDAError(
                 "INVALID_TEXT_PRESENTATION",
@@ -221,21 +216,7 @@ class Text:
                 raise PlainEDAError("INVALID_LAYER", "Text requires a class/subclass layer.")
             raw_block = row.get("text_block")
             raw_style = row.get("font_style")
-            if raw_block is not None and raw_style is not None:
-                raise PlainEDAError(
-                    "INVALID_TEXT_PRESENTATION",
-                    "Text can select only one numeric Text Block or named Font Style.",
-                )
-            if raw_style is not None:
-                block_number = None
-                block_id = None
-                font_style = text(raw_style)
-                if not font_style.strip():
-                    raise PlainEDAError(
-                        "INVALID_FONT_STYLE_REFERENCE", "Font Style name is required."
-                    )
-            elif raw_block is not None:
-                font_style = None
+            if raw_block is not None:
                 if isinstance(raw_block, int | Decimal) and not isinstance(raw_block, bool):
                     block_number = integer(raw_block)
                     if not 1 <= block_number <= 128:
@@ -248,11 +229,20 @@ class Text:
                     block_number = None
                     block_id = EntityId(text(raw_block))
             else:
-                # No selector is a source-level request for Cadence's native
-                # default presentation. Save/reopen and extraction report the
-                # effective owner actually persisted by the native profile.
                 block_number = None
                 block_id = None
+            if raw_style is not None:
+                # WP-10 chooses the named style as the effective presentation
+                # when source supplies both selector owners. Keep a valid block
+                # reference for owner validation; canonical output uses style.
+                font_style = text(raw_style)
+                if not font_style.strip():
+                    raise PlainEDAError(
+                        "INVALID_FONT_STYLE_REFERENCE", "Font Style name is required."
+                    )
+            else:
+                # Without a style, retain the block selector or the explicit
+                # selector-free request for Allegro's native default.
                 font_style = None
             identity = (
                 EntityId(text(row.require("id")))
