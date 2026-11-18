@@ -650,6 +650,7 @@ class NativeBoardRegionTests(unittest.TestCase):
             first,
             root / "generation-one-source",
             root / "state",
+            port,
         )
         self.assertEqual(compare(expected, source.load(generation_one).value), ())
         constraints_source = (
@@ -672,6 +673,7 @@ class NativeBoardRegionTests(unittest.TestCase):
             second,
             root / "generation-two-source",
             root / "state",
+            port,
         )
         self.assertEqual(compare(expected, source.load(generation_two).value), ())
 
