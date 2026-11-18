@@ -819,14 +819,13 @@ def build(
     if destination.suffix.lower() != ".brd":
         raise PlainEDAError("BOARD_NATIVE_TYPE", "Board build output must be a .brd file.")
     resolved = load(artifact, graph)
-    # Refuse source relations without native transport before profile checks or
-    # Publication creates any transaction state or output candidate.
+    # Source-level relation and zero-value guards remain independent of the adapter.
     board_constraints.require_supported_relations(resolved.value)
-    # The same Physical zero semantics are not characterized across Footprint and
-    # Board. Keep valid source intact, but refuse this Board build before staging.
     board_constraints.validate_zero_special_values(resolved.value)
     features = required_features(resolved.value)
-    # Complete capability validation precedes locks, staging, and native mutation.
+    # The adapter's complete owner/profile preflight must precede publication state,
+    # destination locks, staging, and native mutation.
+    port.preflight(resolved.value)
     port.profile.require(features)
     plan = BoardBuildPlan(resolved.value, resolved.semantic_digest, features)
     with Publication(
