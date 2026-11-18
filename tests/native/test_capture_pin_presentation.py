@@ -115,7 +115,23 @@ class NativeCapturePinPresentationTests(unittest.TestCase):
             observed = load(source).value
             self.assertEqual(schematic_state(observed, expected=value), expected)
             observed_instance = observed.pages[0].instances[0]
-            self.assertEqual(observed_instance.properties, value.pages[0].instances[0].properties)
+            observed_instance_properties = dict(observed_instance.properties.entries)
+            expected_instance_properties = dict(value.pages[0].instances[0].properties.entries)
+            self.assertEqual(
+                {
+                    name: observed_instance_properties[name]
+                    for name in expected_instance_properties
+                },
+                expected_instance_properties,
+            )
+            self.assertEqual(
+                {
+                    name: content
+                    for name, content in observed_instance_properties.items()
+                    if name not in expected_instance_properties
+                },
+                {"PCB Footprint": ""},
+            )
             observed_override = observed_instance.pins[0]
             self.assertEqual(observed_override.number, instance_pin.number)
             self.assertEqual(observed_override.properties, instance_pin.properties)
