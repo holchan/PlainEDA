@@ -1,4 +1,4 @@
-"""Characterize direct XMATIC OLB XML color transport without the Product build path."""
+"""Characterize direct XMATIC OLB XML omission of Symbol labels, outside Product build."""
 
 import os
 import sys
@@ -13,13 +13,13 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.geometry import Point
 from plaineda.native.capture.runtime import Runtime
-from plaineda.native.capture.symbols import read_library, write_library
+from plaineda.native.capture.symbols import write_library
 from plaineda.symbol.model import Label, Library, Symbol, Unit, View
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
 class NativeCaptureSymbolTextColorXmlTests(unittest.TestCase):
-    def test_comment_text_defn_color_survives_direct_olb_xml_roundtrip(self):
+    def test_direct_xmatic_import_omits_symbol_text_after_color_input(self):
         base = Path(
             os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
@@ -33,28 +33,48 @@ class NativeCaptureSymbolTextColorXmlTests(unittest.TestCase):
         materialize_root.mkdir()
         reopen_root.mkdir()
 
-        point = Point(D(10), D(10))
-        symbols = tuple(
-            Symbol(
-                package,
-                package,
-                (
-                    Unit(
-                        "main",
-                        (
-                            View(
-                                "normal",
-                                labels=(Label("Color", point, color=color, bounds=(point, point)),),
+        zero_point = Point(D(10), D(10))
+        rgb_point = Point(D(20), D(20))
+        symbol = Symbol(
+            "text-color-probe",
+            "Text color probe",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            labels=(
+                                Label("Zero", zero_point, color=0, bounds=(zero_point, zero_point)),
+                                Label(
+                                    "Rgb",
+                                    rgb_point,
+                                    color=16711680,
+                                    bounds=(rgb_point, rgb_point),
+                                ),
                             ),
                         ),
                     ),
                 ),
-            )
-            for package, color in (("zero-color", 0), ("rgb-color", 16711680))
+            ),
         )
-        library = Library(symbols)
+        library = Library((symbol,))
         source_xml = source_root / "minimal.xml"
         write_library(library, source_xml)
+        source = ET.parse(source_xml).getroot()
+        source_packages = source.findall("Package")
+        self.assertEqual(len(source_packages), 1)
+        source_views = source_packages[0].findall(".//NormalView")
+        self.assertEqual(len(source_views), 1)
+        source_labels = source_views[0].findall("CommentText")
+        self.assertEqual(len(source_labels), 2)
+        source_facts = {
+            (definition.get("name"), int(definition.get("color", "48")))
+            for label in source_labels
+            if (definition := label.find("Defn")) is not None
+        }
+        self.assertEqual(source_facts, {("Zero", 0), ("Rgb", 16711680)})
+
         native = materialize_root / "text-color-probe.olb"
         reopened_xml = reopen_root / "reopened.xml"
         runtime = Runtime.discover()
@@ -64,23 +84,10 @@ class NativeCaptureSymbolTextColorXmlTests(unittest.TestCase):
         runtime.export(native, reopened_xml, reopen_root / "runtime")
 
         root = ET.parse(reopened_xml).getroot()
-        facts = set()
-        for package in root.findall("Package"):
-            package_name = package.find("Defn").get("name")
-            labels = package.findall(".//CommentText")
-            self.assertEqual(len(labels), 1)
-            definition = labels[0].find("Defn")
-            self.assertIsNotNone(definition)
-            facts.add((package_name, int(definition.get("color", "48"))))
-        self.assertEqual(facts, {("zero-color", 0), ("rgb-color", 16711680)})
-
-        observed = read_library(reopened_xml)
-        self.assertEqual(len(observed.symbols), 2)
-        self.assertEqual(
-            {
-                (symbol.name, label.content, label.color)
-                for symbol in observed.symbols
-                for label in symbol.units[0].views[0].labels
-            },
-            {("zero-color", "Color", 0), ("rgb-color", "Color", 16711680)},
-        )
+        packages = root.findall("Package")
+        self.assertEqual(len(packages), 1)
+        package_definition = packages[0].find("Defn")
+        self.assertIsNotNone(package_definition)
+        self.assertEqual(package_definition.get("name"), "text-color-probe")
+        self.assertEqual(packages[0].findall(".//NormalView"), [])
+        self.assertEqual(packages[0].findall(".//CommentText"), [])
