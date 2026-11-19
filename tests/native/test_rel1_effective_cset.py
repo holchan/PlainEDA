@@ -47,15 +47,21 @@ class NativeEffectiveCSetTests(unittest.TestCase):
     (if items (length items) 0)))
 (setq pedaDesign (axlDBGetDesign))
 (defun pedaEffectiveFacts (label)
-  (let ((count (axlDRCUpdate t)))
+  (let ((count (axlDRCUpdate t)) (pathsA nil) (pathsB nil))
     (unless (numberp count) (error "REL1_DRC_COUNT_UNAVAILABLE"))
     (axlDBRefreshId pedaDesign)
+    (setq pathsA (pedaPathsForNet "SIG_A"))
+    (setq pathsB (pedaPathsForNet "SIG_B"))
+    (unless (and (equal (length pathsA) 1) (equal (length pathsB) 1))
+      (error "REL1_ROUTE_PATH_CARDINALITY"))
     (list label count
           (pedaPathDrcCount "SIG_A")
           (pedaPathDrcCount "SIG_B")
           (axlCNSGetSpacing "DIRECT_SPACING" "TOP" 'line_line t)
           (axlCNSGetSpacing "CLASS_SPACING" "TOP" 'line_line t)
-          (axlCNSSpacingModeGet 'line_line))))
+          (axlCNSSpacingModeGet 'line_line)
+          (axlGetMaxSpacingCNS (car pathsA) (car pathsB))
+          (axlGetMaxSpacingCNS (car pathsB) (car pathsA))))))
 (setq pedaInitial (pedaEffectiveFacts "initial"))
 (unless (axlCNSSetSpacing "DIRECT_SPACING" "TOP" 'line_line 0.30)
   (error "REL1_DIRECT_CSET_EDIT_FAILED"))
@@ -85,6 +91,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                 "axlDBRefreshId",
                 "axlDRCUpdate",
                 "axlDRCItem",
+                "axlGetMaxSpacingCNS",
             ),
         )
         result = parse(
@@ -208,6 +215,9 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         self.assertIsInstance(initial, tuple)
         self.assertIsInstance(direct_changed, tuple)
         self.assertIsInstance(class_changed, tuple)
+        self.assertEqual(len(initial), 9)
+        self.assertEqual(len(direct_changed), 9)
+        self.assertEqual(len(class_changed), 9)
         # The direct owner must change the native DRC result; changing only the
         # class-owned CSet afterward must leave that result unchanged.
         self.assertNotEqual(initial[1:4], direct_changed[1:4])
@@ -265,6 +275,8 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                 "direct_cset_line_line": row[4],
                 "class_cset_line_line": row[5],
                 "line_line_mode": row[6].name,
+                "effective_spacing_forward": [str(value) for value in row[7]],
+                "effective_spacing_reverse": [str(value) for value in row[8]],
             }
 
         first.rename(root / "retired-first.brd")
