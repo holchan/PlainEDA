@@ -191,10 +191,12 @@ SUPPORTED = {
     ),
     Feature.REGION_GENERAL_GEOMETRY: (
         "One Region with one circle or one simple closed line-only polygon on "
-        "CONSTRAINT REGION/OUTER_LAYERS; Allegro 25.1 S010 build, independent reopen, normal "
-        "extraction and source-only generation two passed. Arc-based Region paths, additional "
-        "general-geometry children, and general geometry in the rectangular debug profiles "
-        "remain refused."
+        "CONSTRAINT REGION/OUTER_LAYERS is proven through Allegro 25.1 S010 build, independent "
+        "reopen, normal extraction and source-only generation two. The isolated implementation "
+        "also admits one exact circular arc sector closed by its two radial lines; its native "
+        "G1/reopen/extract/source-only G2 oracle remains pending. Other arc-based Region paths, "
+        "additional general-geometry children, and general geometry in rectangular debug "
+        "profiles remain refused."
     ),
 }
 BLOCKED = {

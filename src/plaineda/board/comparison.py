@@ -111,6 +111,28 @@ def state(board: Board, technology_defaults: BoardTechnology | None = None) -> T
     # They remain in source.data and therefore in source digests/public source diff.
     if technology_defaults is not None:
         board = replace(board, technology=technology_state(board.technology, technology_defaults))
+    if board.constraints.regions:
+        board = replace(
+            board,
+            constraints=replace(
+                board.constraints,
+                regions=tuple(
+                    replace(
+                        region,
+                        shapes=tuple(
+                            replace(
+                                shape,
+                                geometry=board_constraints.normalize_region_arc_sector(
+                                    shape.geometry
+                                ),
+                            )
+                            for shape in region.shapes
+                        ),
+                    )
+                    for region in board.constraints.regions
+                ),
+            ),
+        )
     # Net pin membership is unordered natively. Canonicalize only its sequence
     # representation; retain duplicate entries so cardinality errors stay visible.
     board = replace(

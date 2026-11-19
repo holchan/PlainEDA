@@ -17,7 +17,7 @@ from plaineda.core.constraints import (
 )
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Scalar
-from plaineda.core.geometry import Circle, Line, Path, Point
+from plaineda.core.geometry import Arc, Circle, Geometry, Line, Path, Point
 from plaineda.core.values import Units
 from plaineda.footprint.constraints import (
     CONSTRAINTS_SCHEMA,
@@ -268,8 +268,8 @@ def require_supported_relations(board: m.Board) -> None:
                 continue
             if not characterized_region_general_geometry(shape.geometry):
                 raise _region_unsupported(
-                    "Region geometry must be a rectangle, a circle, or a simple closed line-only "
-                    "polygon.",
+                    "Region geometry must be a rectangle, a circle, a simple closed line-only "
+                    "polygon, or a closed circular arc sector with two radial lines.",
                     f"{shape_location}.geometry",
                 )
             has_unqualified_geometry = True
@@ -425,14 +425,15 @@ def characterized_region_rectangle(boundary: object) -> bool:
 
 
 def characterized_region_general_geometry(boundary: object) -> bool:
-    """Accept circles and simple closed line polygons for the isolated native candidate.
+    """Accept circles, simple line polygons, and circular arc sectors.
 
     Allegro's Region APIs accept shape members, and the shared shape writer can
-    construct these boundaries.  This predicate does not qualify the native
-    save/reopen behavior; the profile keeps this feature gated until that proof
-    exists.
+    construct these boundaries. Native save/reopen is still required before
+    treating any newly added boundary family as qualified.
     """
     if isinstance(boundary, Circle):
+        return True
+    if characterized_region_arc_sector(boundary):
         return True
     if (
         not isinstance(boundary, Path)
@@ -465,6 +466,69 @@ def characterized_region_general_geometry(boundary: object) -> bool:
             ):
                 return False
     return True
+
+
+def characterized_region_arc_sector(boundary: object) -> bool:
+    """Recognize one exact circular arc closed by its two radii to the center."""
+    if not isinstance(boundary, Path) or not boundary.closed or len(boundary.segments) != 3:
+        return False
+    arcs = tuple(segment for segment in boundary.segments if isinstance(segment, Arc))
+    lines = tuple(segment for segment in boundary.segments if isinstance(segment, Line))
+    if len(arcs) != 1 or len(lines) != 2:
+        return False
+    arc = arcs[0]
+    start_radius = (arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2
+    end_radius = (arc.end.x - arc.center.x) ** 2 + (arc.end.y - arc.center.y) ** 2
+    if start_radius == 0 or start_radius != end_radius:
+        return False
+    expected_radii = {
+        frozenset((arc.start, arc.center)),
+        frozenset((arc.end, arc.center)),
+    }
+    actual_radii = {frozenset((line.start, line.end)) for line in lines}
+    return len(expected_radii) == 2 and actual_radii == expected_radii
+
+
+def normalize_region_arc_sector(boundary: Geometry) -> Geometry:
+    """Normalize ring start and winding without changing sector geometry."""
+    if not characterized_region_arc_sector(boundary):
+        return boundary
+    assert isinstance(boundary, Path)
+    segments = tuple(
+        segment for segment in boundary.segments if isinstance(segment, (Arc, Line))
+    )
+    if len(segments) != len(boundary.segments):
+        return boundary
+
+    def key(segment: Arc | Line) -> tuple[object, ...]:
+        if isinstance(segment, Arc):
+            return (
+                0,
+                segment.start.x,
+                segment.start.y,
+                segment.end.x,
+                segment.end.y,
+                segment.center.x,
+                segment.center.y,
+                segment.clockwise,
+            )
+        return (1, segment.start.x, segment.start.y, segment.end.x, segment.end.y)
+
+    rotations = tuple(
+        candidate[index:] + candidate[:index]
+        for candidate in (
+            segments,
+            tuple(
+                Arc(segment.end, segment.start, segment.center, not segment.clockwise)
+                if isinstance(segment, Arc)
+                else Line(segment.end, segment.start)
+                for segment in reversed(segments)
+            ),
+        )
+        for index in range(len(candidate))
+    )
+    canonical = min(rotations, key=lambda candidate: tuple(key(segment) for segment in candidate))
+    return replace(boundary, segments=canonical)
 
 
 def _polygon_area_twice(points: tuple[Point, ...]) -> Decimal:

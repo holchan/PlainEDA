@@ -70,28 +70,46 @@ def polygon() -> Path:
     )
 
 
-def region_observation(boundary: Path) -> Observation:
-    segment_objects = tuple(
-        NativeObject(
-            f"edge-{index}",
-            Fields(
-                tuple(
-                    sorted(
-                        {
-                            "objType": "line",
-                            "startEnd": (
-                                (segment.start.x, segment.start.y),
-                                (segment.end.x, segment.end.y),
-                            ),
-                        }.items()
-                    )
-                )
-            ),
-            None,
-        )
-        for index, segment in enumerate(boundary.segments)
-        if isinstance(segment, Line)
+def arc_sector(
+    *, center: m.Point | None = None, radius: D = D("20"), clockwise: bool = False
+) -> Path:
+    center = center or m.Point(D("100"), D("100"))
+    start = m.Point(center.x + radius, center.y)
+    end = m.Point(center.x, center.y + radius)
+    return Path(
+        (
+            Arc(start, end, center, clockwise),
+            Line(end, center),
+            Line(center, start),
+        ),
+        closed=True,
     )
+
+
+def region_observation(boundary: Path) -> Observation:
+    segment_objects: list[NativeObject] = []
+    for index, segment in enumerate(boundary.segments):
+        fields: dict[str, object] = {
+            "objType": "line",
+            "startEnd": (
+                (segment.start.x, segment.start.y),
+                (segment.end.x, segment.end.y),
+            ),
+        }
+        if isinstance(segment, Arc):
+            fields.update(
+                objType="arc",
+                xy=(segment.center.x, segment.center.y),
+                isCircle=False,
+                isClockwise=segment.clockwise,
+            )
+        segment_objects.append(
+            NativeObject(
+                f"edge-{index}",
+                Fields(tuple(sorted(fields.items()))),
+                None,
+            )
+        )
     region = NativeObject(
         "region",
         Fields(
@@ -456,6 +474,151 @@ class BoardRegionTests(unittest.TestCase):
 
         observed = read_regions(region_observation(polygon()), Units("mm", 4), authored)
         self.assertEqual(observed, (region,))
+
+    def test_circular_arc_sector_uses_shared_builder_reader_and_comparison(self):
+        authored = board()
+        boundary = arc_sector()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(m.RegionShape(LAYER, boundary),),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+
+        self.assertTrue(characterized_region_general_geometry(boundary))
+        self.assertIn(Feature.REGION_GENERAL_GEOMETRY, source.required_features(authored))
+        self.assertEqual(PROFILE.gate(Feature.REGION_GENERAL_GEOMETRY).status.value, "supported")
+        preflight(authored)
+
+        plan = "\n".join(regions_plan(authored))
+        self.assertIn("axlPathArcCenter pedaPath", plan)
+        self.assertEqual(plan.count("axlPathLine pedaPath"), 2)
+        self.assertIn("axlDBCreateOpenShape pedaPath nil", plan)
+        self.assertIn("axlDBCreateCloseShape pedaRegionOpen0_0 t", plan)
+        self.assertIn("axlRegionAdd pedaRegion0 pedaRegionShape0_0", plan)
+
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+        self.assertEqual(source.data(loaded), source.data(authored))
+        observed_regions = read_regions(region_observation(boundary), Units("mm", 4), authored)
+        self.assertEqual(observed_regions, (region,))
+
+        rotated_boundary = Path((*boundary.segments[1:], boundary.segments[0]), closed=True)
+        rotated_region = replace(
+            region,
+            shapes=(m.RegionShape(LAYER, rotated_boundary),),
+        )
+        rotated = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(rotated_region,)),
+        )
+        self.assertEqual(compare(authored, rotated), ())
+
+        reversed_boundary = Path(
+            tuple(
+                Arc(segment.end, segment.start, segment.center, not segment.clockwise)
+                if isinstance(segment, Arc)
+                else Line(segment.end, segment.start)
+                for segment in reversed(boundary.segments)
+            ),
+            closed=True,
+        )
+        reversed_region = replace(
+            region,
+            shapes=(m.RegionShape(LAYER, reversed_boundary),),
+        )
+        reversed_board = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(reversed_region,)),
+        )
+        self.assertEqual(compare(authored, reversed_board), ())
+
+        changed_boundary = arc_sector(center=m.Point(D("101"), D("100")))
+        changed_region = replace(
+            region,
+            shapes=(m.RegionShape(LAYER, changed_boundary),),
+        )
+        changed = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(changed_region,)),
+        )
+        self.assertNotEqual(compare(authored, changed), ())
+
+        duplicated_region = replace(
+            region,
+            shapes=(region.shapes[0], region.shapes[0]),
+        )
+        duplicated = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(duplicated_region,)),
+        )
+        self.assertNotEqual(compare(authored, duplicated), ())
+        with self.assertRaises(PlainEDAError) as cardinality:
+            preflight(duplicated)
+        self.assertEqual(
+            cardinality.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+
+        analytic_center = m.Point(D("100.00001"), D("100.00001"))
+        off_grid = Path(
+            (
+                Arc(
+                    m.Point(D("120"), D("100")),
+                    m.Point(D("100"), D("120")),
+                    analytic_center,
+                ),
+                Line(m.Point(D("100"), D("120")), analytic_center),
+                Line(analytic_center, m.Point(D("120"), D("100"))),
+            ),
+            closed=True,
+        )
+        off_grid_region = replace(region, shapes=(m.RegionShape(LAYER, off_grid),))
+        off_grid_board = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(off_grid_region,)),
+        )
+        with self.assertRaises(PlainEDAError) as grid_error:
+            regions_plan(off_grid_board)
+        self.assertEqual(grid_error.exception.diagnostic.code, "OFF_NATIVE_GRID")
+
+    def test_nonradial_arc_region_path_remains_fail_closed(self):
+        authored = board()
+        start = m.Point(D("120"), D("100"))
+        end = m.Point(D("100"), D("120"))
+        off_center = m.Point(D("90"), D("120"))
+        center = m.Point(D("100"), D("100"))
+        boundary = Path(
+            (
+                Arc(start, end, center),
+                Line(end, off_center),
+                Line(off_center, start),
+            ),
+            closed=True,
+        )
+        candidate = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                regions=(
+                    replace(
+                        authored.constraints.regions[0],
+                        shapes=(m.RegionShape(LAYER, boundary),),
+                    ),
+                ),
+            ),
+        )
+
+        self.assertFalse(characterized_region_general_geometry(boundary))
+        with self.assertRaises(PlainEDAError) as unsupported:
+            preflight(candidate)
+        self.assertEqual(
+            unsupported.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
 
     def test_circle_region_path_is_supported(self):
         authored = board()
@@ -1127,7 +1290,7 @@ class BoardRegionTests(unittest.TestCase):
             "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
         )
 
-    def test_three_region_children_still_reject_arc_paths_and_nonphysical_relations(self):
+    def test_multi_shape_region_still_rejects_nonsimple_arc_paths_and_nonphysical_relations(self):
         authored = board()
         region = authored.constraints.regions[0]
         three_shapes = replace(
