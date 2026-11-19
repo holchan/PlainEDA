@@ -18,11 +18,9 @@ from plaineda.footprint.artwork import Artwork, Entity, Kind, Line, Path, Point
 from plaineda.native.allegro import (
     artwork_reader,
     artwork_verifier,
-    metadata,
     source_comparator,
 )
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
-from tests.fixtures.native_legacy_state import encode_legacy_state, legacy_curve_carrier
 
 
 def fields(**values):
@@ -57,15 +55,14 @@ class NativeArtworkReaderTests(unittest.TestCase):
             ),
         )
 
-    def observation(self, *objects, frame=None, inventory=()):
-        owned_inventory = ("plaineda_state", encode_legacy_state(frame)) if frame else None
+    def observation(self, *objects, inventory=()):
         return Observation(
             "root",
             ("SYMBOL", "PACKAGE"),
             (self.root, *objects),
             (),
             (),
-            (*((owned_inventory,) if owned_inventory else ()), *inventory),
+            inventory,
         )
 
     def test_property_values_are_typed_before_identity_free_owner_matching(self):
@@ -251,48 +248,10 @@ class NativeArtworkReaderTests(unittest.TestCase):
         snapshot = artwork_reader.read(self.observation(parent, segment), self.units, self.artifact)
         self.assertEqual(snapshot.documents[0].entities[0].kind, Kind.ARC)
 
-    def test_live_edit_keeps_identity_and_empty_document_membership_without_cached_geometry(self):
-        frame = metadata.Frame(
-            metadata.Catalog(
-                self.artifact,
-                "Test",
-                (
-                    metadata.ArtworkIdentity(EntityId("artwork:empty"), ()),
-                    metadata.ArtworkIdentity(
-                        EntityId("artwork:edited"),
-                        (metadata.ArtworkMember(EntityId("entity:line"), Kind.LINE),),
-                    ),
-                ),
-                (),
-                (),
-                (),
-                (),
-            ),
-            legacy_curve_carrier((), self.units),
-        )
-        source = self.observation(self.line(identity="entity:line"), frame=frame)
-        first = artwork_reader.read(source, self.units, self.artifact)
-        edited = artwork_reader.read(
-            self.observation(self.line(end=3, identity="entity:line"), frame=frame),
-            self.units,
-            self.artifact,
-        )
-        self.assertEqual(len(edited.documents[0].entities), 0)
-        self.assertEqual(first.documents[1].entities[0].id, edited.documents[1].entities[0].id)
-        self.assertNotEqual(
-            first.documents[1].entities[0].geometry, edited.documents[1].entities[0].geometry
-        )
-        deleted = artwork_reader.read(self.observation(frame=frame), self.units, self.artifact)
-        self.assertTrue(all(not document.entities for document in deleted.documents))
-        with self.assertRaises(PlainEDAError):
-            artwork_reader.read(source, self.units, EntityId("footprint:other"))
-
-    def test_variable_path_widths_survive_while_duplicate_ids_and_boundary_properties_fail(self):
+    def test_variable_path_widths_survive_while_legacy_identity_and_boundary_properties_fail(self):
         a = self.line("A", identity="entity:one")
         with self.assertRaises(PlainEDAError):
-            artwork_reader.read(
-                self.observation(a, replace(a, locator="B")), self.units, self.artifact
-            )
+            artwork_reader.read(self.observation(a), self.units, self.artifact)
         a = self.line("A")
         b = replace(
             self.line("B"),

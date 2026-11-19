@@ -26,7 +26,6 @@ from plaineda.footprint.unit_conversion import ConvertedFootprint, convert_sourc
 from plaineda.native.allegro import (
     families,
     foreign_attachments,
-    metadata,
     preservation,
     step,
     vias,
@@ -273,14 +272,13 @@ def _decode(
     artifact: EntityId,
     name: str,
 ) -> Decoded:
-    frame = metadata.read(observed)
     recovered = step.recover(
         source,
         directory,
         runtime,
         observed,
         read_units(observed),
-        frame.catalog.step_models if frame else (),
+        (),
     )
     return read(observed, artifact, name, recovered_step=recovered)
 
@@ -732,10 +730,9 @@ def _extract(
     _record_property_dictionary_completeness(observed, reporter)
     reporter.complete("native_observation")
     reporter.begin("source_decode")
-    frame = metadata.read(observed)
-    name = frame.catalog.name if frame else source.stem
+    name = source.stem
     label = re.sub(r"[^a-z0-9_-]+", "-", source.stem.lower()).strip("-") or "imported"
-    artifact = frame.catalog.artifact if frame else EntityId("footprint:" + label)
+    artifact = EntityId("footprint:" + label)
     decoded = _decode(source, observed, diagnostics / "original-step", runtime, artifact, name)
     units = decoded.sources.units
     reporter.complete("source_decode")

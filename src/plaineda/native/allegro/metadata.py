@@ -1,16 +1,7 @@
-"""One bounded owned native frame for identity catalogs and exact curve witnesses.
-
-The catalog carries identities and document membership, never a hidden native
-seed or a cached replacement for live contacts, properties, text or geometry.
-"""
+"""Identity catalog types for native Allegro tests and diagnostics."""
 
 from __future__ import annotations
 
-import base64
-import binascii
-import hashlib
-import hmac
-import zlib
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -19,7 +10,6 @@ from plaineda.core.document import (
     Table,
     equal,
     freeze,
-    read_json,
     sequence,
     table,
     text,
@@ -34,14 +24,7 @@ from plaineda.footprint.parameters import Settings, TextBlock
 from plaineda.footprint.properties import Definition
 from plaineda.footprint.step import Step
 from plaineda.footprint.technology import Technology
-from plaineda.native.allegro import layer_state, state_transport
-from plaineda.native.allegro.observation import Observation
-
-ATTACHMENT = state_transport.NAME
-# Large artwork catalogs still contain identities and membership only. Keep
-# explicit bounds below the native observation parser's 32 MB record limit.
-MAX_BYTES = state_transport.MAX_BYTES
-MAX_RAW_BYTES = 16_000_000
+from plaineda.native.allegro import layer_state
 
 
 @dataclass(frozen=True)
@@ -574,89 +557,3 @@ class Catalog:
             palette_present,
             tuple(vias),
         )
-
-
-@dataclass(frozen=True)
-class Frame:
-    catalog: Catalog
-    curves: Table
-
-def read(observed: Observation) -> Frame | None:
-    inventory = dict(observed.inventory)
-    value = state_transport.resolve(
-        inventory.get("plaineda_state"), inventory.get("plaineda_state_parts")
-    )
-    if value is None:
-        return None
-    if len(value.encode("utf-8")) > MAX_BYTES:
-        raise PlainEDAError("INVALID_NATIVE_STATE", "Invalid owned attachment type or size.")
-    envelope = table(read_json(value))
-    if (
-        {key for key, _ in envelope.entries}
-        != {
-            "magic",
-            "version",
-            "flags",
-            "raw_length",
-            "stored_length",
-            "sha256",
-            "payload",
-        }
-        or (envelope.get("magic"), envelope.get("version"), envelope.get("flags"))
-        != (
-            "PLAINEDA",
-            1,
-            "zlib9-base64",
-        )
-        or type(envelope.get("version")) is not int
-    ):
-        raise PlainEDAError("INVALID_NATIVE_STATE", "Unknown owned attachment frame.")
-    raw_length, stored_length = envelope.get("raw_length"), envelope.get("stored_length")
-    checksum, payload = envelope.get("sha256"), envelope.get("payload")
-    if (
-        type(raw_length) is not int
-        or not 0 < raw_length <= MAX_RAW_BYTES
-        or type(stored_length) is not int
-        or not 0 < stored_length <= MAX_BYTES
-        or not isinstance(checksum, str)
-        or len(checksum) != 64
-        or any(character not in "0123456789abcdef" for character in checksum)
-        or not isinstance(payload, str)
-        or not payload.isascii()
-    ):
-        raise PlainEDAError("INVALID_NATIVE_STATE", "Invalid attachment lengths or checksum.")
-    try:
-        stored = base64.b64decode(payload, validate=True)
-        if len(stored) != stored_length:
-            raise PlainEDAError("INVALID_NATIVE_STATE", "Stored attachment length differs.")
-        decoder = zlib.decompressobj(wbits=15)
-        raw = decoder.decompress(stored, raw_length + 1)
-        if (
-            len(raw) != raw_length
-            or not decoder.eof
-            or decoder.unused_data
-            or decoder.unconsumed_tail
-            or not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), checksum)
-        ):
-            raise PlainEDAError("INVALID_NATIVE_STATE", "Owned attachment integrity check failed.")
-        data = table(read_json(raw.decode("utf-8")))
-    except (binascii.Error, zlib.error, UnicodeDecodeError) as exc:
-        raise PlainEDAError("INVALID_NATIVE_STATE", "Corrupt encoded attachment payload.") from exc
-    if {key for key, _ in data.entries} != {"schema", "catalog", "curves"} or (
-        data.require("schema") != "plaineda/native-state/1"
-    ):
-        raise PlainEDAError("INVALID_NATIVE_STATE", "Unknown owned native frame.")
-    return Frame(Catalog.read(table(data.require("catalog"))), table(data.require("curves")))
-
-
-def owned_names(observed: Observation) -> frozenset[str]:
-    """Only a complete validated frame establishes ownership of its physical parts."""
-    if read(observed) is None:
-        return frozenset()
-    result = {ATTACHMENT}
-    parts = dict(observed.inventory).get("plaineda_state_parts")
-    if isinstance(parts, tuple):
-        for part in parts:
-            assert isinstance(part, tuple) and isinstance(part[0], str)
-            result.add(part[0])
-    return frozenset(result)

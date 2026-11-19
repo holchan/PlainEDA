@@ -17,7 +17,7 @@ from plaineda.footprint.artwork import Point
 from plaineda.footprint.contacts import PadstackRef, Pin, PinText
 from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.text import FontStyle, Text
-from plaineda.native.allegro import fontstyles, metadata, unassigned_connections
+from plaineda.native.allegro import fontstyles, unassigned_connections
 from plaineda.native.allegro.contact_reader import Recipes
 from plaineda.native.allegro.contacts import angle, native_point, numeric, related, verify
 from plaineda.native.allegro.drill_reader import flag, text
@@ -263,8 +263,7 @@ def _text_fields(
 
 
 def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recipes) -> Presentation:
-    frame = metadata.read(observed)
-    block_ids = dict(frame.catalog.text_blocks) if frame else {}
+    block_ids: dict[int, EntityId] = {}
     blocks: list[TextBlock] = []
     for name, fields in observed.parameters:
         if not name.startswith("paramTextBlock:"):

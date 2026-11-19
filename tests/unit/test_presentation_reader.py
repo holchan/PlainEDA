@@ -244,7 +244,7 @@ class PresentationReaderTests(unittest.TestCase):
         )
         self.assertEqual(live.pins, ())
         self.assertEqual(len(live.blocks), 21)
-        self.assertEqual(live.blocks[-1].id.value, "textblock:notes")
+        self.assertEqual(live.blocks[-1].id.value, "text-block:21")
         text_roundtrip = Text.read_all(
             Table(
                 (
