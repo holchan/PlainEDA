@@ -23,7 +23,7 @@ from plaineda.commands.refactor import prepare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
-from plaineda.core.geometry import Circle, Line, Path
+from plaineda.core.geometry import Arc, Circle, Line, Path
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.values import EntityId, Units
 from plaineda.native.allegro.board.connections import (
@@ -694,6 +694,51 @@ class BoardRegionTests(unittest.TestCase):
         self.assertEqual(plan.count("axlRegionAdd"), 2)
         self.assertEqual(plan.count("axlRegionCreate"), 1)
 
+    def test_three_disjoint_rectangular_shapes_roundtrip_plan_and_native_readback(self):
+        authored = board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(
+                authored.constraints.regions[0].shapes[0],
+                m.RegionShape(LAYER, rectangle(D("300"))),
+                m.RegionShape(LAYER, rectangle(D("600"))),
+            ),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+
+        preflight(authored)
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+            self.assertEqual(source.data(loaded), source.data(authored))
+            text = (manifest.parent / "board.sources" / "constraints.toml").read_text(
+                encoding="utf-8"
+            )
+            self.assertEqual(text.count("[[regions.shapes]]"), 3)
+            self.assertEqual(text.count('type = "rectangle"'), 3)
+
+        plan = "\n".join(regions_plan(authored))
+        self.assertEqual(plan.count("axlDBCreateRectangle"), 3)
+        self.assertEqual(plan.count("axlRegionAdd"), 3)
+        self.assertEqual(plan.count("axlRegionCreate"), 1)
+        self.assertEqual(plan.count("axlCnsClassTableCreate"), 1)
+
+        observed = read_regions(
+            region_collection_observation(authored), authored.units, authored
+        )
+        self.assertEqual(observed, (region,))
+        fewer_shapes = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                regions=(replace(region, shapes=region.shapes[:2]),),
+            ),
+        )
+        self.assertTrue(compare(authored, fewer_shapes))
+
     def test_additional_region_shape_coordinates_convert_with_the_design_units(self):
         authored = board()
         region = replace(
@@ -719,7 +764,7 @@ class BoardRegionTests(unittest.TestCase):
         )
         self.assertEqual(x_origins[1] - x_origins[0], D("11811.0236"))
 
-    def test_region_shapes_reject_overlap_more_than_two_or_multiple_owners(self):
+    def test_region_shapes_reject_overlap_or_multiple_owners(self):
         authored = board()
         region = authored.constraints.regions[0]
         overlapping = replace(
@@ -734,25 +779,6 @@ class BoardRegionTests(unittest.TestCase):
                 )
             )
         self.assertEqual(overlap.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED")
-
-        third_shape = replace(
-            region,
-            shapes=(
-                *region.shapes,
-                m.RegionShape(LAYER, rectangle(D("300"))),
-                m.RegionShape(LAYER, rectangle(D("600"))),
-            ),
-        )
-        with self.assertRaises(PlainEDAError) as too_many:
-            preflight(
-                replace(
-                    authored,
-                    constraints=replace(authored.constraints, regions=(third_shape,)),
-                )
-            )
-        self.assertEqual(
-            too_many.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
-        )
 
         two = two_region_board()
         first = replace(
@@ -810,6 +836,122 @@ class BoardRegionTests(unittest.TestCase):
             )
         self.assertEqual(
             spacing_owner.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
+        )
+
+    def test_three_region_children_preserve_duplicate_ownership_and_overlap_refusals(self):
+        authored = board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(
+                authored.constraints.regions[0].shapes[0],
+                m.RegionShape(LAYER, rectangle(D("300"))),
+                m.RegionShape(LAYER, rectangle(D("600"))),
+            ),
+        )
+        three_shapes = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+
+        overlapping = replace(
+            region,
+            shapes=(*region.shapes[:2], m.RegionShape(LAYER, rectangle(D("50")))),
+        )
+        with self.assertRaises(PlainEDAError) as overlap:
+            preflight(
+                replace(
+                    three_shapes,
+                    constraints=replace(three_shapes.constraints, regions=(overlapping,)),
+                )
+            )
+        self.assertEqual(overlap.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED")
+
+        observation = region_collection_observation(three_shapes)
+        group = next(
+            item
+            for item in observation.objects
+            if item.attributes.get("objType") == "group"
+        )
+        members = group.attributes.get("groupMembers")
+        self.assertIsInstance(members, tuple)
+        repeated_group = replace(
+            group,
+            attributes=Fields(
+                tuple(
+                    (key, (*members[:-1], members[0]) if key == "groupMembers" else value)
+                    for key, value in group.attributes.entries
+                )
+            ),
+        )
+        malformed = replace(
+            observation,
+            objects=tuple(
+                repeated_group if item.locator == group.locator else item
+                for item in observation.objects
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as duplicate_member:
+            read_regions(malformed, three_shapes.units, three_shapes)
+        self.assertEqual(
+            duplicate_member.exception.diagnostic.code,
+            "BOARD_NATIVE_REGION_OWNERSHIP_UNCLASSIFIED",
+        )
+
+    def test_three_region_children_still_reject_arc_paths_and_nonphysical_relations(self):
+        authored = board()
+        region = authored.constraints.regions[0]
+        three_shapes = replace(
+            region,
+            shapes=(
+                region.shapes[0],
+                m.RegionShape(LAYER, rectangle(D("300"))),
+                m.RegionShape(
+                    LAYER,
+                    Path(
+                        (
+                            Line(m.Point(D("700"), D("100")), m.Point(D("800"), D("100"))),
+                            Line(m.Point(D("800"), D("100")), m.Point(D("800"), D("200"))),
+                            Arc(
+                                m.Point(D("800"), D("200")),
+                                m.Point(D("700"), D("100")),
+                                m.Point(D("700"), D("200")),
+                            ),
+                        ),
+                        closed=True,
+                    ),
+                ),
+            ),
+        )
+        arc_candidate = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(three_shapes,)),
+        )
+        with self.assertRaises(PlainEDAError) as unsupported_geometry:
+            preflight(arc_candidate)
+        self.assertEqual(
+            unsupported_geometry.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+
+        spacing = board(domain=m.NetClassDomain.SPACING)
+        spacing_region = replace(
+            spacing.constraints.regions[0],
+            shapes=(
+                spacing.constraints.regions[0].shapes[0],
+                m.RegionShape(LAYER, rectangle(D("300"))),
+                m.RegionShape(LAYER, rectangle(D("600"))),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as unsupported_relation:
+            preflight(
+                replace(
+                    spacing,
+                    constraints=replace(spacing.constraints, regions=(spacing_region,)),
+                )
+            )
+        self.assertEqual(
+            unsupported_relation.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
         )
 
     def test_native_region_reader_preserves_two_child_shapes_and_owner_relations(self):

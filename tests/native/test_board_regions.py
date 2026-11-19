@@ -576,6 +576,82 @@ class NativeBoardRegionTests(unittest.TestCase):
         repeated = engine.extract(second, root / "generation-two-source", root / "state", port)
         self.assertEqual(compare(expected, source.load(repeated).value), ())
 
+    @unittest.skipUnless(
+        os.environ.get("PLAINEDA_TASK179_THREE_CHILD_REGION_NATIVE") == "1",
+        "Awaiting the coordinator's serialized Allegro selector.",
+    )
+    def test_three_disjoint_region_shapes_reopen_extract_and_rebuild_source_only_generation_two(
+        self,
+    ):
+        from tests.unit.test_board_regions import rectangle
+
+        root = _native_root("task179-region-three-child-profile")
+        print(f"Board three-child Region candidate evidence: {root}", flush=True)
+        authored = _region_board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(
+                m.RegionShape(REGION_LAYER, rectangle()),
+                m.RegionShape(REGION_LAYER, rectangle(D("300"))),
+                m.RegionShape(REGION_LAYER, rectangle(D("600"))),
+            ),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+        source_manifest = source.write_source(authored, root / "authored" / "board.toml")
+        expected = source.load(source_manifest).value
+        runtime = Runtime.discover(timeout=180)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source_manifest, root / "first.brd", root / "state", port)
+        first_reopened = port.observe_reopened(first, root / "first-independent")
+        self.assertEqual(first_reopened.unknowns, ())
+        self.assertEqual(compare(expected, first_reopened.board), ())
+        first_region = first_reopened.board.constraints.regions[0]
+        self.assertEqual(first_region.name, "REGION_A")
+        self.assertEqual(len(first_region.shapes), 3)
+        self.assertEqual(
+            {
+                (rule.domain, rule.class_name, rule.cset)
+                for rule in first_region.class_rules
+            },
+            {(m.NetClassDomain.PHYSICAL, "POWER", "REGION_PHYSICAL")},
+        )
+
+        generation_one = engine.extract(
+            first,
+            root / "generation-one-source",
+            root / "state",
+            port,
+        )
+        self.assertEqual(compare(expected, source.load(generation_one).value), ())
+        constraints_source = (
+            generation_one.parent / "board.sources" / "constraints.toml"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(constraints_source.count("[[regions.shapes]]"), 3)
+
+        retire(root, first, "retired-first.brd")
+        retire(root, source_manifest.parent, "retired-authored-source")
+        second = engine.build(
+            generation_one,
+            root / "second.brd",
+            root / "generation-two-state",
+            port,
+        )
+        second_reopened = port.observe_reopened(second, root / "second-independent")
+        self.assertEqual(second_reopened.unknowns, ())
+        self.assertEqual(compare(expected, second_reopened.board), ())
+        self.assertEqual(len(second_reopened.board.constraints.regions[0].shapes), 3)
+        generation_two = engine.extract(
+            second,
+            root / "generation-two-source",
+            root / "generation-two-state",
+            port,
+        )
+        self.assertEqual(compare(expected, source.load(generation_two).value), ())
+
     def test_three_disjoint_region_class_owners_survive_normal_and_debug_extraction(self):
         from tests.unit.test_board_regions import three_region_board
 
