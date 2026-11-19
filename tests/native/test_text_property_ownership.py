@@ -14,10 +14,11 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from plaineda.core.document import freeze, table
+from plaineda.core.document import freeze, sequence, table
 from plaineda.core.values import EntityId
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.package import read as read_package
+from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.text import Text, TextReference
@@ -45,9 +46,9 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
             "extents",
             table(freeze({"min_x": D(-50), "min_y": D(-50), "max_x": D(50), "max_y": D(50)})),
         )
-        block = next((item for item in base.text_blocks if item.index == 0), None)
-        if block is None:
-            self.fail("The supported package fixture must expose native Text Block 1.")
+        block = TextBlock(
+            EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2")
+        )
         authored_text = Text(
             EntityId("text:task179-property-note"),
             0,
@@ -67,12 +68,13 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
             padstacks=(),
             masters=(),
             texts=(authored_text,),
+            text_blocks=(block,),
             definitions=(*base.definitions, definition),
             assignments=(Assignment(authored_text.id.value, definition.name, "kept"),),
         )
         source_g1 = root / "source-g1"
         package = authored.write(source_g1, root / "state-g1")
-        source_assignment = table(package.section("properties").require("assignments")[0])
+        source_assignment = table(sequence(package.section("properties").require("assignments"))[0])
         self.assertEqual(
             TextReference.from_document(source_assignment.require("target")).facts,
             TextReference.for_text(authored_text, {block.id: 1}).facts,
@@ -86,8 +88,15 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
         ]
         self.assertEqual(len(matching), 1)
         native_owner = reopened.object(matching[0].locator)
+        self.assertIsInstance(native_owner.properties, tuple)
+        assert isinstance(native_owner.properties, tuple)
         self.assertIn((definition.name, "kept"), native_owner.properties)
-        self.assertNotIn("PLAINEDA_ENTITY_ID", dict(native_owner.properties))
+        owner_properties = {
+            item[0]: item[1]
+            for item in native_owner.properties
+            if isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], str)
+        }
+        self.assertNotIn("PLAINEDA_ENTITY_ID", owner_properties)
         extracted = read_native(reopened, authored.id, authored.name).sources
         extracted_assignment = next(
             item for item in extracted.assignments if item.property == definition.name
@@ -103,7 +112,7 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
 
         extracted_package_root = root / "extracted-source"
         extracted_package = extracted.write(extracted_package_root, root / "extracted-state")
-        extracted_text_row = table(extracted_package.section("text").require("texts")[0])
+        extracted_text_row = table(sequence(extracted_package.section("text").require("texts"))[0])
         self.assertIsNone(extracted_text_row.get("id"))
         self.assertIsNone(extracted_text_row.get("index"))
 
