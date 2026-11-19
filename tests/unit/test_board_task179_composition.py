@@ -1,4 +1,4 @@
-"""Bounded preflight for composing Board routing with one local circular pin recipe."""
+"""Bounded preflight for composing Board routing with occurrence-local pin recipes."""
 
 import unittest
 from dataclasses import replace
@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from plaineda.board import engine, source
 from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import Point
 from plaineda.core.values import EntityId
 from plaineda.native.allegro.board.port import PROFILE
 from plaineda.native.allegro.board.routing import plan as routing_plan
@@ -99,7 +100,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
                 2,
             )
 
-    def test_debug_scope_refuses_other_pin_override_semantics_but_not_pin_identity(self):
+    def test_debug_scope_bounds_padstack_overrides_by_occurrence_and_recipe_profile(self):
         with temporary_directory() as root:
             authored = _task170_with_circular_pin(root / "fixture")
             component = next(item for item in authored.placement.components if item.refdes == "R1")
@@ -150,20 +151,139 @@ class BoardTask179CompositionTests(unittest.TestCase):
             )
             self._require_scope(pin_one)
 
+            second_base_recipe = component_sources().padstacks[0]
+            second_recipe = replace(
+                second_base_recipe,
+                id=EntityId("BOARD_CIRCULAR_PAD_B"),
+                name="BOARD_CIRCULAR_PAD_B",
+                pads=tuple(
+                    replace(pad, shape="CIRCLE", width=D("0.8"), height=D("0.8"))
+                    for pad in second_base_recipe.pads
+                ),
+            )
             second = replace(
                 authored.placement.components[1],
-                pin_overrides=(m.PinOverride("1", padstack=override.padstack),),
+                pin_overrides=(m.PinOverride("1", padstack=second_recipe.name),),
             )
             two_local_pins = replace(
                 authored,
+                padstacks=(*authored.padstacks, second_recipe),
                 placement=replace(
                     authored.placement,
                     components=(component, second),
                 ),
             )
+            self._require_scope(two_local_pins)
+            plan = routing_plan(two_local_pins)
+            replacements = tuple(
+                line for line in plan if "(axlReplacePadstack pedaLocalPin" in line
+            )
+            self.assertEqual(len(replacements), 2)
+            self.assertTrue(any('"BOARD_CIRCULAR_PAD"' in line for line in replacements))
+            self.assertTrue(any('"BOARD_CIRCULAR_PAD_B"' in line for line in replacements))
+
+            third_recipe = replace(
+                second_base_recipe,
+                id=EntityId("BOARD_CIRCULAR_PAD_C"),
+                name="BOARD_CIRCULAR_PAD_C",
+                pads=tuple(
+                    replace(pad, shape="CIRCLE", width=D("0.7"), height=D("0.7"))
+                    for pad in second_base_recipe.pads
+                ),
+            )
+            third_component = replace(
+                authored.placement.components[0],
+                refdes="U1",
+                at=Point(D("70"), D("70")),
+                pin_overrides=(m.PinOverride("1", padstack=third_recipe.name),),
+            )
+            three_recipes = replace(
+                authored,
+                padstacks=(*authored.padstacks, second_recipe, third_recipe),
+                placement=replace(
+                    authored.placement,
+                    components=(component, second, third_component),
+                ),
+            )
             with self.assertRaises(PlainEDAError) as caught:
-                self._require_scope(two_local_pins)
-            self.assertIn("pin_overrides=outside_single", caught.exception.diagnostic.location)
+                self._require_scope(three_recipes)
+            self.assertIn(
+                "pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile",
+                caught.exception.diagnostic.location,
+            )
+
+            third_existing_component = replace(
+                authored.placement.components[0],
+                refdes="U1",
+                at=Point(D("70"), D("70")),
+                pin_overrides=(m.PinOverride("1", padstack=override.padstack),),
+            )
+            fourth = replace(
+                authored.placement.components[0],
+                refdes="U2",
+                at=Point(D("80"), D("70")),
+                pin_overrides=(m.PinOverride("1", padstack=second_recipe.name),),
+            )
+            four_occurrence_overrides = replace(
+                two_local_pins,
+                placement=replace(
+                    two_local_pins.placement,
+                    components=(
+                        *two_local_pins.placement.components,
+                        third_existing_component,
+                        fourth,
+                    ),
+                ),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                self._require_scope(four_occurrence_overrides)
+            self.assertIn(
+                "pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile",
+                caught.exception.diagnostic.location,
+            )
+
+            two_pins_on_one_occurrence = replace(
+                authored,
+                placement=replace(
+                    authored.placement,
+                    components=(
+                        replace(
+                            component,
+                            pin_overrides=(
+                                m.PinOverride("1", padstack=override.padstack),
+                                m.PinOverride("2", padstack=override.padstack),
+                            ),
+                        ),
+                        authored.placement.components[1],
+                    ),
+                ),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                self._require_scope(two_pins_on_one_occurrence)
+            self.assertIn(
+                "pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile",
+                caught.exception.diagnostic.location,
+            )
+
+            non_local = replace(
+                authored,
+                placement=replace(
+                    authored.placement,
+                    components=(
+                        replace(
+                            component,
+                            pin_overrides=(m.PinOverride("1", padstack="R0402_PAD"),),
+                        ),
+                        authored.placement.components[1],
+                    ),
+                ),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                self._require_scope(non_local)
+            self.assertIn(
+                "pin_padstack=outside_bounded_board_owned_circular_TOP_SMD_recipes",
+                caught.exception.diagnostic.location,
+            )
 
     def test_debug_scope_accepts_circle_recipe_but_refuses_unproven_rectangle(self):
         with temporary_directory() as root:
@@ -186,7 +306,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError) as caught:
                 self._require_scope(altered)
             self.assertIn(
-                "pin_padstack=outside_single_board_owned_circular_TOP_SMD_recipe",
+                "pin_padstack=outside_bounded_board_owned_circular_TOP_SMD_recipes",
                 caught.exception.diagnostic.location,
             )
 

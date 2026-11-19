@@ -14,13 +14,16 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
+from plaineda.board import model as board_model
 from plaineda.board import source as board_source
 from plaineda.board.comparison import compare as compare_boards
 from plaineda.core.geometry import Point
+from plaineda.core.values import EntityId
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.skill import Symbol, parse
+from tests.fixtures.board_component import component_sources
 from tests.fixtures.board_components_regions import (
     two_component_region_board,
     two_component_routed_region_board,
@@ -1156,6 +1159,155 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 "debug_generation_1_and_2_reopen": "PASS",
             },
             task=169,
+        )
+
+    def test_task179_two_occurrence_local_padstack_recipes_pass_public_debug(self) -> None:
+        case_root = self.root / "task179-two-occurrence-local-padstack-debug"
+        authored_root = case_root / "authored"
+        authored_root.mkdir(parents=True)
+        authored = two_component_routed_region_board(authored_root)
+        base_recipe = component_sources().padstacks[0]
+
+        def local_recipe(name: str, width: Decimal, height: Decimal):
+            return replace(
+                base_recipe,
+                id=EntityId(name),
+                name=name,
+                pads=tuple(
+                    replace(pad, shape="CIRCLE", width=width, height=height)
+                    for pad in base_recipe.pads
+                ),
+            )
+
+        recipe_a = local_recipe("DEBUG_LOCAL_PAD_A", Decimal("0.9"), Decimal("0.9"))
+        recipe_b = local_recipe("DEBUG_LOCAL_PAD_B", Decimal("0.8"), Decimal("0.8"))
+        overrides = {"R1": recipe_a.name, "C1": recipe_b.name}
+        authored = replace(
+            authored,
+            padstacks=(*authored.padstacks, recipe_a, recipe_b),
+            placement=replace(
+                authored.placement,
+                components=tuple(
+                    replace(
+                        component,
+                        pin_overrides=(
+                            board_model.PinOverride("2", padstack=overrides[component.refdes]),
+                        ),
+                    )
+                    for component in authored.placement.components
+                ),
+            ),
+        )
+        manifest = board_source.write_source(authored, authored_root / "board.toml")
+        authored_hashes = _file_hashes(authored_root)
+
+        build_workspace = case_root / "workspace-build"
+        self._init_workspace("task179-two-local-padstacks-build", build_workspace)
+        native = case_root / "native" / "two-local-padstack-board.brd"
+        native.parent.mkdir(parents=True)
+        self._assert_cli_ok(
+            "task179-two-local-padstacks-build",
+            [
+                "build",
+                str(manifest),
+                "--output",
+                str(native),
+                "--workspace",
+                str(build_workspace),
+                "--timeout",
+                str(CLI_TIMEOUT),
+                "--json",
+            ],
+        )
+        native_sha256 = _stable_sha256(native)
+
+        output = case_root / "source-debug"
+        workspace = case_root / "workspace-debug"
+        self._init_workspace("task179-two-local-padstacks-debug", workspace)
+        payload = json.loads(
+            self._assert_cli_ok(
+                "task179-two-local-padstacks-extract-debug",
+                [
+                    "extract",
+                    str(native),
+                    "--mode",
+                    "debug",
+                    "--output",
+                    str(output),
+                    "--workspace",
+                    str(workspace),
+                    "--timeout",
+                    str(CLI_TIMEOUT),
+                    "--json",
+                ],
+                process_timeout=CLI_TIMEOUT * 5,
+            )
+        )
+        report_path = Path(str(payload["report_path"]))
+        report = tomllib.loads(report_path.read_text(encoding="utf-8"))
+        self.assertEqual(report["mode"], "debug")
+        self.assertEqual(report["operation_status"], "COMPLETED")
+        self.assertTrue(report["canonical_source_published"])
+        self.assertTrue(report["input_unchanged"])
+        self.assertEqual(report["input_digest_before"], report["input_digest_after"])
+        extracted = board_source.load(output / "board.toml").value
+        self.assertEqual(compare_boards(authored, extracted), ())
+        self.assertEqual(
+            {
+                component.refdes: component.pin_overrides[0].padstack
+                for component in extracted.placement.components
+            },
+            overrides,
+        )
+        stages = {row["name"]: row for row in report["stages"]}
+        for stage_name in (
+            "debug_profile_preflight",
+            "generation_1_materialize",
+            "generation_1_reopen",
+            "generation_1_semantic_compare",
+            "generation_2_materialize",
+            "generation_2_reopen",
+            "generation_2_semantic_compare",
+            "canonical_source_publication",
+        ):
+            self.assertEqual(stages[stage_name]["status"], "PASS", stage_name)
+        for key in ("generation_1_native_path", "generation_2_native_path"):
+            self.assertTrue(Path(report[key]).is_file())
+        self.assertEqual(_stable_sha256(native), native_sha256)
+        self.assertEqual(_file_hashes(authored_root), authored_hashes)
+
+        self._save_evidence(
+            {
+                "task": "Task179-two-occurrence-local-padstack-public-debug",
+                "profile": (
+                    "Allegro 25.1 S010; two placed TOP components, each with one Board-owned "
+                    "circular TOP SMD pin padstack recipe; recipes differ by occurrence; routed "
+                    "two-Region Physical Board; public debug G1/reopen/extract/G2"
+                ),
+                "product_head": subprocess.run(
+                    ["git", "rev-parse", "HEAD"],
+                    cwd=ROOT,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip(),
+                "native_input": str(native),
+                "native_input_sha256_before_after": [native_sha256, _stable_sha256(native)],
+                "authored_source_hashes": authored_hashes,
+                "output_source_hashes": _file_hashes(output),
+                "operation_report": {
+                    "path": str(report_path),
+                    "sha256": _sha256(report_path),
+                    "stages": report["stages"],
+                },
+                "occurrence_padstack_bindings": overrides,
+                "debug_generation_1_and_2_reopen": "PASS",
+                "normal_extraction_native_evidence": (
+                    "Existing Task179 local-pin-padstack G1/reopen/extract/G2 proof remains "
+                    "separate."
+                ),
+            },
+            task=179,
         )
 
     def test_task171_repeated_master_multinet_second_topology(self) -> None:
