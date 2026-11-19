@@ -106,7 +106,7 @@ class Runtime:
         if (
             returncode
             or not marker.is_file()
-            or marker.read_text().strip() != "plaineda/max-operation-complete/1"
+            or marker.read_text(encoding="utf-8").strip() != "plaineda/max-operation-complete/1"
         ):
             raise PlainEDAError(
                 "MAX_EXECUTION_FAILED",
