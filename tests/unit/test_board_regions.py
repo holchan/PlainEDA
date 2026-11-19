@@ -739,6 +739,127 @@ class BoardRegionTests(unittest.TestCase):
         )
         self.assertTrue(compare(authored, fewer_shapes))
 
+    def test_multiple_region_owners_can_each_own_disjoint_rectangle_sets(self):
+        authored = two_region_board(region_class_relations=True)
+        first, second = authored.constraints.regions
+        authored = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                regions=(
+                    replace(
+                        first,
+                        shapes=(
+                            first.shapes[0],
+                            m.RegionShape(LAYER, rectangle(D("300"))),
+                        ),
+                    ),
+                    replace(
+                        second,
+                        shapes=(
+                            m.RegionShape(LAYER, rectangle(D("600"))),
+                            m.RegionShape(LAYER, rectangle(D("900"))),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        require_supported_relations(authored)
+        preflight(authored)
+        with temporary_directory() as root:
+            manifest = source.write_source(authored, root / "board" / "board.toml")
+            loaded = source.load(manifest).value
+            self.assertEqual(source.data(loaded), source.data(authored))
+            text = (manifest.parent / "board.sources" / "constraints.toml").read_text(
+                encoding="utf-8"
+            )
+            self.assertEqual(text.count("[[regions]]"), 2)
+            self.assertEqual(text.count("[[regions.shapes]]"), 4)
+
+        plan = "\n".join(regions_plan(authored))
+        self.assertEqual(plan.count("axlRegionCreate"), 2)
+        self.assertEqual(plan.count("axlDBCreateRectangle"), 4)
+        self.assertEqual(plan.count("axlRegionAdd"), 4)
+        self.assertEqual(plan.count("axlCnsClassTableCreate"), 2)
+        self.assertEqual(
+            read_regions(region_collection_observation(authored), authored.units, authored),
+            authored.constraints.regions,
+        )
+
+        # A class relationship attached to the other Region remains observable; it is not
+        # inferred from proximity or repaired by shape ownership.
+        wrong_owner = replace(
+            authored.constraints.regions[1],
+            class_rules=(
+                replace(
+                    authored.constraints.regions[1].class_rules[0],
+                    class_name="POWER_A",
+                    cset="REGION_PHYSICAL_A",
+                ),
+            ),
+        )
+        changed_owner = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                regions=(authored.constraints.regions[0], wrong_owner),
+            ),
+        )
+        self.assertTrue(compare(authored, changed_owner))
+
+        # Removing one child changes the authored multiset and remains detectable.
+        reduced_first = replace(
+            authored.constraints.regions[0],
+            shapes=authored.constraints.regions[0].shapes[:1],
+        )
+        reduced = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                regions=(reduced_first, authored.constraints.regions[1]),
+            ),
+        )
+        self.assertTrue(compare(authored, reduced))
+        preflight(reduced)
+
+    def test_multi_shape_region_owners_reject_cross_owner_overlap(self):
+        authored = two_region_board(region_class_relations=True)
+        first, second = authored.constraints.regions
+        first = replace(
+            first,
+            shapes=(first.shapes[0], m.RegionShape(LAYER, rectangle(D("300")))),
+        )
+        second = replace(
+            second,
+            shapes=(
+                m.RegionShape(LAYER, rectangle(D("600"))),
+                m.RegionShape(LAYER, rectangle(D("900"))),
+            ),
+        )
+        valid = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(first, second)),
+        )
+        overlapping_second = replace(
+            second,
+            shapes=(second.shapes[0], m.RegionShape(LAYER, rectangle(D("300")))),
+        )
+        overlapping = replace(
+            valid,
+            constraints=replace(
+                valid.constraints,
+                regions=(first, overlapping_second),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            preflight(overlapping)
+        self.assertEqual(
+            caught.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+        self.assertIn("REGION_A,REGION_B", caught.exception.diagnostic.location)
+
     def test_additional_region_shape_coordinates_convert_with_the_design_units(self):
         authored = board()
         region = replace(
@@ -780,7 +901,7 @@ class BoardRegionTests(unittest.TestCase):
             )
         self.assertEqual(overlap.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED")
 
-        two = two_region_board()
+        two = two_region_board(region_class_relations=True)
         first = replace(
             two.constraints.regions[0],
             shapes=(
@@ -788,18 +909,13 @@ class BoardRegionTests(unittest.TestCase):
                 m.RegionShape(LAYER, rectangle(D("700"))),
             ),
         )
-        with self.assertRaises(PlainEDAError) as multiple:
-            preflight(
-                replace(
-                    two,
-                    constraints=replace(
-                        two.constraints, regions=(first, *two.constraints.regions[1:])
-                    ),
-                )
-            )
-        self.assertEqual(
-            multiple.exception.diagnostic.code, "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED"
+        multiple = replace(
+            two,
+            constraints=replace(
+                two.constraints, regions=(first, *two.constraints.regions[1:])
+            ),
         )
+        preflight(multiple)
 
         without_physical_owner = replace(
             region,

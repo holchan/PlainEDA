@@ -245,17 +245,12 @@ def require_supported_relations(board: m.Board) -> None:
                 "Each characterized Region uses CONSTRAINT REGION/OUTER_LAYERS.",
                 f"{location}.layers",
             )
-        if len(region.shapes) > 1 and len(regions) != 1:
-            raise _region_unsupported(
-                "Multiple shapes are characterized only for a single Region owner.",
-                f"{location}.shapes",
-            )
         if len(region.shapes) > 1 and (
             len(region.class_rules) != 1
             or region.class_rules[0].domain is not m.NetClassDomain.PHYSICAL
         ):
             raise _region_unsupported(
-                "Multiple shapes are characterized only with one Physical Region-Class relation.",
+                "A multi-shape Region requires exactly one Physical Region-Class relation.",
                 f"{location}.class_rules",
             )
         shape_bounds: list[tuple[Decimal, Decimal, Decimal, Decimal]] = []
@@ -295,8 +290,8 @@ def require_supported_relations(board: m.Board) -> None:
                 "Each Region may own at most one Region-Class relation in this profile.",
                 f"{location}.class_rules",
             )
-        if len(region.shapes) == 1 and not has_unqualified_geometry:
-            bounds.append((region.name, shape_bounds[0]))
+        if not has_unqualified_geometry:
+            bounds.extend((region.name, shape_bounds_item) for shape_bounds_item in shape_bounds)
         for index, rule in enumerate(region.class_rules):
             rule_location = f"{location}.class_rules[{index}]"
             net_class = classes.get(rule.class_name)
@@ -342,9 +337,13 @@ def require_supported_relations(board: m.Board) -> None:
 
     for first_index, (first_name, first) in enumerate(bounds):
         for second_name, second in bounds[first_index + 1 :]:
+            if first_name == second_name:
+                # Same-owner overlap was reported above with the more precise child path.
+                continue
             if _closed_rectangles_intersect(first, second):
                 raise _region_unsupported(
-                    "Overlapping Region rectangles have uncharacterized precedence.",
+                    "Shapes owned by different Regions must be disjoint because overlapping "
+                    "Region-Class precedence is uncharacterized.",
                     f"constraints.regions[{first_name},{second_name}]",
                 )
 
