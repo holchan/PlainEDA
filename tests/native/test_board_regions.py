@@ -652,6 +652,89 @@ class NativeBoardRegionTests(unittest.TestCase):
         )
         self.assertEqual(compare(expected, source.load(generation_two).value), ())
 
+    @unittest.skipUnless(
+        os.environ.get("PLAINEDA_TASK179_TWO_REGION_MULTI_SHAPE_NATIVE") == "1",
+        "Awaiting the coordinator's serialized Allegro selector.",
+    )
+    def test_two_physical_region_owners_with_two_shapes_each_survive_normal_generation_two(
+        self,
+    ):
+        from tests.unit.test_board_regions import rectangle, two_region_board
+
+        root = _native_root("task179-two-region-multi-shape-profile")
+        print(f"Board two-Region multi-shape composition evidence: {root}", flush=True)
+        authored = two_region_board(region_class_relations=True)
+        first_region, second_region = authored.constraints.regions
+        authored = replace(
+            authored,
+            constraints=replace(
+                authored.constraints,
+                regions=(
+                    replace(
+                        first_region,
+                        shapes=(
+                            first_region.shapes[0],
+                            m.RegionShape(REGION_LAYER, rectangle(D("300"))),
+                        ),
+                    ),
+                    replace(
+                        second_region,
+                        shapes=(
+                            m.RegionShape(REGION_LAYER, rectangle(D("600"))),
+                            m.RegionShape(REGION_LAYER, rectangle(D("900"))),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        source_manifest = source.write_source(authored, root / "authored" / "board.toml")
+        expected = source.load(source_manifest).value
+        source_guard = content_digest(source_manifest.parent)
+        runtime = Runtime.discover(timeout=180)
+        port = AllegroBoardPort(runtime)
+
+        first = engine.build(source_manifest, root / "first.brd", root / "state", port)
+        self.assertEqual(content_digest(source_manifest.parent), source_guard)
+        first_guard = content_digest(first)
+        first_reopened = port.observe_reopened(first, root / "first-independent")
+        self.assertEqual(first_reopened.unknowns, ())
+        self.assertEqual(compare(expected, first_reopened.board), ())
+        self.assertEqual(
+            tuple(len(region.shapes) for region in first_reopened.board.constraints.regions),
+            (2, 2),
+        )
+        self.assertEqual(content_digest(first), first_guard)
+
+        generation_one = engine.extract(
+            first,
+            root / "generation-one-source",
+            root / "state",
+            port,
+        )
+        generation_one_board = source.load(generation_one).value
+        self.assertEqual(compare(expected, generation_one_board), ())
+        self.assertEqual(
+            tuple(len(region.shapes) for region in generation_one_board.constraints.regions),
+            (2, 2),
+        )
+
+        second = engine.build(
+            generation_one,
+            root / "second.brd",
+            root / "generation-two-state",
+            port,
+        )
+        second_reopened = port.observe_reopened(second, root / "second-independent")
+        self.assertEqual(second_reopened.unknowns, ())
+        self.assertEqual(compare(expected, second_reopened.board), ())
+        generation_two = engine.extract(
+            second,
+            root / "generation-two-source",
+            root / "generation-two-state",
+            port,
+        )
+        self.assertEqual(compare(expected, source.load(generation_two).value), ())
+
     def test_three_disjoint_region_class_owners_survive_normal_and_debug_extraction(self):
         from tests.unit.test_board_regions import three_region_board
 
