@@ -3,6 +3,7 @@
 import sys
 import unittest
 from dataclasses import replace
+from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_UP, localcontext
 from decimal import Decimal as D
 from pathlib import Path as FilePath
 
@@ -14,6 +15,7 @@ from plaineda.core.document import canonical_json, sequence, table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import (
     Arc,
+    Artwork,
     Cubic,
     Entity,
     Kind,
@@ -26,6 +28,7 @@ from plaineda.footprint.artwork import (
 )
 from plaineda.native.allegro import curves
 from plaineda.native.allegro.artwork_plan import path_program
+from plaineda.native.allegro.artwork_plan import plan as artwork_plan
 from plaineda.native.allegro.observation import Observation
 from tests.fixtures.native_legacy_state import legacy_curve_carrier
 
@@ -113,6 +116,39 @@ class NativeCurveTests(unittest.TestCase):
         self.assertEqual(len(calls), len(lowered.segment_widths))
         self.assertTrue(all("axlPathLine pedaPath 0.2 " in call for call in calls[: len(proxy)]))
         self.assertIn("axlPathLine pedaPath 0.4 ", calls[-1])
+
+    def test_artwork_builder_uses_the_certified_rounding_independent_curve_projection(self):
+        units = Units("mm", 1)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        cubic = Cubic(
+            Point(D("0.04"), D("0.04")),
+            Point(D("0.14"), D("0.14")),
+            Point(D("0.24"), D("0.24")),
+            Point(D("0.34"), D("0.34")),
+        )
+        authored = Artwork(
+            layer,
+            units,
+            (Entity(EntityId("art:rounding"), Kind.LINE, layer, Path((cubic,))),),
+            layer,
+        )
+        plans = []
+        for rounding in (ROUND_HALF_EVEN, ROUND_UP, ROUND_DOWN):
+            with localcontext() as context:
+                context.rounding = rounding
+                plans.append(
+                    artwork_plan(
+                        ((FilePath("artwork.toml"), authored),),
+                        units,
+                        D("0.08"),
+                    )
+                )
+
+        self.assertEqual(plans[0], plans[1])
+        self.assertEqual(plans[0], plans[2])
+        native_lines = [line for line in plans[0] if "axlPathLine" in line]
+        self.assertEqual(len(native_lines), 1)
+        self.assertIn("axlPathLine pedaPath", native_lines[0])
 
     def test_unproven_proxy_invalid_budget_duplicate_and_wrong_grid_fail(self):
         row = table(sequence(self.data.require("records"))[0])
