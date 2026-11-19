@@ -64,9 +64,12 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
         if override.path not in occurrences:
             raise PlainEDAError("REFERENCE_NOT_FOUND", "An override targets an unknown occurrence.")
         instance = occurrences[override.path]
-        if override.pins and instance is None:
+        if (override.pins or override.reference is not None or override.value is not None) and (
+            instance is None
+        ):
             raise PlainEDAError(
-                "REFERENCE_NOT_FOUND", "The root occurrence has no terminal interface."
+                "REFERENCE_NOT_FOUND",
+                "The root occurrence has no instance reference, value, or terminal interface.",
             )
         if instance is not None:
             symbol = symbol_for(instance, value.definitions)

@@ -106,6 +106,10 @@ def symbol_projection(source: Path, destination: Path, *, design: bool = False) 
             for child in tuple(symbol):
                 if child.tag in {"CommentText", "Text", "Bitmap", "Polygon", "Polyline"}:
                     symbol.remove(child)
+    for vector in root.iter("SymbolVector"):
+        for child in tuple(vector):
+            if child.tag in {"CommentText", "Text"}:
+                vector.remove(child)
     for owner in root.iter():
         for child in tuple(owner):
             if child.tag == "PackageUserProp":
@@ -167,6 +171,7 @@ def finish_library(
         if symbol.role == Role.NORMAL
         and any(
             view.labels
+            or any(group.labels for group in view.groups)
             or view.images
             or any(display.font.default for display in view.displays)
             or _pin_fields(view)
@@ -285,6 +290,7 @@ def finish_library(
                 if (
                     not defaults
                     and not view.labels
+                    and not any(group.labels for group in view.groups)
                     and not view.images
                     and not pin_fields
                     and not polylines(view)
@@ -920,6 +926,10 @@ def _occurrences(value: Schematic, native: Path, runtime: Runtime, directory: Pa
     for override in value.occurrence_overrides:
         path = "[list " + " ".join(quoted(part) for part in override.path) + "]"
         script.append(f"set occurrence [dict get $occurrences {path}]")
+        if override.reference is not None:
+            script.append(f"$occurrence SetReference {cstring(override.reference)}")
+        if override.value is not None:
+            script.append(f"$occurrence SetPartValue {cstring(override.value)}")
         for name, content in override.properties.entries:
             script.append(
                 f"$occurrence NewUserProp {cstring(name)} {cstring(str(content))} $status"
@@ -1094,6 +1104,64 @@ def _artwork(view: View, directory: Path) -> list[str]:
                 f"$text SetHorizontalTextJustification {label.justification}",
             )
         )
+    grouped_labels = tuple(group for group in view.groups if group.labels)
+    if grouped_labels:
+        for group in grouped_labels:
+            for label in group.labels:
+                if label.color != 48:
+                    raise PlainEDAError(
+                        "CAPTURE_GROUP_TEXT_COLOR_UNSUPPORTED",
+                        "Grouped Symbol text uses the containing view's color.",
+                        f"{group.name or 'group'}.labels",
+                    )
+                if label.rotation:
+                    raise PlainEDAError(
+                        "CAPTURE_SYMBOL_TEXT_PRESENTATION_UNSUPPORTED",
+                        "Symbol text uses its font orientation and containing scene color.",
+                        f"{group.name or 'group'}.labels",
+                    )
+        result.extend(
+            (
+                "set symbol_vectors {}",
+                "set vectors [$symbol NewVectorsIter $status $::IterDefs_SYMBOL_VECTORS]",
+                "set vector [$vectors NextVector $status]",
+                'while {$vector ne "NULL"} {',
+                " set sv [DboVectorToDboSymbolVector $vector]",
+                " set vname [DboTclHelper_sMakeCString]",
+                " $sv GetName $vname",
+                ' set vkey "[DboTclHelper_sGetConstCharPtr $vname]|'
+                "[DboSymbolVector_sGetLocationX $sv $status]|"
+                '[DboSymbolVector_sGetLocationY $sv $status]"',
+                " dict lappend symbol_vectors $vkey $sv",
+                " set vector [$vectors NextVector $status]",
+                "}",
+                "delete_DboGraphicObjectVectorsIter $vectors",
+            )
+        )
+        for group in grouped_labels:
+            group_key = f"{group.name}|{coordinate(group.at.x)}|{coordinate(group.at.y)}"
+            result.extend(
+                (
+                    f"if {{![dict exists $symbol_vectors {quoted(group_key)}]}} "
+                    "{error SYMBOL_GROUP_MISSING}",
+                    f"set group_list [dict get $symbol_vectors {quoted(group_key)}]",
+                    'if {[llength $group_list] == 0} {error SYMBOL_GROUP_MISSING}',
+                    "set sv [lindex $group_list 0]",
+                    f"dict set symbol_vectors {quoted(group_key)} [lrange $group_list 1 end]",
+                )
+            )
+            for label in group.labels:
+                result.extend(
+                    (
+                        f"set text [$sv NewCommentText $status {cstring(label.content)} "
+                        f"{bounds(label.bounds or (label.at, label.at))} "
+                        f"{point(label.at)} {font(label.font)}]",
+                        'if {$text eq "NULL" || [$status Failed]} '
+                        "{error SYMBOL_TEXT_CREATE_FAILED}",
+                        f"$text SetLocation {point(label.at)}",
+                        f"$text SetHorizontalTextJustification {label.justification}",
+                    )
+                )
     result.extend(_bitmaps(view.images, directory))
     return result
 
