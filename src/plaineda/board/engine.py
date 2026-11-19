@@ -25,7 +25,7 @@ from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.core.values import Units, resolve_extraction_units
 from plaineda.core.values import number as exact_number
-from plaineda.footprint.contacts import Padstack, Pin, PlainFigure
+from plaineda.footprint.contacts import Pin, PlainFigure
 
 _INTERRUPTION_CODES = frozenset({"NATIVE_TIMEOUT", "CANCELLED"})
 _CONVERSION_PROOF_STAGES = (
@@ -510,15 +510,35 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         for component, override in authored_pin_overrides
         if override.padstack is not None
     )
-    local_padstack_override = (
-        local_padstack_overrides[0]
-        if len(authored_pin_overrides) == len(local_padstack_overrides) == 1
-        and local_padstack_overrides[0][1].properties == ()
-        and local_padstack_overrides[0][1].no_connect is None
-        else None
+    local_padstack_recipe_names = {
+        override.padstack
+        for _component, override in local_padstack_overrides
+        if override.padstack is not None
+    }
+    local_overrides_by_component: dict[str, int] = {}
+    local_override_targets: list[tuple[str, str]] = []
+    for component, override in authored_pin_overrides:
+        if override.padstack is not None:
+            component_key = component.refdes.casefold()
+            local_overrides_by_component[component_key] = (
+                local_overrides_by_component.get(component_key, 0) + 1
+            )
+            local_override_targets.append((component_key, override.pin))
+    local_padstack_profile = (
+        len(authored_pin_overrides) == len(local_padstack_overrides)
+        and len(local_padstack_overrides) <= 3
+        and len(local_padstack_recipe_names) <= 2
+        and all(count == 1 for count in local_overrides_by_component.values())
+        and len(local_override_targets) == len(set(local_override_targets))
+        and all(
+            override.properties == () and override.no_connect is None
+            for _component, override in local_padstack_overrides
+        )
     )
-    if authored_pin_overrides and local_padstack_override is None:
-        reasons.append("pin_overrides=outside_single_board_owned_circular_TOP_SMD_profile")
+    if authored_pin_overrides and not local_padstack_profile:
+        reasons.append(
+            "pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile"
+        )
     numbered_pins: dict[str, set[str]] = {}
     for component in components:
         if component.footprint not in definitions:
@@ -717,46 +737,47 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
             ):
                 reasons.append("routing_padstack=outside_characterized_BOARD_THROUGH_recipe")
 
-            if local_padstack_override is not None:
-                _component, override = local_padstack_override
-                local_recipe: Padstack | None = padstacks_by_name.get(override.padstack or "")
+            if local_padstack_overrides:
                 allowed_local_pads = {
                     ("TOP", "REGULAR"),
                     ("TOP", "ANTIPAD"),
                     ("PASTEMASK_TOP", "PASTEMASK"),
                     ("SOLDERMASK_TOP", "SOLDERMASK"),
                 }
-                local_shapes: set[str] = set()
-                if local_recipe is not None:
-                    local_shapes = {pad.shape for pad in local_recipe.pads}
-                if (
-                    (override.padstack or "") in via_padstack_names
-                    or local_recipe is None
-                    or local_recipe.usage != "SMD"
-                    or local_recipe.fixed
-                    or local_recipe.span_locked
-                    or local_recipe.plural_via
-                    or local_recipe.drill.kind != "NONE"
-                    or not any(
+                local_recipes = [
+                    padstacks_by_name.get(override.padstack or "")
+                    for _component, override in local_padstack_overrides
+                ]
+                recipes_supported = all(
+                    local_recipe is not None
+                    and local_recipe.usage == "SMD"
+                    and not local_recipe.fixed
+                    and not local_recipe.span_locked
+                    and not local_recipe.plural_via
+                    and local_recipe.drill.kind == "NONE"
+                    and any(
                         pad.selector == "TOP" and pad.category == "REGULAR"
                         for pad in local_recipe.pads
                     )
-                    or local_shapes != {"CIRCLE"}
-                    or any(
-                        (pad.selector, pad.category) not in allowed_local_pads
+                    and {pad.shape for pad in local_recipe.pads} == {"CIRCLE"}
+                    and all(
+                        (pad.selector, pad.category) in allowed_local_pads
                         for pad in local_recipe.pads
                     )
-                    or any(
-                        pad.flash is not None
-                        for pad in local_recipe.pads
-                    )
+                    and all(pad.flash is None for pad in local_recipe.pads)
+                    for local_recipe in local_recipes
+                )
+                if (
+                    not local_padstack_profile
+                    or not recipes_supported
+                    or local_padstack_recipe_names & via_padstack_names
                     or set(padstacks_by_name)
-                    != via_padstack_names | {(override.padstack or "")}
+                    != via_padstack_names | local_padstack_recipe_names
                 ):
                     reasons.append(
-                        "pin_padstack=outside_single_board_owned_circular_TOP_SMD_recipe"
+                        "pin_padstack=outside_bounded_board_owned_circular_TOP_SMD_recipes"
                     )
-        elif local_padstack_override is not None:
+        elif local_padstack_overrides:
             reasons.append("pin_padstack=requires_the_integrated_routed_profile")
 
         via_locators: set[tuple[object, ...]] = set()
