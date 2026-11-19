@@ -1181,7 +1181,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         recipe_a = local_recipe("DEBUG_LOCAL_PAD_A", Decimal("0.9"), Decimal("0.9"))
         recipe_b = local_recipe("DEBUG_LOCAL_PAD_B", Decimal("0.8"), Decimal("0.8"))
-        overrides = {"R1": recipe_a.name, "C1": recipe_b.name}
+        overrides = {"R1": recipe_a.name, "R2": recipe_b.name}
         authored = replace(
             authored,
             padstacks=(*authored.padstacks, recipe_a, recipe_b),
