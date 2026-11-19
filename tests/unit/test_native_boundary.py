@@ -27,15 +27,12 @@ from plaineda.footprint.artwork import Artwork, Cubic, Entity, Kind, Line, Point
 from plaineda.footprint.artwork import Path as Curve
 from plaineda.footprint.operations import create
 from plaineda.footprint.package import read as read_footprint
-from plaineda.native.allegro import metadata
 from plaineda.native.allegro.build import build, plan
 from plaineda.native.allegro.build import verify as verify_build
-from plaineda.native.allegro.identities import IDENTITY_PROPERTY
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation, read
 from plaineda.native.allegro.profile import BASE_FUNCTIONS, release, verify
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.skill import literal
-from tests.fixtures.native_legacy_state import encode_legacy_state
 from tests.support import temporary_directory
 
 FRAME = """("plaineda/allegro-observation/1"
@@ -277,7 +274,7 @@ class NativeBoundaryTests(unittest.TestCase):
         )
         footprint = replace(footprint, artworks=((path, replace(artwork, entities=(entity,))),))
         program = plan(footprint)
-        self.assertNotIn(IDENTITY_PROPERTY, program)
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertNotIn("PLAINEDA_STATE_V1", program)
 
         def fields(**values):
@@ -328,15 +325,12 @@ class NativeBoundaryTests(unittest.TestCase):
             (("text_style_owners", ()),),
         )
         verify_build(footprint, observed)
-        legacy_state = encode_legacy_state(
-            metadata.Frame(metadata.Catalog.from_footprint(footprint), Table())
-        )
         with self.assertRaisesRegex(PlainEDAError, "retired PLAINEDA_STATE_V1"):
             verify_build(
                 footprint,
                 replace(
                     observed,
-                    inventory=(("plaineda_state", legacy_state), ("text_style_owners", ())),
+                    inventory=(("plaineda_state", "legacy-state"), ("text_style_owners", ())),
                 ),
             )
         drc = NativeObject("drc", fields(objType="drc", parent=Foreign("root")), None)
@@ -368,7 +362,7 @@ class NativeBoundaryTests(unittest.TestCase):
                     **dict(line.attributes.entries) | {"startEnd": ((D(0), D(0)), (D(2), D(1)))}
                 ),
             ),
-            replace(line, properties=((IDENTITY_PROPERTY, "art:test"),)),
+            replace(line, properties=(("PLAINEDA_ENTITY_ID", "art:test"),)),
         )
         for changed in mutations:
             with self.subTest(changed=changed), self.assertRaises(PlainEDAError):

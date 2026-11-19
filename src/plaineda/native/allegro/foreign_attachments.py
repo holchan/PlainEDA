@@ -13,7 +13,7 @@ from plaineda.core.document import Table, Value, canonical_json, freeze, read_js
 from plaineda.footprint.artwork import Circle, Kind, Line, Path, Point
 from plaineda.footprint.contacts import Padstack, PlainFigure
 from plaineda.footprint.display import Palette
-from plaineda.native.allegro import layer_state, state_transport
+from plaineda.native.allegro import layer_state
 from plaineda.native.allegro.observation import Fields, Observation
 from plaineda.native.allegro.source_reader import Decoded
 
@@ -28,7 +28,7 @@ EMPTY_TABLES = frozenset(
 _ORIGIN = Point(Decimal(0), Decimal(0))
 PreviewPinOutline = Literal["PACKAGE GEOMETRY/PLACE_BOUND_TOP", "PIN/TOP"]
 _JSON_NULL = object()
-_MAX_QUICKVIEW_JSON_BYTES = state_transport.MAX_BYTES
+_MAX_QUICKVIEW_JSON_BYTES = 8_000_000
 _MAX_QUICKVIEW_JSON_DEPTH = 64
 SELECTION_TYPES = frozenset(
     {

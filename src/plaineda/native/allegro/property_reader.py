@@ -16,10 +16,9 @@ from plaineda.core.document import Scalar, Table, load
 from plaineda.core.values import EntityId, Units, number
 from plaineda.footprint.artwork import Artwork, Entity
 from plaineda.footprint.properties import Assignment, Definition, PropertyValue
-from plaineda.native.allegro import metadata, parameter_properties
+from plaineda.native.allegro import parameter_properties
 from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.drill_reader import flag, integer, text
-from plaineda.native.allegro.identities import IDENTITY_PROPERTY, entity_identity
 from plaineda.native.allegro.observation import Fields, Observation
 from plaineda.native.allegro.property_values import decode
 
@@ -220,26 +219,12 @@ def read(
     }
     master_fields = set(master_owned)
     required: set[str] = set()
-    frame = metadata.read(observed)
-    managed_names = frame.catalog.property_definitions if frame else ()
-    presence = (
-        {(target, name.casefold()) for target, name in frame.catalog.property_presence}
-        if frame
-        else set[tuple[str, str]]()
-    )
+    presence: set[tuple[str, str]] = set()
     consumed: set[tuple[str, str]] = set()
     profile_assignments = {
         (assignment.target, assignment.property): assignment.value
         for assignment in default_assignments(units)
     }
-    for name in managed_names:
-        if name.casefold() not in definitions:
-            raise PlainEDAError(
-                "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED",
-                "A managed definition was not observed.",
-                name,
-            )
-        required.add(name.casefold())
     # Visible unused user definitions are semantic inputs too. Native built-in
     # dictionary pools do not become authored definitions merely by existing.
     reference_definitions = {
@@ -291,11 +276,6 @@ def read(
                         name,
                     )
                 classified.append(Classification(item.locator, name, "automatic-pad-keepout"))
-                continue
-            if key == IDENTITY_PROPERTY.casefold():
-                if not entity_identity(item):
-                    raise PlainEDAError("INVALID_NATIVE_IDENTITY", "An identity value is required.")
-                classified.append(Classification(target or item.locator, name, "owned-identity"))
                 continue
             if key.startswith("plaineda_"):
                 raise PlainEDAError("NATIVE_METADATA_UNSUPPORTED", "Unknown owned property.", name)

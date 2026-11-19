@@ -51,7 +51,6 @@ class NativeExtractionTests(unittest.TestCase):
 
         with (
             patch("plaineda.native.allegro.extraction.observe", return_value=observed),
-            patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
             patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
             patch("plaineda.native.allegro.extraction.capture", return_value=()),
             patch(
@@ -225,7 +224,6 @@ class NativeExtractionTests(unittest.TestCase):
                 patch(
                     "plaineda.native.allegro.extraction.observe", return_value=observed
                 ) as observe,
-                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
                 patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
                 patch("plaineda.native.allegro.extraction.capture", return_value=()),
                 patch(
@@ -299,7 +297,6 @@ class NativeExtractionTests(unittest.TestCase):
                     "plaineda.native.allegro.extraction.observe",
                     side_effect=(observed, observed, observed),
                 ) as observe,
-                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
                 patch(
                     "plaineda.native.allegro.extraction._decode",
                     return_value=decoded,
@@ -371,7 +368,6 @@ class NativeExtractionTests(unittest.TestCase):
 
             with (
                 patch("plaineda.native.allegro.extraction.observe", return_value=observed),
-                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
                 patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
                 patch("plaineda.native.allegro.extraction.capture", return_value=()),
                 patch(
@@ -432,7 +428,6 @@ class NativeExtractionTests(unittest.TestCase):
                 patch(
                     "plaineda.native.allegro.extraction.observe", return_value=observed
                 ) as observe,
-                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
                 patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
                 patch("plaineda.native.allegro.extraction.capture", return_value=()),
                 patch(
@@ -601,7 +596,6 @@ class NativeExtractionTests(unittest.TestCase):
 
                 with (
                     patch("plaineda.native.allegro.extraction.observe", side_effect=fake_observe),
-                    patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
                     patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
                     patch("plaineda.native.allegro.extraction.capture", return_value=()),
                     patch(
@@ -706,7 +700,6 @@ class NativeExtractionTests(unittest.TestCase):
 
                 with (
                     patch("plaineda.native.allegro.extraction.observe", return_value=observed),
-                    patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
                     patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
                     patch("plaineda.native.allegro.extraction.capture", return_value=()),
                     patch(
@@ -774,7 +767,6 @@ class NativeExtractionTests(unittest.TestCase):
             runtime = Mock()
             with (
                 patch("plaineda.native.allegro.extraction.observe", return_value=observed),
-                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
                 patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
                 patch("plaineda.native.allegro.extraction.build") as build,
                 self.assertRaises(PlainEDAError) as caught,
@@ -810,7 +802,6 @@ class NativeExtractionTests(unittest.TestCase):
             )
             with (
                 patch("plaineda.native.allegro.extraction.observe", return_value=observed),
-                patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
                 patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
                 patch("plaineda.native.allegro.extraction._require_certified_target"),
                 self.assertRaises(PlainEDAError) as caught,

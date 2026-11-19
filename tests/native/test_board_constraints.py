@@ -8,7 +8,6 @@ from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
 
-from plaineda.board import constraints as board_constraints
 from plaineda.board import engine
 from plaineda.board import model as m
 from plaineda.board.comparison import compare
@@ -21,6 +20,7 @@ from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
 from plaineda.native.allegro import constraints as native_constraints
 from plaineda.native.allegro.board import connections
+from plaineda.native.allegro.board import constraints as board_constraints
 from plaineda.native.allegro.board.observation import observe as observe_board
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.observation import Foreign

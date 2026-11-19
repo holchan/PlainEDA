@@ -5,7 +5,6 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -102,49 +101,15 @@ class ConstraintTests(unittest.TestCase):
                 ),
             ),
         )
-        catalog = SimpleNamespace(
-            constraint_sets=(("Physical", "POWER", EntityId("constraint:physical:POWER")),),
-            constraint_values=(("Physical", "POWER", "TOP", "width_min"),),
-            constraint_modes=(),
-        )
-        with patch(
-            "plaineda.native.allegro.constraints.metadata.read",
-            return_value=SimpleNamespace(catalog=catalog),
-        ):
-            definitions, _modes = native_constraints.read_generic(observed, units)
-
+        definitions, _modes = native_constraints.read_generic(observed, units)
         (actual_definition,) = definitions
         self.assertEqual(
             actual_definition.values,
-            (
-                Value("width_min", common_value, "BOTTOM"),
-                Value("width_min", native_default, "TOP"),
-            ),
-        )
-        with patch(
-            "plaineda.native.allegro.constraints.read",
-            return_value=Decoded(Constraints(definitions), ()),
-        ):
-            native_constraints.verify(state, observed, units)
-
-        without_presence_catalog = SimpleNamespace(
-            constraint_sets=(("Physical", "POWER", EntityId("constraint:physical:POWER")),),
-            constraint_values=(),
-            constraint_modes=(),
-        )
-        with patch(
-            "plaineda.native.allegro.constraints.metadata.read",
-            return_value=SimpleNamespace(catalog=without_presence_catalog),
-        ):
-            unmarked_definitions, _modes = native_constraints.read_generic(observed, units)
-        (unmarked_definition,) = unmarked_definitions
-        self.assertEqual(
-            unmarked_definition.values,
             (Value("width_min", common_value, "BOTTOM"),),
         )
         with patch(
             "plaineda.native.allegro.constraints.read",
-            return_value=Decoded(Constraints(unmarked_definitions), ()),
+            return_value=Decoded(Constraints(definitions), ()),
         ):
             native_constraints.verify(state, observed, units)
 
@@ -855,19 +820,7 @@ name = "POWER"
                 ),
             ),
         )
-        legacy_frame = SimpleNamespace(
-            catalog=SimpleNamespace(
-                constraint_sets=(
-                    ("Physical", "POWER/CORE", EntityId("legacy-cset-uuid")),
-                    ("Spacing", "POWER/CORE", EntityId("legacy-spacing-cset-uuid")),
-                ),
-                constraint_values=(),
-                constraint_modes=(),
-            )
-        )
-
-        with patch("plaineda.native.allegro.constraints.metadata.read", return_value=legacy_frame):
-            definitions, _modes = constraint_reader.read_generic(observed, units)
+        definitions, _modes = constraint_reader.read_generic(observed, units)
 
         self.assertEqual(
             definitions,

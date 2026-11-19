@@ -9,8 +9,6 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.values import EntityId, Units, decimal_text, number
 from plaineda.footprint.technology import DrawingLayer, PhysicalLayer, Technology, locator
-from plaineda.native.allegro import metadata
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.observation import Foreign, NativeObject, NativeValue, Observation
 from plaineda.native.allegro.skill import string
 
@@ -283,7 +281,7 @@ def read(observation: Observation, units: Units, artifact: EntityId) -> Technolo
         mask = _text(fields.get("maskLayer"))
         if mask != (name if kind == "MASK" else None):
             raise _unavailable("A mask mapping does not match its physical layer name.")
-        identity = entity_identity(item) or locator("stackup", name, ordinal).value
+        identity = locator("stackup", name, ordinal).value
         angle = fields.get("etchFactor")
         if angle is not None and type(angle) is not int:
             raise _unavailable("The etch angle is not an integer.")
@@ -336,8 +334,7 @@ def read(observation: Observation, units: Units, artifact: EntityId) -> Technolo
         not isinstance(locks, tuple) or any(value not in {"layer", "value"} for value in locks)
     ):
         raise _unavailable("Unclassified physical-layer lock state.")
-    frame = metadata.read(observation)
-    existing = dict(frame.catalog.drawing_layers) if frame is not None else {}
+    existing: dict[str, EntityId] = {}
     parameters = dict(observation.parameters)
     drawings: list[DrawingLayer] = []
     layer_inventory = dict(observation.inventory).get("layers")

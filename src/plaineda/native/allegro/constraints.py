@@ -27,7 +27,6 @@ from plaineda.footprint.constraints import (
     Value,
     cset_catalog,
 )
-from plaineda.native.allegro import metadata
 from plaineda.native.allegro.contacts import numeric, related
 from plaineda.native.allegro.observation import Foreign, NativeValue, Observation
 from plaineda.native.allegro.skill import literal, string
@@ -594,15 +593,8 @@ def read_generic(
             "NATIVE_CONSTRAINT_UNCLASSIFIED",
             "Generic constraint inventory is incomplete or contains an unmodeled domain.",
         )
-    frame = metadata.read(observed)
-    catalog_sets: set[tuple[str, str]] = (
-        {(family, name) for family, name, _identity in frame.catalog.constraint_sets}
-        if frame
-        else set()
-    )
-    presence: set[tuple[str, str, str, str]] = (
-        set(frame.catalog.constraint_values) if frame else set()
-    )
+    catalog_sets: set[tuple[str, str]] = set()
+    presence: set[tuple[str, str, str, str]] = set()
     consumed: set[tuple[str, str, str, str]] = set()
     definitions: list[Definition] = []
     seen: set[tuple[str, str]] = set()
@@ -719,7 +711,7 @@ def read_generic(
             "NATIVE_CONSTRAINT_INVENTORY_MISSING", "Generic mode inventory is incomplete."
         )
     defaults = generic_modes()
-    explicit_modes: set[tuple[str, str]] = set(frame.catalog.constraint_modes) if frame else set()
+    explicit_modes: set[tuple[str, str]] = set()
     seen_modes: set[tuple[str, str]] = set()
     for owner in raw_modes:
         if (
@@ -763,8 +755,7 @@ def read_electrical_modes(observed: Observation) -> tuple[Mode, ...]:
     if raw_modes is None:
         return ()
     modes: list[Mode] = []
-    frame = metadata.read(observed)
-    explicit: set[tuple[str, str]] = set(frame.catalog.constraint_modes) if frame else set()
+    explicit: set[tuple[str, str]] = set()
     seen: set[str] = set()
     for row in raw_modes if isinstance(raw_modes, tuple) else ():
         if (

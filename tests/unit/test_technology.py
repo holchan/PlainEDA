@@ -37,7 +37,10 @@ class TechnologyTests(unittest.TestCase):
 
     def test_native_oracle_preserves_stackup_ids_aliases_precision_and_layer_ownership(self):
         self.assertEqual(len(self.model.stackup), 10)
-        self.assertEqual(self.model.layers[0].id.value, "layer:notes")
+        self.assertEqual(
+            self.model.layers[0].id.value,
+            "layer:layers:2af3785e86aa522cf7c68e6b8844de5d10735cea755aba0b44cb4dd71603e573",
+        )
         self.assertEqual(self.model.stackup[4].embedded, "BODY_UP")
         self.assertEqual(self.model.stackup[6].constraint, "RF_REFERENCE")
         self.assertEqual(self.model.stackup[1].thickness, D("0.01234568"))

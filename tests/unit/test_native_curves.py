@@ -11,7 +11,7 @@ ROOT = FilePath(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import canonical_json, sequence, table
+from plaineda.core.document import Table, canonical_json, sequence, table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import (
     Arc,
@@ -30,7 +30,47 @@ from plaineda.native.allegro import curves
 from plaineda.native.allegro.artwork_plan import path_program
 from plaineda.native.allegro.artwork_plan import plan as artwork_plan
 from plaineda.native.allegro.observation import Observation
-from tests.fixtures.native_legacy_state import legacy_curve_carrier
+
+
+def legacy_curve_carrier(entities, units, tolerance=None):
+    records = []
+    retraces = False
+    for entity in entities:
+        lowered = curves.lower(entity, units, tolerance)
+        if lowered is entity:
+            continue
+        cubic = isinstance(entity.geometry, Path) and any(
+            isinstance(segment, Cubic) for segment in entity.geometry.segments
+        )
+        retraces = retraces or not cubic
+        records.append(
+            Table(
+                tuple(
+                    sorted(
+                        {
+                            "id": entity.id.value,
+                            "source": geometry_data(entity.geometry),
+                            "proxy": geometry_data(lowered.geometry),
+                            "tolerance": (tolerance if tolerance is not None else units.quantum * 4)
+                            if cubic
+                            else D(0),
+                        }.items()
+                    )
+                )
+            )
+        )
+    return Table(
+        tuple(
+            sorted(
+                {
+                    "schema": f"plaineda/native-exact-curves/{2 if retraces else 1}",
+                    "unit": units.name,
+                    "accuracy": units.accuracy,
+                    "records": tuple(records),
+                }.items()
+            )
+        )
+    )
 
 
 class NativeCurveTests(unittest.TestCase):
