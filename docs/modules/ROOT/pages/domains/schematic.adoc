@@ -14,7 +14,7 @@ Pages do not point upward to a parent Schematic.
 A Page can own its local Symbol snapshots without requiring a full design.
 
 Instances preserve their Symbol definition reference, logical Unit, placement, orientation, mirror, naming and authored overrides.
-Placed terminal visibility may be overridden per instance; absent overrides inherit the referenced Symbol pin. For global pins, an explicitly visible placed terminal can be connected to a wire without changing the pin's global classification.
+The owner-level `power_pins_visible` setting controls global power-pin visibility on a PartInst without changing pin globalness. Individual PortInst visibility on a PlacedInstance is derived native state and cannot be edited as a PinOverride.
 Set `reference_fixed = true` on an instance to preserve its reference during Capture annotation (the User Assigned Flag).
 This assignment intent is independent of the reference's text display; a fixed reference can be invisible.
 Omitting the field leaves the reference unfixed. The source writer omits this default.

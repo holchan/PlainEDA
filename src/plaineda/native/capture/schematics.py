@@ -352,10 +352,11 @@ def read_instance(
             raise PlainEDAError(
                 "REFERENCE_NOT_FOUND", "Instance pin has no Symbol interface.", reference
             )
+        expected_visible = definition_pin.visible or (definition_pin.global_ and power_visible)
         pin_name = pin_reader.text("name")
         start, hotspot = pin_reader.point("startX", "startY"), pin_reader.point("hotptX", "hotptY")
         electrical = pin_reader.integer("type", 4)
-        visible = pin_reader.boolean("visible", definition_pin.visible)
+        visible = pin_reader.boolean("visible", expected_visible)
         from plaineda.native.capture.symbols import PIN_TYPES
 
         if (
@@ -367,6 +368,12 @@ def read_instance(
                 "CAPTURE_PIN_OVERRIDE_UNCHARACTERIZED",
                 "Instance pin geometry or electrical type differs from its definition.",
                 reference,
+            )
+        if visible != expected_visible:
+            raise PlainEDAError(
+                "CAPTURE_PIN_VISIBILITY_UNSUPPORTED",
+                "Placed pin visibility differs from the SymbolPin and PartInst power-pin settings.",
+                f"{reference}/{definition_pin.id}",
             )
         # These PortInst presentation facts are derived from the referenced SymbolPin in
         # Capture's information model. Read them when the native export supplies them so
@@ -404,7 +411,6 @@ def read_instance(
             or pin_props.entries
             or pin_displays
             or number is not None
-            or visible != definition_pin.visible
         ):
             overrides.append(
                 PinOverride(
@@ -414,7 +420,6 @@ def read_instance(
                     str(number) if number is not None else None,
                     pin_props,
                     pin_displays,
-                    visible if visible != definition_pin.visible else None,
                 )
             )
     reader.finish()
@@ -515,11 +520,7 @@ def write_instance(
             hotptX=pin.hotspot.x,
             hotptY=pin.hotspot.y,
             type=PIN_TYPES.index(pin.electrical),
-            visible=(
-                override.visible
-                if override is not None and override.visible is not None
-                else pin.visible
-            ),
+            visible=pin.visible,
         )
         element(
             child,

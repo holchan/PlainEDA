@@ -126,11 +126,6 @@ def resolve_pins(
             if override is not None and override.no_connect is not None
             else pin.no_connect
         )
-        visible = (
-            override.visible
-            if override is not None and override.visible is not None
-            else pin.visible
-        )
         result.append(
             ResolvedPin(
                 page.id,
@@ -144,7 +139,7 @@ def resolve_pins(
                 pin.bus,
                 no_connect,
                 pin.global_,
-                not inactive and (not pin.global_ or visible or instance.power_pins_visible),
+                not inactive and (not pin.global_ or pin.visible or instance.power_pins_visible),
                 excluded=inactive,
             )
         )

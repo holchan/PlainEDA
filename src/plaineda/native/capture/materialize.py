@@ -671,8 +671,7 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
                 for _, value in instance.properties.entries
             )
             or any(
-                pin.visible is not None
-                or pin.number is not None
+                pin.number is not None
                 or any(_needs_exact_native_property(value) for _, value in pin.properties.entries)
                 for pin in instance.pins
             )
@@ -726,8 +725,7 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
         selected_pin_fields = tuple(
             override
             for override in instance.pins
-            if override.visible is not None
-            or override.number is not None
+            if override.number is not None
             or any(
                 _needs_exact_native_property(content)
                 for _, content in override.properties.entries
@@ -750,15 +748,6 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
                         (
                             f"    set changed [$pin SetPinNumber {cstring(override.number)}]",
                             "    if {[$changed Failed]} {error INSTANCE_PIN_NUMBER_WRITE_FAILED}",
-                        )
-                    )
-                if override.visible is not None:
-                    visible = int(override.visible)
-                    actions.extend(
-                        (
-                            f"    $pin SetIsVisible {visible}",
-                            f"    if {{[$pin GetIsVisible $status] != {visible}}} "
-                            "{error INSTANCE_PIN_VISIBILITY_WRITE_FAILED}",
                         )
                     )
                 for name, content in override.properties.entries:
