@@ -207,6 +207,19 @@ class CapturePinObservationTests(unittest.TestCase):
         self.assertFalse(resolve_pins(page, hidden, symbol)[0].physical)
         self.assertTrue(resolve_pins(page, shown, symbol)[0].physical)
 
+    def test_visibility_writer_targets_portinst_and_checks_readback(self) -> None:
+        instance = replace(self.instance, pins=(PinOverride("input", visible=False),))
+
+        script = "\n".join(
+            _instance_fields(Page("page", "Page", (instance,)), (self.symbol,))
+        )
+
+        self.assertIn("set pins [$instance NewPinsIter $status 1 1]", script)
+        self.assertIn("if {[$pin GetPinPosition $status] == 0} {", script)
+        self.assertIn("$pin SetIsVisible 0", script)
+        self.assertIn("[$pin GetIsVisible $status] != 0", script)
+        self.assertIn("INSTANCE_PIN_VISIBILITY_WRITE_FAILED", script)
+
     def test_instance_pin_display_assignment_remains_uncharacterized(self) -> None:
         override = PinOverride("input", displays=(Display("Number", Point(D(3), D(4))),))
         instance = Instance("U1", "gate", "main", Point(D(100), D(100)), pins=(override,))
