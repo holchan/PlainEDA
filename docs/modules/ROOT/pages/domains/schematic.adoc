@@ -63,5 +63,8 @@ Vendor XML is a private staging format.
 Build cannot consult the original DSN or use its cache as a hidden template.
 Save/reopen and independent semantic comparison gate publication.
 Extraction writes explicit Page and private Symbol sources while preserving required authored state.
+For a referenced/placed Symbol instance, an explicitly empty standard `Value` (`Value = ""`) is retained in source but Capture build refuses it with `CAPTURE_EMPTY_INSTANCE_VALUE_UNSUPPORTED`.
+In the characterized Allegro 25.1 S010 profile, the native script issued the Dbo setter and its process completed, but independent reopen restored the Symbol default; this is a known unsupported roundtrip, not a claim about other property owners.
+An omitted `Value` keeps its normal default behavior, and nonempty `Value` is unchanged.
 
 See xref:user/capture-workflow.adoc[Symbol and Schematic workflows], xref:reference/capture-sources.adoc[Capture source relationships] and xref:developer/support.adoc[execution coverage].

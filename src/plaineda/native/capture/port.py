@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.native.capture import (
     flat,
     materialize,
@@ -74,6 +75,17 @@ class NativeCapture:
         return symbols.read_library(xml)
 
     def plan_schematic(self, value: Schematic, path: Path) -> Schematic:
+        for page in value.pages:
+            for instance in page.instances:
+                if (
+                    isinstance(instance.definition, str)
+                    and instance.properties.get("Value") == ""
+                ):
+                    raise PlainEDAError(
+                        "CAPTURE_EMPTY_INSTANCE_VALUE_UNSUPPORTED",
+                        "Capture does not preserve an empty placed Value after save and reopen.",
+                        f"{page.name}/{instance.reference}",
+                    )
         schematics.write_design(value, path)
         return reference_assignment.plan(value, schematics.read_design(path))
 
