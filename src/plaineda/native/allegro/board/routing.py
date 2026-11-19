@@ -154,17 +154,17 @@ def _validate_net_width_overrides(board: m.Board) -> None:
             for cset in board.constraints.csets
             if cset.name == net_class.cset and cset.family == "physical"
         )
-        if (
-            len(csets) != 1
-            or csets[0].layers
-            or len(csets[0].rules) != 1
-            or csets[0].rules[0].name != "width_min"
-        ):
+        width_min_rules = (
+            tuple(rule for rule in csets[0].rules if rule.name == "width_min")
+            if len(csets) == 1
+            else ()
+        )
+        if len(csets) != 1 or csets[0].layers or len(width_min_rules) != 1:
             raise unsupported(
-                "The inherited Physical CSet must contain only one global width_min rule.",
+                "The inherited Physical CSet must contain a global width_min rule.",
                 f"{location}.target.net={net.name}",
             )
-        inherited_minimum = csets[0].rules[0].value
+        inherited_minimum = width_min_rules[0].value
         if not isinstance(inherited_minimum, Decimal):
             raise unsupported(
                 "The inherited Physical width_min value must be a dimensional value.",

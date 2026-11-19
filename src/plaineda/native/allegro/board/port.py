@@ -333,11 +333,11 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
         cset = next((item for item in electrical_csets if item.name == net_class.cset), None)
         if cset is None or not cset.locked:
             refuse(f"constraints.net_classes[{net_class.name}].cset=requires_locked_owner")
-        if len(cset.rules) != 1:
-            refuse(f"constraints.csets[{cset.name}].rules=requires_one_value")
-        rule = cset.rules[0]
-        if rule.name != "Maximum_Via_Count" or type(rule.value) is not int:
-            refuse(f"constraints.csets[{cset.name}].rules=Maximum_Via_Count_integer_only")
+        if not cset.rules:
+            refuse(f"constraints.csets[{cset.name}].rules=requires_at_least_one_value")
+        for rule in cset.rules:
+            if rule.name != "Maximum_Via_Count" or type(rule.value) is not int:
+                refuse(f"constraints.csets[{cset.name}].rules=Maximum_Via_Count_integer_only")
 
 
 def bootstrap(units: Units, body: tuple[str, ...] = ()) -> str:
