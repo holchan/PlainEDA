@@ -5947,7 +5947,7 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |deterministic. Default: `48`.
 |`power_pins_visible`
 |Boolean
-|deterministic. Default: `false`. PartInst-level visibility for global power pins.
+|deterministic. Default: `false`.
 |`name`
 |String
 |deterministic. Default: `""`.
