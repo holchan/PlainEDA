@@ -17,6 +17,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ROOT / "docs/modules/ROOT/pages"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.documentation import manual_path, serve_manual  # noqa: E402

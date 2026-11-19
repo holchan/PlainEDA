@@ -23,6 +23,7 @@ jobs:
       - run: python tools/repo.py check
       - run: python -m unittest discover -s tests/tooling -v
       - run: python tools/repo.py test
+      - run: python -m pytest tests/unit --cov=plaineda --cov-fail-under=80 --cov-report=term-missing:skip-covered -q
       - run: python tools/repo.py docs
       - run: npm run --prefix tools lint
       - run: npm run --prefix tools lint:ui
