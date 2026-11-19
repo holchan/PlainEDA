@@ -526,7 +526,7 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
             local_override_targets.append((component_key, override.pin))
     local_padstack_profile = (
         len(authored_pin_overrides) == len(local_padstack_overrides)
-        and len(local_padstack_overrides) <= 3
+        and len(local_padstack_overrides) <= 2
         and len(local_padstack_recipe_names) <= 2
         and all(count == 1 for count in local_overrides_by_component.values())
         and len(local_override_targets) == len(set(local_override_targets))

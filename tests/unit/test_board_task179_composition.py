@@ -182,6 +182,26 @@ class BoardTask179CompositionTests(unittest.TestCase):
             self.assertTrue(any('"BOARD_CIRCULAR_PAD"' in line for line in replacements))
             self.assertTrue(any('"BOARD_CIRCULAR_PAD_B"' in line for line in replacements))
 
+            third_existing_component = replace(
+                authored.placement.components[0],
+                refdes="U1",
+                at=Point(D("70"), D("70")),
+                pin_overrides=(m.PinOverride("1", padstack=override.padstack),),
+            )
+            three_overrides_two_recipes = replace(
+                two_local_pins,
+                placement=replace(
+                    two_local_pins.placement,
+                    components=(*two_local_pins.placement.components, third_existing_component),
+                ),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                self._require_scope(three_overrides_two_recipes)
+            self.assertIn(
+                "pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile",
+                caught.exception.diagnostic.location,
+            )
+
             third_recipe = replace(
                 second_base_recipe,
                 id=EntityId("BOARD_CIRCULAR_PAD_C"),
@@ -212,12 +232,6 @@ class BoardTask179CompositionTests(unittest.TestCase):
                 caught.exception.diagnostic.location,
             )
 
-            third_existing_component = replace(
-                authored.placement.components[0],
-                refdes="U1",
-                at=Point(D("70"), D("70")),
-                pin_overrides=(m.PinOverride("1", padstack=override.padstack),),
-            )
             fourth = replace(
                 authored.placement.components[0],
                 refdes="U2",
