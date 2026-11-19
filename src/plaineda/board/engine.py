@@ -391,6 +391,11 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
     ):
         reasons.append("region_class_relations=owners_must_be_distinct_and_direct")
 
+    if len(regions) == 2 and tuple(len(region.shapes) for region in regions) == (2, 2):
+        reasons.append(
+            "region_geometry=two_region_two_rectangle_composition_requires_normal_profile"
+        )
+
     for region in regions:
         if not 1 <= len(region.shapes) <= 2 or any(
             not board_constraints.characterized_region_rectangle(shape.geometry)
