@@ -1005,7 +1005,10 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         self.assertEqual(content_digest(original), original_digest)
 
     def test_mil_board_converts_to_mm_with_loss_report_and_two_source_only_generations(self):
-        root = ROOT / ".plaineda/native-tests" / str(uuid4())
+        parent = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = parent / str(uuid4())
         root.mkdir(parents=True)
         print(f"Board unit conversion evidence: {root}", flush=True)
 

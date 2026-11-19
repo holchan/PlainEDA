@@ -144,9 +144,13 @@ class NativeCurveTests(unittest.TestCase):
                     )
                 )
 
-        self.assertEqual(plans[0], plans[1])
-        self.assertEqual(plans[0], plans[2])
-        native_lines = [line for line in plans[0] if "axlPathLine" in line]
+        native_lines = [
+            [line for line in plan if "axlPathLine" in line]
+            for plan in plans
+        ]
+        self.assertEqual(native_lines[0], native_lines[1])
+        self.assertEqual(native_lines[0], native_lines[2])
+        native_lines = native_lines[0]
         self.assertEqual(len(native_lines), 1)
         self.assertIn("axlPathLine pedaPath", native_lines[0])
 
