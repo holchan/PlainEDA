@@ -101,6 +101,7 @@ class PinOverride:
     number: str | None = None
     properties: Table = Table()
     displays: tuple[Display, ...] = ()
+    visible: bool | None = None
 
     def __post_init__(self) -> None:
         key(self.pin)
@@ -121,11 +122,13 @@ def override_data(value: PinOverride) -> Table:
         values.append(("name", value.name))
     if value.number is not None:
         values.append(("number", value.number))
+    if value.visible is not None:
+        values.append(("visible", value.visible))
     return Table(tuple(sorted(values)))
 
 
 def override_from_data(value: Table) -> PinOverride:
-    fields(value, {"pin", "no_connect", "name", "number", "properties", "displays"})
+    fields(value, {"pin", "no_connect", "name", "number", "properties", "displays", "visible"})
     return PinOverride(
         text(value.require("pin")),
         boolean(value.require("no_connect")) if value.get("no_connect") is not None else None,
@@ -133,6 +136,7 @@ def override_from_data(value: Table) -> PinOverride:
         text(value.require("number")) if value.get("number") is not None else None,
         properties(table(value.get("properties", Table()))),
         tuple(display_from_data(table(item)) for item in sequence(value.get("displays", ()))),
+        boolean(value.require("visible")) if value.get("visible") is not None else None,
     )
 
 

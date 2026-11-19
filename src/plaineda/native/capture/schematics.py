@@ -354,18 +354,18 @@ def read_instance(
             )
         pin_name = pin_reader.text("name")
         start, hotspot = pin_reader.point("startX", "startY"), pin_reader.point("hotptX", "hotptY")
-        electrical, visible = pin_reader.integer("type", 4), pin_reader.boolean("visible", True)
+        electrical = pin_reader.integer("type", 4)
+        visible = pin_reader.boolean("visible", definition_pin.visible)
         from plaineda.native.capture.symbols import PIN_TYPES
 
         if (
             start != definition_pin.start
             or hotspot != definition_pin.hotspot
             or electrical != PIN_TYPES.index(definition_pin.electrical)
-            or visible != definition_pin.visible
         ):
             raise PlainEDAError(
                 "CAPTURE_PIN_OVERRIDE_UNCHARACTERIZED",
-                "Instance pin geometry/type/visibility differs from its definition.",
+                "Instance pin geometry or electrical type differs from its definition.",
                 reference,
             )
         # These PortInst presentation facts are derived from the referenced SymbolPin in
@@ -404,6 +404,7 @@ def read_instance(
             or pin_props.entries
             or pin_displays
             or number is not None
+            or visible != definition_pin.visible
         ):
             overrides.append(
                 PinOverride(
@@ -413,6 +414,7 @@ def read_instance(
                     str(number) if number is not None else None,
                     pin_props,
                     pin_displays,
+                    visible if visible != definition_pin.visible else None,
                 )
             )
     reader.finish()
@@ -513,7 +515,11 @@ def write_instance(
             hotptX=pin.hotspot.x,
             hotptY=pin.hotspot.y,
             type=PIN_TYPES.index(pin.electrical),
-            visible=pin.visible,
+            visible=(
+                override.visible
+                if override is not None and override.visible is not None
+                else pin.visible
+            ),
         )
         element(
             child,

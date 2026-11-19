@@ -1,4 +1,4 @@
-"""Placed pin observations must agree with the referenced Symbol interface."""
+"""Placed pin observations preserve instance overrides and validate Symbol-derived facts."""
 
 from __future__ import annotations
 
@@ -13,12 +13,21 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table
+from plaineda.core.document import Table, dumps
 from plaineda.core.geometry import Point
 from plaineda.native.capture.materialize import _instance_fields, cstring
 from plaineda.native.capture.schematics import read_instance, write_instance
-from plaineda.native.capture.xml import element
-from plaineda.schematic.model import Instance, Page, PinOverride
+from plaineda.native.capture.xml import element, require_definition
+from plaineda.schematic.connectivity import resolve_pins
+from plaineda.schematic.model import (
+    Instance,
+    Page,
+    PinOverride,
+    instance_data,
+    instance_from_data,
+    page_from_data,
+)
+from plaineda.schematic.source import page_source_data
 from plaineda.symbol.model import Display, Font, Pin, Symbol, Unit, View
 
 
@@ -103,6 +112,100 @@ class CapturePinObservationTests(unittest.TestCase):
 
         self.assertEqual(observed.pins, (override,))
         self.assertEqual(self.symbol.units[0].views[0].pins[0], self.pin)
+
+    def test_instance_pin_visibility_roundtrips_for_scalar_and_bus_ports(self) -> None:
+        bus_pin = Pin(
+            "bus",
+            "DATA[1:0]",
+            1,
+            Point(D(20), D(0)),
+            Point(D(10), D(0)),
+            bus=True,
+            visible=False,
+        )
+        symbol = replace(
+            self.symbol,
+            units=(
+                replace(
+                    self.symbol.units[0],
+                    views=(replace(self.symbol.units[0].views[0], pins=(self.pin, bus_pin)),),
+                ),
+            ),
+        )
+        overrides = (PinOverride("input", visible=False), PinOverride("bus", visible=True))
+        instance = replace(self.instance, pins=overrides)
+        root = ET.Element("Page")
+        write_instance(root, instance, (symbol,), 1)
+        node = root.find("PartInst")
+        if node is None:
+            self.fail("The instance writer omitted its PartInst.")
+
+        observed, _ = read_instance(node, (symbol,))
+
+        self.assertEqual(observed.pins, overrides)
+        self.assertEqual(instance_from_data(instance_data(instance)), instance)
+        page = Page("source", "Source", (instance,))
+        source = page_source_data(page)
+        self.assertIn("visible = false", dumps(source))
+        self.assertEqual(page_from_data(source, symbols=(symbol,)).instances[0].pins, overrides)
+        scalar = node.find("PortInstScalar")
+        bus = node.find("PortInstBus")
+        self.assertIsNotNone(scalar)
+        self.assertIsNotNone(bus)
+        self.assertEqual(require_definition(scalar).get("visible"), "0")
+        self.assertEqual(require_definition(bus).get("visible"), "1")
+
+    def test_missing_instance_visibility_inherits_an_invisible_definition_pin(self) -> None:
+        pin = replace(self.pin, visible=False)
+        symbol = replace(
+            self.symbol,
+            units=(
+                replace(
+                    self.symbol.units[0],
+                    views=(replace(self.symbol.units[0].views[0], pins=(pin,)),),
+                ),
+            ),
+        )
+        root = ET.Element("Page")
+        write_instance(root, self.instance, (symbol,), 1)
+        node = root.find("PartInst")
+        placed = node.find("PortInstScalar") if node is not None else None
+        if placed is None:
+            self.fail("The instance writer omitted its placed terminal.")
+        require_definition(placed).attrib.pop("visible")
+
+        observed, _ = read_instance(node, (symbol,))
+
+        self.assertEqual(observed, self.instance)
+
+    def test_instance_visibility_does_not_mask_a_geometry_conflict(self) -> None:
+        instance, pin = self.placed_instance()
+        definition = require_definition(pin)
+        definition.set("visible", "0")
+        definition.set("hotptX", "99")
+
+        with self.assertRaises(PlainEDAError) as caught:
+            read_instance(instance, (self.symbol,))
+
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_PIN_OVERRIDE_UNCHARACTERIZED")
+
+    def test_global_pin_visibility_override_controls_wire_connection(self) -> None:
+        global_pin = replace(self.pin, global_=True, visible=False)
+        symbol = replace(
+            self.symbol,
+            units=(
+                replace(
+                    self.symbol.units[0],
+                    views=(replace(self.symbol.units[0].views[0], pins=(global_pin,)),),
+                ),
+            ),
+        )
+        hidden = replace(self.instance, pins=(PinOverride(global_pin.id, visible=False),))
+        shown = replace(self.instance, pins=(PinOverride(global_pin.id, visible=True),))
+        page = Page("page", "Page")
+
+        self.assertFalse(resolve_pins(page, hidden, symbol)[0].physical)
+        self.assertTrue(resolve_pins(page, shown, symbol)[0].physical)
 
     def test_instance_pin_display_assignment_remains_uncharacterized(self) -> None:
         override = PinOverride("input", displays=(Display("Number", Point(D(3), D(4))),))
