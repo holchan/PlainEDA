@@ -36,9 +36,14 @@ def read(
     resolved = paths(value)
     result: list[OccurrenceOverride] = []
 
-    def properties(reader: Reader, path: tuple[str, ...]) -> Table:
+    def properties(
+        reader: Reader, path: tuple[str, ...]
+    ) -> tuple[Table, str | None, str | None]:
         instance = resolved.get(path)
         rows: list[tuple[str, str]] = []
+        selected_reference: str | None = None
+        selected_part_reference: str | None = None
+        selected_value: str | None = None
         for prop in reader.take("OccUserProp"):
             item = Reader(prop)
             name, content = item.text("name"), item.text("val")
@@ -61,8 +66,35 @@ def read(
                     continue
                 if instance.properties.get(name) == content:
                     continue
-            rows.append((name, content))
-        return Table(tuple(sorted(rows)))
+            if name == "Reference":
+                selected_reference = content
+            elif name == "Part Reference":
+                selected_part_reference = content
+            elif name == "Value":
+                selected_value = content
+            else:
+                rows.append((name, content))
+        if selected_reference is None and selected_part_reference is not None:
+            if (
+                instance is not None
+                and instance.device
+                and selected_part_reference.endswith(instance.device)
+            ):
+                selected_reference = selected_part_reference[: -len(instance.device)]
+            else:
+                selected_reference = selected_part_reference
+        elif (
+            selected_reference is not None
+            and selected_part_reference is not None
+            and instance is not None
+            and selected_part_reference != selected_reference + instance.device
+        ):
+            raise PlainEDAError(
+                "CAPTURE_OCCURRENCE_OVERRIDE_UNCHARACTERIZED",
+                "Occurrence reference and Part Reference disagree.",
+                selected_part_reference,
+            )
+        return Table(tuple(sorted(rows))), selected_reference, selected_value
 
     def terminal(reader: Reader, instance: Instance) -> TerminalOccurrenceOverride | None:
         port_name = reader.text("refPortName")
@@ -150,7 +182,7 @@ def read(
             raise PlainEDAError(
                 "REFERENCE_NOT_FOUND", "Occurrence does not match the derived hierarchy."
             )
-        own_properties = properties(reader, path)
+        own_properties, occ_reference, occ_value = properties(reader, path)
         instance = resolved[path]
         terminals: list[TerminalOccurrenceOverride] = []
         child_scene = (
@@ -198,8 +230,21 @@ def read(
                     )
                 item.finish()
         reader.finish()
-        if own_properties.entries or terminals:
-            result.append(OccurrenceOverride(path, own_properties, tuple(terminals)))
+        if (
+            own_properties.entries
+            or terminals
+            or occ_reference is not None
+            or occ_value is not None
+        ):
+            result.append(
+                OccurrenceOverride(
+                    path,
+                    own_properties,
+                    tuple(terminals),
+                    occ_reference,
+                    occ_value,
+                )
+            )
 
     reader = Reader(node)
     for child in reader.take("InstOccurrence"):
@@ -223,9 +268,21 @@ def write(parent: ET.Element, value: Schematic, locators: dict[tuple[str, str], 
         )
         nodes[path] = node
         override = overrides.get(path)
-        for name, content in (override.properties if override is not None else Table()).entries:
-            element(node, "OccUserProp", name=name, val=content, useredit=0)
         instance = resolved[path]
+        if override is not None:
+            for name, content in override.properties.entries:
+                element(node, "OccUserProp", name=name, val=content, useredit=0)
+            if override.reference is not None and instance is not None:
+                element(node, "OccUserProp", name="Reference", val=override.reference, useredit=0)
+                element(
+                    node,
+                    "OccUserProp",
+                    name="Part Reference",
+                    val=override.reference + instance.device,
+                    useredit=0,
+                )
+            if override.value is not None:
+                element(node, "OccUserProp", name="Value", val=override.value, useredit=0)
         if override is not None and instance is not None:
             symbol = symbol_for(instance, value.definitions)
             view = next(
