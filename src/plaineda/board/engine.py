@@ -14,7 +14,7 @@ from uuid import uuid4
 from plaineda.board import constraints as board_constraints
 from plaineda.board.capabilities import Feature
 from plaineda.board.comparison import compare
-from plaineda.board.model import Board, ShapePolicy
+from plaineda.board.model import Board, Net, NetClass, ShapePolicy
 from plaineda.board.ports import BoardBuildPlan, BoardObservation, BoardPort
 from plaineda.board.source import load, required_features, write_source
 from plaineda.board.unit_conversion import ConvertedBoard, convert_board_units
@@ -341,18 +341,16 @@ def audit(observed: BoardObservation, port: BoardPort) -> None:
     port.profile.require(required_features(observed.board))
 
 
-def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
-    """Admit typed Board states whose owners and geometry have a source-only oracle."""
-    features = frozenset(required_features(board))
+def _debug_profile_reasons(
+    board: Board,
+    port: BoardPort,
+    features: frozenset[Feature],
+    component_profile: bool,
+    routed_profile: bool,
+) -> list[str]:
     reasons: list[str] = []
     if port.profile.name != _BOARD_DEBUG_PROFILE:
         reasons.append(f"profile={port.profile.name}")
-
-    component_profile = Feature.PLACEMENT in features
-    routed_profile = bool(
-        features
-        & {Feature.DEFINITIONS, Feature.TECHNOLOGY, Feature.ROUTING, Feature.COPPER_STATIC}
-    )
     allowed_features = (
         _BOARD_DEBUG_ROUTED_FEATURES
         if routed_profile
@@ -364,12 +362,17 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         reasons.append("required_features=outside_characterized_board_debug_owners")
     if board.units.name != "mm" or board.units.accuracy != 4:
         reasons.append(f"units={board.units.name}/{board.units.accuracy}")
-
     try:
         board_constraints.require_supported_relations(board)
     except PlainEDAError as error:
         reasons.append(f"region_contract={error.diagnostic.code}")
+    return reasons
 
+
+def _debug_regions_and_classes_reasons(
+    board: Board, routed_profile: bool
+) -> tuple[list[str], dict[str, NetClass], set[str]]:
+    reasons: list[str] = []
     regions = board.constraints.regions
     if not 1 <= len(regions) <= 3:
         reasons.append("region_count=requires_one_to_three_disjoint_rectangles")
@@ -386,22 +389,21 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
     if len(relations) == len(regions) and (
         len({rule.class_name.casefold() for rule in relations}) != len(regions)
         or len({rule.cset.casefold() for rule in relations}) != len(regions)
-        or {region.name.casefold() for region in regions if region.class_rules}
-        != set(region_names)
+        or {region.name.casefold() for region in regions if region.class_rules} != set(region_names)
     ):
         reasons.append("region_class_relations=owners_must_be_distinct_and_direct")
-
     if len(regions) == 2 and tuple(len(region.shapes) for region in regions) == (2, 2):
         reasons.append(
             "region_geometry=two_region_two_rectangle_composition_requires_normal_profile"
         )
-
     for region in regions:
         if not 1 <= len(region.shapes) <= 2 or any(
             not board_constraints.characterized_region_rectangle(shape.geometry)
             for shape in region.shapes
         ):
-            reasons.append(f"region_geometry={region.name}:requires_one_or_two_axis_aligned_rectangles")
+            reasons.append(
+                f"region_geometry={region.name}:requires_one_or_two_axis_aligned_rectangles"
+            )
         if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
             reasons.append(f"region_layers={region.name}:outside_characterized_outer_layer")
         if len(region.class_rules) > 1:
@@ -413,14 +415,12 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
     if len({name.casefold() for name in classes}) != len(classes):
         reasons.append("net_classes=ambiguous_names")
     relation_class_names = {rule.class_name for rule in relations}
-    if (
-        not relation_class_names <= set(classes)
-        or any(item.domain.value not in {"physical", "spacing"} for item in classes.values())
+    if not relation_class_names <= set(classes) or any(
+        item.domain.value not in {"physical", "spacing"} for item in classes.values()
     ):
         reasons.append("net_classes=requires_declared_region_owners")
     if not routed_profile and set(classes) != relation_class_names:
         reasons.append("net_classes=region_only_profile_requires_direct_region_owners")
-
     for rule in relations:
         net_class = classes.get(rule.class_name)
         if net_class is not None and net_class.domain.value != rule.domain.value:
@@ -441,15 +441,22 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         reasons.append("global_physical_cset=outside_region_only_profile")
     if any(item.cset for item in classes.values() if item.domain.value == "spacing"):
         reasons.append("net_classes=spacing_class_cset_unsupported")
+    return reasons, classes, global_physical_cset_names
 
+
+def _debug_csets_reasons(
+    board: Board,
+    global_physical_cset_names: set[str],
+    routed_profile: bool,
+) -> list[str]:
+    reasons: list[str] = []
+    relations = [rule for region in board.constraints.regions for rule in region.class_rules]
     csets = {item.name: item for item in board.constraints.csets}
     if len({name.casefold() for name in csets}) != len(csets):
         reasons.append("csets=ambiguous_names")
-    region_cset_names = {rule.cset for rule in relations}
-    expected_cset_names = region_cset_names | global_physical_cset_names
+    expected_cset_names = {rule.cset for rule in relations} | global_physical_cset_names
     if set(csets) != expected_cset_names:
         reasons.append("csets=requires_declared_region_and_global_csets")
-
     for item in csets.values():
         if (
             len(item.rules) != 1
@@ -493,7 +500,13 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         ]
         if not any(value != global_value for value in regional_values):
             reasons.append("regional_width_override=requires_a_value_distinct_from_global")
+    return reasons
 
+
+def _debug_nets_and_owners_reasons(
+    board: Board, classes: dict[str, NetClass]
+) -> tuple[list[str], dict[str, Net]]:
+    reasons: list[str] = []
     nets = board.logical.nets
     net_by_name = {net.name: net for net in nets}
     if len({name.casefold() for name in net_by_name}) != len(net_by_name):
@@ -536,7 +549,15 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         or board.constraints.design_values
     ):
         reasons.append("additional_constraint_owners=unsupported")
+    return reasons, net_by_name
 
+
+def _debug_placement_and_routing_reasons(
+    board: Board,
+    net_by_name: dict[str, Net],
+    routed_profile: bool,
+) -> list[str]:
+    reasons: list[str] = []
     definitions = {item.id.value: item.footprint for item in board.footprints}
     if len(definitions) != len(board.footprints):
         reasons.append("footprint_masters=ambiguous_identity")
@@ -582,9 +603,7 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         )
     )
     if authored_pin_overrides and not local_padstack_profile:
-        reasons.append(
-            "pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile"
-        )
+        reasons.append("pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile")
     numbered_pins: dict[str, set[str]] = {}
     for component in components:
         if component.footprint not in definitions:
@@ -652,7 +671,7 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
                 break
 
     assigned_pins: set[tuple[str, str]] = set()
-    for net in nets:
+    for net in board.logical.nets:
         for selector in net.pins:
             refdes, separator, number = selector.partition(".")
             refdes_key = refdes.casefold()
@@ -667,203 +686,218 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
             if pin_key in assigned_pins:
                 reasons.append(f"pin_membership={selector}:assigned_more_than_once")
             assigned_pins.add(pin_key)
-    if routed_profile and any(not net.classes.physical for net in nets):
+    if routed_profile and any(not net.classes.physical for net in board.logical.nets):
         reasons.append("net_classes=every_net_requires_a_physical_owner")
 
-    if routed_profile:
-        layer_names = {layer.name for layer in board.technology.layers} or {"TOP", "BOTTOM"}
-        if layer_names != {"TOP", "BOTTOM"} or any(
-            layer != type(layer)(layer.name) for layer in board.technology.layers
-        ):
-            reasons.append("routing_technology=requires_default_TOP_BOTTOM_layers")
+    if not routed_profile:
+        return reasons
+
+    layer_names = {layer.name for layer in board.technology.layers} or {"TOP", "BOTTOM"}
+    if layer_names != {"TOP", "BOTTOM"} or any(
+        layer != type(layer)(layer.name) for layer in board.technology.layers
+    ):
+        reasons.append("routing_technology=requires_default_TOP_BOTTOM_layers")
+    if (
+        board.technology.materials
+        or board.technology.stackups
+        or board.technology.zones
+        or board.technology.shape_dynamic
+        or (
+            board.technology.shape_static is not None
+            and (
+                board.technology.shape_static.minimum_island_area is None
+                or board.technology.shape_static
+                != ShapePolicy(
+                    minimum_island_area=board.technology.shape_static.minimum_island_area
+                )
+            )
+        )
+        or board.technology.dynamic_fillet
+        or board.technology.custom_smooth
+    ):
+        reasons.append("routing_technology=additional_technology_owners_unsupported")
+
+    if board.routing.routes and not components:
+        reasons.append("routing=requires_component_pin_owners")
+    for route in board.routing.routes:
         if (
-            board.technology.materials
-            or board.technology.stackups
-            or board.technology.zones
-            or board.technology.shape_dynamic
-            or (
-                board.technology.shape_static is not None
-                and (
-                    board.technology.shape_static.minimum_island_area is None
-                    or board.technology.shape_static
-                    != ShapePolicy(
-                        minimum_island_area=board.technology.shape_static.minimum_island_area
-                    )
-                )
-            )
-            or board.technology.dynamic_fillet
-            or board.technology.custom_smooth
+            route.net not in net_by_name
+            or route.layer not in layer_names
+            or route.width <= 0
+            or not route.segments
+            or route.start_pin
+            or route.end_pin
+            or route.start_via is not None
+            or route.end_via is not None
+            or route.fixed
+            or route.dynamic_fillet is not None
         ):
-            reasons.append("routing_technology=additional_technology_owners_unsupported")
-
-        if board.routing.routes and not components:
-            reasons.append("routing=requires_component_pin_owners")
-        for route in board.routing.routes:
+            reasons.append(f"route={route.net}:invalid_owner_or_outside_line_profile")
+            continue
+        previous_end: Point | None = None
+        for segment in route.segments:
+            geometry = segment.geometry
             if (
-                route.net not in net_by_name
-                or route.layer not in layer_names
-                or route.width <= 0
-                or not route.segments
-                or route.start_pin
-                or route.end_pin
-                or route.start_via is not None
-                or route.end_via is not None
-                or route.fixed
-                or route.dynamic_fillet is not None
+                not isinstance(geometry, Line)
+                or segment.width is not None
+                or segment.taper is not None
+                or segment.static_fillet is not None
+                or segment.route_tab is not None
+                or segment.fixed
+                or (previous_end is not None and geometry.start != previous_end)
             ):
-                reasons.append(f"route={route.net}:invalid_owner_or_outside_line_profile")
-                continue
-            previous_end: Point | None = None
-            for segment in route.segments:
-                geometry = segment.geometry
-                if (
-                    not isinstance(geometry, Line)
-                    or segment.width is not None
-                    or segment.taper is not None
-                    or segment.static_fillet is not None
-                    or segment.route_tab is not None
-                    or segment.fixed
-                    or (previous_end is not None and geometry.start != previous_end)
-                ):
-                    reasons.append(f"route={route.net}:segments_outside_continuous_plain_line_profile")
-                    break
-                previous_end = geometry.end
+                reasons.append(f"route={route.net}:segments_outside_continuous_plain_line_profile")
+                break
+            previous_end = geometry.end
 
-        if board.routing.vias:
-            padstacks_by_name = {item.name: item for item in board.padstacks}
-            via_padstack_names = {via.padstack for via in board.routing.vias}
-            padstack = (
-                padstacks_by_name.get(next(iter(via_padstack_names)))
-                if len(via_padstack_names) == 1
-                and len(padstacks_by_name) == len(board.padstacks)
-                else None
+    if board.routing.vias:
+        padstacks_by_name = {item.name: item for item in board.padstacks}
+        via_padstack_names = {via.padstack for via in board.routing.vias}
+        padstack = (
+            padstacks_by_name.get(next(iter(via_padstack_names)))
+            if len(via_padstack_names) == 1 and len(padstacks_by_name) == len(board.padstacks)
+            else None
+        )
+        expected_pad_geometry = {
+            "TOP": (
+                "REGULAR",
+                "RECTANGLE",
+                Decimal("1.2"),
+                Decimal("0.8"),
+                Point(Decimal("0.1"), Decimal("0.05")),
+            ),
+            "BOTTOM": (
+                "REGULAR",
+                "RECTANGLE",
+                Decimal("1.6"),
+                Decimal("0.6"),
+                Point(Decimal("-0.1"), Decimal("0.04")),
+            ),
+        }
+        if (
+            padstack is None
+            or padstack.name != "BOARD_THROUGH"
+            or padstack.usage != "THROUGH_VIA"
+            or padstack.fixed
+            or padstack.span_locked
+            or padstack.plural_via
+            or {pad.selector for pad in padstack.pads} != {"TOP", "BOTTOM"}
+            or any(
+                pad.category != "REGULAR" or pad.shape != "RECTANGLE" for pad in padstack.pads
             )
-            expected_pad_geometry = {
-                "TOP": (
-                    "REGULAR",
-                    "RECTANGLE",
-                    Decimal("1.2"),
-                    Decimal("0.8"),
-                    Point(Decimal("0.1"), Decimal("0.05")),
-                ),
-                "BOTTOM": (
-                    "REGULAR",
-                    "RECTANGLE",
-                    Decimal("1.6"),
-                    Decimal("0.6"),
-                    Point(Decimal("-0.1"), Decimal("0.04")),
-                ),
+            or padstack.drill.kind != "CIRCLE_DRILL"
+            or padstack.drill.width != Decimal("0.3")
+            or padstack.drill.height != Decimal("0.3")
+            or padstack.drill.plating != "PLATED"
+            or padstack.drill.offset != Point(Decimal(0), Decimal(0))
+            or padstack.drill.manufacturing != type(padstack.drill.manufacturing)()
+            or any(
+                expected_pad_geometry.get(pad.selector) is None
+                or (pad.category, pad.shape, pad.width, pad.height, pad.offset)
+                != expected_pad_geometry[pad.selector]
+                or not isinstance(pad.detail, PlainFigure)
+                or pad.flash is not None
+                for pad in padstack.pads
+            )
+        ):
+            reasons.append("routing_padstack=outside_characterized_BOARD_THROUGH_recipe")
+
+        if local_padstack_overrides:
+            allowed_local_pads = {
+                ("TOP", "REGULAR"),
+                ("TOP", "ANTIPAD"),
+                ("PASTEMASK_TOP", "PASTEMASK"),
+                ("SOLDERMASK_TOP", "SOLDERMASK"),
             }
-            if (
-                padstack is None
-                or padstack.name != "BOARD_THROUGH"
-                or padstack.usage != "THROUGH_VIA"
-                or padstack.fixed
-                or padstack.span_locked
-                or padstack.plural_via
-                or {pad.selector for pad in padstack.pads} != {"TOP", "BOTTOM"}
-                or any(
-                    pad.category != "REGULAR" or pad.shape != "RECTANGLE"
-                    for pad in padstack.pads
+            local_recipes = [
+                padstacks_by_name.get(override.padstack or "")
+                for _component, override in local_padstack_overrides
+            ]
+            recipes_supported = all(
+                local_recipe is not None
+                and local_recipe.usage == "SMD"
+                and not local_recipe.fixed
+                and not local_recipe.span_locked
+                and not local_recipe.plural_via
+                and local_recipe.drill.kind == "NONE"
+                and any(
+                    pad.selector == "TOP" and pad.category == "REGULAR"
+                    for pad in local_recipe.pads
                 )
-                or padstack.drill.kind != "CIRCLE_DRILL"
-                or padstack.drill.width != Decimal("0.3")
-                or padstack.drill.height != Decimal("0.3")
-                or padstack.drill.plating != "PLATED"
-                or padstack.drill.offset != Point(Decimal(0), Decimal(0))
-                or padstack.drill.manufacturing != type(padstack.drill.manufacturing)()
-                or any(
-                    expected_pad_geometry.get(pad.selector) is None
-                    or (pad.category, pad.shape, pad.width, pad.height, pad.offset)
-                    != expected_pad_geometry[pad.selector]
-                    or not isinstance(pad.detail, PlainFigure)
-                    or pad.flash is not None
-                    for pad in padstack.pads
+                and {pad.shape for pad in local_recipe.pads} == {"CIRCLE"}
+                and all(
+                    (pad.selector, pad.category) in allowed_local_pads
+                    for pad in local_recipe.pads
                 )
-            ):
-                reasons.append("routing_padstack=outside_characterized_BOARD_THROUGH_recipe")
-
-            if local_padstack_overrides:
-                allowed_local_pads = {
-                    ("TOP", "REGULAR"),
-                    ("TOP", "ANTIPAD"),
-                    ("PASTEMASK_TOP", "PASTEMASK"),
-                    ("SOLDERMASK_TOP", "SOLDERMASK"),
-                }
-                local_recipes = [
-                    padstacks_by_name.get(override.padstack or "")
-                    for _component, override in local_padstack_overrides
-                ]
-                recipes_supported = all(
-                    local_recipe is not None
-                    and local_recipe.usage == "SMD"
-                    and not local_recipe.fixed
-                    and not local_recipe.span_locked
-                    and not local_recipe.plural_via
-                    and local_recipe.drill.kind == "NONE"
-                    and any(
-                        pad.selector == "TOP" and pad.category == "REGULAR"
-                        for pad in local_recipe.pads
-                    )
-                    and {pad.shape for pad in local_recipe.pads} == {"CIRCLE"}
-                    and all(
-                        (pad.selector, pad.category) in allowed_local_pads
-                        for pad in local_recipe.pads
-                    )
-                    and all(pad.flash is None for pad in local_recipe.pads)
-                    for local_recipe in local_recipes
-                )
-                if (
-                    not local_padstack_profile
-                    or not recipes_supported
-                    or local_padstack_recipe_names & via_padstack_names
-                    or set(padstacks_by_name)
-                    != via_padstack_names | local_padstack_recipe_names
-                ):
-                    reasons.append(
-                        "pin_padstack=outside_bounded_board_owned_circular_TOP_SMD_recipes"
-                    )
-        elif local_padstack_overrides:
-            reasons.append("pin_padstack=requires_the_integrated_routed_profile")
-
-        via_locators: set[tuple[object, ...]] = set()
-        padstack_names = {item.name for item in board.padstacks}
-        for via in board.routing.vias:
-            locator = (via.net, via.at, via.padstack, via.from_layer, via.to_layer)
-            if locator in via_locators:
-                reasons.append("route_vias=ambiguous_native_locator")
-            via_locators.add(locator)
-            if (
-                via.net not in net_by_name
-                or via.padstack not in padstack_names
-                or via.from_layer != "TOP"
-                or via.to_layer != "BOTTOM"
-                or via.fixed
-                or via.properties
-            ):
-                reasons.append("route_vias=outside_named_TOP_BOTTOM_through_via_profile")
-
-        if board.copper.shapes or board.routing.vias:
-            actual_anchors: Counter[tuple[object, ...]] = Counter()
-            for shape in board.copper.shapes:
-                if (
-                    not isinstance(shape.boundary, Circle)
-                    or shape.voids
-                    or shape.kind.value != "static"
-                    or shape.priority is not None
-                    or shape.parameters is not None
-                ):
-                    reasons.append("static_copper=outside_via_anchor_circle_profile")
-                    continue
-                actual_anchors[
-                    (shape.net, shape.layer, shape.boundary.center, shape.boundary.radius)
-                ] += 1
-            expected_anchors = Counter(
-                (via.net, "TOP", via.at, Decimal("0.15")) for via in board.routing.vias
+                and all(pad.flash is None for pad in local_recipe.pads)
+                for local_recipe in local_recipes
             )
-            if actual_anchors != expected_anchors:
-                reasons.append("static_copper=requires_one_TOP_circle_anchor_per_via")
+            if (
+                not local_padstack_profile
+                or not recipes_supported
+                or local_padstack_recipe_names & via_padstack_names
+                or set(padstacks_by_name) != via_padstack_names | local_padstack_recipe_names
+            ):
+                reasons.append("pin_padstack=outside_bounded_board_owned_circular_TOP_SMD_recipes")
+    elif local_padstack_overrides:
+        reasons.append("pin_padstack=requires_the_integrated_routed_profile")
 
+    via_locators: set[tuple[object, ...]] = set()
+    padstack_names = {item.name for item in board.padstacks}
+    for via in board.routing.vias:
+        locator = (via.net, via.at, via.padstack, via.from_layer, via.to_layer)
+        if locator in via_locators:
+            reasons.append("route_vias=ambiguous_native_locator")
+        via_locators.add(locator)
+        if (
+            via.net not in net_by_name
+            or via.padstack not in padstack_names
+            or via.from_layer != "TOP"
+            or via.to_layer != "BOTTOM"
+            or via.fixed
+            or via.properties
+        ):
+            reasons.append("route_vias=outside_named_TOP_BOTTOM_through_via_profile")
+
+    if board.copper.shapes or board.routing.vias:
+        actual_anchors: Counter[tuple[object, ...]] = Counter()
+        for shape in board.copper.shapes:
+            if (
+                not isinstance(shape.boundary, Circle)
+                or shape.voids
+                or shape.kind.value != "static"
+                or shape.priority is not None
+                or shape.parameters is not None
+            ):
+                reasons.append("static_copper=outside_via_anchor_circle_profile")
+                continue
+            actual_anchors[
+                (shape.net, shape.layer, shape.boundary.center, shape.boundary.radius)
+            ] += 1
+        expected_anchors = Counter(
+            (via.net, "TOP", via.at, Decimal("0.15")) for via in board.routing.vias
+        )
+        if actual_anchors != expected_anchors:
+            reasons.append("static_copper=requires_one_TOP_circle_anchor_per_via")
+    return reasons
+
+
+def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
+    """Admit typed Board states whose owners and geometry have a source-only oracle."""
+    features = frozenset(required_features(board))
+    component_profile = Feature.PLACEMENT in features
+    routed_profile = bool(
+        features & {Feature.DEFINITIONS, Feature.TECHNOLOGY, Feature.ROUTING, Feature.COPPER_STATIC}
+    )
+    reasons = _debug_profile_reasons(board, port, features, component_profile, routed_profile)
+    region_reasons, classes, global_physical_cset_names = _debug_regions_and_classes_reasons(
+        board, routed_profile
+    )
+    reasons.extend(region_reasons)
+    reasons.extend(_debug_csets_reasons(board, global_physical_cset_names, routed_profile))
+    net_reasons, net_by_name = _debug_nets_and_owners_reasons(board, classes)
+    reasons.extend(net_reasons)
+    reasons.extend(_debug_placement_and_routing_reasons(board, net_by_name, routed_profile))
     if reasons:
         raise PlainEDAError(
             "BOARD_DEBUG_PROFILE_UNSUPPORTED",
