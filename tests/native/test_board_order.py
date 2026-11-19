@@ -1,9 +1,14 @@
 """Independent reopen after native deletion/recreation must not invent semantics."""
 
 import os
+import sys
 import unittest
 from pathlib import Path
 from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import Units
@@ -12,8 +17,6 @@ from plaineda.native.allegro.board.observation import observe
 from plaineda.native.allegro.board.port import bootstrap
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")

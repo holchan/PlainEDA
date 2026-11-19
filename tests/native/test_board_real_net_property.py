@@ -1,11 +1,16 @@
 """Public Product roundtrip for one Board Net-owned scalar REAL property."""
 
 import os
+import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine
 from plaineda.board import model as m
@@ -20,7 +25,6 @@ from plaineda.native.allegro.property_values import decode
 from plaineda.native.allegro.runtime import Runtime
 from tests.native.test_board import retire
 
-ROOT = Path(__file__).resolve().parents[2]
 PROPERTY_NAME = "BOARD_NET_RATIO"
 
 

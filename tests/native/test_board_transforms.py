@@ -1,6 +1,7 @@
 """Native component transforms and source-isolated routing to transformed pins."""
 
 import os
+import sys
 import unittest
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, localcontext
@@ -8,6 +9,10 @@ from decimal import Decimal as D
 from math import ulp
 from pathlib import Path
 from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine
 from plaineda.board import model as m
@@ -30,7 +35,6 @@ from tests.fixtures.board_transforms import PIN_OFFSETS, transform_board
 from tests.native import test_board_connections as connection_tests
 from tests.native.test_board import retire
 
-ROOT = Path(__file__).resolve().parents[2]
 PI = D(
     "3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679"
 )

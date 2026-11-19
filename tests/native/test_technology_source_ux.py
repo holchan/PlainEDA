@@ -1,10 +1,16 @@
 """Native proof for names, structural stackup order and derived companion layers."""
 
 import os
+import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from pathlib import Path
 from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
