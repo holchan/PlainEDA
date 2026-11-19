@@ -64,20 +64,16 @@ def read_units(observed: Observation) -> Units:
     return Units(NATIVE_UNITS[unit], accuracy)
 
 
-def _reject_unmodeled_text_relations(
-    text_ids: frozenset[str],
-    properties: property_reader.Properties,
-    constraint_assignments: tuple[ConstraintAssignment, ...],
+def _reject_unmodeled_text_constraints(
+    text_ids: frozenset[str], constraint_assignments: tuple[ConstraintAssignment, ...]
 ) -> None:
-    """Do not emit source targets keyed only by extraction-local Text ordinals."""
-    targets = {item.target for item in properties.assignments}
-    targets.update(item.target for item in constraint_assignments)
-    if not text_ids.intersection(targets):
+    """Keep Text CSet ownership fail-closed until its native route is characterized."""
+    if not text_ids.intersection(item.target for item in constraint_assignments):
         return
     raise PlainEDAError(
         "NATIVE_TEXT_RELATION_UNAVAILABLE",
-        "A standalone Text has a property or constraint assignment, but the source cannot "
-        "preserve that native owner without an extraction-local identity.",
+        "A standalone Text has a constraint assignment whose native owner route "
+        "is uncharacterized.",
         "Keep the source unchanged; a stable Text relationship route must be characterized.",
     )
 
@@ -199,9 +195,8 @@ def read(
             if value.name == "Minimum_Line_Width"
         ),
     )
-    _reject_unmodeled_text_relations(
+    _reject_unmodeled_text_constraints(
         frozenset(item.id.value for item in presentation.texts),
-        properties,
         constraint_state.state.assignments,
     )
     routed = property_reader.route_artwork(
