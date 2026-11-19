@@ -379,6 +379,7 @@ def read_instance(
             ("IsRightPointing", definition_pin.right_pointing),
             ("IsNetStyle", definition_pin.net_style),
             ("IsGlobal", definition_pin.global_),
+            ("IsNumberVisible", definition_pin.number_visible),
         )
         mismatched_flags = tuple(
             name
