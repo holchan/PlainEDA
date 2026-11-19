@@ -85,12 +85,13 @@ SUPPORTED = {
         "Electrical values, owners, and typed Board target overrides remain gated."
     ),
     Feature.CONSTRAINT_OVERRIDES: (
-        "Local Physical width overrides on distinct named Nets that share one populated Physical "
-        "NetClass with one global width_min CSet value. Multiple Net overrides are limited to "
-        "minimum_width on each Net; a single Net may separately carry maximum_width or combined "
-        "minimum_width/maximum_width, with maximum_width greater than inherited width_min. Other "
-        "target owners, Region precedence, rules and other effective-precedence combinations "
-        "remain gated."
+        "At most two local Physical width overrides in total, one on each of two distinct named "
+        "Nets that share one populated Physical NetClass with one global width_min CSet value. "
+        "The two-Net proof covers minimum_width on both Nets. Existing single-Net routes "
+        "separately cover maximum_width or combined minimum_width/maximum_width; maximum_width "
+        "must exceed "
+        "inherited width_min. Other target owners, a third override, Region precedence, rules and "
+        "other effective-precedence combinations remain gated."
     ),
     Feature.CONSTRAINT_MODES: (
         "Global per-check on/off Analysis Modes for profile-enumerated Physical, Spacing and "
