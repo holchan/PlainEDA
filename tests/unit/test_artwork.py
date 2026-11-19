@@ -3,7 +3,7 @@
 import sys
 import unittest
 from dataclasses import replace
-from decimal import Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_UP, Decimal, localcontext
 from pathlib import Path as FilePath
 
 ROOT = FilePath(__file__).resolve().parents[2]
@@ -505,6 +505,44 @@ class ArtworkTests(unittest.TestCase):
             compile_curve(curve, Decimal("0.00001"), Decimal("0.0001"))
         with self.assertRaises(PlainEDAError):
             compile_curve(curve, Decimal("0.01"), Decimal("0.0001"), max_segments=2)
+
+    def test_cubic_compilation_rounding_is_independent_of_caller_context_and_within_tolerance(self):
+        # This is an exactly linear cubic, offset 0.04 from the 0.1 grid. Under
+        # ROUND_UP, ambient quantize() used to shift both endpoints by 0.06 per
+        # axis, exceeding the 0.08 geometric tolerance.
+        curve = Cubic(
+            point("0.04", "0.04"),
+            point("0.14", "0.14"),
+            point("0.24", "0.24"),
+            point("0.34", "0.34"),
+        )
+        tolerance = Decimal("0.08")
+        quantum = Decimal("0.1")
+
+        outputs = []
+        for rounding in (ROUND_HALF_EVEN, ROUND_UP, ROUND_DOWN):
+            with localcontext() as context:
+                context.rounding = rounding
+                outputs.append(compile_curve(curve, tolerance, quantum))
+
+        self.assertEqual(outputs[0], outputs[1])
+        self.assertEqual(outputs[0], outputs[2])
+        self.assertEqual(len(outputs[0]), 1)
+        compiled = outputs[0][0]
+        start_delta = (
+            curve.start.x - compiled.start.x,
+            curve.start.y - compiled.start.y,
+        )
+        end_delta = (
+            curve.end.x - compiled.end.x,
+            curve.end.y - compiled.end.y,
+        )
+        self.assertEqual(start_delta, end_delta)
+        with localcontext() as context:
+            context.prec = 64
+            context.rounding = ROUND_HALF_EVEN
+            parametric_error = (start_delta[0] ** 2 + start_delta[1] ** 2).sqrt()
+        self.assertLessEqual(parametric_error, tolerance)
 
 
 if __name__ == "__main__":
