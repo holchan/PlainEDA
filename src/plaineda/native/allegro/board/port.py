@@ -267,7 +267,7 @@ def _preflight_board(board: Board, profile: Profile) -> None:
 
 
 def _require_supported_electrical_netclass_profile(board: Board) -> None:
-    """Fail closed outside the bounded Electrical NetClass source/build profiles."""
+    """Admit the characterized Electrical NetClass owner shape and reject other owners."""
     all_classes = board.constraints.net_classes
     electrical_classes = tuple(
         net_class
@@ -280,17 +280,17 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
     def refuse(reason: str) -> Never:
         raise PlainEDAError(
             "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
-            "Electrical NetClass construction is limited to the bounded one- and two-class "
-            "CSet profiles.",
+            "Electrical NetClass CSet construction requires nonempty classes with distinct, "
+            "locked class-owned Maximum_Via_Count definitions.",
             reason,
-            "Use one class with one or two direct Nets and Maximum_Via_Count=2, or two "
-            "classes with distinct direct Nets and locked class-owned values 2 and 3.",
+            "Keep all classes in the Electrical domain, give each class at least one direct "
+            "Net and one distinct locked class-owned CSet containing only a non-negative "
+            "integer Maximum_Via_Count value, and do not also assign an Electrical CSet "
+            "directly to a Net.",
         )
 
     if len(all_classes) != len(electrical_classes):
         refuse("constraints.net_classes=mixed_domains")
-    if len(electrical_classes) not in {1, 2}:
-        refuse(f"constraints.net_classes.electrical_count={len(electrical_classes)}")
 
     members_by_class = {
         net_class.name: tuple(
@@ -300,11 +300,8 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
         )
         for net_class in electrical_classes
     }
-    if len(electrical_classes) == 1:
-        if len(next(iter(members_by_class.values()))) not in {1, 2}:
-            refuse("constraints.net_classes.electrical_members=requires_one_or_two_direct_nets")
-    elif any(len(members) != 1 for members in members_by_class.values()):
-        refuse("constraints.net_classes.electrical_members=requires_one_direct_net_per_class")
+    if any(not members for members in members_by_class.values()):
+        refuse("constraints.net_classes.electrical_members=empty_class")
     member_names = tuple(member for members in members_by_class.values() for member in members)
     if len(member_names) != len(set(member_names)):
         refuse("constraints.net_classes.electrical_members=duplicate_net_owner")
@@ -320,7 +317,6 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
     if any(net.csets.electrical for net in board.logical.nets):
         refuse("logical.nets.csets.electrical=direct_and_class_owners_coexist")
 
-    values: list[int] = []
     for net_class in electrical_classes:
         cset = next((item for item in electrical_csets if item.name == net_class.cset), None)
         if cset is None or not cset.locked:
@@ -330,11 +326,6 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
         rule = cset.rules[0]
         if rule.name != "Maximum_Via_Count" or type(rule.value) is not int:
             refuse(f"constraints.csets[{cset.name}].rules=Maximum_Via_Count_integer_only")
-        values.append(rule.value)
-
-    expected_values = {2} if len(electrical_classes) == 1 else {2, 3}
-    if set(values) != expected_values:
-        refuse(f"constraints.csets.electrical.Maximum_Via_Count={tuple(sorted(values))}")
 
 
 def bootstrap(units: Units, body: tuple[str, ...] = ()) -> str:

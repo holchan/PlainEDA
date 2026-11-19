@@ -768,7 +768,7 @@ class BoardNetClassTests(unittest.TestCase):
             "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
         )
 
-    def test_preflight_admits_only_the_bounded_electrical_netclass_profiles(self):
+    def test_preflight_admits_general_direct_electrical_netclass_owners(self):
         preflight(self.one_electrical_netclass_proven_profile())
         preflight(self.one_electrical_netclass_two_net_candidate())
         preflight(self.two_electrical_netclass_candidate())
@@ -785,26 +785,6 @@ class BoardNetClassTests(unittest.TestCase):
                 nets=(
                     m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
                     m.Net("NET_B"),
-                )
-            ),
-        )
-        class_with_three_direct_nets = replace(
-            self.one_electrical_netclass_two_net_candidate(),
-            logical=m.BoardLogical(
-                nets=(
-                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
-                    m.Net("NET_B", classes=m.NetClassMemberships(electrical="CLASS_A")),
-                    m.Net("NET_C", classes=m.NetClassMemberships(electrical="CLASS_A")),
-                )
-            ),
-        )
-        two_classes_with_multiple_members = replace(
-            self.two_electrical_netclass_candidate(),
-            logical=m.BoardLogical(
-                nets=(
-                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
-                    m.Net("NET_B", classes=m.NetClassMemberships(electrical="CLASS_A")),
-                    m.Net("NET_C", classes=m.NetClassMemberships(electrical="CLASS_B")),
                 )
             ),
         )
@@ -829,8 +809,11 @@ class BoardNetClassTests(unittest.TestCase):
             logical=replace(
                 third_class.logical,
                 nets=(
-                    *third_class.logical.nets,
+                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_A2", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_B", classes=m.NetClassMemberships(electrical="CLASS_B")),
                     m.Net("NET_C", classes=m.NetClassMemberships(electrical="CLASS_C")),
+                    m.Net("NET_C2", classes=m.NetClassMemberships(electrical="CLASS_C")),
                 ),
             ),
             constraints=replace(
@@ -840,7 +823,7 @@ class BoardNetClassTests(unittest.TestCase):
                     CSet(
                         "LIMIT_C",
                         "electrical",
-                        (ConstraintRule("Maximum_Via_Count", 4),),
+                        (ConstraintRule("Maximum_Via_Count", 8),),
                         locked=True,
                     ),
                 ),
@@ -942,13 +925,8 @@ class BoardNetClassTests(unittest.TestCase):
         rejected = (
             one_class_without_cset,
             two_classes_with_empty_member_set,
-            class_with_three_direct_nets,
-            two_classes_with_multiple_members,
             unassigned_electrical_cset,
-            three_classes,
             reused_cset_owner,
-            one_class_uncharacterized_value,
-            two_classes_uncharacterized_values,
             mixed_domains,
             direct_and_class_owners,
         )
@@ -960,6 +938,26 @@ class BoardNetClassTests(unittest.TestCase):
                     caught.exception.diagnostic.code,
                     "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
                 )
+
+        preflight(three_classes)
+        preflight(one_class_uncharacterized_value)
+        preflight(two_classes_uncharacterized_values)
+        with self.assertRaises(PlainEDAError) as noninteger_error:
+            replace(
+                self.one_electrical_netclass_proven_profile(),
+                constraints=replace(
+                    self.one_electrical_netclass_proven_profile().constraints,
+                    csets=(
+                        CSet(
+                            "LIMIT_A",
+                            "electrical",
+                            (ConstraintRule("Maximum_Via_Count", D("2.5")),),
+                            locked=True,
+                        ),
+                    ),
+                ),
+            )
+        self.assertEqual(noninteger_error.exception.diagnostic.code, "INVALID_RULE_TYPE")
 
     def test_direct_engine_build_rejects_uncharacterized_electrical_class_before_native_run(self):
         authored = replace(
