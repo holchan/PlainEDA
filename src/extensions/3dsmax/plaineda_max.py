@@ -9,7 +9,7 @@ import math
 import subprocess
 import tempfile
 from contextlib import contextmanager
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from uuid import uuid4
 
@@ -834,7 +834,14 @@ def _witness(nodes=None, document=None):
         )
         try:
             current_geometry = _geometry(node, json.loads(payload["header"])["unit"])
-        except Exception as exc:
+        except (
+            RuntimeError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            ArithmeticError,
+        ) as exc:
             rt.select(node)
             raise RuntimeError(f"{node.name}: {exc}") from exc
         records.append(
@@ -1012,7 +1019,7 @@ def set_metadata(node, *, kind, layer, filled, net, parent, width=None, segment_
         raise RuntimeError("Choose a valid artwork type and fill setting.")
     try:
         exact_width = Decimal(str(width)) if width is not None else None
-    except Exception as exc:
+    except (InvalidOperation, ValueError, TypeError) as exc:
         raise RuntimeError("Width must be a finite nonnegative number.") from exc
     if exact_width is not None and (
         isinstance(width, bool)
