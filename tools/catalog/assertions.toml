@@ -359,3 +359,11 @@ kind = "A"
 sha256 = "d44243449379532fdfdefd46499cbf5c38e3c7ef66274aec68050f4056df7e19"
 expressions = ["isinstance(first, Cubic)", "isinstance(segment, Cubic)", "isinstance(geometry, GeometryPath) and isinstance(geometry.segments[0], Arc)"]
 reason = "The Bezier branch requires all immutable Path segments to be Cubic, and Path forbids empty segments. The Arc tag is assigned only by DrawingArc or a one-segment Path explicitly checked to contain Arc."
+
+[[scopes]]
+file = "src/plaineda/board/constraints.py"
+scope = "normalize_region_arc_sector"
+kind = "D"
+sha256 = "0d41c425cfaca37e8295b5180bbe0990026ebde7f6b47e2075ad990aed980a67"
+expressions = ["isinstance(boundary, Path)"]
+reason = "The explicit characterized_region_arc_sector guard returns true only for a Path with a closed three-segment arc sector. Unsupported shapes return before this assertion, so it repeats the guard solely for local type narrowing and does not validate source input."
