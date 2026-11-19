@@ -378,7 +378,7 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
         reasons.append("region_names=ambiguous")
     relations = [rule for region in regions for rule in region.class_rules]
     if len(regions) == 1 and len(relations) != 1:
-        reasons.append("region_class_relations=single_region_requires_one_physical_owner")
+        reasons.append("region_class_relations=single_region_requires_one_owner")
     if len(regions) == 2 and len(relations) not in {0, 2}:
         reasons.append("region_class_relations=two_region_profile_requires_zero_or_two_owners")
     if len(regions) == 3 and len(relations) != 3:
@@ -406,8 +406,8 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
             reasons.append(f"region_layers={region.name}:outside_characterized_outer_layer")
         if len(region.class_rules) > 1:
             reasons.append(f"region_class_rules={region.name}:more_than_one_owner")
-        if any(rule.domain.value != "physical" for rule in region.class_rules):
-            reasons.append(f"region_class_rules={region.name}:non_physical_owner")
+        if any(rule.domain.value not in {"physical", "spacing"} for rule in region.class_rules):
+            reasons.append(f"region_class_rules={region.name}:unsupported_domain")
 
     classes = {item.name: item for item in board.constraints.net_classes}
     if len({name.casefold() for name in classes}) != len(classes):
@@ -415,42 +415,82 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
     relation_class_names = {rule.class_name for rule in relations}
     if (
         not relation_class_names <= set(classes)
-        or any(item.domain.value != "physical" for item in classes.values())
+        or any(item.domain.value not in {"physical", "spacing"} for item in classes.values())
     ):
-        reasons.append("net_classes=requires_declared_physical_region_owners")
+        reasons.append("net_classes=requires_declared_region_owners")
     if not routed_profile and set(classes) != relation_class_names:
         reasons.append("net_classes=region_only_profile_requires_direct_region_owners")
 
-    global_cset_names = {item.cset for item in classes.values() if item.cset}
+    for rule in relations:
+        net_class = classes.get(rule.class_name)
+        if net_class is not None and net_class.domain.value != rule.domain.value:
+            reasons.append(f"region_class_rules={rule.class_name}:domain_mismatch")
+
+    physical_classes = {
+        name: item for name, item in classes.items() if item.domain.value == "physical"
+    }
+    global_physical_cset_names = {item.cset for item in physical_classes.values() if item.cset}
     if routed_profile and (
-        not classes
-        or any(not item.cset for item in classes.values())
-        or len(global_cset_names) != 1
-        or global_cset_names & {rule.cset for rule in relations}
+        not physical_classes
+        or any(not item.cset for item in physical_classes.values())
+        or len(global_physical_cset_names) != 1
+        or global_physical_cset_names & {rule.cset for rule in relations}
     ):
         reasons.append("global_physical_cset=requires_one_shared_class_owner")
-    if not routed_profile and global_cset_names:
+    if not routed_profile and global_physical_cset_names:
         reasons.append("global_physical_cset=outside_region_only_profile")
+    if any(item.cset for item in classes.values() if item.domain.value == "spacing"):
+        reasons.append("net_classes=spacing_class_cset_unsupported")
 
     csets = {item.name: item for item in board.constraints.csets}
     if len({name.casefold() for name in csets}) != len(csets):
         reasons.append("csets=ambiguous_names")
     region_cset_names = {rule.cset for rule in relations}
-    expected_cset_names = region_cset_names | global_cset_names
-    if set(csets) != expected_cset_names or any(
-        item.family != "physical"
-        or len(item.rules) != 1
-        or item.rules[0].name != "width_min"
-        or not isinstance(item.rules[0].value, Decimal)
-        or item.rules[0].value <= 0
-        or item.layers
-        or item.locked
-        for item in csets.values()
-    ):
-        reasons.append("physical_csets=requires_one_positive_width_min_without_layer_or_lock_owners")
-    elif routed_profile and global_cset_names:
-        global_value = csets[next(iter(global_cset_names))].rules[0].value
-        regional_values = [csets[name].rules[0].value for name in region_cset_names]
+    expected_cset_names = region_cset_names | global_physical_cset_names
+    if set(csets) != expected_cset_names:
+        reasons.append("csets=requires_declared_region_and_global_csets")
+
+    for item in csets.values():
+        if (
+            len(item.rules) != 1
+            or not isinstance(item.rules[0].value, Decimal)
+            or item.rules[0].value <= 0
+            or item.layers
+            or item.locked
+        ):
+            reasons.append(f"cset={item.name}:outside_characterized_cset_profile")
+            continue
+        if item.family == "physical":
+            if item.rules[0].name != "width_min":
+                reasons.append(f"cset={item.name}:physical_requires_width_min")
+        elif item.family == "spacing":
+            if item.rules[0].name not in {"shape_shape", "line_line", "bbvia_gap"}:
+                reasons.append(f"cset={item.name}:spacing_requires_characterized_rule")
+        elif item.family == "same_net":
+            if item.rules[0].name != "shape_shape":
+                reasons.append(f"cset={item.name}:same_net_requires_shape_shape")
+        else:
+            reasons.append(f"cset={item.name}:unsupported_family")
+
+    for rule in relations:
+        cset = csets.get(rule.cset)
+        if cset is None:
+            reasons.append(f"region_cset={rule.cset}:missing_declaration")
+        elif rule.domain.value == "physical" and cset.family != "physical":
+            reasons.append(f"region_cset={rule.cset}:requires_physical_family")
+        elif rule.domain.value == "spacing" and cset.family not in {"spacing", "same_net"}:
+            reasons.append(f"region_cset={rule.cset}:requires_spacing_or_same_net_family")
+
+    physical_region_cset_names = {
+        rule.cset for rule in relations if rule.domain.value == "physical"
+    }
+    if routed_profile and global_physical_cset_names and physical_region_cset_names:
+        global_value = csets[next(iter(global_physical_cset_names))].rules[0].value
+        regional_values = [
+            csets[name].rules[0].value
+            for name in physical_region_cset_names
+            if name in csets and csets[name].rules
+        ]
         if not any(value != global_value for value in regional_values):
             reasons.append("regional_width_override=requires_a_value_distinct_from_global")
 
@@ -459,18 +499,24 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
     if len({name.casefold() for name in net_by_name}) != len(net_by_name):
         reasons.append("nets=ambiguous_names")
     for net in nets:
-        owner = classes.get(net.classes.physical)
-        if owner is None or owner.domain.value != "physical":
-            reasons.append(f"net_class={net.name}:missing_physical_owner")
+        if not net.classes.physical and not net.classes.spacing:
+            reasons.append(f"net_class={net.name}:missing_owner")
+        if net.classes.physical:
+            owner = classes.get(net.classes.physical)
+            if owner is None or owner.domain.value != "physical":
+                reasons.append(f"net_class={net.name}:missing_physical_owner")
+        if net.classes.spacing:
+            owner = classes.get(net.classes.spacing)
+            if owner is None or owner.domain.value != "spacing":
+                reasons.append(f"net_class={net.name}:missing_spacing_owner")
         if (
-            net.classes.spacing
-            or net.classes.electrical
+            net.classes.electrical
             or net.csets.physical
             or net.csets.spacing
             or net.csets.same_net
             or net.properties
         ):
-            reasons.append(f"net_owners={net.name}:outside_direct_physical_membership_profile")
+            reasons.append(f"net_owners={net.name}:outside_direct_membership_profile")
     if (
         board.logical.diff_pairs
         or board.logical.net_groups
@@ -621,7 +667,7 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
             if pin_key in assigned_pins:
                 reasons.append(f"pin_membership={selector}:assigned_more_than_once")
             assigned_pins.add(pin_key)
-    if any(not net.classes.physical for net in nets):
+    if routed_profile and any(not net.classes.physical for net in nets):
         reasons.append("net_classes=every_net_requires_a_physical_owner")
 
     if routed_profile:

@@ -1,12 +1,20 @@
 """Bounded preflight for composing Board routing with occurrence-local pin recipes."""
 
+import sys
+import typing
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from pathlib import Path
 from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine, source
 from plaineda.board import model as m
+from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
 from plaineda.core.values import EntityId
@@ -14,6 +22,10 @@ from plaineda.native.allegro.board.port import PROFILE
 from plaineda.native.allegro.board.routing import plan as routing_plan
 from tests.fixtures.board_component import component_sources
 from tests.fixtures.board_real_components import real_component_region_board
+from tests.native.test_board_regions import (
+    _region_board,  # pyright: ignore[reportPrivateUsage]
+    _spacing_region_class_board,  # pyright: ignore[reportPrivateUsage]
+)
 from tests.support import temporary_directory
 
 
@@ -30,7 +42,7 @@ def _circular_recipe() -> m.Padstack:
     )
 
 
-def _task170_with_circular_pin(root) -> m.Board:
+def _task170_with_circular_pin(root: Path) -> m.Board:
     root.mkdir(parents=True, exist_ok=True)
     board = real_component_region_board(root, routed=True)
     recipe = _circular_recipe()
@@ -49,7 +61,8 @@ def _task170_with_circular_pin(root) -> m.Board:
 
 class BoardTask179CompositionTests(unittest.TestCase):
     def _require_scope(self, board: m.Board) -> None:
-        engine._require_board_debug_scope(board, SimpleNamespace(profile=PROFILE))
+        port = typing.cast(engine.BoardPort, SimpleNamespace(profile=PROFILE))
+        engine._require_board_debug_scope(board, port)  # pyright: ignore[reportPrivateUsage]
 
     def test_task170_route_composes_with_one_board_owned_circular_pin_padstack(self):
         with temporary_directory() as root:
@@ -339,6 +352,221 @@ class BoardTask179CompositionTests(unittest.TestCase):
                 ),
             )
             self._require_scope(alternate_circular)
+
+    def test_debug_scope_accepts_spacing_and_same_net_region_class_rules(self):
+        # 1. Multi-region with SPACING and SAME_NET rules (matching verified native behavior)
+        spacing_board = _spacing_region_class_board()
+        self._require_scope(spacing_board)
+
+        # 2. Single region with SPACING rule
+        r_spacing = next(
+            r for r in spacing_board.constraints.regions if r.name == "REGION_SPACING"
+        )
+        c_spacing = next(
+            c for c in spacing_board.constraints.net_classes if c.name == "CLASS_SPACING"
+        )
+        cs_spacing = next(
+            cs for cs in spacing_board.constraints.csets if cs.name == "REGION_SPACING"
+        )
+        net_spacing = next(
+            n for n in spacing_board.logical.nets if n.name == "NET_SPACING"
+        )
+        single_spacing = replace(
+            spacing_board,
+            logical=replace(spacing_board.logical, nets=(net_spacing,)),
+            constraints=replace(
+                spacing_board.constraints,
+                regions=(r_spacing,),
+                net_classes=(c_spacing,),
+                csets=(cs_spacing,),
+            ),
+        )
+        self._require_scope(single_spacing)
+
+        # 3. Single region with SAME_NET rule
+        r_same_net = next(
+            r for r in spacing_board.constraints.regions if r.name == "REGION_SAME_NET"
+        )
+        c_same_net = next(
+            c for c in spacing_board.constraints.net_classes if c.name == "CLASS_SAME_NET"
+        )
+        cs_same_net = next(
+            cs for cs in spacing_board.constraints.csets if cs.name == "REGION_SAME_NET"
+        )
+        net_same_net = next(
+            n for n in spacing_board.logical.nets if n.name == "NET_SAME_NET"
+        )
+        single_same_net = replace(
+            spacing_board,
+            logical=replace(spacing_board.logical, nets=(net_same_net,)),
+            constraints=replace(
+                spacing_board.constraints,
+                regions=(r_same_net,),
+                net_classes=(c_same_net,),
+                csets=(cs_same_net,),
+            ),
+        )
+        self._require_scope(single_same_net)
+
+        # 4. Composition of disjoint PHYSICAL and SAME_NET regions
+        phys_board = _region_board()
+        r_phys = phys_board.constraints.regions[0]
+        c_phys = phys_board.constraints.net_classes[0]
+        cs_phys = phys_board.constraints.csets[0]
+        n_phys = phys_board.logical.nets[0]
+        composed = replace(
+            phys_board,
+            logical=replace(phys_board.logical, nets=(n_phys, net_same_net)),
+            constraints=replace(
+                phys_board.constraints,
+                regions=(r_phys, r_same_net),
+                net_classes=(c_phys, c_same_net),
+                csets=(cs_phys, cs_same_net),
+            ),
+        )
+        self._require_scope(composed)
+
+    def test_debug_scope_refuses_unmodeled_and_ambiguous_region_class_rules(self):
+        base = _spacing_region_class_board()
+
+        # Extra unreferenced CSet in region-only profile
+        extra_cset = CSet(
+            "EXTRA_CSET", "spacing", (ConstraintRule("shape_shape", D("0.2")),)
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            self._require_scope(
+                replace(
+                    base,
+                    constraints=replace(
+                        base.constraints, csets=(*base.constraints.csets, extra_cset)
+                    ),
+                )
+            )
+        self.assertIn(
+            "csets=requires_declared_region_and_global_csets",
+            caught.exception.diagnostic.location,
+        )
+
+        # Extra unreferenced NetClass in region-only profile
+        extra_cls = m.NetClass("EXTRA_CLASS", m.NetClassDomain.SPACING)
+        extra_net = m.Net("EXTRA_NET", classes=m.NetClassMemberships(spacing="EXTRA_CLASS"))
+        with self.assertRaises(PlainEDAError) as caught:
+            self._require_scope(
+                replace(
+                    base,
+                    logical=replace(base.logical, nets=(*base.logical.nets, extra_net)),
+                    constraints=replace(
+                        base.constraints, net_classes=(*base.constraints.net_classes, extra_cls)
+                    ),
+                )
+            )
+        self.assertIn(
+            "net_classes=region_only_profile_requires_direct_region_owners",
+            caught.exception.diagnostic.location,
+        )
+
+        # Spacing CSet with multiple rules
+        multi_rule_cset = CSet(
+            "REGION_SPACING",
+            "spacing",
+            (ConstraintRule("shape_shape", D("0.2")), ConstraintRule("line_line", D("0.2"))),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            self._require_scope(
+                replace(
+                    base,
+                    constraints=replace(
+                        base.constraints, csets=(multi_rule_cset, base.constraints.csets[1])
+                    ),
+                )
+            )
+        self.assertIn(
+            "cset=REGION_SPACING:outside_characterized_cset_profile",
+            caught.exception.diagnostic.location,
+        )
+
+        # Spacing CSet with zero value
+        zero_val_cset = CSet(
+            "REGION_SPACING", "spacing", (ConstraintRule("shape_shape", D("0")),)
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            self._require_scope(
+                replace(
+                    base,
+                    constraints=replace(
+                        base.constraints, csets=(zero_val_cset, base.constraints.csets[1])
+                    ),
+                )
+            )
+        self.assertIn(
+            "cset=REGION_SPACING:outside_characterized_cset_profile",
+            caught.exception.diagnostic.location,
+        )
+
+        # Spacing CSet with layers
+        layer_cset = CSet(
+            "REGION_SPACING",
+            "spacing",
+            (ConstraintRule("shape_shape", D("0.2")),),
+            layers=(CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.2")),)),),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            self._require_scope(
+                replace(
+                    base,
+                    constraints=replace(
+                        base.constraints, csets=(layer_cset, base.constraints.csets[1])
+                    ),
+                )
+            )
+        self.assertIn(
+            "cset=REGION_SPACING:outside_characterized_cset_profile",
+            caught.exception.diagnostic.location,
+        )
+
+        # Spacing CSet locked
+        locked_cset = replace(base.constraints.csets[0], locked=True)
+        with self.assertRaises(PlainEDAError) as caught:
+            self._require_scope(
+                replace(
+                    base,
+                    constraints=replace(
+                        base.constraints, csets=(locked_cset, base.constraints.csets[1])
+                    ),
+                )
+            )
+        self.assertIn(
+            "cset=REGION_SPACING:outside_characterized_cset_profile",
+            caught.exception.diagnostic.location,
+        )
+
+        # Net with direct cset override outside profile
+        net_cset = replace(
+            base.logical.nets[0], csets=m.NetCSetAssignments(spacing="REGION_SPACING")
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            self._require_scope(
+                replace(
+                    base, logical=replace(base.logical, nets=(net_cset, base.logical.nets[1]))
+                )
+            )
+        self.assertIn(
+            "net_owners=NET_SPACING:outside_direct_membership_profile",
+            caught.exception.diagnostic.location,
+        )
+
+        # Net with properties outside profile
+        net_prop = replace(base.logical.nets[0], properties=(m.Property("NOTE", "value"),))
+        with self.assertRaises(PlainEDAError) as caught:
+            self._require_scope(
+                replace(
+                    base, logical=replace(base.logical, nets=(net_prop, base.logical.nets[1]))
+                )
+            )
+        self.assertIn(
+            "net_owners=NET_SPACING:outside_direct_membership_profile",
+            caught.exception.diagnostic.location,
+        )
 
 
 if __name__ == "__main__":
