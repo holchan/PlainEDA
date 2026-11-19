@@ -13,7 +13,6 @@ from plaineda.native.allegro import (
     layer_coverage,
     layer_state,
     materials,
-    metadata,
     step,
     vias,
 )
@@ -343,12 +342,11 @@ def audit(
                 "NATIVE_STEP_PROOF_MISMATCH",
                 "STEP comparison does not belong to the observed source.",
             )
-        frame = metadata.read(original)
         step.bind(
             original,
             decoded.sources.units,
             step.Recovered(decoded.sources.step, decoded.sources.assets),
-            frame.catalog.step_models if frame else (),
+            (),
         )
         verified_caches = {
             "3D:" + model.file + "/" + cache
@@ -366,7 +364,7 @@ def audit(
         raise PlainEDAError(
             "NATIVE_ATTACHMENT_SET_MISMATCH", "Attachment payload consultation is incomplete."
         )
-    owned_attachments = metadata.owned_names(original)
+    owned_attachments: frozenset[str] = frozenset()
     for attachment in attachments:
         name = attachment.name
         reference = default_attachments.get(name)

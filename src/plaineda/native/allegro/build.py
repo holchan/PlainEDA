@@ -47,7 +47,6 @@ from plaineda.native.allegro import (
     master_compiler,
     master_reader,
     materials,
-    metadata,
     padstack_xml,
     presentation_reader,
     properties,
@@ -71,7 +70,6 @@ from plaineda.native.allegro.contacts import (
     related as objects_related,
 )
 from plaineda.native.allegro.geometry_comparator import Normalization
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.identity_requirements import artwork_ids, constraint_state
 from plaineda.native.allegro.names import NativeName
 from plaineda.native.allegro.observation import (
@@ -396,8 +394,11 @@ def verify(
         native_point(point, units) for point in bounds
     ) != tuple(Point(*point) for point in expected):
         raise PlainEDAError("NATIVE_EXTENTS_MISMATCH", "Reopened output changed design extents.")
-    frame = metadata.read(observation)
-    if frame is not None:
+    inventory = dict(observation.inventory)
+    if (
+        inventory.get("plaineda_state") is not None
+        or inventory.get("plaineda_state_parts") is not None
+    ):
         raise PlainEDAError(
             "NATIVE_PRIVATE_STATE_UNEXPECTED",
             "A new native build contains the retired PLAINEDA_STATE_V1 attachment.",
@@ -408,13 +409,18 @@ def verify(
     technology = Technology.read(footprint.section("technology"))
     identified: dict[str, NativeObject] = {}
     for item in observation.objects:
-        identity = entity_identity(item)
-        if identity:
-            if identity in identified:
-                raise PlainEDAError(
-                    "NATIVE_ID_COLLISION", "Reopened objects share an identity.", identity
-                )
-            identified[identity] = item
+        if isinstance(item.properties, tuple) and any(
+            isinstance(pair, tuple)
+            and len(pair) == 2
+            and isinstance(pair[0], str)
+            and pair[0].upper() == "PLAINEDA_ENTITY_ID"
+            for pair in item.properties
+        ):
+            raise PlainEDAError(
+                "NATIVE_PRIVATE_STATE_UNEXPECTED",
+                "A new native build contains the retired PLAINEDA_ENTITY_ID property.",
+                item.locator,
+            )
     native_technology.verify(technology, units, observation)
     for identity, item in native_technology.identity_owners(technology, observation):
         existing = identified.get(identity.value)
@@ -793,7 +799,7 @@ def verify(
         if item.locator in verified_owner_locators:
             return
         visited: set[str] = set()
-        while not entity_identity(item):
+        while item.locator not in verified_owner_locators:
             if item.locator in visited:
                 raise PlainEDAError(
                     "NATIVE_PARENT_CYCLE", "Native geometry contains a parent cycle."

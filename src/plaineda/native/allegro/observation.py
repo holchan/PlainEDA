@@ -178,7 +178,7 @@ def _read(data: Iterator[SkillValue]) -> Observation:
 
 def program(property_names: tuple[str, ...] = ()) -> tuple[str, tuple[str, ...]]:
     """Observe originals through disposable copies, never save diagnostic changes."""
-    from plaineda.native.allegro import shape_ownership, state_transport
+    from plaineda.native.allegro import shape_ownership
 
     code = (Path(__file__).parent / "resources/observe.il").read_text(encoding="utf-8")
     marker = '(pedaRecord "complete" (list t))'
@@ -191,8 +191,8 @@ def program(property_names: tuple[str, ...] = ()) -> tuple[str, tuple[str, ...]]
     )
     code = shape_ownership.program() + "\n" + code
     code = (
-        f"(setq pedaStatePartsMax {state_transport.MAX_PARTS})\n"
-        f"(setq pedaStateTransportMax {state_transport.MAX_BYTES})\n"
+        "(setq pedaStatePartsMax 20)\n"
+        "(setq pedaStateTransportMax 8000000)\n"
         f"(setq pedaRequiredProperties {literal(property_names)})\n" + code
     )
     required = (
@@ -255,34 +255,6 @@ def observe(
     code, required = program(property_names)
     runtime.run(directory, code, source=source, required=required)
     result = read(directory / "observation.sexp")
-    # Hidden unused dictionaries cannot be discovered by visible enumeration.
-    # The owned identity catalog supplies names, never their semantic contents;
-    # reacquire missing names in another isolated, unsaved consultation copy.
-    from plaineda.native.allegro import metadata
-
-    frame = metadata.read(result)
-    if frame is not None and frame.catalog.property_definitions:
-        records = dict(result.inventory).get("property_definitions")
-        observed_names: set[str] = set()
-        if isinstance(records, tuple):
-            for row in records:
-                name = Fields.from_native(row).get("name") if row is not None else None
-                if isinstance(name, str):
-                    observed_names.add(name.casefold())
-        missing = tuple(
-            name
-            for name in frame.catalog.property_definitions
-            if name.casefold() not in observed_names
-        )
-        if missing:
-            code, required = program(tuple(dict.fromkeys((*property_names, *missing))))
-            second = directory / "named-properties"
-            runtime.run(second, code, source=source, required=required)
-            result = read(second / "observation.sexp")
-            if metadata.read(result) != frame:
-                raise PlainEDAError(
-                    "NATIVE_INPUT_CHANGED", "Native identity state changed during observation."
-                )
     if content_digest(source) != fingerprint:
         raise PlainEDAError(
             "INPUT_CHANGED", "The native source changed during observation.", str(source)

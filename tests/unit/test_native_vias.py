@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.constraints import Assignment as ConstraintAssignment
@@ -20,7 +19,6 @@ from plaineda.native.allegro import electrical, metadata, preservation, vias
 from plaineda.native.allegro.contact_reader import Recipes
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.source_reader import Decoded
-from tests.fixtures.native_legacy_state import encode_legacy_state
 from tests.fixtures.pad_masters import sources
 
 UNITS = Units("mm", 4)
@@ -97,7 +95,7 @@ class NativeViaTests(unittest.TestCase):
             unplaced=0,
             xnet=Foreign("net"),
         )
-        catalog = metadata.Catalog(
+        self.catalog = metadata.Catalog(
             EntityId("footprint:via"),
             "Via",
             (),
@@ -123,7 +121,7 @@ class NativeViaTests(unittest.TestCase):
                 ),
                 item("definition-pad", pad),
                 item("instance-pad", pad),
-                item("via", fields, (("PLAINEDA_ENTITY_ID", self.value.id.value),)),
+                item("via", fields),
                 item(
                     "branch",
                     {
@@ -139,7 +137,6 @@ class NativeViaTests(unittest.TestCase):
             (),
             (),
             (
-                ("plaineda_state", encode_legacy_state(metadata.Frame(catalog, Table()))),
                 ("via_geometry_version", 2),
                 ("via-pad-geometry:via", geometry_inventory()),
             ),
@@ -225,7 +222,7 @@ class NativeViaTests(unittest.TestCase):
             )
 
     def test_catalog_rejects_duplicate_negative_fractional_or_geometry_witnesses(self):
-        catalog = metadata.read(self.observed).catalog
+        catalog = self.catalog
         for rows in (
             ((-1, "via:new"),),
             ((D(".5"), "via:new"),),

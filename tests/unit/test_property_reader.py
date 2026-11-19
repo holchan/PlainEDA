@@ -5,7 +5,6 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -15,18 +14,32 @@ from plaineda.core.document import Table
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.properties import Assignment, Definition
-from plaineda.native.allegro import metadata, property_reader
 from plaineda.native.allegro import properties as native_properties
-from plaineda.native.allegro.observation import Fields, NativeObject, observe, read
+from plaineda.native.allegro import property_reader
+from plaineda.native.allegro.observation import Fields, NativeObject, read
 from plaineda.native.allegro.properties import verify
 from plaineda.native.allegro.property_values import decode
-from tests.fixtures.native_legacy_state import encode_legacy_state
-from tests.support import temporary_directory
 
 
 class PropertyReaderTests(unittest.TestCase):
     def setUp(self):
-        self.observation = read(ROOT / "tests/fixtures/native/properties.sexp")
+        raw = read(ROOT / "tests/fixtures/native/properties.sexp")
+        self.raw_observation = raw
+        self.observation = replace(
+            raw,
+            objects=tuple(
+                replace(
+                    item,
+                    properties=tuple(
+                        pair for pair in item.properties if pair[0].upper() != "PLAINEDA_ENTITY_ID"
+                    )
+                    or None,
+                )
+                if isinstance(item.properties, tuple)
+                else item
+                for item in raw.objects
+            ),
+        )
         self.units = Units("mm", 4)
         self.locators = ((EntityId("art:properties"), "native:object-1"),)
 
@@ -183,7 +196,6 @@ class PropertyReaderTests(unittest.TestCase):
         self.assertEqual(
             {item.reason for item in live.classified},
             {
-                "owned-identity",
                 "native-save-version",
                 "native-save-author",
                 "native-edit-time",
@@ -191,80 +203,9 @@ class PropertyReaderTests(unittest.TestCase):
             },
         )
         self.assertFalse(any(item.name.startswith("PLAINEDA_") for item in live.definitions))
-
-    def test_default_presence_witness_never_replaces_false_changed_or_missing_native_values(self):
-        frame = metadata.read(self.observation)
-        self.assertIsNotNone(frame)
-        frame = replace(
-            frame,
-            catalog=replace(
-                frame.catalog, property_presence=(("design", "MECH_PIN_TO_CONDUCTOR_SPACING"),)
-            ),
-        )
-        observed = self.inventory("plaineda_state", encode_legacy_state(frame))
-
-        def value(state):
-            return next(
-                item.value
-                for item in self.read(state).assignments
-                if item.property == "MECH_PIN_TO_CONDUCTOR_SPACING"
-            )
-
-        self.assertEqual(value(observed), D("0.2032"))
-        root = observed.object(observed.root)
-        changed = replace(
-            observed,
-            objects=tuple(
-                replace(
-                    item,
-                    properties=tuple(
-                        (name, "0.5 MM" if name == "MECH_PIN_TO_CONDUCTOR_SPACING" else raw)
-                        for name, raw in item.properties
-                    ),
-                )
-                if item is root
-                else item
-                for item in observed.objects
-            ),
-        )
-        self.assertEqual(value(changed), D("0.5"))
-        for raw in (False, None):
-            invalid = replace(
-                observed,
-                objects=tuple(
-                    replace(
-                        item,
-                        properties=tuple(
-                            (name, raw if name == "MECH_PIN_TO_CONDUCTOR_SPACING" else old)
-                            for name, old in item.properties
-                        ),
-                    )
-                    if item is root
-                    else item
-                    for item in observed.objects
-                ),
-            )
-            with self.subTest(raw=raw), self.assertRaises(PlainEDAError):
-                self.read(invalid)
-        missing = replace(
-            observed,
-            objects=tuple(
-                replace(
-                    item,
-                    properties=tuple(
-                        pair
-                        for pair in item.properties
-                        if pair[0] != "MECH_PIN_TO_CONDUCTOR_SPACING"
-                    ),
-                )
-                if item is root
-                else item
-                for item in observed.objects
-            ),
-        )
         with self.assertRaises(PlainEDAError) as caught:
-            self.read(missing)
-        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_PROPERTY_PRESENCE_MISMATCH")
+            self.read(self.raw_observation)
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_METADATA_UNSUPPORTED")
 
     def test_live_value_edits_cannot_be_replaced_by_the_identity_catalog(self):
         root = self.observation.object(self.observation.root)
@@ -290,13 +231,9 @@ class PropertyReaderTests(unittest.TestCase):
             D("0.5"),
         )
 
-    def test_missing_hidden_entries_duplicate_definitions_and_unknown_fields_fail(self):
+    def test_duplicate_definitions_and_unknown_fields_fail(self):
         records = dict(self.observation.inventory)["property_definitions"]
-        missing = tuple(
-            row for row in records if Fields.from_native(row).get("name") != "PEDA_UNUSED"
-        )
         for rows in (
-            missing,
             (*records, records[0]),
             ((*records[0], "futureField", True), *records[1:]),
         ):
@@ -397,38 +334,6 @@ class PropertyReaderTests(unittest.TestCase):
                 self.read(),
                 (replace(art, entities=(replace(entity, properties=Table((("UNKNOWN", 1),))),)),),
             )
-
-    def test_second_observation_reads_hidden_names_and_guards_the_input_generation(self):
-        records = dict(self.observation.inventory)["property_definitions"]
-        first = self.inventory(
-            "property_definitions",
-            tuple(row for row in records if Fields.from_native(row).get("name") != "PEDA_UNUSED"),
-        )
-        with temporary_directory() as root:
-            source = root / "input.dra"
-            source.write_bytes(b"owned observation test")
-            runtime = Mock()
-            with patch(
-                "plaineda.native.allegro.observation.read", side_effect=(first, self.observation)
-            ):
-                self.assertEqual(observe(source, root / "read", runtime), self.observation)
-            self.assertEqual(runtime.run.call_count, 2)
-            self.assertIn('"PEDA_UNUSED"', runtime.run.call_args.args[1])
-            runtime.reset_mock()
-
-            def mutate(*args, **kwargs):
-                if runtime.run.call_count == 2:
-                    source.write_bytes(b"changed during observation")
-
-            runtime.run.side_effect = mutate
-            with (
-                patch(
-                    "plaineda.native.allegro.observation.read",
-                    side_effect=(first, self.observation),
-                ),
-                self.assertRaisesRegex(PlainEDAError, "source changed"),
-            ):
-                observe(source, root / "changed", runtime)
 
 
 if __name__ == "__main__":

@@ -27,7 +27,6 @@ from plaineda.native.allegro import (
     grids,
     master_reader,
     materials,
-    metadata,
     presentation_reader,
     property_reader,
     settings,
@@ -120,10 +119,7 @@ def read(
             ),
         )
     )
-    frame = metadata.read(observed)
-    if frame is not None and (frame.catalog.artifact != artifact or frame.catalog.name != name):
-        raise PlainEDAError("NATIVE_ARTIFACT_ID_MISMATCH", "Managed artifact identity differs.")
-    models = step.bind(observed, units, recovered_step, frame.catalog.step_models if frame else ())
+    models = step.bind(observed, units, recovered_step, ())
     masters = master_reader.read(observed, units, artifact)
     layers = technology.read(observed, units, artifact)
     contacts = contact_reader.read(observed, units, artifact, masters=masters.values)
@@ -220,8 +216,8 @@ def read(
         settings.read(
             observed,
             units,
-            layer_presence=frame.catalog.layer_presence if frame else (),
-            palette_present=frame.catalog.palette_present if frame else False,
+            layer_presence=(),
+            palette_present=False,
         ),
         shapes=shape_parameters.read(observed, units),
         fillets=fillet_parameters.read(observed, units),

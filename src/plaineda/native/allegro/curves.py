@@ -21,7 +21,6 @@ from plaineda.footprint.artwork import (
     geometry_from_data,
     geometry_witness_data,
 )
-from plaineda.native.allegro import metadata
 from plaineda.native.allegro.line_projection import terminal_retrace
 from plaineda.native.allegro.observation import Observation
 
@@ -90,25 +89,18 @@ def requires_carrier(entity: Entity, units: Units, tolerance: Decimal | None = N
 
 def read(observation: Observation, units: Units) -> Table | None:
     """Validate an exact-curve carrier emitted by an older PlainEDA build."""
-    frame = metadata.read(observation)
     value = dict(observation.inventory).get("exact_curves")
-    if frame is not None and value is not None:
-        raise PlainEDAError("NATIVE_STATE_CONFLICT", "Two competing owned native frames.")
-    if frame is None and value is None:
+    if value is None:
         return None
-    if frame is None and not isinstance(value, str):
+    if not isinstance(value, str):
         raise PlainEDAError(
             "INVALID_NATIVE_CURVE_CARRIER", "Exact curve attachment must contain JSON text."
         )
-    if isinstance(value, str) and len(value.encode("utf-8")) > 500_000:
+    if len(value.encode("utf-8")) > 500_000:
         raise PlainEDAError(
             "NATIVE_CURVE_CARRIER_LIMIT", "Exact curve metadata exceeds its attachment budget."
         )
-    if frame is not None:
-        data = frame.curves
-    else:
-        assert isinstance(value, str)
-        data = table(read_json(value))
+    data = table(read_json(value))
     if {key for key, _ in data.entries} != {"schema", "unit", "accuracy", "records"} or (
         data.get("schema")
         not in {"plaineda/native-exact-curves/1", "plaineda/native-exact-curves/2"}

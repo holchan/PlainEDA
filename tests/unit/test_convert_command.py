@@ -461,7 +461,7 @@ class ConvertCommandTests(unittest.TestCase):
             convert_units.assert_not_called()
 
     def test_footprint_native_no_change_preparation_skips_typed_conversion(self):
-        from plaineda.native.allegro import metadata, observation, source_reader
+        from plaineda.native.allegro import observation, source_reader
 
         units = Units("mm", 4)
         args = argparse.Namespace(unit=None, accuracy=None)
@@ -474,7 +474,6 @@ class ConvertCommandTests(unittest.TestCase):
                 ),
                 patch.object(observation, "observe", return_value=before),
                 patch.object(source_reader, "read_units", return_value=units) as read_units,
-                patch.object(metadata, "read") as read_metadata,
                 patch.object(source_reader, "read") as read_sources,
                 patch.object(convert_command, "convert_sources_units") as convert_units,
             ):
@@ -485,7 +484,6 @@ class ConvertCommandTests(unittest.TestCase):
             self.assertEqual(prepared.method, "native-copy-no-change")
             self.assertEqual(prepared.typed_owner_comparison, "NOT_RUN")
             read_units.assert_called_once_with(before)
-            read_metadata.assert_not_called()
             read_sources.assert_not_called()
             convert_units.assert_not_called()
 

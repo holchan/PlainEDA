@@ -16,11 +16,10 @@ from plaineda.footprint.artwork import (
     Kind,
     Path,
 )
-from plaineda.native.allegro import curves, families, metadata
+from plaineda.native.allegro import curves, families
 from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.contacts import numeric, related
 from plaineda.native.allegro.geometry_reader import read as geometry
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.observation import (
     Fields,
     Foreign,
@@ -54,8 +53,6 @@ def properties(value: NativeValue) -> Table:
         if name.casefold() in names:
             raise PlainEDAError("INVALID_NATIVE_PROPERTIES", "Duplicate native property name.")
         names.add(name.casefold())
-        if name == "PLAINEDA_ENTITY_ID":
-            continue
         if name.upper().startswith("PLAINEDA_"):
             raise PlainEDAError("NATIVE_METADATA_UNSUPPORTED", "Unknown owned property.", name)
         if not isinstance(data, str | int | Decimal | bool):
@@ -93,7 +90,6 @@ def read(
     artifact: EntityId,
     *,
     owner: NativeObject | None = None,
-    catalog: metadata.ArtworkIdentity | None = None,
     derived_members: frozenset[str] = frozenset(),
 ) -> Snapshot:
     if not (
@@ -101,13 +97,7 @@ def read(
     ) and not (owner is not None and observed.design_type == ("LAYOUT", "BOARD")):
         raise PlainEDAError("NATIVE_TYPE_MISMATCH", "Artwork extraction needs a Footprint symbol.")
     root = observed.object(observed.root)
-    frame = metadata.read(observed) if owner is None else None
-    if frame is not None and frame.catalog.artifact != artifact:
-        raise PlainEDAError(
-            "NATIVE_ARTIFACT_ID_MISMATCH", "The identity catalog belongs to another artifact."
-        )
     carrier = curves.read(observed, units) if owner is None else None
-    catalogs = frame.catalog.artworks if frame else ((catalog,) if catalog else ())
     excluded = (
         frozenset[str]().union(
             *(
@@ -123,9 +113,6 @@ def read(
     def native_geometry(item: NativeObject) -> Circle | Path:
         return geometry(item, observed, units, extra_digits=1 if owner is not None else 0)
 
-    source_kinds = {
-        member.id.value: member.kind for document in catalogs for member in document.entities
-    }
     child_ids: set[str] = set()
     for item in observed.objects:
         fields = dict(item.attributes.entries)
@@ -140,11 +127,9 @@ def read(
         and item.locator not in derived_members
         and (included is None or item.locator in included)
     )
-    native_identities: set[str] = set()
     members: set[str] = set()
     locators: dict[EntityId, str] = {}
     entities: list[Entity] = []
-    by_native_identity: dict[str, Entity] = {}
     holes: list[tuple[NativeObject, Entity]] = []
     dictionaries: dict[str, Fields] = {}
     records = dict(observed.inventory).get("property_definitions")
@@ -207,9 +192,6 @@ def read(
             kind = Kind.ARC
         else:
             kind = Kind.LINE
-        native_identity = entity_identity(item)
-        if native_identity and source_kinds.get(native_identity) is Kind.LINE and kind is Kind.ARC:
-            kind = Kind.LINE
         segments = (
             related(fields.get("segments"), observed)
             if native_kind in {"path", "shape", "polygon"}
@@ -258,15 +240,8 @@ def read(
                     "Artwork needs a dedicated state decoder.",
                     unsupported,
                 )
-        native_identity = entity_identity(item)
-        if native_identity and native_identity in native_identities:
-            raise PlainEDAError(
-                "NATIVE_ID_COLLISION", "Native objects share a legacy identity.", native_identity
-            )
-        if native_identity:
-            native_identities.add(native_identity)
         value = Entity(
-            EntityId(native_identity) if native_identity else None,
+            None,
             kind,
             layer,
             actual,
@@ -278,7 +253,7 @@ def read(
             ordered_widths if len(widths) > 1 else (),
             parent,
         )
-        actual = curves.restore(native_identity, actual, carrier)
+        actual = curves.restore("", actual, carrier)
         members.add(item.locator)
         entity = Entity(
             value.id,
@@ -294,8 +269,6 @@ def read(
             value.owner,
         )
         locators[EntityId(artwork_handle(entity))] = item.locator
-        if native_identity:
-            by_native_identity[native_identity] = entity
         return entity
 
     for item in native_roots:
@@ -306,61 +279,15 @@ def read(
     for item, parent in holes:
         entity = decode(item, parent)
         entities.append(entity)
-    if frame is not None and not catalogs and not entities:
-        return Snapshot(
-            (), tuple(locators.items()), frozenset(members)
-        )
-    document_ids = tuple(document.key for document in catalogs) or tuple(
+    document_ids = tuple(
         sorted({entity.layer for entity in entities if entity.owner is None})
     )
     groups: list[list[Entity]] = [[] for _ in document_ids]
     assigned: dict[int, int] = {}
     group_index: dict[str, int] = {layer: index for index, layer in enumerate(document_ids)}
-    if catalogs:
-        for index, document in enumerate(catalogs):
-            for member in document.entities:
-                entity = by_native_identity.get(member.id.value)
-                if entity is not None:
-                    key = id(entity)
-                    if key in assigned and assigned[key] != index:
-                        raise PlainEDAError(
-                            "NATIVE_ARTWORK_OWNER_CONFLICT",
-                            "A legacy identity is assigned to multiple Artwork documents.",
-                            member.id.value,
-                        )
-                    if key not in assigned:
-                        assigned[key] = index
-                        groups[index].append(entity)
-    else:
-        for entity in entities:
-            if entity.owner is None:
-                index = group_index[entity.layer]
-                assigned[id(entity)] = index
-                groups[index].append(entity)
-    document_layers: dict[str, set[int]] = {}
-    if catalogs:
-        for index, document in enumerate(catalogs):
-            if "/" in document.key:
-                document_layers.setdefault(document.key, set()).add(index)
-            for member in document.entities:
-                entity = by_native_identity.get(member.id.value)
-                if entity is not None:
-                    document_layers.setdefault(entity.layer, set()).add(index)
     for entity in entities:
-        if id(entity) not in assigned and entity.owner is None:
-            if not catalogs:
-                index = group_index[entity.layer]
-            else:
-                candidates = document_layers.get(entity.layer, set())
-                if not candidates and len(catalogs) == 1:
-                    candidates = {0}
-                if len(candidates) != 1:
-                    raise PlainEDAError(
-                        "NATIVE_ARTWORK_LAYER_UNAVAILABLE",
-                        "A native occurrence cannot be assigned to one source layer document.",
-                        entity.layer,
-                    )
-                index = next(iter(candidates))
+        if entity.owner is None:
+            index = group_index[entity.layer]
             assigned[id(entity)] = index
             groups[index].append(entity)
     for entity in entities:

@@ -5,10 +5,12 @@ from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
 
-from plaineda.board import constraints, model, source
+from plaineda.board import constraints as board_constraints
+from plaineda.board import model, source
 from plaineda.board.source import blank, from_data
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.native.allegro.board import constraints
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 
 
@@ -49,7 +51,9 @@ class BoardElectricalCSetTests(unittest.TestCase):
         )
 
         with self.assertRaises(PlainEDAError) as caught:
-            constraints._state(SimpleNamespace(constraints=SimpleNamespace(csets=(invalid,))))
+            board_constraints.cset_state(
+                SimpleNamespace(constraints=SimpleNamespace(csets=(invalid,)))
+            )
 
         self.assertEqual(
             caught.exception.diagnostic.code,

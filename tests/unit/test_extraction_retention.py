@@ -219,7 +219,6 @@ class ExtractionRetentionTests(unittest.TestCase):
 
         patches = (
             patch("plaineda.native.allegro.extraction.observe", side_effect=fake_observe),
-            patch("plaineda.native.allegro.extraction.metadata.read", return_value=None),
             patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
             patch("plaineda.native.allegro.extraction.capture", return_value=()),
             patch("plaineda.native.allegro.extraction.preservation.audit", return_value=Audit()),
