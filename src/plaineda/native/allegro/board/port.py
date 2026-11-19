@@ -283,14 +283,25 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
             "Electrical NetClass CSet construction requires nonempty classes with distinct, "
             "locked class-owned Maximum_Via_Count definitions.",
             reason,
-            "Keep all classes in the Electrical domain, give each class at least one direct "
-            "Net and one distinct locked class-owned CSet containing only a non-negative "
-            "integer Maximum_Via_Count value, and do not also assign an Electrical CSet "
+            "Give each Electrical class at least one direct Net and one distinct locked "
+            "class-owned CSet containing only a non-negative integer Maximum_Via_Count value, "
+            "keep NetClass names unique across domains, do not assign an Electrical class "
+            "under physical or spacing slots, and do not also assign an Electrical CSet "
             "directly to a Net.",
         )
 
-    if len(all_classes) != len(electrical_classes):
-        refuse("constraints.net_classes=mixed_domains")
+    all_class_names = tuple(net_class.name for net_class in all_classes)
+    if len(all_class_names) != len(set(all_class_names)):
+        refuse("constraints.net_classes=duplicate_name")
+
+    electrical_class_names = {net_class.name for net_class in electrical_classes}
+    for net in board.logical.nets:
+        if net.classes.physical in electrical_class_names:
+            refuse(f"logical.nets[{net.name}].classes.physical={net.classes.physical}")
+        if net.classes.spacing in electrical_class_names:
+            refuse(f"logical.nets[{net.name}].classes.spacing={net.classes.spacing}")
+        if net.classes.electrical and net.classes.electrical not in electrical_class_names:
+            refuse(f"logical.nets[{net.name}].classes.electrical={net.classes.electrical}")
 
     members_by_class = {
         net_class.name: tuple(
