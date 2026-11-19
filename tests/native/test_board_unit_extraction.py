@@ -109,7 +109,10 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         self.assertEqual(content_digest(native), native_digest)
 
     def test_owned_embedded_footprint_extents_convert_through_public_extraction(self):
-        root = ROOT / ".plaineda/native-tests" / f"embedded-footprint-units-{uuid4()}"
+        parent = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = parent / f"embedded-footprint-units-{uuid4()}"
         root.mkdir(parents=True)
         print(f"Board embedded Footprint unit conversion evidence: {root}", flush=True)
 
@@ -365,7 +368,10 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         self.assertEqual(reopened.end.y, by_field["segments[0].geometry.end.y"]["emitted"])
 
     def test_mil3_to_mm4_coordinate_quantization_reports_and_reopens_native_geometry(self):
-        root = ROOT / ".plaineda/native-tests" / f"mil3-mm4-coordinate-loss-{uuid4()}"
+        parent = Path(
+            os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
+        )
+        root = parent / f"mil3-mm4-coordinate-loss-{uuid4()}"
         root.mkdir(parents=True)
         print(f"Board mil/3 to mm/4 coordinate-loss evidence: {root}", flush=True)
 
