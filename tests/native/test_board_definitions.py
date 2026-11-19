@@ -1,16 +1,11 @@
 """Shared resources and independent embedded definitions survive native editing."""
 
 import os
-import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
-
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine
 from plaineda.board import model as m
@@ -30,6 +25,8 @@ from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_reader import read_units
 from tests.fixtures.board_definitions import definition_board, package_sources
 from tests.native.test_board import retire
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")

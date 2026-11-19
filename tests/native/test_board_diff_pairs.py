@@ -1,15 +1,10 @@
 """Differential-pair polarity has a directed native membership owner."""
 
 import os
-import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
-
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine
 from plaineda.board import model as m
@@ -23,6 +18,8 @@ from plaineda.native.allegro.observation import NativeObject
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_connections import routed_component_board
 from tests.native.test_board import retire
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def pair_members(observed, pair: NativeObject):

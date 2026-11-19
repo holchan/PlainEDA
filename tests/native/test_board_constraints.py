@@ -2,16 +2,11 @@
 
 import json
 import os
-import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
-
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import constraints as board_constraints
 from plaineda.board import engine
@@ -35,6 +30,8 @@ from plaineda.native.allegro.skill import Symbol, parse
 from tests.fixtures.board_vias import via_board
 from tests.fixtures.csets import cset_conversion_loss_fixture, shared_cset_transport_fixture
 from tests.native.test_board import retire
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
