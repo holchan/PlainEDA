@@ -6533,6 +6533,9 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`no_connect`
 |Boolean
 |inherit if absent.
+|`visible`
+|Boolean
+|inherit if absent. Per-instance visibility of this placed terminal.
 |`name`
 |String
 |inherit if absent.
