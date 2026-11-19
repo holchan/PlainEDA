@@ -17,7 +17,7 @@ from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.native.allegro import metadata, property_reader
 from plaineda.native.allegro import properties as native_properties
-from plaineda.native.allegro.observation import Fields, observe, read
+from plaineda.native.allegro.observation import Fields, NativeObject, observe, read
 from plaineda.native.allegro.properties import verify
 from plaineda.native.allegro.property_values import decode
 from tests.fixtures.native_legacy_state import encode_legacy_state
@@ -32,6 +32,46 @@ class PropertyReaderTests(unittest.TestCase):
 
     def read(self, observation=None):
         return property_reader.read(observation or self.observation, self.units, self.locators)
+
+    def test_standalone_text_property_uses_its_ephemeral_semantic_owner(self):
+        dictionary = (
+            "objType", "PropDict",
+            "name", "TEXT_LOCAL_TAG",
+            "dataType", "STRING",
+            "objects", ("texts",),
+            "range", (None, None),
+            "units", None,
+            "useCount", 1,
+            "readOnly", None,
+            "write", True,
+        )
+        original_definitions = dict(self.observation.inventory)["property_definitions"]
+        text = NativeObject(
+            "native:text-owner",
+            Fields((("objType", "text"),)),
+            (("TEXT_LOCAL_TAG", "reference note"),),
+        )
+        observed = replace(
+            self.observation,
+            objects=(*self.observation.objects, text),
+            inventory=tuple(
+                (key, value)
+                if key != "property_definitions"
+                else (key, (*original_definitions, dictionary))
+                for key, value in self.observation.inventory
+            ),
+        )
+
+        decoded = property_reader.read(
+            observed,
+            self.units,
+            (*self.locators, (EntityId("text:runtime:0"), text.locator)),
+        )
+
+        self.assertIn(
+            ("text:runtime:0", "TEXT_LOCAL_TAG", "reference note"),
+            tuple((item.target, item.property, item.value) for item in decoded.assignments),
+        )
 
     def inventory(self, name, value):
         return replace(

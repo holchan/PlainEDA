@@ -198,19 +198,17 @@ def plan(footprint: Footprint, curve_tolerance: Decimal | None = None) -> str:
     )
     texts = Text.read_all(footprint.section("text"))
     text_owner_ids = {item.id.value for item in texts}
-    unsupported_text_relations = tuple(
-        item
-        for item in (*assignments, *constraint_state.assignments)
-        if item.target in text_owner_ids
+    unsupported_text_constraints = tuple(
+        item for item in constraint_state.assignments if item.target in text_owner_ids
     )
-    if unsupported_text_relations:
-        relation = unsupported_text_relations[0]
+    if unsupported_text_constraints:
+        relation = unsupported_text_constraints[0]
         raise PlainEDAError(
             "NATIVE_TEXT_RELATION_UNAVAILABLE",
-            "This Allegro build path cannot prove a persisted standalone Text owner relation.",
+            "This Allegro build path cannot prove a persisted standalone Text constraint owner.",
             relation.target,
-            "Keep the source unchanged; Text-local property and constraint ownership "
-            "needs a characterized native route.",
+            "Keep the source unchanged; Text-local constraint ownership needs a "
+            "characterized native route.",
         )
     keyed_targets = {item.target for item in (*assignments, *constraint_state.assignments)}
     keyed_text_ids = frozenset(item.id.value for item in texts if item.id.value in keyed_targets)

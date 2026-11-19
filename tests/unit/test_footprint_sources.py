@@ -34,12 +34,12 @@ from plaineda.footprint.sources import Sources
 from plaineda.footprint.step import Model, Step
 from plaineda.footprint.technology import PhysicalLayer, Technology
 from plaineda.footprint.text import Text, TextReference
-from plaineda.native.allegro import inspection, property_reader
+from plaineda.native.allegro import inspection
 from plaineda.native.allegro.build import plan as native_build_plan
 from plaineda.native.allegro.observation import Observation
 from plaineda.native.allegro.source_comparator import artwork as compare_artwork
 from plaineda.native.allegro.source_comparator import verify as verify_sources
-from plaineda.native.allegro.source_reader import _reject_unmodeled_text_relations
+from plaineda.native.allegro.source_reader import _reject_unmodeled_text_constraints
 from tests.support import temporary_directory
 
 
@@ -338,7 +338,7 @@ class SourceSetTests(unittest.TestCase):
             source.documents()
         self.assertEqual(caught.exception.diagnostic.code, "AMBIGUOUS_TEXT_OWNER_REFERENCE")
 
-    def test_native_build_refuses_uncharacterized_text_property_ownership_in_preflight(self):
+    def test_native_build_writes_text_property_by_transient_owner_handle(self):
         block = TextBlock(
             EntityId("block:local-property"), 0, D("0.5"), D(1), D("0.1"), D(0), D(1)
         )
@@ -361,50 +361,33 @@ class SourceSetTests(unittest.TestCase):
             texts=(text_owner,),
             text_blocks=(block,),
             definitions=(
-                Definition("TEXT_LOCAL_TAG", "STRING", ("figures",), False, "", None, None),
+                Definition("TEXT_LOCAL_TAG", "STRING", ("texts",), False, "", None, None),
             ),
             assignments=(Assignment(text_owner.id.value, "TEXT_LOCAL_TAG", "kept"),),
         )
         package = authored.write(self.root / "text-property", self.root / "state")
-        with self.assertRaises(PlainEDAError) as failure:
-            native_build_plan(package)
-        self.assertEqual(
-            failure.exception.diagnostic.code, "NATIVE_TEXT_RELATION_UNAVAILABLE"
-        )
+        program = native_build_plan(package)
+        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+        create_text = program.index("axlDBCreateText")
+        assign_property = program.index("axlDBAddProp", create_text)
+        self.assertLess(create_text, assign_property)
+        self.assertIn('(arrayref pedaEntities "text:runtime:0")', program[assign_property:])
+        self.assertIn('(list (list "TEXT_LOCAL_TAG" "kept"))', program[assign_property:])
 
-    def test_native_extraction_refuses_property_or_constraint_targeted_at_text_ordinal(self):
+    def test_native_extraction_keeps_text_constraint_ownership_fail_closed(self):
         # The available native observations are per-domain; a full read() fixture would have to
         # mock the complete cross-domain reader pipeline. Exercise its narrow guard directly.
         text_ids = frozenset({"text:runtime:0", "text:runtime:1"})
-        empty_properties = property_reader.Properties((), (), ())
-        cases = (
-            (
-                property_reader.Properties(
-                    (), (Assignment("text:runtime:0", "LABEL", "value"),), ()
-                ),
-                (),
-            ),
-            (
-                empty_properties,
+        with self.assertRaises(PlainEDAError) as failure:
+            _reject_unmodeled_text_constraints(
+                text_ids,
                 (ConstraintAssignment("text:runtime:1", EntityId("constraint:local")),),
-            ),
-        )
-        for properties, constraints in cases:
-            with self.subTest(properties=bool(properties.assignments)):
-                with self.assertRaises(PlainEDAError) as failure:
-                    _reject_unmodeled_text_relations(text_ids, properties, constraints)
-                self.assertEqual(
-                    failure.exception.diagnostic.code, "NATIVE_TEXT_RELATION_UNAVAILABLE"
-                )
+            )
+        self.assertEqual(failure.exception.diagnostic.code, "NATIVE_TEXT_RELATION_UNAVAILABLE")
 
-        # The guard is limited to reader-created Text identities; other typed
-        # owners remain unaffected by this unsupported relationship route.
-        _reject_unmodeled_text_relations(
-            text_ids,
-            property_reader.Properties(
-                (), (Assignment("art:circle:TOP:0", "LABEL", "value"),), ()
-            ),
-            (ConstraintAssignment("design", EntityId("constraint:local")),),
+        # Other owners remain unaffected by the unsupported Text CSet route.
+        _reject_unmodeled_text_constraints(
+            text_ids, (ConstraintAssignment("design", EntityId("constraint:local")),)
         )
 
     def test_same_text_content_with_different_presentation_has_distinct_targets(self):
