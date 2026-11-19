@@ -245,11 +245,6 @@ def require_supported_relations(board: m.Board) -> None:
                 "Each characterized Region uses CONSTRAINT REGION/OUTER_LAYERS.",
                 f"{location}.layers",
             )
-        if len(region.shapes) > 2:
-            raise _region_unsupported(
-                "At most two geometric members of one Region are characterized.",
-                f"{location}.shapes",
-            )
         if len(region.shapes) > 1 and len(regions) != 1:
             raise _region_unsupported(
                 "Multiple shapes are characterized only for a single Region owner.",

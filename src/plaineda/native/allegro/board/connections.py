@@ -717,10 +717,10 @@ def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m
                 name,
             )
         children = related(group.attributes.get("groupMembers"), observed)
-        if not 1 <= len(children) <= 2:
+        if not children:
             raise PlainEDAError(
                 "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-                "Each characterized Region has one or two geometric members.",
+                "Each characterized Region must have at least one geometric member.",
                 name,
             )
         shapes: list[m.RegionShape] = []
