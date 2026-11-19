@@ -47,6 +47,19 @@ class _NativeConversion:
     normalizations: tuple[Table, ...] = ()
 
 
+@dataclass(frozen=True)
+class _SourceConversion:
+    domain: Literal["footprint", "board"]
+    graph: SourceGraph
+    snapshot: Snapshot
+    source_units: Units
+    target_units: Units
+    report: Table
+    footprint: Footprint | None = None
+    converted_footprint: ConvertedFootprint | None = None
+    converted_board: ConvertedBoard | None = None
+
+
 def parser(sub: CommandGroup) -> argparse.ArgumentParser:
     command = sub.add_parser(
         "convert", help="Convert units in extracted sources or native Allegro designs"
@@ -73,6 +86,173 @@ def parser(sub: CommandGroup) -> argparse.ArgumentParser:
         help="Use this Project's unit and accuracy defaults",
     )
     return command
+
+
+def _convert_source_package(
+    manifest: Path,
+    args: argparse.Namespace,
+    resolver: Resolver,
+    selected_project: Project | None,
+) -> _SourceConversion:
+    """Load, convert, and check ownership of a Footprint or Board source package."""
+    manifest_document = load(manifest)
+    schema = text(manifest_document.get("schema"), "schema")
+    if schema == "plaineda/footprint/1":
+        graph = resolver.source_graph()
+        footprint = footprint_package.read(manifest, resolver, graph=graph)
+        snapshot = footprint.snapshot
+        if snapshot is None:
+            raise PlainEDAError(
+                "MISSING_SOURCE_SNAPSHOT", "Footprint conversion needs a source snapshot."
+            )
+        source_units = footprint.units
+        target_units = _target_units(args, selected_project, source_units)
+        policy = (
+            QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+            if target_units != source_units
+            else None
+        )
+        converted = convert_sources_units(
+            Sources.resolved(footprint), target_units, default_quantization=policy
+        )
+        result = _SourceConversion(
+            domain="footprint",
+            graph=graph,
+            snapshot=snapshot,
+            source_units=source_units,
+            target_units=target_units,
+            report=converted.report_document(source_units, target_units),
+            footprint=footprint,
+            converted_footprint=converted,
+        )
+    elif schema == "plaineda/board/1":
+        graph = resolver.source_graph()
+        resolved = board_source.load(manifest, graph)
+        snapshot = resolved.snapshot
+        source_units = resolved.value.units
+        target_units = _target_units(args, selected_project, source_units)
+        converted_board = convert_board_units(resolved.value, target_units, source_only=True)
+        result = _SourceConversion(
+            domain="board",
+            graph=graph,
+            snapshot=snapshot,
+            source_units=source_units,
+            target_units=target_units,
+            report=converted_board.report_document(source_units, target_units),
+            converted_board=converted_board,
+        )
+    else:
+        raise PlainEDAError(
+            "CONVERSION_DOMAIN_UNSUPPORTED",
+            f"Unsupported source manifest schema {schema!r}; convert Footprint or Board TOML.",
+            str(manifest),
+        )
+    if any(edge.relationship == "compose" for edge in result.snapshot.edges):
+        raise PlainEDAError(
+            "CONVERSION_COMPOSITION_UNSUPPORTED",
+            "This conversion cannot safely rewrite a composed source without changing its "
+            "declared ownership. Convert a complete package with direct owned sources.",
+            str(manifest),
+        )
+    return result
+
+
+def _validate_output_directory(args: argparse.Namespace, source_root: Path) -> Path:
+    """Resolve and validate the target package directory for source conversion."""
+    destination = args.output.absolute() if args.output is not None else source_root
+    if args.output is not None and destination.suffix.casefold() == ".toml":
+        raise PlainEDAError(
+            "OUTPUT_PACKAGE_DIRECTORY_REQUIRED",
+            "--output selects a package directory, not a manifest file.",
+            str(destination),
+        )
+    if args.output is not None and (
+        destination.resolve() == source_root.resolve()
+        or destination.resolve().is_relative_to(source_root.resolve())
+        or source_root.resolve().is_relative_to(destination.resolve())
+    ):
+        raise PlainEDAError(
+            "OUTPUT_OVERLAPS_INPUT",
+            "A package copy must use a destination outside the input package.",
+            str(destination),
+        )
+    return destination
+
+
+def _publish_source_conversion(
+    manifest: Path,
+    source_root: Path,
+    destination: Path,
+    report_path: Path,
+    conversion: _SourceConversion,
+    context: Context,
+    resolver: Resolver,
+    *,
+    in_place: bool,
+) -> None:
+    """Stage, validate, and transactionally commit a converted source package and report."""
+    state = context.state(destination)
+    inputs = _publication_inputs(conversion.snapshot, source_root)
+    report_document = table(
+        freeze(
+            {
+                "schema": "plaineda/source-unit-conversion/1",
+                "domain": conversion.domain,
+                "manifest": str(manifest),
+                "package": str(destination.resolve()),
+                "report": conversion.report,
+            }
+        )
+    )
+    package_publication = Publication(destination, state, replace=in_place, inputs=inputs)
+    report_publication = Publication(report_path, state)
+    with PublicationGroup((package_publication, report_publication)) as group:
+        if conversion.domain == "footprint":
+            if conversion.converted_footprint is None or conversion.footprint is None:
+                raise PlainEDAError(
+                    "CONVERSION_STATE_INVALID", "Missing converted Footprint state."
+                )
+            _stage_footprint(
+                source_root,
+                manifest,
+                conversion.graph,
+                conversion.footprint,
+                conversion.converted_footprint,
+                destination,
+                package_publication.staged,
+                resolver,
+            )
+            candidate_manifest = package_publication.staged / "footprint.toml"
+            candidate = footprint_package.read(
+                package_publication.staged, resolver, graph=resolver.source_graph()
+            )
+            if (
+                candidate.units != conversion.target_units
+                or candidate.manifest_path != candidate_manifest.resolve()
+            ):
+                raise PlainEDAError(
+                    "CONVERSION_VALIDATION_FAILED", "Converted Footprint did not validate."
+                )
+        else:
+            if conversion.converted_board is None:
+                raise PlainEDAError("CONVERSION_STATE_INVALID", "Missing converted Board state.")
+            board_source.write_source(
+                conversion.converted_board.board, package_publication.staged / "board.toml"
+            )
+            _preserve_unrelated_files(
+                source_root, package_publication.staged, conversion.snapshot, manifest
+            )
+            board_candidate = board_source.load(
+                package_publication.staged / "board.toml", resolver.source_graph()
+            )
+            if board_candidate.value.units != conversion.target_units:
+                raise PlainEDAError(
+                    "CONVERSION_VALIDATION_FAILED", "Converted Board did not validate."
+                )
+        report_publication.staged.write_text(
+            dumps(report_document), encoding="utf-8", newline="\n"
+        )
+        group.commit()
 
 
 def run(
@@ -102,162 +282,38 @@ def run(
         raise PlainEDAError(
             "SOURCE_NOT_FOUND", "The selected source manifest does not exist.", str(manifest)
         )
-    manifest_document = load(manifest)
-    schema = text(manifest_document.get("schema"), "schema")
-    footprint: Footprint | None = None
-    if schema == "plaineda/footprint/1":
-        domain = "footprint"
-        graph = resolver.source_graph()
-        footprint = footprint_package.read(manifest, resolver, graph=graph)
-        snapshot = footprint.snapshot
-        if snapshot is None:
-            raise PlainEDAError(
-                "MISSING_SOURCE_SNAPSHOT", "Footprint conversion needs a source snapshot."
-            )
-        source_units = footprint.units
-        target_units = _target_units(args, selected_project, source_units)
-        policy = (
-            QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
-            if target_units != source_units
-            else None
-        )
-        converted = convert_sources_units(
-            Sources.resolved(footprint), target_units, default_quantization=policy
-        )
-        report = converted.report_document(source_units, target_units)
-        converted_footprint = converted
-        converted_board: ConvertedBoard | None = None
-    elif schema == "plaineda/board/1":
-        domain = "board"
-        graph = resolver.source_graph()
-        resolved = board_source.load(manifest, graph)
-        snapshot = resolved.snapshot
-        source_units = resolved.value.units
-        target_units = _target_units(args, selected_project, source_units)
-        converted_board = convert_board_units(resolved.value, target_units, source_only=True)
-        report = converted_board.report_document(source_units, target_units)
-        converted_footprint = None
-    else:
-        raise PlainEDAError(
-            "CONVERSION_DOMAIN_UNSUPPORTED",
-            f"Unsupported source manifest schema {schema!r}; convert Footprint or Board TOML.",
-            str(manifest),
-        )
 
-    if any(edge.relationship == "compose" for edge in snapshot.edges):
-        raise PlainEDAError(
-            "CONVERSION_COMPOSITION_UNSUPPORTED",
-            "This conversion cannot safely rewrite a composed source without changing its "
-            "declared ownership. Convert a complete package with direct owned sources.",
-            str(manifest),
-        )
-
-    destination = args.output.absolute() if args.output is not None else source_root
-    if args.output is not None and destination.suffix.casefold() == ".toml":
-        raise PlainEDAError(
-            "OUTPUT_PACKAGE_DIRECTORY_REQUIRED",
-            "--output selects a package directory, not a manifest file.",
-            str(destination),
-        )
-    if args.output is not None and (
-        destination.resolve() == source_root.resolve()
-        or destination.resolve().is_relative_to(source_root.resolve())
-        or source_root.resolve().is_relative_to(destination.resolve())
-    ):
-        raise PlainEDAError(
-            "OUTPUT_OVERLAPS_INPUT",
-            "A package copy must use a destination outside the input package.",
-            str(destination),
-        )
+    conversion = _convert_source_package(manifest, args, resolver, selected_project)
+    destination = _validate_output_directory(args, source_root)
     context = Context(resolver, workspace, selected_project)
     context.writable(destination)
     if args.output is None:
         context.writable(source_root)
-
-    state = context.state(destination)
-    inputs = _publication_inputs(snapshot, source_root)
     report_path = _report_path(workspace, destination)
-    report_document = table(
-        freeze(
-            {
-                "schema": "plaineda/source-unit-conversion/1",
-                "domain": domain,
-                "manifest": str(manifest),
-                "package": str(destination.resolve()),
-                "report": report,
-            }
-        )
-    )
-
-    package_publication = Publication(
+    _publish_source_conversion(
+        manifest,
+        source_root,
         destination,
-        state,
-        replace=args.output is None,
-        inputs=inputs,
+        report_path,
+        conversion,
+        context,
+        resolver,
+        in_place=args.output is None,
     )
-    report_publication = Publication(report_path, state)
-    with PublicationGroup((package_publication, report_publication)) as group:
-        if domain == "footprint":
-            if converted_footprint is None or footprint is None:
-                raise PlainEDAError(
-                    "CONVERSION_STATE_INVALID", "Missing converted Footprint state."
-                )
-            _stage_footprint(
-                source_root,
-                manifest,
-                graph,
-                footprint,
-                converted_footprint,
-                destination,
-                package_publication.staged,
-                resolver,
-            )
-            candidate_manifest = package_publication.staged / "footprint.toml"
-            candidate = footprint_package.read(
-                package_publication.staged, resolver, graph=resolver.source_graph()
-            )
-            if (
-                candidate.units != target_units
-                or candidate.manifest_path != candidate_manifest.resolve()
-            ):
-                raise PlainEDAError(
-                    "CONVERSION_VALIDATION_FAILED", "Converted Footprint did not validate."
-                )
-        else:
-            if converted_board is None:
-                raise PlainEDAError("CONVERSION_STATE_INVALID", "Missing converted Board state.")
-            board_source.write_source(
-                converted_board.board, package_publication.staged / "board.toml"
-            )
-            _preserve_unrelated_files(
-                source_root,
-                package_publication.staged,
-                snapshot,
-                manifest,
-            )
-            candidate = board_source.load(
-                package_publication.staged / "board.toml", resolver.source_graph()
-            )
-            if candidate.value.units != target_units:
-                raise PlainEDAError(
-                    "CONVERSION_VALIDATION_FAILED", "Converted Board did not validate."
-                )
-        report_publication.staged.write_text(dumps(report_document), encoding="utf-8", newline="\n")
-        group.commit()
 
     output = table(
         freeze(
             {
                 "ok": True,
-                "domain": domain,
+                "domain": conversion.domain,
                 "manifest": str(manifest),
                 "package": str(destination.resolve()),
-                "source_units": source_units.name,
-                "source_accuracy": source_units.accuracy,
-                "target_units": target_units.name,
-                "target_accuracy": target_units.accuracy,
-                "converted_fields": report.get("converted_fields", 0),
-                "quantized_fields": report.get("quantized_fields", 0),
+                "source_units": conversion.source_units.name,
+                "source_accuracy": conversion.source_units.accuracy,
+                "target_units": conversion.target_units.name,
+                "target_accuracy": conversion.target_units.accuracy,
+                "converted_fields": conversion.report.get("converted_fields", 0),
+                "quantized_fields": conversion.report.get("quantized_fields", 0),
                 "report": str(report_path.resolve()),
                 "in_place": args.output is None,
             }
@@ -265,6 +321,72 @@ def run(
     )
     print(canonical_json(output) if args.json else _human(output))
     return 0
+
+
+def _validate_native_destination(
+    source: Path, suffix: str, args: argparse.Namespace
+) -> Path:
+    """Resolve and validate the output path for native Allegro conversion."""
+    destination = args.output.absolute() if args.output is not None else source
+    if args.output is None:
+        return destination
+    if destination.suffix.casefold() != suffix:
+        raise PlainEDAError(
+            "NATIVE_OUTPUT_EXTENSION_MISMATCH",
+            f"Native {suffix} conversion output must also use {suffix}.",
+            str(destination),
+        )
+    if destination.is_dir():
+        raise PlainEDAError(
+            "NATIVE_OUTPUT_FILE_REQUIRED",
+            "--output must be a native file path.",
+            str(destination),
+        )
+    if destination.resolve() == source:
+        raise PlainEDAError(
+            "OUTPUT_EQUALS_INPUT",
+            "--output must differ from the input when the original must remain unchanged.",
+            str(destination),
+        )
+    if destination.exists():
+        raise PlainEDAError(
+            "DESTINATION_EXISTS",
+            "Native conversion does not overwrite an existing --output file.",
+            str(destination),
+        )
+    return destination
+
+
+def _native_report_document(
+    source: Path,
+    destination: Path,
+    suffix: str,
+    prepared: _NativeConversion,
+    source_digest: str,
+    candidate_digest: str,
+) -> Table:
+    """Build the native unit-conversion audit report document."""
+    return table(
+        freeze(
+            {
+                "schema": "plaineda/native-unit-conversion/1",
+                "domain": "board" if suffix == ".brd" else "footprint",
+                "source": str(source),
+                "destination": str(destination.resolve()),
+                "method": prepared.method,
+                "source_units": prepared.source_units.name,
+                "source_accuracy": prepared.source_units.accuracy,
+                "target_units": prepared.target_units.name,
+                "target_accuracy": prepared.target_units.accuracy,
+                "conversion": prepared.report,
+                "native_normalizations": prepared.normalizations,
+                "typed_owner_comparison": prepared.typed_owner_comparison,
+                "lossless_extraction_claimed": False,
+                "source_sha256": source_digest,
+                "candidate_sha256": candidate_digest,
+            }
+        )
+    )
 
 
 def _run_native(
@@ -285,33 +407,7 @@ def _run_native(
     # If the requested profile is fully known from CLI and Project inputs,
     # reject unsupported profiles before launching Allegro or creating outputs.
     _preflight_native_profile(args, project, suffix)
-
-    destination = args.output.absolute() if args.output is not None else source
-    if args.output is not None:
-        if destination.suffix.casefold() != suffix:
-            raise PlainEDAError(
-                "NATIVE_OUTPUT_EXTENSION_MISMATCH",
-                f"Native {suffix} conversion output must also use {suffix}.",
-                str(destination),
-            )
-        if destination.is_dir():
-            raise PlainEDAError(
-                "NATIVE_OUTPUT_FILE_REQUIRED",
-                "--output must be a native file path.",
-                str(destination),
-            )
-        if destination.resolve() == source:
-            raise PlainEDAError(
-                "OUTPUT_EQUALS_INPUT",
-                "--output must differ from the input when the original must remain unchanged.",
-                str(destination),
-            )
-        if destination.exists():
-            raise PlainEDAError(
-                "DESTINATION_EXISTS",
-                "Native conversion does not overwrite an existing --output file.",
-                str(destination),
-            )
+    destination = _validate_native_destination(source, suffix, args)
 
     context = Context(resolver, workspace, project)
     context.writable(destination)
@@ -332,11 +428,11 @@ def _run_native(
     with PublicationGroup((native_publication, report_publication)) as group:
         work = native_publication.directory / "native-work"
         work.mkdir()
-        if suffix == ".brd":
-            prepared = _prepare_native_board(source, work, args, resolver, project)
-        else:
-            prepared = _prepare_native_footprint(source, work, args, project)
-
+        prepared = (
+            _prepare_native_board(source, work, args, resolver, project)
+            if suffix == ".brd"
+            else _prepare_native_footprint(source, work, args, project)
+        )
         if content_digest(source) != source_digest:
             raise PlainEDAError(
                 "INPUT_CHANGED", "The native source changed during conversion.", str(source)
@@ -347,26 +443,8 @@ def _run_native(
                 "NATIVE_CANDIDATE_MISSING", "The converted native candidate is absent."
             )
         shutil.copyfile(prepared.candidate, native_publication.staged)
-        report_document = table(
-            freeze(
-                {
-                    "schema": "plaineda/native-unit-conversion/1",
-                    "domain": "board" if suffix == ".brd" else "footprint",
-                    "source": str(source),
-                    "destination": str(destination.resolve()),
-                    "method": prepared.method,
-                    "source_units": prepared.source_units.name,
-                    "source_accuracy": prepared.source_units.accuracy,
-                    "target_units": prepared.target_units.name,
-                    "target_accuracy": prepared.target_units.accuracy,
-                    "conversion": prepared.report,
-                    "native_normalizations": prepared.normalizations,
-                    "typed_owner_comparison": prepared.typed_owner_comparison,
-                    "lossless_extraction_claimed": False,
-                    "source_sha256": source_digest,
-                    "candidate_sha256": candidate_digest,
-                }
-            )
+        report_document = _native_report_document(
+            source, destination, suffix, prepared, source_digest, candidate_digest
         )
         report_publication.staged.write_text(
             dumps(report_document), encoding="utf-8", newline="\n"
@@ -737,6 +815,102 @@ def _report_path(workspace: Workspace | None, destination: Path) -> Path:
     return directory / f"{uuid4()}.toml"
 
 
+def _stage_footprint_sections(
+    candidate: Footprint,
+    converted: ConvertedFootprint,
+    owned: frozenset[Path],
+    staged_root: Path,
+) -> Table:
+    """Update owned section files or inline manifest domains and return the manifest table."""
+    documents = dict(converted.sources.documents())
+    manifest_document = candidate.manifest
+    domains = table(manifest_document.get("domains", Table()))
+    for section in candidate.sections:
+        if section.name == "artwork":
+            continue
+        desired = documents.get(section.name)
+        if desired is None or _same_document(desired, section.document):
+            continue
+        if section.path is not None:
+            _write_owned_document(section.path, desired, owned, staged_root, section.name)
+            continue
+        raw = domains.get(section.name)
+        if not isinstance(raw, Table) or not isinstance(source(raw), Inline):
+            raise PlainEDAError(
+                "CONVERSION_INLINE_SOURCE_UNSUPPORTED",
+                "A converted inline section is not declared as an editable inline source.",
+                section.name,
+            )
+        updated = raw.with_field("inline", desired) if raw.get("inline") is not None else desired
+        domains = domains.with_field(section.name, updated)
+        manifest_document = manifest_document.with_field("domains", domains)
+    return manifest_document
+
+
+def _stage_footprint_padstacks(
+    candidate: Footprint,
+    converted: ConvertedFootprint,
+    owned: frozenset[Path],
+    staged_root: Path,
+) -> None:
+    """Write modified owned padstack documents for a staged Footprint."""
+    converted_padstacks = {item.name: item for item in converted.sources.padstacks}
+    for section in candidate.padstacks:
+        name = text(section.document.get("name"), "padstack.name")
+        desired_padstack = converted_padstacks.get(name)
+        if desired_padstack is None:
+            raise PlainEDAError(
+                "CONVERSION_PADSTACK_MISMATCH", "Converted Padstack is missing.", name
+            )
+        desired = desired_padstack.document()
+        if _same_document(desired, section.document):
+            continue
+        if section.path is None:
+            raise PlainEDAError(
+                "CONVERSION_INLINE_SOURCE_UNSUPPORTED",
+                "Inline Padstacks cannot be rewritten.",
+                name,
+            )
+        _write_owned_document(section.path, desired, owned, staged_root, f"padstack {name}")
+
+
+def _stage_footprint_artworks(
+    candidate: Footprint,
+    converted: ConvertedFootprint,
+    owned: frozenset[Path],
+    staged_root: Path,
+) -> None:
+    """Write modified owned artwork layers and pad masters for a staged Footprint."""
+    converted_artworks = {item.layer: item for item in converted.sources.artworks}
+    for path, artwork in candidate.artworks:
+        desired = converted_artworks.get(artwork.layer)
+        if desired is None:
+            raise PlainEDAError(
+                "CONVERSION_ARTWORK_MISMATCH", "Converted artwork layer is missing.", artwork.layer
+            )
+        if artwork != desired:
+            _write_artwork(path, desired, owned, staged_root, artwork.layer)
+
+    converted_masters = {item.name: item for item in converted.sources.masters}
+    artwork_section = next(item for item in candidate.sections if item.name == "artwork")
+    resources = dict(artwork_section.resources)
+    for raw in sequence(artwork_section.document.get("documents", ())):
+        row = table(raw)
+        if text(row.get("role", "ARTWORK")) == "ARTWORK":
+            continue
+        name = text(row.require("name"), "artwork.name")
+        selected = converted_masters.get(name)
+        if selected is None:
+            raise PlainEDAError(
+                "CONVERSION_ARTWORK_MISMATCH", "Converted pad master is missing.", name
+            )
+        path = resources[resource_key(row)]
+        if selected.artwork != next(
+            item.artwork for item in candidate.masters if item.name == name
+        ):
+            _write_artwork(path, selected.artwork, owned, staged_root, name)
+
+
 def _stage_footprint(
     source_root: Path,
     source_manifest: Path,
@@ -768,76 +942,9 @@ def _stage_footprint(
     if candidate.snapshot is None:
         raise PlainEDAError("CONVERSION_STATE_INVALID", "Missing staged Footprint snapshot.")
     owned: frozenset[Path] = candidate.snapshot.owned_sources(staged_manifest.resolve())
-    documents = dict(converted.sources.documents())
-    manifest_document = candidate.manifest
-    domains = table(manifest_document.get("domains", Table()))
-
-    for section in candidate.sections:
-        if section.name == "artwork":
-            continue
-        desired = documents.get(section.name)
-        if desired is None or _same_document(desired, section.document):
-            continue
-        if section.path is not None:
-            _write_owned_document(section.path, desired, owned, staged_root, section.name)
-            continue
-        raw = domains.get(section.name)
-        if not isinstance(raw, Table) or not isinstance(source(raw), Inline):
-            raise PlainEDAError(
-                "CONVERSION_INLINE_SOURCE_UNSUPPORTED",
-                "A converted inline section is not declared as an editable inline source.",
-                section.name,
-            )
-        updated = raw.with_field("inline", desired) if raw.get("inline") is not None else desired
-        domains = domains.with_field(section.name, updated)
-        manifest_document = manifest_document.with_field("domains", domains)
-
-    converted_padstacks = {item.name: item for item in converted.sources.padstacks}
-    for section in candidate.padstacks:
-        name = text(section.document.get("name"), "padstack.name")
-        desired_padstack = converted_padstacks.get(name)
-        if desired_padstack is None:
-            raise PlainEDAError(
-                "CONVERSION_PADSTACK_MISMATCH", "Converted Padstack is missing.", name
-            )
-        desired = desired_padstack.document()
-        if not _same_document(desired, section.document):
-            if section.path is None:
-                raise PlainEDAError(
-                    "CONVERSION_INLINE_SOURCE_UNSUPPORTED",
-                    "Inline Padstacks cannot be rewritten.",
-                    name,
-                )
-            _write_owned_document(section.path, desired, owned, staged_root, f"padstack {name}")
-
-    converted_artworks = {item.layer: item for item in converted.sources.artworks}
-    for path, artwork in candidate.artworks:
-        desired = converted_artworks.get(artwork.layer)
-        if desired is None:
-            raise PlainEDAError(
-                "CONVERSION_ARTWORK_MISMATCH", "Converted artwork layer is missing.", artwork.layer
-            )
-        if artwork != desired:
-            _write_artwork(path, desired, owned, staged_root, artwork.layer)
-
-    converted_masters = {item.name: item for item in converted.sources.masters}
-    artwork_section = next(item for item in candidate.sections if item.name == "artwork")
-    resources = dict(artwork_section.resources)
-    for raw in sequence(artwork_section.document.get("documents", ())):
-        row = table(raw)
-        if text(row.get("role", "ARTWORK")) == "ARTWORK":
-            continue
-        name = text(row.require("name"), "artwork.name")
-        selected = converted_masters.get(name)
-        if selected is None:
-            raise PlainEDAError(
-                "CONVERSION_ARTWORK_MISMATCH", "Converted pad master is missing.", name
-            )
-        path = resources[resource_key(row)]
-        if selected.artwork != next(
-            item.artwork for item in candidate.masters if item.name == name
-        ):
-            _write_artwork(path, selected.artwork, owned, staged_root, name)
+    manifest_document = _stage_footprint_sections(candidate, converted, owned, staged_root)
+    _stage_footprint_padstacks(candidate, converted, owned, staged_root)
+    _stage_footprint_artworks(candidate, converted, owned, staged_root)
 
     if manifest_document != candidate.manifest:
         staged_manifest.write_text(dumps(manifest_document), encoding="utf-8", newline="\n")
