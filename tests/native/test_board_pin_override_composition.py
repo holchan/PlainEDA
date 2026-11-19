@@ -1,4 +1,4 @@
-"""Native candidate: Task170 routing/Regions composed with the circular local pin recipe."""
+"""Native Board routing and region composition with local pin padstack overrides."""
 
 import os
 import unittest
@@ -37,7 +37,7 @@ def _circular_recipe() -> Padstack:
     )
 
 
-def _task170_with_circular_pin(root: Path) -> m.Board:
+def _board_with_circular_pin_override(root: Path) -> m.Board:
     root.mkdir(parents=True, exist_ok=True)
     board = real_component_region_board(root / "definitions", routed=True)
     recipe = _circular_recipe()
@@ -73,11 +73,11 @@ def _assert_composed_source(test: unittest.TestCase, authored: m.Board, actual: 
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
-class NativeTask179BoardCompositionTests(unittest.TestCase):
-    def test_task170_integrated_route_composes_with_circular_local_pin_padstack(self) -> None:
-        root = NATIVE_ROOT / f"task179-board-composition-{uuid4()}"
+class NativeBoardPinOverrideCompositionTests(unittest.TestCase):
+    def test_integrated_route_composes_with_circular_local_pin_padstack(self) -> None:
+        root = NATIVE_ROOT / f"board-composition-{uuid4()}"
         root.mkdir(parents=True)
-        authored = _task170_with_circular_pin(root / "authored")
+        authored = _board_with_circular_pin_override(root / "authored")
         manifest = source.write_source(authored, root / "authored" / "board.toml")
         port = AllegroBoardPort(Runtime.discover(timeout=240))
 

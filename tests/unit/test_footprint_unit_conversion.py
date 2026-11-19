@@ -303,7 +303,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
             Units("mm", 4),
             policies={
                 ("design", "extents.min_x"): QuantizationPolicy(
-                    "ROUND_HALF_EVEN", "test-fixture:UN1-022-explicit-request"
+                    "ROUND_HALF_EVEN", "test-fixture:explicit-request"
                 )
             },
         )

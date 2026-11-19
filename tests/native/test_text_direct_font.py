@@ -33,9 +33,9 @@ class NativeDirectFontTests(unittest.TestCase):
         evidence_base = Path(
             os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
         )
-        root = evidence_base / "task179-text-direct-font" / str(uuid4())
+        root = evidence_base / "text-direct-font" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"Task179 direct-font evidence: {root}", flush=True)
+        print(f"Board direct-font evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=180)
 
         base = Sources.resolved(read_package(ROOT / "docs/examples/footprint/contacts-basics"))
@@ -63,7 +63,7 @@ class NativeDirectFontTests(unittest.TestCase):
 (setq defaultOrientation (make_axlTextOrientation
  ?rotation 0.0 ?mirrored nil ?justify "left"))
 (setq defaultResult
- (axlDBCreateText "TASK179_NO_SELECTOR_CONTROL" (list 0 0) defaultOrientation
+ (axlDBCreateText "NO_SELECTOR_CONTROL" (list 0 0) defaultOrientation
   "PACKAGE GEOMETRY/SILKSCREEN_TOP" nil))
 (unless (and defaultResult (car defaultResult))
  (error "NO_SELECTOR_CONTROL_CREATION_FAILED"))
@@ -71,7 +71,7 @@ class NativeDirectFontTests(unittest.TestCase):
  ?textStyle "Arial" ?rotation 0.0 ?mirrored nil ?justify "left"))
 (setq attempt
  (errset
-  (axlDBCreateText "TASK179_DIRECT_FONT" (list 0 0) fontNameOrientation
+  (axlDBCreateText "DIRECT_FONT" (list 0 0) fontNameOrientation
    "PACKAGE GEOMETRY/SILKSCREEN_TOP" nil)
   nil))
 (unless (axlSaveDesign ?design "direct_font.dra" ?noMru t ?noConfirm t)
@@ -90,22 +90,22 @@ class NativeDirectFontTests(unittest.TestCase):
         text_objects = related(reopened.object(reopened.root).attributes.get("text"), reopened)
         matching = {
             marker: [item for item in text_objects if item.attributes.get("text") == marker]
-            for marker in ("TASK179_NO_SELECTOR_CONTROL", "TASK179_DIRECT_FONT")
+            for marker in ("NO_SELECTOR_CONTROL", "DIRECT_FONT")
         }
         self.assertEqual(
             {key: len(value) for key, value in matching.items()},
             {
-                "TASK179_NO_SELECTOR_CONTROL": 1,
-                "TASK179_DIRECT_FONT": 1,
+                "NO_SELECTOR_CONTROL": 1,
+                "DIRECT_FONT": 1,
             },
         )
         fields = {marker: dict(matching[marker][0].attributes.entries) for marker in matching}
         selector_fields = ("textBlock", "textStyle", "font", "fontName", "fontFamily")
         default_selectors = {
-            key: fields["TASK179_NO_SELECTOR_CONTROL"].get(key) for key in selector_fields
+            key: fields["NO_SELECTOR_CONTROL"].get(key) for key in selector_fields
         }
         font_name_selectors = {
-            key: fields["TASK179_DIRECT_FONT"].get(key) for key in selector_fields
+            key: fields["DIRECT_FONT"].get(key) for key in selector_fields
         }
         result: dict[str, object] = {
             "font_family_argument": "Arial",
@@ -134,8 +134,8 @@ class NativeDirectFontTests(unittest.TestCase):
             }
         else:
             observed_texts = {item.value: item for item in extracted.texts}
-            control = observed_texts["TASK179_NO_SELECTOR_CONTROL"]
-            candidate = observed_texts["TASK179_DIRECT_FONT"]
+            control = observed_texts["NO_SELECTOR_CONTROL"]
+            candidate = observed_texts["DIRECT_FONT"]
             result["source_reader"] = {
                 "result": "READ_AS_OBSERVED_BLOCK",
                 "control": {"font_style": control.font_style, "block_number": control.block_number},
@@ -152,7 +152,7 @@ class NativeDirectFontTests(unittest.TestCase):
         (root / "characterization.json").write_text(
             json.dumps(result, indent=2) + "\n", encoding="utf-8"
         )
-        print("TASK179_DIRECT_FONT_RESULT=" + json.dumps(result, sort_keys=True), flush=True)
+        print("DIRECT_FONT_RESULT=" + json.dumps(result, sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":

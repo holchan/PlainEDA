@@ -1,4 +1,4 @@
-"""Task 145 public-CLI Board normal/debug proof for the Task 138 profile."""
+"""Public-CLI Board normal/debug extraction proof."""
 
 from __future__ import annotations
 
@@ -44,16 +44,16 @@ from tests.native.test_board_regions import (
 
 CLI_TIMEOUT = 180
 
-_TASK169_ROUTE_DRC = r"""(defun pedaTask169PathsFor (netName)
+_ROUTE_DRC_SKILL = r"""(defun pedaBoardPathsFor (netName)
   (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
-    (unless net (error "TASK169_NET_MISSING"))
+    (unless net (error "BOARD_NET_MISSING"))
     (foreach branch net->branches
       (foreach child branch->children
         (when (and (equal child->objType "path") child->isEtch)
           (setq paths (cons child paths)))))
     (reverse paths)))
-(defun pedaTask169PathFacts (netName)
-  (let ((paths (pedaTask169PathsFor netName)) (path nil) (segments nil)
+(defun pedaBoardPathFacts (netName)
+  (let ((paths (pedaBoardPathsFor netName)) (path nil) (segments nil)
         (seg nil) (items nil) (item nil) (markers nil) (rows nil))
     (foreach path paths
       (setq segments nil)
@@ -77,34 +77,34 @@ _TASK169_ROUTE_DRC = r"""(defun pedaTask169PathsFor (netName)
 (setq regionBWidth (axlCNSGetPhysical "REGION_PHYSICAL_B" "TOP" 'width_min))
 (setq drcCount (axlDRCUpdate t))
 (axlDBRefreshId design)
-(setq paths (pedaTask169PathFacts "NET_A"))
-(setq facts (list "task169-route-region-drc/1" mode globalWidth regionAWidth
+(setq paths (pedaBoardPathFacts "NET_A"))
+(setq facts (list "board-route-region-drc/1" mode globalWidth regionAWidth
                   regionBWidth drcCount paths))
-(setq out (outfile "task169-route-region-facts.sexp"))
-(unless out (error "TASK169_FACTS_CREATE_FAILED"))
+(setq out (outfile "board-route-region-facts.sexp"))
+(unless out (error "board-FACTS_CREATE_FAILED"))
 (fprintf out "%L\n" facts)
 (close out)"""
-_TASK169_ROUTE_DRC_SAVE = (
-    _TASK169_ROUTE_DRC
+_ROUTE_DRC_SKILL_SAVE = (
+    _ROUTE_DRC_SKILL
     + '\n(unless (axlSaveDesign ?design "refreshed.brd" ?noMru t ?noConfirm t)\n'
-    + '  (error "TASK169_SAVE_FAILED"))'
+    + '  (error "board-SAVE_FAILED"))'
 )
 
 _TASK170_ROUTE_DRC = (
-    _TASK169_ROUTE_DRC.replace(
-        '(setq paths (pedaTask169PathFacts "NET_A"))',
-        '(setq paths (pedaTask169PathFacts "NET_A"))\n'
-        '(setq netBPaths (pedaTask169PathFacts "NET_B"))',
+    _ROUTE_DRC_SKILL.replace(
+        '(setq paths (pedaBoardPathFacts "NET_A"))',
+        '(setq paths (pedaBoardPathFacts "NET_A"))\n'
+        '(setq netBPaths (pedaBoardPathFacts "NET_B"))',
     )
     .replace(
-        '(list "task169-route-region-drc/1" mode globalWidth regionAWidth\n'
+        '(list "board-route-region-drc/1" mode globalWidth regionAWidth\n'
         '                  regionBWidth drcCount paths)',
-        '(list "task170-route-region-drc/1" mode globalWidth regionAWidth\n'
+        '(list "board-route-region-drc/2" mode globalWidth regionAWidth\n'
         '                  regionBWidth drcCount paths netBPaths)',
     )
     .replace(
-        'task169-route-region-facts.sexp',
-        'task170-route-region-facts.sexp',
+        'board-route-region-facts.sexp',
+        'board-route-region-facts-v2.sexp',
     )
 )
 _TASK171_ROUTE_DRC = (
@@ -113,17 +113,17 @@ _TASK171_ROUTE_DRC = (
     .replace('"REGION_PHYSICAL_A"', '"REGION_POWER"')
     .replace('"REGION_PHYSICAL_B"', '"REGION_CONTROL"')
     .replace(
-        '(setq netBPaths (pedaTask169PathFacts "RETURN"))',
-        '(setq netBPaths (pedaTask169PathFacts "RETURN"))\n'
-        '(setq controlPaths (pedaTask169PathFacts "CONTROL"))',
+        '(setq netBPaths (pedaBoardPathFacts "RETURN"))',
+        '(setq netBPaths (pedaBoardPathFacts "RETURN"))\n'
+        '(setq controlPaths (pedaBoardPathFacts "CONTROL"))',
     )
     .replace(
-        '(list "task170-route-region-drc/1" mode globalWidth regionAWidth\n'
+        '(list "board-route-region-drc/2" mode globalWidth regionAWidth\n'
         '                  regionBWidth drcCount paths netBPaths)',
-        '(list "task171-route-region-drc/1" mode globalWidth regionAWidth\n'
+        '(list "board-route-region-drc/3" mode globalWidth regionAWidth\n'
         '                  regionBWidth drcCount paths netBPaths controlPaths)',
     )
-    .replace("task170-route-region-facts.sexp", "task171-route-region-facts.sexp")
+    .replace("board-route-region-facts-v2.sexp", "board-route-region-facts-v3.sexp")
 )
 
 
@@ -280,7 +280,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
 
     def test_task170_real_components_routing_regions_and_public_roundtrip(self) -> None:
-        case_root = self.root / "task170-real-components-routing-regions"
+        case_root = self.root / "board-real-components-routing-regions"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)
         authored = real_component_region_board(authored_root, routed=True)
@@ -288,12 +288,12 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         authored_hashes = _file_hashes(authored_root)
 
         workspace = case_root / "workspace-build-g1"
-        native_g1 = case_root / "native" / "task170-integrated-g1.brd"
+        native_g1 = case_root / "native" / "board-integrated-g1.brd"
         native_g1.parent.mkdir(parents=True)
-        self._init_workspace("task170-build-g1", workspace)
+        self._init_workspace("board-build-g1", workspace)
         build_payload = json.loads(
             self._assert_cli_ok(
-                "task170-build-g1",
+                "board-build-g1",
                 [
                     "build",
                     str(manifest),
@@ -353,7 +353,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         drc_saved = runtime.run(
             case_root / "native-region-refresh-save",
-            _TASK169_ROUTE_DRC_SAVE,
+            _ROUTE_DRC_SKILL_SAVE,
             source=native_g1,
             new_kind="BOARD",
             required=(
@@ -389,11 +389,11 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
         self.assertEqual(drc_observation.errors, ())
         facts = parse(
-            (drc_observation.directory / "task170-route-region-facts.sexp").read_text(
+            (drc_observation.directory / "board-route-region-facts-v2.sexp").read_text(
                 encoding="utf-8"
             )
         )
-        self.assertEqual(facts[0], "task170-route-region-drc/1")
+        self.assertEqual(facts[0], "board-route-region-drc/2")
         self.assertEqual(
             facts[1:5],
             (Symbol("on"), Decimal("0.20"), Decimal("0.40"), Decimal("0.20")),
@@ -440,10 +440,10 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         for mode in ("normal", "debug"):
             out = case_root / f"source-{mode}"
             mode_workspace = case_root / f"workspace-{mode}"
-            self._init_workspace(f"task170-{mode}", mode_workspace)
+            self._init_workspace(f"board-{mode}", mode_workspace)
             payload = json.loads(
                 self._assert_cli_ok(
-                    f"task170-extract-{mode}",
+                    f"board-extract-{mode}",
                     [
                         "extract",
                         str(refreshed_g1),
@@ -531,7 +531,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         self._save_evidence(
             {
-                "task": "Task170-integrated-real-components-routing-regions",
+                "task": "board-integrated-real-components-routing-regions",
                 "cadence": "Allegro 25.1 S010",
                 "authored_manifest": str(manifest),
                 "authored_source_hashes": authored_hashes,
@@ -576,11 +576,11 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         authored_manifest = board_source.write_source(_region_board(), authored_root / "board.toml")
         authored_hashes = _file_hashes(authored_root)
         build_workspace = case_root / "workspace-build"
-        native = case_root / "native" / "task138-region-board.brd"
+        native = case_root / "native" / "board-region.brd"
         native.parent.mkdir(parents=True)
         self._init_workspace("int1-004-build", build_workspace)
         self._assert_cli_ok(
-            "int1-004-build-task138-board",
+            "build-region-board",
             [
                 "build",
                 str(authored_manifest),
@@ -744,7 +744,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             {
                 "criterion": "INT1-004",
                 "profile": (
-                    "Allegro 25.1 S010; Task138 rectangular Region / Region-Class Physical slice"
+                    "Allegro 25.1 S010; rectangular Region / Region-Class Physical slice"
                 ),
                 "native_input": str(native),
                 "native_input_sha256_before_after": [
@@ -980,7 +980,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         self._save_evidence(
             {
-                "task": "Task168",
+                "task": "board-region-package",
                 "profiles": evidence_profiles,
                 "cadence": "Allegro 25.1 S010",
                 "scope": [
@@ -998,7 +998,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
 
     def test_task169_two_component_region_profile_passes_public_normal_debug_and_g2(self) -> None:
-        case_root = self.root / "task169-two-component-region-integration"
+        case_root = self.root / "board-two-component-region-integration"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)
         authored = two_component_region_board(authored_root)
@@ -1006,11 +1006,11 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         authored_hashes = _file_hashes(authored_root)
 
         build_workspace = case_root / "workspace-build"
-        native = case_root / "native" / "task169-integrated-board.brd"
+        native = case_root / "native" / "board-integrated.brd"
         native.parent.mkdir(parents=True)
-        self._init_workspace("task169-build", build_workspace)
+        self._init_workspace("board-build", build_workspace)
         self._assert_cli_ok(
-            "task169-build-integrated-board",
+            "board-build-integrated",
             [
                 "build",
                 str(manifest),
@@ -1031,10 +1031,10 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         for mode in ("normal", "debug"):
             workspace = case_root / f"workspace-{mode}"
             output = case_root / f"source-{mode}"
-            self._init_workspace(f"task169-{mode}", workspace)
+            self._init_workspace(f"board-{mode}", workspace)
             payload = json.loads(
                 self._assert_cli_ok(
-                    f"task169-extract-{mode}",
+                    f"board-extract-{mode}",
                     [
                         "extract",
                         str(native),
@@ -1122,7 +1122,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         self._save_evidence(
             {
-                "task": "Task169-package-A",
+                "task": "board-package-a",
                 "profile": (
                     "Allegro 25.1 S010; two local components, pin membership, "
                     "two Region-Class owners"
@@ -1165,7 +1165,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
 
     def test_task179_two_occurrence_local_padstack_recipes_pass_public_debug(self) -> None:
-        case_root = self.root / "task179-two-occurrence-local-padstack-debug"
+        case_root = self.root / "board-two-occurrence-local-padstack-debug"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)
         authored = two_component_routed_region_board(authored_root)
@@ -1205,11 +1205,11 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         authored_hashes = _file_hashes(authored_root)
 
         build_workspace = case_root / "workspace-build"
-        self._init_workspace("task179-two-local-padstacks-build", build_workspace)
+        self._init_workspace("board-two-local-padstacks-build", build_workspace)
         native = case_root / "native" / "two-local-padstack-board.brd"
         native.parent.mkdir(parents=True)
         self._assert_cli_ok(
-            "task179-two-local-padstacks-build",
+            "board-two-local-padstacks-build",
             [
                 "build",
                 str(manifest),
@@ -1226,10 +1226,10 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         output = case_root / "source-debug"
         workspace = case_root / "workspace-debug"
-        self._init_workspace("task179-two-local-padstacks-debug", workspace)
+        self._init_workspace("board-two-local-padstacks-debug", workspace)
         payload = json.loads(
             self._assert_cli_ok(
-                "task179-two-local-padstacks-extract-debug",
+                "board-two-local-padstacks-extract-debug",
                 [
                     "extract",
                     str(native),
@@ -1281,7 +1281,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         self._save_evidence(
             {
-                "task": "Task179-two-occurrence-local-padstack-public-debug",
+                "task": "board-two-occurrence-local-padstack-public-debug",
                 "profile": (
                     "Allegro 25.1 S010; two placed TOP components, each with one Board-owned "
                     "circular TOP SMD pin padstack recipe; recipes differ by occurrence; routed "
@@ -1306,7 +1306,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 "occurrence_padstack_bindings": overrides,
                 "debug_generation_1_and_2_reopen": "PASS",
                 "normal_extraction_native_evidence": (
-                    "Existing Task179 local-pin-padstack G1/reopen/extract/G2 proof remains "
+                    "Existing board- local-pin-padstack G1/reopen/extract/G2 proof remains "
                     "separate."
                 ),
             },
@@ -1314,7 +1314,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
 
     def test_task171_repeated_master_multinet_second_topology(self) -> None:
-        case_root = self.root / "task171-repeated-master-multinet"
+        case_root = self.root / "board-repeated-master-multinet"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)
         authored = repeated_master_multinet_board(authored_root)
@@ -1327,12 +1327,12 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self.assertNotIn(b"PLAINEDA_STATE_V1", source_bytes)
 
         workspace_g1 = case_root / "workspace-g1"
-        native_g1 = case_root / "native" / "task171-second-topology-g1.brd"
+        native_g1 = case_root / "native" / "board-second-topology-g1.brd"
         native_g1.parent.mkdir(parents=True)
-        self._init_workspace("task171-build-g1", workspace_g1)
+        self._init_workspace("board-build-g1", workspace_g1)
         g1_build = json.loads(
             self._assert_cli_ok(
-                "task171-build-g1",
+                "board-build-g1",
                 [
                     "build",
                     str(manifest),
@@ -1402,11 +1402,11 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
         self.assertEqual(drc_result.errors, ())
         drc_facts = parse(
-            (drc_result.directory / "task171-route-region-facts.sexp").read_text(
+            (drc_result.directory / "board-route-region-facts-v3.sexp").read_text(
                 encoding="utf-8"
             )
         )
-        self.assertEqual(drc_facts[0], "task171-route-region-drc/1")
+        self.assertEqual(drc_facts[0], "board-route-region-drc/3")
         self.assertEqual(
             drc_facts[1:5],
             (Symbol("on"), Decimal("0.20"), Decimal("0.40"), Decimal("0.35")),
@@ -1419,12 +1419,12 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         g2_source.mkdir()
         g2_manifest = board_source.write_source(g1_reopen.board, g2_source / "board.toml")
         g2_source_hashes = _file_hashes(g2_source)
-        native_g2 = case_root / "native" / "task171-source-only-g2.brd"
+        native_g2 = case_root / "native" / "board-source-only-g2.brd"
         workspace_g2 = case_root / "workspace-g2"
-        self._init_workspace("task171-build-g2", workspace_g2)
+        self._init_workspace("board-build-g2", workspace_g2)
         g2_build = json.loads(
             self._assert_cli_ok(
-                "task171-build-source-only-g2",
+                "board-build-source-only-g2",
                 [
                     "build",
                     str(g2_manifest),
@@ -1445,10 +1445,10 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         normal_output = case_root / "source-normal"
         normal_workspace = case_root / "workspace-normal"
-        self._init_workspace("task171-normal", normal_workspace)
+        self._init_workspace("board-normal", normal_workspace)
         normal_payload = json.loads(
             self._assert_cli_ok(
-                "task171-extract-normal",
+                "board-extract-normal",
                 [
                     "extract",
                     str(native_g1),
@@ -1477,10 +1477,10 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         debug_output = case_root / "source-debug"
         debug_workspace = case_root / "workspace-debug"
-        self._init_workspace("task172-debug-task171-topology", debug_workspace)
+        self._init_workspace("board-debug-board-topology", debug_workspace)
         debug_payload = json.loads(
             self._assert_cli_ok(
-                "task172-extract-debug-task171-topology",
+                "board-extract-debug-board-topology",
                 [
                     "extract",
                     str(native_g1),
@@ -1540,7 +1540,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self.assertEqual(compare_boards(authored, debug_g2_reopen.board), ())
 
         def canonical_drc_facts(facts):
-            self.assertEqual(facts[0], "task171-route-region-drc/1")
+            self.assertEqual(facts[0], "board-route-region-drc/3")
             net_rows = []
             for net_name, route_count, path_rows in facts[6:]:
                 normalized_paths = []
@@ -1564,7 +1564,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         def observe_drc(native_path: Path, label: str):
             result = runtime.run(
-                case_root / f"task172-drc-{label}",
+                case_root / f"board-drc-{label}",
                 _TASK171_ROUTE_DRC,
                 source=native_path,
                 new_kind="BOARD",
@@ -1580,7 +1580,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             )
             self.assertEqual(result.errors, ())
             facts = parse(
-                (result.directory / "task171-route-region-facts.sexp").read_text(
+                (result.directory / "board-route-region-facts-v3.sexp").read_text(
                     encoding="utf-8"
                 )
             )
@@ -1590,8 +1590,8 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                 f"DRC facts differ for {label}",
             )
             return {
-                "path": str(result.directory / "task171-route-region-facts.sexp"),
-                "sha256": _sha256(result.directory / "task171-route-region-facts.sexp"),
+                "path": str(result.directory / "board-route-region-facts-v3.sexp"),
+                "sha256": _sha256(result.directory / "board-route-region-facts-v3.sexp"),
                 "same_semantic_multiset_as_input_g1": True,
             }
 
@@ -1609,7 +1609,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         self._save_evidence(
             {
-                "task": "Task172-public-debug-Task171-second-topology-regression",
+                "task": "board-public-debug-board-second-topology-regression",
                 "cadence": "Allegro 25.1 S010",
                 "authored_manifest": str(manifest),
                 "authored_source_hashes": authored_hashes,
@@ -1688,7 +1688,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
 
     def test_task169_package_b_rebuilds_connected_routing_under_region_override(self) -> None:
-        case_root = self.root / "task169-region-override-routing-integration"
+        case_root = self.root / "board-region-override-routing-integration"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)
         authored = two_component_routed_region_board(authored_root)
@@ -1696,11 +1696,11 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         authored_hashes = _file_hashes(authored_root)
 
         build_workspace = case_root / "workspace-build"
-        initial_native = case_root / "native" / "task169-routed-board-initial.brd"
+        initial_native = case_root / "native" / "board-routed-board-initial.brd"
         initial_native.parent.mkdir(parents=True)
-        self._init_workspace("task169-package-b-build", build_workspace)
+        self._init_workspace("board-package-b-build", build_workspace)
         self._assert_cli_ok(
-            "task169-package-b-build-board",
+            "board-package-b-build-board",
             [
                 "build",
                 str(manifest),
@@ -1718,7 +1718,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         drc_root = case_root / "native-drc-refresh"
         drc_result = Runtime.discover(timeout=180).run(
             drc_root,
-            _TASK169_ROUTE_DRC_SAVE,
+            _ROUTE_DRC_SKILL_SAVE,
             source=initial_native,
             new_kind="BOARD",
             required=(
@@ -1740,7 +1740,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             runtime = Runtime.discover(timeout=180)
             result = runtime.run(
                 case_root / run_name,
-                _TASK169_ROUTE_DRC,
+                _ROUTE_DRC_SKILL,
                 source=path,
                 new_kind="BOARD",
                 required=(
@@ -1755,12 +1755,12 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             )
             self.assertEqual(result.errors, (), run_name)
             facts = parse(
-                (result.directory / "task169-route-region-facts.sexp").read_text(
+                (result.directory / "board-route-region-facts.sexp").read_text(
                     encoding="utf-8"
                 )
             )
             self.assertIsInstance(facts, tuple)
-            self.assertEqual(facts[0], "task169-route-region-drc/1")
+            self.assertEqual(facts[0], "board-route-region-drc/1")
             self.assertEqual(facts[5], 3)
             self.assertEqual(
                 facts[1:5],
@@ -1832,10 +1832,10 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         for mode in ("normal", "debug"):
             workspace = case_root / f"workspace-{mode}"
             output = case_root / f"source-{mode}"
-            self._init_workspace(f"task169-package-b-{mode}", workspace)
+            self._init_workspace(f"board-package-b-{mode}", workspace)
             payload = json.loads(
                 self._assert_cli_ok(
-                    f"task169-package-b-extract-{mode}",
+                    f"board-package-b-extract-{mode}",
                     [
                         "extract",
                         str(refreshed_native),
@@ -1885,7 +1885,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
 
         self._save_evidence(
             {
-                "task": "Task169-package-B",
+                "task": "board-package-B",
                 "profile": (
                     "Allegro 25.1 S010; two NET_A component-pin branches joined through two "
                     "BOARD_THROUGH vias; one branch wholly inside REGION_A width_min=0.4, "

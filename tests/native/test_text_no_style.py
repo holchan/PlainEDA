@@ -37,9 +37,9 @@ class NativeTextNoStyleTests(unittest.TestCase):
         evidence_base = Path(
             os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
         )
-        root = evidence_base / "task179-text-no-style-source" / str(uuid4())
+        root = evidence_base / "text-no-style-source" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"Task179 source No Style evidence: {root}", flush=True)
+        print(f"Board source No Style evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=180)
 
         base = Sources.resolved(read_package(ROOT / "docs/examples/footprint/contacts-basics"))
@@ -48,9 +48,9 @@ class NativeTextNoStyleTests(unittest.TestCase):
             table(freeze({"min_x": D(-50), "min_y": D(-50), "max_x": D(50), "max_y": D(50)})),
         )
         source_text = Text(
-            EntityId("text:task179-source-no-style"),
+            EntityId("text:source-no-style"),
             0,
-            "TASK179_SOURCE_NO_STYLE",
+            "SOURCE_NO_STYLE",
             Point(D(0), D(0)),
             D(0),
             False,
@@ -105,9 +105,9 @@ class NativeTextNoStyleTests(unittest.TestCase):
         evidence_base = Path(
             os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
         )
-        root = evidence_base / "task179-text-no-style" / str(uuid4())
+        root = evidence_base / "text-no-style" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"Task179 No Style evidence: {root}", flush=True)
+        print(f"Board No Style evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=180)
 
         base = Sources.resolved(read_package(ROOT / "docs/examples/footprint/contacts-basics"))
@@ -133,7 +133,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
 (setq orientation (make_axlTextOrientation
  ?rotation 0.0 ?mirrored nil ?justify "left"))
 (setq result
- (axlDBCreateText "TASK179_NO_STYLE" (list 0 0) orientation
+ (axlDBCreateText "NO_STYLE" (list 0 0) orientation
   "PACKAGE GEOMETRY/SILKSCREEN_TOP" nil))
 (unless (and result (car result)) (error "NO_STYLE_TEXT_CREATION_REFUSED"))
 (unless (axlSaveDesign ?design "no_style.dra" ?noMru t ?noConfirm t)
@@ -158,7 +158,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
             (root / "characterization.json").write_text(
                 json.dumps(evidence, indent=2) + "\n", encoding="utf-8"
             )
-            print("TASK179_NO_STYLE_RESULT=" + json.dumps(evidence, sort_keys=True), flush=True)
+            print("NO_STYLE_RESULT=" + json.dumps(evidence, sort_keys=True), flush=True)
             self.assertEqual(hashlib.sha256(seed.output.read_bytes()).hexdigest(), seed_hash)
             self.fail(
                 "The No Style oracle did not create its native fixture: "
@@ -170,7 +170,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
         reopened = observe(created, root / "independent-reopen", runtime)
         text_objects = related(reopened.object(reopened.root).attributes.get("text"), reopened)
         matching = [
-            item for item in text_objects if item.attributes.get("text") == "TASK179_NO_STYLE"
+            item for item in text_objects if item.attributes.get("text") == "NO_STYLE"
         ]
         self.assertEqual(len(matching), 1)
         native_text = matching[0]
@@ -199,7 +199,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
             (root / "characterization.json").write_text(
                 json.dumps(result, indent=2) + "\n", encoding="utf-8"
             )
-            print("TASK179_NO_STYLE_RESULT=" + json.dumps(result, sort_keys=True), flush=True)
+            print("NO_STYLE_RESULT=" + json.dumps(result, sort_keys=True), flush=True)
             self.assertIsNone(
                 style, "A no-style fixture must not acquire a false named Font Style."
             )
@@ -208,7 +208,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
                 f"{exc.diagnostic.code}: {exc}"
             )
 
-        text = next(item for item in extracted.texts if item.value == "TASK179_NO_STYLE")
+        text = next(item for item in extracted.texts if item.value == "NO_STYLE")
         result["source_reader"] = {
             "result": "READ",
             "font_style": text.font_style,
@@ -217,7 +217,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
         (root / "characterization.json").write_text(
             json.dumps(result, indent=2) + "\n", encoding="utf-8"
         )
-        print("TASK179_NO_STYLE_RESULT=" + json.dumps(result, sort_keys=True), flush=True)
+        print("NO_STYLE_RESULT=" + json.dumps(result, sort_keys=True), flush=True)
         self.assertIsNone(style, "Allegro must not persist a named Font Style for this fixture.")
         self.assertIsNone(text.font_style, "No Style must not be fabricated as a named Font Style.")
         self.assertEqual(text.block_number, 1)
@@ -242,7 +242,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
         reopened_two = observe(second.output, second_root / "independent-reopen", runtime)
         rebuilt = read_native(reopened_two, extracted.id, extracted.name).sources
         verify_sources(extracted, rebuilt)
-        second_text = next(item for item in rebuilt.texts if item.value == "TASK179_NO_STYLE")
+        second_text = next(item for item in rebuilt.texts if item.value == "NO_STYLE")
         self.assertIsNone(second_text.font_style)
         self.assertEqual(second_text.block_number, text.block_number)
 
@@ -255,7 +255,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
                     block_number=None,
                     font_style="PLAINEDA_TASK179_FALSE_STYLE",
                 )
-                if item.value == "TASK179_NO_STYLE"
+                if item.value == "NO_STYLE"
                 else item
                 for item in extracted.texts
             ),

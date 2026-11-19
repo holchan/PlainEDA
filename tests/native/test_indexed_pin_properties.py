@@ -59,8 +59,8 @@ class IndexedPinPropertyPersistenceTests(unittest.TestCase):
             PinText(1, zero, D(0), False, "CENTER"),
         )
         via_recipe = Padstack(
-            EntityId("padstack:task152-via"),
-            "TASK152_VIA",
+            EntityId("padstack:via"),
+            "VIA",
             "THROUGH_VIA",
             Drill("CIRCLE_DRILL", D(12), D(12), "PLATED", zero),
             (
@@ -69,7 +69,7 @@ class IndexedPinPropertyPersistenceTests(unittest.TestCase):
             ),
         )
         via = Via(
-            EntityId("via:task152"),
+            EntityId("via:Board"),
             4,
             PadstackRef(via_recipe.name),
             Point(D(-20), D(-20)),
@@ -93,9 +93,9 @@ class IndexedPinPropertyPersistenceTests(unittest.TestCase):
             ("DYN_FIXED_THERM_WIDTH_ARRAY", "SCLASS_INDEX_ENUM_ARRAY", "12 MIL"),
             ("DYN_MAX_THERMAL_CONNS", "SCLASS_INDEX_VALUE_ARRAY", "4"),
         )
-        style = FontStyle("TASK152_CONTACTS", "Arial", D("1.25"), D("1.75"), 100)
+        style = FontStyle("CONTACTS", "Arial", D("1.25"), D("1.75"), 100)
         style_text = Text(
-            EntityId("text:task152-contacts"),
+            EntityId("text:contacts"),
             0,
             "CONTACT_SOURCE_IDENTITY",
             Point(D(2), D(-2)),

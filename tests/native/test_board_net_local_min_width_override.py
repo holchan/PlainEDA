@@ -54,13 +54,13 @@ def design_value(row) -> Decimal:
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
-class Task179Rel1017ProbeTests(unittest.TestCase):
+class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
     def test_two_net_width_overrides_reopen_extract_and_source_only_generation_two(self):
         """Keep equal inherited presence and a distinct value on separate Net owners."""
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
         )
-        root = configured_root / f"task179-two-net-width-overrides-{uuid4()}"
+        root = configured_root / f"two-net-width-overrides-{uuid4()}"
         root.mkdir(parents=True)
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
@@ -106,7 +106,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         runtime = Runtime.discover(timeout=240)
         self.assertEqual(runtime.release, "25.1")
         print(
-            f"Task179 two-Net local width overrides: Allegro {runtime.release} S010; "
+            f"Board two-Net local width overrides: Allegro {runtime.release} S010; "
             f"{runtime.product}; {root}",
             flush=True,
         )
@@ -147,7 +147,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
         )
-        root = configured_root / f"task179-rel1-017-product-{uuid4()}"
+        root = configured_root / f"domain-profile-product-{uuid4()}"
         root.mkdir(parents=True)
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
@@ -183,7 +183,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         source_guard = content_digest(source.parent)
         runtime = Runtime.discover(timeout=240)
         print(
-            f"Task179 REL1-017 Product roundtrip: Allegro {runtime.release}; "
+            f"Board domain-profile Product roundtrip: Allegro {runtime.release}; "
             f"{runtime.product}; {root}",
             flush=True,
         )
@@ -205,7 +205,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
         )
-        root = configured_root / f"task179-rel1-017-{uuid4()}"
+        root = configured_root / f"domain-profile-{uuid4()}"
         root.mkdir(parents=True)
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
@@ -233,7 +233,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         source = write_source(authored, root / "authored" / "board.toml")
         runtime = Runtime.discover(timeout=240)
         print(
-            f"Task179 REL1-017 Allegro probe: version={runtime.release}; "
+            f"Board domain-profile Allegro probe: version={runtime.release}; "
             f"product={runtime.product}; root={runtime.root}; directory={root}",
             flush=True,
         )
@@ -324,7 +324,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
         )
-        root = configured_root / f"task179-max-line-width-probe-{uuid4()}"
+        root = configured_root / f"max-line-width-probe-{uuid4()}"
         root.mkdir(parents=True)
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
@@ -356,7 +356,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
             source, root / "base.brd", root / "base-state", AllegroBoardPort(runtime)
         )
         print(
-            f"Task179 MAX_LINE_WIDTH probe: version={runtime.release}; "
+            f"Board MAX_LINE_WIDTH probe: version={runtime.release}; "
             f"product={runtime.product}; root={runtime.root}; directory={root}",
             flush=True,
         )
@@ -397,7 +397,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
         )
-        root = configured_root / f"task179-maximum-width-source-roundtrip-{uuid4()}"
+        root = configured_root / f"maximum-width-source-roundtrip-{uuid4()}"
         root.mkdir(parents=True)
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
@@ -433,7 +433,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         source_guard = content_digest(source.parent)
         runtime = Runtime.discover(timeout=240)
         print(
-            f"Task179 typed MAX_LINE_WIDTH roundtrip: version={runtime.release}; "
+            f"Board typed MAX_LINE_WIDTH roundtrip: version={runtime.release}; "
             f"product={runtime.product}; root={runtime.root}; directory={root}",
             flush=True,
         )
@@ -471,7 +471,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
         )
-        root = configured_root / f"task179-combined-width-source-roundtrip-{uuid4()}"
+        root = configured_root / f"combined-width-source-roundtrip-{uuid4()}"
         root.mkdir(parents=True)
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
@@ -522,7 +522,7 @@ class Task179Rel1017ProbeTests(unittest.TestCase):
             self.assertEqual(design_value(maximum[0]), Decimal("0.45"))
 
         print(
-            f"Task179 combined local width roundtrip: version={runtime.release}; "
+            f"Board combined local width roundtrip: version={runtime.release}; "
             f"product={runtime.product}; root={runtime.root}; directory={root}",
             flush=True,
         )

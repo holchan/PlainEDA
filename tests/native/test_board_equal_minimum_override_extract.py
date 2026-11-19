@@ -49,12 +49,12 @@ def local_minimum_width_rows(item: NativeObject) -> tuple[tuple[object, ...], ..
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
-class Task179EqualMinimumExtractionTests(unittest.TestCase):
+class NativeBoardEqualMinimumOverrideExtractTests(unittest.TestCase):
     def test_extracts_equal_local_minimum_after_independent_reopen(self):
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
         )
-        root = configured_root / f"task179-equal-min-width-extract-{uuid4()}"
+        root = configured_root / f"equal-min-width-extract-{uuid4()}"
         root.mkdir(parents=True)
         inherited = replace(
             from_data(blank(unit="mm", accuracy=4)),
@@ -96,7 +96,7 @@ class Task179EqualMinimumExtractionTests(unittest.TestCase):
         source_digest = content_digest(input_source.parent)
         runtime = Runtime.discover(timeout=240)
         print(
-            f"Task179 equal MIN_LINE_WIDTH extraction: Allegro {runtime.release}; "
+            f"Board equal MIN_LINE_WIDTH extraction: Allegro {runtime.release}; "
             f"{runtime.product}; {root}",
             flush=True,
         )

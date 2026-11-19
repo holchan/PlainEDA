@@ -38,12 +38,12 @@ class NativeFontStyleTests(unittest.TestCase):
             if configured_root
             else (
                 Path(tempfile.gettempdir())
-                / "task179-tx1-003-font-style-precedence"
+                / "domain-profile-font-style-precedence"
                 / str(uuid4())
             )
         )
         root.mkdir(parents=True, exist_ok=False)
-        print(f"TX1-003 Font Style precedence evidence: {root}", flush=True)
+        print(f"domain-profile Font Style precedence evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=180)
 
         base = Sources.resolved(read_package(ROOT / "docs/examples/footprint/contacts-basics"))
@@ -72,7 +72,7 @@ class NativeFontStyleTests(unittest.TestCase):
             bold=True,
         )
         both_selectors = Text(
-            EntityId("text:tx1-003-precedence"),
+            EntityId("text:domain-profile-precedence"),
             0,
             "TX1_003_PRECEDENCE",
             Point(D(0), D(0)),
@@ -180,7 +180,7 @@ class NativeFontStyleTests(unittest.TestCase):
     def test_named_styles_reopen_extract_and_rebuild_with_effective_precedence(self):
         configured_root = os.environ.get("PLAINEDA_TASK132_EVIDENCE_ROOT")
         root = Path(configured_root) if configured_root else Path(tempfile.gettempdir())
-        root = root / "task132-font-styles" / str(uuid4())
+        root = root / "font-styles" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Font Style evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=180)

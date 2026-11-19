@@ -37,9 +37,9 @@ class NativeTextMultilineTests(unittest.TestCase):
         evidence_base = Path(
             os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
         )
-        root = evidence_base / "task179-text-multiline" / str(uuid4())
+        root = evidence_base / "text-multiline" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"Task179 multiline evidence: {root}", flush=True)
+        print(f"Board multiline evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=180)
 
         base = Sources.resolved(read_package(ROOT / "docs/examples/footprint/contacts-basics"))
@@ -72,7 +72,7 @@ class NativeTextMultilineTests(unittest.TestCase):
 (setq pedaTextOrientation
  (make_axlTextOrientation ?textBlock "1" ?rotation 0.0 ?mirrored nil ?justify "left"))
 (setq pedaMultilineResult
- (axlDBCreateText {byte_string(b"TASK179_LINE_A\nTASK179_LINE_B")}
+ (axlDBCreateText {byte_string(b"LINE_A\nTASK179_LINE_B")}
   (list 0 0) pedaTextOrientation "PACKAGE GEOMETRY/SILKSCREEN_TOP" nil))
 (unless (and pedaMultilineResult
              (equal (length (car pedaMultilineResult)) 2))
@@ -101,7 +101,7 @@ class NativeTextMultilineTests(unittest.TestCase):
         extracted = read_native(reopened, authored.id, authored.name).sources
         self.assertEqual(
             {item.value for item in extracted.texts},
-            {"TASK179_LINE_A", "TASK179_LINE_B"},
+            {"LINE_A", "LINE_B"},
         )
         self.assertEqual(len(extracted.texts), 2)
         self.assertEqual(len({item.position for item in extracted.texts}), 2)
@@ -147,7 +147,7 @@ class NativeTextMultilineTests(unittest.TestCase):
 
         changed = replace(
             extracted,
-            texts=(replace(extracted.texts[0], value="TASK179_CHANGED"), *extracted.texts[1:]),
+            texts=(replace(extracted.texts[0], value="CHANGED"), *extracted.texts[1:]),
         )
         with self.assertRaises(PlainEDAError):
             verify_sources(changed, rebuilt)

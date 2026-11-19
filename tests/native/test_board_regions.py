@@ -27,55 +27,25 @@ from plaineda.native.allegro.geometry_reader import read as read_geometry
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.skill import Symbol, parse
+from tests.fixtures.board_regions import (
+    REGION_LAYER,
+)
+from tests.fixtures.board_regions import (
+    region_board as _region_board,
+)
+from tests.fixtures.board_regions import (
+    spacing_region_class_board as _spacing_region_class_board,
+)
 from tests.fixtures.board_vias import via_board
 from tests.native.test_board import retire
 
-REGION_LAYER = "CONSTRAINT REGION/OUTER_LAYERS"
+
 def _native_root(name: str) -> Path:
     configured = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
     base = Path(configured) if configured else Path(os.environ["TEMP"]) / "plaineda-native-tests"
     root = base / name / str(uuid4())
     root.mkdir(parents=True)
     return root
-
-
-def _region_board() -> m.Board:
-    points = (
-        Point(D("100"), D("100")),
-        Point(D("200"), D("100")),
-        Point(D("200"), D("200")),
-        Point(D("100"), D("200")),
-    )
-    boundary = GeometryPath(
-        tuple(
-            Line(start, end) for start, end in zip(points, (*points[1:], points[0]), strict=True)
-        ),
-        closed=True,
-    )
-    return replace(
-        source.from_data(source.blank(unit="mm", accuracy=4)),
-        logical=m.BoardLogical(
-            nets=(m.Net("N_POWER", classes=m.NetClassMemberships(physical="POWER")),)
-        ),
-        constraints=m.BoardConstraints(
-            csets=(
-                CSet(
-                    "REGION_PHYSICAL",
-                    "physical",
-                    (ConstraintRule("width_min", D("0.20")),),
-                ),
-            ),
-            net_classes=(m.NetClass("POWER", m.NetClassDomain.PHYSICAL),),
-            regions=(
-                m.Region(
-                    "REGION_A",
-                    boundary,
-                    (REGION_LAYER,),
-                    (m.RegionClassRule(m.NetClassDomain.PHYSICAL, "POWER", "REGION_PHYSICAL"),),
-                ),
-            ),
-        ),
-    )
 
 
 def _two_region_geometry_board() -> m.Board:
@@ -88,75 +58,6 @@ def _two_region_class_board() -> m.Board:
     from tests.unit.test_board_regions import two_region_board
 
     return two_region_board(region_class_relations=True)
-
-
-def _spacing_region_class_board() -> m.Board:
-    base = source.from_data(source.blank(unit="mm", accuracy=4))
-
-    def boundary(offset: D) -> GeometryPath:
-        points = (
-            Point(D("100") + offset, D("100")),
-            Point(D("200") + offset, D("100")),
-            Point(D("200") + offset, D("200")),
-            Point(D("100") + offset, D("200")),
-        )
-        return GeometryPath(
-            tuple(
-                Line(start, end)
-                for start, end in zip(points, (*points[1:], points[0]), strict=True)
-            ),
-            closed=True,
-        )
-
-    return replace(
-        base,
-        logical=m.BoardLogical(
-            nets=(
-                m.Net("NET_SPACING", classes=m.NetClassMemberships(spacing="CLASS_SPACING")),
-                m.Net("NET_SAME_NET", classes=m.NetClassMemberships(spacing="CLASS_SAME_NET")),
-            )
-        ),
-        constraints=m.BoardConstraints(
-            csets=(
-                CSet(
-                    "REGION_SPACING",
-                    "spacing",
-                    (ConstraintRule("shape_shape", D("0.20")),),
-                ),
-                CSet(
-                    "REGION_SAME_NET",
-                    "same_net",
-                    (ConstraintRule("shape_shape", D("0.15")),),
-                ),
-            ),
-            net_classes=(
-                m.NetClass("CLASS_SPACING", m.NetClassDomain.SPACING),
-                m.NetClass("CLASS_SAME_NET", m.NetClassDomain.SPACING),
-            ),
-            regions=(
-                m.Region(
-                    "REGION_SPACING",
-                    boundary(D("0")),
-                    (REGION_LAYER,),
-                    (
-                        m.RegionClassRule(
-                            m.NetClassDomain.SPACING, "CLASS_SPACING", "REGION_SPACING"
-                        ),
-                    ),
-                ),
-                m.Region(
-                    "REGION_SAME_NET",
-                    boundary(D("300")),
-                    (REGION_LAYER,),
-                    (
-                        m.RegionClassRule(
-                            m.NetClassDomain.SPACING, "CLASS_SAME_NET", "REGION_SAME_NET"
-                        ),
-                    ),
-                ),
-            ),
-        ),
-    )
 
 
 def _spatial_region_board() -> m.Board:
@@ -230,7 +131,7 @@ def _spatial_region_board() -> m.Board:
 
 _SPATIAL_PATH_FACTS = r"""(defun pedaPathsFor (netName)
   (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
-    (unless net (error "TASK136_NET_MISSING"))
+    (unless net (error "NET_MISSING"))
     (foreach branch net->branches
       (foreach child branch->children
         (when (and (equal child->objType "path") child->isEtch)
@@ -238,7 +139,7 @@ _SPATIAL_PATH_FACTS = r"""(defun pedaPathsFor (netName)
     (reverse paths)))
 (defun pedaPathFor (netName)
   (let ((paths (pedaPathsFor netName)))
-    (unless (equal (length paths) 1) (error "TASK136_ROUTE_PATH_CARDINALITY"))
+    (unless (equal (length paths) 1) (error "ROUTE_PATH_CARDINALITY"))
     (car paths)))
 (defun pedaPathFacts (netName)
   (let ((paths (pedaPathsFor netName)) (path nil) (segments nil) (seg nil)
@@ -267,7 +168,7 @@ _SPATIAL_MOVE_AND_REFRESH = (
 (setq regionWidth (axlCNSGetPhysical "REGION_PHYSICAL" "TOP" 'width_min))
 (setq region (car (setof r design->region (equal r->name "REGION_A"))))
 (setq tables (axlCnsClassTableFind 'classRegion))
-(unless (and region tables (equal (length tables) 1)) (error "TASK136_OWNER_MISSING"))
+(unless (and region tables (equal (length tables) 1)) (error "OWNER_MISSING"))
 (setq table (car tables))
 (setq owner (list table->netclass1->name table->region->name table->physical))
 (setq modeOnBefore (axlCNSPhysicalModeGet 'width_min))
@@ -275,13 +176,13 @@ _SPATIAL_MOVE_AND_REFRESH = (
 (axlDBRefreshId design)
 (setq insideBefore (pedaPathFacts "SIG_IN"))
 (setq outsideBefore (pedaPathFacts "SIG_OUT"))
-(unless (axlCNSPhysicalModeSet 'width_min 'off) (error "TASK136_WIDTH_MIN_OFF_FAILED"))
+(unless (axlCNSPhysicalModeSet 'width_min 'off) (error "WIDTH_MIN_OFF_FAILED"))
 (setq modeOff (axlCNSPhysicalModeGet 'width_min))
 (setq drcOff (axlDRCUpdate t))
 (axlDBRefreshId design)
 (setq insideOff (pedaPathFacts "SIG_IN"))
 (setq outsideOff (pedaPathFacts "SIG_OUT"))
-(unless (axlCNSPhysicalModeSet 'width_min 'on) (error "TASK136_WIDTH_MIN_ON_FAILED"))
+(unless (axlCNSPhysicalModeSet 'width_min 'on) (error "WIDTH_MIN_ON_FAILED"))
 (setq modeOnAfter (axlCNSPhysicalModeGet 'width_min))
 (setq drcOnAfter (axlDRCUpdate t))
 (axlDBRefreshId design)
@@ -289,9 +190,9 @@ _SPATIAL_MOVE_AND_REFRESH = (
 (setq outsideOnAfter (pedaPathFacts "SIG_OUT"))
 (setq outsidePath (pedaPathFor "SIG_OUT"))
 (setq outsideSegs outsidePath->segments)
-(unless (equal (length outsideSegs) 1) (error "TASK136_SEGMENT_CARDINALITY"))
+(unless (equal (length outsideSegs) 1) (error "SEGMENT_CARDINALITY"))
 (unless (axlTransformObject (car outsideSegs) ?move (list -25 5))
-  (error "TASK136_SEGMENT_MOVE_FAILED"))
+  (error "SEGMENT_MOVE_FAILED"))
 (axlDBRefreshId design)
 (setq movedBeforeRefresh (pedaPathFacts "SIG_OUT"))
 (setq drcAfterMove (axlDRCUpdate t))
@@ -299,7 +200,7 @@ _SPATIAL_MOVE_AND_REFRESH = (
 (setq insideAfterMove (pedaPathFacts "SIG_IN"))
 (setq outsideAfterMove (pedaPathFacts "SIG_OUT"))
 (setq facts
-  (list "task136-region-spatial-refresh/1"
+  (list "region-spatial-refresh/1"
         (list "width_min_mode" mode)
         (list "global_width_min" globalWidth)
         (list "region_width_min" regionWidth)
@@ -310,11 +211,11 @@ _SPATIAL_MOVE_AND_REFRESH = (
         (list "after_move_before_refresh" movedBeforeRefresh)
         (list "after_move_refresh" drcAfterMove insideAfterMove outsideAfterMove)))
 (setq out (outfile "native-facts.sexp"))
-(unless out (error "TASK136_FACTS_CREATE_FAILED"))
+(unless out (error "FACTS_CREATE_FAILED"))
 (fprintf out "%L\n" facts)
 (close out)
 (unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t)
-  (error "TASK136_SAVE_FAILED"))"""
+  (error "SAVE_FAILED"))"""
 )
 
 _SPATIAL_REOPEN = (
@@ -326,11 +227,11 @@ _SPATIAL_REOPEN = (
 (setq region (car (setof r design->region (equal r->name "REGION_A"))))
 (setq count (axlDRCUpdate t))
 (axlDBRefreshId design)
-(setq facts (list "task136-region-spatial-reopen/1" mode globalWidth regionWidth
+(setq facts (list "region-spatial-reopen/1" mode globalWidth regionWidth
                   (if region region->name nil) count
                   (pedaPathFacts "SIG_IN") (pedaPathFacts "SIG_OUT")))
 (setq out (outfile "reopen-facts.sexp"))
-(unless out (error "TASK136_REOPEN_FACTS_CREATE_FAILED"))
+(unless out (error "REOPEN_FACTS_CREATE_FAILED"))
 (fprintf out "%L\n" facts)
 (close out)"""
 )
@@ -410,7 +311,7 @@ class NativeBoardRegionTests(unittest.TestCase):
             constraints=replace(authored.constraints, regions=(region,)),
         )
         self._exercise_general_region_source_only_generations(
-            "task179-general-region-line-polygon", authored
+            "general-region-line-polygon", authored
         )
 
     def test_circle_region_survives_native_reopen_extraction_and_generation_two(self):
@@ -429,7 +330,7 @@ class NativeBoardRegionTests(unittest.TestCase):
             constraints=replace(authored.constraints, regions=(region,)),
         )
         self._exercise_general_region_source_only_generations(
-            "task179-general-region-circle", authored
+            "general-region-circle", authored
         )
 
     def test_arc_sector_region_survives_native_reopen_extraction_and_generation_two(self):
@@ -445,7 +346,7 @@ class NativeBoardRegionTests(unittest.TestCase):
             constraints=replace(authored.constraints, regions=(region,)),
         )
         self._exercise_general_region_source_only_generations(
-            "task179-general-region-arc-sector", authored
+            "general-region-arc-sector", authored
         )
 
     def _assert_region_state(
@@ -524,7 +425,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         return route[2][0][1][0][1]
 
     def test_region_owner_and_region_class_relation_survive_source_only_generation_two(self):
-        root = _native_root("task168-region-one-existing-regression")
+        root = _native_root("region-one-existing-regression")
         print(f"Board Region ownership evidence: {root}", flush=True)
         authored = _region_board()
         source_manifest = source.write_source(authored, root / "authored" / "board.toml")
@@ -553,7 +454,7 @@ class NativeBoardRegionTests(unittest.TestCase):
     def test_two_region_shapes_reopen_extract_and_rebuild_source_only_generation_two(self):
         from tests.unit.test_board_regions import rectangle
 
-        root = _native_root("task179-region-multiple-shapes")
+        root = _native_root("region-multiple-shapes")
         print(f"Board multi-shape Region evidence: {root}", flush=True)
         authored = _region_board()
         region = replace(
@@ -605,7 +506,7 @@ class NativeBoardRegionTests(unittest.TestCase):
     ):
         from tests.unit.test_board_regions import rectangle
 
-        root = _native_root("task179-region-three-child-profile")
+        root = _native_root("region-three-child-profile")
         print(f"Board three-child Region candidate evidence: {root}", flush=True)
         authored = _region_board()
         region = replace(
@@ -681,7 +582,7 @@ class NativeBoardRegionTests(unittest.TestCase):
     ):
         from tests.unit.test_board_regions import rectangle, two_region_board
 
-        root = _native_root("task179-two-region-multi-shape-profile")
+        root = _native_root("two-region-multi-shape-profile")
         print(f"Board two-Region multi-shape composition evidence: {root}", flush=True)
         authored = two_region_board(region_class_relations=True)
         first_region, second_region = authored.constraints.regions
@@ -758,7 +659,7 @@ class NativeBoardRegionTests(unittest.TestCase):
     def test_three_disjoint_region_class_owners_survive_normal_and_debug_extraction(self):
         from tests.unit.test_board_regions import three_region_board
 
-        root = _native_root("task179-three-region-class-profile")
+        root = _native_root("three-region-class-profile")
         print(f"Board three-Region normal/debug evidence: {root}", flush=True)
         authored = three_region_board()
         source_manifest = source.write_source(authored, root / "authored" / "board.toml")
@@ -799,7 +700,7 @@ class NativeBoardRegionTests(unittest.TestCase):
     def test_five_disjoint_region_class_owners_survive_reopen_extraction_and_generation_two(self):
         from tests.unit.test_board_regions import region_collection_board
 
-        root = _native_root("task179-five-region-class-profile")
+        root = _native_root("five-region-class-profile")
         print(f"Board five-Region candidate evidence: {root}", flush=True)
         authored = region_collection_board(5)
         source_manifest = source.write_source(authored, root / "authored" / "board.toml")
@@ -888,7 +789,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         )
 
     def test_spacing_and_same_net_region_class_survive_reopen_and_generation_two(self):
-        root = _native_root("task179-spacing-region-class-generation-two")
+        root = _native_root("spacing-region-class-generation-two")
         print(f"Board Spacing Region-Class evidence: {root}", flush=True)
         authored = _spacing_region_class_board()
         source_manifest = source.write_source(authored, root / "authored" / "board.toml")
@@ -934,7 +835,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(compare(authored, source.load(repeated).value), ())
 
     def test_physical_width_min_region_calculation_refresh_and_source_only_generation_two(self):
-        root = _native_root("task168-region-spatial-existing-regression")
+        root = _native_root("region-spatial-existing-regression")
         print(f"Board Region spatial refresh evidence: {root}", flush=True)
         authored = _spatial_region_board()
         source_manifest = source.write_source(authored, root / "authored" / "board.toml")
@@ -970,7 +871,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertTrue(moved.is_file())
         native_facts = parse((native.directory / "native-facts.sexp").read_text(encoding="utf-8"))
         self.assertIsInstance(native_facts, tuple)
-        self.assertEqual(native_facts[0], "task136-region-spatial-refresh/1")
+        self.assertEqual(native_facts[0], "region-spatial-refresh/1")
         self.assertEqual(native_facts[1], ("width_min_mode", Symbol("on")))
         self.assertEqual(native_facts[2], ("global_width_min", D("0.2")))
         self.assertEqual(native_facts[3], ("region_width_min", D("0.4")))
@@ -1038,7 +939,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(reopened.errors, ())
         reopen_facts = parse((reopened.directory / "reopen-facts.sexp").read_text(encoding="utf-8"))
         self.assertIsInstance(reopen_facts, tuple)
-        self.assertEqual(reopen_facts[0], "task136-region-spatial-reopen/1")
+        self.assertEqual(reopen_facts[0], "region-spatial-reopen/1")
         self.assertEqual(reopen_facts[1], Symbol("on"))
         self.assertEqual(reopen_facts[2:5], (D("0.2"), D("0.4"), "REGION_A"))
         self.assertEqual(reopen_facts[5], 2)

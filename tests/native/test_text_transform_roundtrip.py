@@ -32,15 +32,15 @@ class NativeTextTransformRoundTripTests(unittest.TestCase):
     def test_position_rotation_and_mirror_survive_reopen_and_source_only_generation_two(self):
         configured_root = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
         root_base = Path(configured_root) if configured_root else ROOT / ".plaineda/native-tests"
-        root = root_base / "task179-tx1-010" / str(uuid4())
+        root = root_base / "domain-profile" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"TX1-010 text transform evidence: {root}", flush=True)
+        print(f"domain-profile text transform evidence: {root}", flush=True)
 
         runtime = Runtime.discover(timeout=180)
         units = Units("mm", 4)
-        block = TextBlock(EntityId("block:tx1-010"), 0, D("0.5"), D(1), D("0.1"), D(0), D(1))
+        block = TextBlock(EntityId("block:domain-profile"), 0, D("0.5"), D(1), D("0.1"), D(0), D(1))
         authored_text = Text(
-            EntityId("text:tx1-010"),
+            EntityId("text:domain-profile"),
             0,
             "TX1_010_TRANSFORM",
             Point(D("12.3456"), D("-6.7890")),

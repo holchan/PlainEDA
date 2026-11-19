@@ -110,7 +110,7 @@ def mutate_exported_value(source: Path, destination: Path) -> tuple[str, tuple[s
     if selected is None:
         raise AssertionError(f"No named value record exists in {source}")
     name, value = selected
-    value.attrib["Value"] += "-OPS-TASK-0022"
+    value.attrib["Value"] += "-OPS"
     changed = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     destination.write_bytes(changed)
     return name, structural_diff(source.read_bytes(), changed)
@@ -122,7 +122,7 @@ def mutate_exported_value(source: Path, destination: Path) -> tuple[str, tuple[s
 )
 class TechfileNoopTests(unittest.TestCase):
     def test_dra_and_board_source_only_generations_have_empty_techfile_diff(self):
-        root = ROOT / ".plaineda/native-tests" / f"task22-{uuid4()}"
+        root = ROOT / ".plaineda/native-tests" / f"{uuid4()}"
         print(f"DRA/BRD no-op techfile evidence: {root}", flush=True)
         root.mkdir(parents=True)
         runtime = Runtime.discover(timeout=120)
@@ -251,7 +251,7 @@ class TechfileNoopTests(unittest.TestCase):
                 "generation_2_native_guard": brd_second_guard,
                 "public_source_guard": board_source_guard,
             },
-            "task7": "REVIEW",
+            "Board": "REVIEW",
             "acceptance_statuses_changed": False,
             "release_state": "RELEASE_HOLD",
         }

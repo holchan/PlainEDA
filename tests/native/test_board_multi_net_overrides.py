@@ -15,7 +15,11 @@ from plaineda.native.allegro.board.observation import observe
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.runtime import Runtime
 from tests.native.test_board import retire
-from tests.native.test_task179_rel1_017_probe import design_value, net_observation, property_rows
+from tests.native.test_board_net_local_min_width_override import (
+    design_value,
+    net_observation,
+    property_rows,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,7 +31,7 @@ class Task179MultiNetOverrideTests(unittest.TestCase):
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
         )
-        root = configured_root / f"task179-three-net-width-overrides-{uuid4()}"
+        root = configured_root / f"three-net-width-overrides-{uuid4()}"
         root.mkdir(parents=True)
         names_and_values = (
             ("NET_A", Decimal("0.2")),
@@ -68,7 +72,7 @@ class Task179MultiNetOverrideTests(unittest.TestCase):
         runtime = Runtime.discover(timeout=240)
         self.assertEqual(runtime.release, "25.1")
         print(
-            f"Task179 three-Net local minimum-width overrides: Allegro {runtime.release} S010; "
+            f"Board three-Net local minimum-width overrides: Allegro {runtime.release} S010; "
             f"{runtime.product}; {root}",
             flush=True,
         )

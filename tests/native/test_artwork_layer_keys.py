@@ -384,7 +384,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
             if configured_root
             else ROOT / ".plaineda/native-tests"
         )
-        root = evidence_root / "task156-artwork-void-owners" / str(uuid4())
+        root = evidence_root / "artwork-void-owners" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Duplicate Artwork void-owner evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=120)

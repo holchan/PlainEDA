@@ -94,7 +94,7 @@ class NativeCapturePinPresentationTests(unittest.TestCase):
         base = Path(
             os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT",
-                str(Path.home() / "Documents/PlainEDA-Engineering/scratch/task179-native"),
+                str(Path.home() / "Documents/PlainEDA-Engineering/scratch/native"),
             )
         )
         directory = base / uuid4().hex[:10]

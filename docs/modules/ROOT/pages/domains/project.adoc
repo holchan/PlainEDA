@@ -59,7 +59,7 @@ Without `--output`, PlainEDA prepares a candidate, opens it independently in All
 
 Project selection supplies only unit and accuracy preferences; it does not make the input design a Project member and never selects a destination path. `--workspace` and `--project` can be supplied independently or together, and both can be discovered automatically under their documented rules.
 
-Native conversion is bounded by the owners the current native reader can observe and compare. The tested DRA and Board cases show those routes completing and reopening successfully; they do not certify every Allegro object family or provide the exact, lossless extraction that remains blocked under Task70. Designs with unsupported or unaccounted changes must fail closed. Original mil/5 designs retain that observed profile and are refused when faithful geometric conversion is not certified.
+Native conversion is bounded by the owners the current native reader can observe and compare. The tested DRA and Board cases show those routes completing and reopening successfully; they do not certify every Allegro object family or provide full lossless extraction. Designs with unsupported or unaccounted changes must fail closed. Original mil/5 designs retain that observed profile and are refused when faithful geometric conversion is not certified.
 
 == Relationships
 

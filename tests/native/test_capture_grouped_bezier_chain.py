@@ -20,7 +20,9 @@ from plaineda.symbol.model import Graphic, GraphicGroup, Symbol, Unit, View
 class NativeGroupedBezierChainTests(unittest.TestCase):
     def test_two_cubic_grouped_bezier_chain_survives_reopen_and_source_only_generation_two(self):
         base = os.environ.get(
-            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
         )
         directory = Path(base) / str(uuid4())[:8]
         print(f"Capture two-cubic Bezier chain evidence: {directory}", flush=True)
