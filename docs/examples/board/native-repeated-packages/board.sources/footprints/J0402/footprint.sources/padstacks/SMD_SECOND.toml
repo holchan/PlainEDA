@@ -7,28 +7,28 @@ usage = "SMD"
 kind = "NONE"
 
 [[pads]]
-category = "PASTEMASK"
+width = 0.7
 height = 0.6
+category = "PASTEMASK"
 offset_x = 0
 offset_y = 0
 selector = "PASTEMASK_TOP"
 shape = "RECTANGLE"
-width = 0.7
 
 [[pads]]
-category = "SOLDERMASK"
+width = 0.7
 height = 0.6
+category = "SOLDERMASK"
 offset_x = 0
 offset_y = 0
 selector = "SOLDERMASK_TOP"
 shape = "RECTANGLE"
-width = 0.7
 
 [[pads]]
-category = "REGULAR"
+width = 0.7
 height = 0.6
+category = "REGULAR"
 offset_x = 0
 offset_y = 0
 selector = "TOP"
 shape = "RECTANGLE"
-width = 0.7

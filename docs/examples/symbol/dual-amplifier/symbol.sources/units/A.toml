@@ -1,14 +1,14 @@
 schema = "plaineda/symbol-unit/1"
 
-bounds = [[-20, -10], [20, 10]]
 id = "A"
+bounds = [[-20, -10], [20, 10]]
 
 [[graphics]]
 
 [graphics.geometry]
-closed = true
-start = [-10, -10]
 type = "path"
+start = [-10, -10]
+closed = true
 
 [[graphics.geometry.segments]]
 kind = "line"
@@ -23,22 +23,22 @@ kind = "line"
 to = [-10, -10]
 
 [[pins]]
-hotspot = [-10, -5]
 id = "plus"
 name = "+"
 position = 0
 start = [-20, -5]
+hotspot = [-10, -5]
 
 [[pins]]
-hotspot = [-10, 5]
 id = "minus"
 name = "-"
 position = 1
 start = [-20, 5]
+hotspot = [-10, 5]
 
 [[pins]]
-hotspot = [10, 0]
 id = "out"
 name = "OUT"
 position = 2
 start = [20, 0]
+hotspot = [10, 0]

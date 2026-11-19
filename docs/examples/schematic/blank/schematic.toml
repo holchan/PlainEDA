@@ -4,6 +4,6 @@ id = "BlankSchematic"
 name = "BlankSchematic"
 
 [[pages]]
+schema = "plaineda/schematic-page/1"
 id = "main"
 name = "main"
-schema = "plaineda/schematic-page/1"

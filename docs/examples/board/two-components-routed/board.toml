@@ -1,36 +1,36 @@
 schema = "plaineda/board/1"
 
-accuracy = 4
 id = "two-components-routed"
 name = "Two Components Routed"
 units = "mm"
+accuracy = 4
 
 [copper]
-file = "board.sources/copper.toml"
 schema = "plaineda/board-copper/1"
+file = "board.sources/copper.toml"
 
 [drawing]
-file = "board.sources/drawing.toml"
 schema = "plaineda/board-drawing/1"
+file = "board.sources/drawing.toml"
 
 [[footprints]]
-file = "board.sources/footprints/connector-2/footprint.toml"
+schema = "plaineda/footprint/1"
 id = "connector-2"
-schema = "plaineda/footprint/1"
+file = "board.sources/footprints/connector-2/footprint.toml"
 
 [[footprints]]
-file = "board.sources/footprints/r0402/footprint.toml"
-id = "r0402"
 schema = "plaineda/footprint/1"
+id = "r0402"
+file = "board.sources/footprints/r0402/footprint.toml"
 
 [logical]
-file = "board.sources/logical.toml"
 schema = "plaineda/board-logical/1"
+file = "board.sources/logical.toml"
 
 [placement]
-file = "board.sources/placement.toml"
 schema = "plaineda/board-placement/1"
+file = "board.sources/placement.toml"
 
 [routing]
-file = "board.sources/routing.toml"
 schema = "plaineda/board-routing/1"
+file = "board.sources/routing.toml"

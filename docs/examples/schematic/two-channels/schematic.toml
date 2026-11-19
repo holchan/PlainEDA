@@ -4,14 +4,14 @@ id = "two-channels"
 name = "TwoChannels"
 
 [[pages]]
-file = "schematic.sources/pages/Top.toml"
-id = "top"
 schema = "plaineda/schematic-page/1"
+id = "top"
+file = "schematic.sources/pages/Top.toml"
 
 [[pages]]
-file = "schematic.sources/pages/Channel.toml"
-id = "channel"
 schema = "plaineda/schematic-page/1"
+id = "channel"
+file = "schematic.sources/pages/Channel.toml"
 
 [[scenes]]
 name = "main"
@@ -22,11 +22,11 @@ name = "channel"
 pages = ["channel"]
 
 [[symbols]]
-file = "schematic.sources/symbols/Resistor.toml"
-id = "resistor"
 schema = "plaineda/symbol/1"
+id = "resistor"
+file = "schematic.sources/symbols/Resistor.toml"
 
 [[symbols]]
-file = "schematic.sources/symbols/InputPort.toml"
-id = "input-port"
 schema = "plaineda/symbol/1"
+id = "input-port"
+file = "schematic.sources/symbols/InputPort.toml"

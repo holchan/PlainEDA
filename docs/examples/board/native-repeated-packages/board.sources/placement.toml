@@ -1,77 +1,77 @@
 schema = "plaineda/board-placement/1"
 
 [[components]]
+refdes = "R1"
 at = [20, 20]
 footprint = "R0402"
-refdes = "R1"
 
 [[components]]
+refdes = "R2"
+side = "bottom"
+rotation = 90
 at = [20, 32]
 footprint = "R0402"
-refdes = "R2"
-rotation = 90
-side = "bottom"
 
 [[components]]
-at = [20, 44]
-footprint = "R0402"
 refdes = "R3"
 rotation = 180
+at = [20, 44]
+footprint = "R0402"
 
 [[components]]
+refdes = "C1"
+side = "bottom"
+rotation = 90
 at = [35, 20]
 footprint = "C0402"
-refdes = "C1"
-rotation = 90
-side = "bottom"
 
 [[components]]
-at = [35, 32]
-footprint = "C0402"
 refdes = "C2"
 rotation = 180
+at = [35, 32]
+footprint = "C0402"
 
 [[components]]
+refdes = "C3"
+side = "bottom"
+rotation = 270
 at = [35, 44]
 footprint = "C0402"
-refdes = "C3"
-rotation = 270
-side = "bottom"
 
 [[components]]
-at = [50, 20]
-footprint = "U0402"
 refdes = "U1"
 rotation = 180
+at = [50, 20]
+footprint = "U0402"
 
 [[components]]
+refdes = "U2"
+side = "bottom"
+rotation = 270
 at = [50, 32]
 footprint = "U0402"
-refdes = "U2"
-rotation = 270
-side = "bottom"
 
 [[components]]
+refdes = "U3"
 at = [50, 44]
 footprint = "U0402"
-refdes = "U3"
 
 [[components]]
+refdes = "J1"
+side = "bottom"
+rotation = 270
 at = [65, 20]
 footprint = "J0402"
-refdes = "J1"
-rotation = 270
-side = "bottom"
 
 [[components]]
+refdes = "J2"
 at = [65, 32]
 footprint = "J0402"
-refdes = "J2"
 
 [[components]]
-at = [65, 44]
-fixed = true
-footprint = "J0402"
 refdes = "J3"
-rotation = 90
 side = "bottom"
+rotation = 90
+at = [65, 44]
+footprint = "J0402"
+fixed = true

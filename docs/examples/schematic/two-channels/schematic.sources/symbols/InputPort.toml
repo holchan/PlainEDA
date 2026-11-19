@@ -5,12 +5,12 @@ name = "InputPort"
 role = "port"
 
 [[units]]
-id = "main"
 schema = "plaineda/symbol-unit/1"
+id = "main"
 
 [[units.pins]]
-hotspot = [0, 0]
 id = "port"
 name = "port"
 position = 0
 start = [0, 0]
+hotspot = [0, 0]

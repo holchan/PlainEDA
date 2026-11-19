@@ -1,8 +1,8 @@
 schema = "plaineda/footprint-design/1"
 
+units = "mm"
 accuracy = 4
 design_type = "PACKAGE"
-units = "mm"
 
 [extents]
 max_x = 10

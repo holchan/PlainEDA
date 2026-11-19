@@ -1,11 +1,11 @@
 schema = "plaineda/board-placement/1"
 
 [[components]]
+refdes = "R1"
 at = [10, 2]
 footprint = "r0402"
-refdes = "R1"
 
 [[components]]
+refdes = "J1"
 at = [20, 4]
 footprint = "connector-2"
-refdes = "J1"

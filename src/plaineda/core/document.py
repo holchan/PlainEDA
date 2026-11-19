@@ -175,6 +175,67 @@ def read_json(source: str) -> Value:
         raise PlainEDAError("INVALID_JSON", str(exc)) from exc
 
 
+_SEMANTIC_KEY_ORDER: dict[str, int] = {
+    key: index
+    for index, key in enumerate(
+        (
+            "schema",
+            "id",
+            "name",
+            "title",
+            "description",
+            "kind",
+            "family",
+            "type",
+            "role",
+            "designator",
+            "unit",
+            "units",
+            "accuracy",
+            "locked",
+            "refdes",
+            "pin",
+            "number",
+            "position",
+            "net",
+            "class",
+            "layer",
+            "side",
+            "mirror",
+            "rotation",
+            "at",
+            "start",
+            "start_pin",
+            "end",
+            "end_pin",
+            "from",
+            "to",
+            "center",
+            "radius",
+            "width",
+            "height",
+            "thickness",
+            "clearance",
+            "padstack",
+            "footprint",
+            "symbol",
+            "value",
+            "file",
+            "convert_file",
+            "rules",
+            "layers",
+        )
+    )
+}
+
+
+def _ordered_entries(entries: tuple[tuple[str, Value], ...]) -> tuple[tuple[str, Value], ...]:
+    fallback = len(_SEMANTIC_KEY_ORDER)
+    return tuple(
+        sorted(entries, key=lambda pair: (_SEMANTIC_KEY_ORDER.get(pair[0], fallback), pair[0]))
+    )
+
+
 def _key(key: str) -> str:
     return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key, ensure_ascii=False)
 
@@ -182,7 +243,11 @@ def _key(key: str) -> str:
 def _inline(value: Value) -> str:
     if isinstance(value, Table):
         return (
-            "{ " + ", ".join(f"{_key(key)} = {_inline(item)}" for key, item in value.entries) + " }"
+            "{ "
+            + ", ".join(
+                f"{_key(key)} = {_inline(item)}" for key, item in _ordered_entries(value.entries)
+            )
+            + " }"
         )
     if isinstance(value, tuple):
         return "[" + ", ".join(_inline(item) for item in value) + "]"
@@ -200,7 +265,7 @@ def dumps(document: Table) -> str:
             if lines and lines[-1] != "":
                 lines.append("")
             lines.append(header)
-        entries = current.entries
+        entries = _ordered_entries(current.entries)
         if not prefix and current.get("schema") is not None:
             entries = (("schema", current.require("schema")),) + tuple(
                 (key, value) for key, value in entries if key != "schema"

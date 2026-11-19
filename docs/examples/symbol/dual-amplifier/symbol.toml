@@ -3,6 +3,18 @@ schema = "plaineda/symbol/1"
 id = "dual-amplifier"
 name = "DualAmplifier"
 
+[[units]]
+schema = "plaineda/symbol-unit/1"
+id = "A"
+file = "symbol.sources/units/A.toml"
+convert_file = "symbol.sources/units/A.convert.toml"
+
+[[units]]
+schema = "plaineda/symbol-unit/1"
+id = "B"
+file = "symbol.sources/units/B.toml"
+convert_file = "symbol.sources/units/B.convert.toml"
+
 [[mappings]]
 designator = "A"
 unit = "A"
@@ -37,15 +49,3 @@ position = 2
 
 [properties]
 Value = "DualAmplifier"
-
-[[units]]
-convert_file = "symbol.sources/units/A.convert.toml"
-file = "symbol.sources/units/A.toml"
-id = "A"
-schema = "plaineda/symbol-unit/1"
-
-[[units]]
-convert_file = "symbol.sources/units/B.convert.toml"
-file = "symbol.sources/units/B.toml"
-id = "B"
-schema = "plaineda/symbol-unit/1"

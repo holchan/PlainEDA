@@ -1,15 +1,15 @@
 schema = "plaineda/board-placement/1"
 
 [[components]]
+refdes = "R1"
 at = [20, 20]
 footprint = "R0402"
-refdes = "R1"
 
 [[components.pin_overrides]]
-padstack = "LOCAL_PAD"
 pin = "2"
+padstack = "LOCAL_PAD"
 
 [[components]]
+refdes = "R2"
 at = [30, 20]
 footprint = "R0402"
-refdes = "R2"

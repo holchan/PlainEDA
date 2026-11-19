@@ -1,6 +1,6 @@
 schema = "plaineda/board/1"
 
-accuracy = 4
 id = "blank-board"
 name = "Blank Board"
 units = "mm"
+accuracy = 4

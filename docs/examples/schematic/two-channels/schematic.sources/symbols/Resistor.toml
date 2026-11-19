@@ -3,6 +3,24 @@ schema = "plaineda/symbol/1"
 id = "resistor"
 name = "Resistor"
 
+[[units]]
+schema = "plaineda/symbol-unit/1"
+id = "main"
+
+[[units.pins]]
+id = "IN"
+name = "IN"
+position = 0
+start = [0, 0]
+hotspot = [0, 0]
+
+[[units.pins]]
+id = "GND"
+name = "GND"
+position = 1
+start = [20, 0]
+hotspot = [20, 0]
+
 [[mappings]]
 unit = "main"
 
@@ -13,21 +31,3 @@ position = 0
 [[mappings.numbers]]
 number = "2"
 position = 1
-
-[[units]]
-id = "main"
-schema = "plaineda/symbol-unit/1"
-
-[[units.pins]]
-hotspot = [0, 0]
-id = "IN"
-name = "IN"
-position = 0
-start = [0, 0]
-
-[[units.pins]]
-hotspot = [20, 0]
-id = "GND"
-name = "GND"
-position = 1
-start = [20, 0]

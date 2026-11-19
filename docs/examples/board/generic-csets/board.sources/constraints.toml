@@ -1,37 +1,37 @@
 schema = "plaineda/board-constraints/1"
 
 [[csets]]
+name = "POWER"
 family = "physical"
 locked = true
-name = "POWER"
 
 [csets.rules]
 width_min = 0.2
 
 [[csets]]
-family = "physical"
 name = "CLASS_POWER"
+family = "physical"
 
 [csets.rules]
 width_min = 0.3
 
 [[csets]]
+name = "LOCAL"
 family = "same_net"
 locked = true
-name = "LOCAL"
 
 [csets.rules]
 shape_shape = 0.2
 
 [[csets]]
+name = "CLEARANCE"
 family = "spacing"
 locked = true
-name = "CLEARANCE"
 
 [csets.rules]
 shape_shape = 0.3
 
 [[net_classes]]
+name = "POWER_RAILS"
 cset = "CLASS_POWER"
 domain = "physical"
-name = "POWER_RAILS"

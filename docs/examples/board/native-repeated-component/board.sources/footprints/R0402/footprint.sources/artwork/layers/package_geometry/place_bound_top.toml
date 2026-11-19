@@ -1,17 +1,17 @@
 schema = "plaineda/artwork/1"
 
+units = "mm"
 accuracy = 4
 layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
-units = "mm"
 
 [[entities]]
-filled = true
 kind = "SHAPE"
+filled = true
 
 [entities.geometry]
-closed = true
-start = [-0.8, -0.4]
 type = "path"
+start = [-0.8, -0.4]
+closed = true
 
 [[entities.geometry.segments]]
 kind = "line"

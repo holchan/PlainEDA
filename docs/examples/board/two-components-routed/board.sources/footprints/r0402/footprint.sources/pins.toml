@@ -2,18 +2,18 @@ schema = "plaineda/footprint-pins/1"
 
 [[pins]]
 kind = "NUMBERED"
-mirrored = false
 number = "1"
-padstack = "SMD_1_0x1_2"
 rotation = 0
+padstack = "SMD_1_0x1_2"
+mirrored = false
 x = -0.95
 y = 0
 
 [[pins]]
 kind = "NUMBERED"
-mirrored = false
 number = "2"
-padstack = "SMD_1_0x1_2"
 rotation = 0
+padstack = "SMD_1_0x1_2"
+mirrored = false
 x = 0.95
 y = 0

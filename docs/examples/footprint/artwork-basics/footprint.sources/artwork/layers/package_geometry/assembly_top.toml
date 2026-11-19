@@ -1,17 +1,17 @@
 schema = "plaineda/artwork/1"
 
+units = "mm"
 accuracy = 4
 layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
-units = "mm"
 
 [[entities]]
-filled = true
 kind = "SHAPE"
+filled = true
 
 [entities.geometry]
-closed = true
-start = [-4, 3]
 type = "path"
+start = [-4, 3]
+closed = true
 
 [[entities.geometry.segments]]
 kind = "line"
@@ -30,22 +30,22 @@ kind = "ARC"
 width = 0.1
 
 [entities.geometry]
-start = [2, 0]
 type = "path"
+start = [2, 0]
 
 [[entities.geometry.segments]]
-center = [0, 0]
-clockwise = false
 kind = "arc"
 to = [0, 2]
+center = [0, 0]
+clockwise = false
 
 [[entities]]
 kind = "LINE"
 width = 0.1
 
 [entities.geometry]
-start = [-4, -4]
 type = "path"
+start = [-4, -4]
 
 [[entities.geometry.segments]]
 kind = "line"

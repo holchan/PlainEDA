@@ -1,32 +1,32 @@
 schema = "plaineda/board-technology/1"
 
 [[layers]]
-function = "dielectric"
 name = "CORE"
 thickness = 0.8
+function = "dielectric"
 
 [[layers]]
-function = "dielectric"
 name = "FLEX_DIELECTRIC"
 thickness = 0.1
+function = "dielectric"
 
 [[stackups]]
-layers = ["TOP", "CORE", "BOTTOM"]
 name = "PRIMARY"
+layers = ["TOP", "CORE", "BOTTOM"]
 
 [[stackups]]
-layers = ["TOP", "FLEX_DIELECTRIC", "BOTTOM"]
 name = "FLEX"
+layers = ["TOP", "FLEX_DIELECTRIC", "BOTTOM"]
 
 [[zones]]
-bend_radius = 2
 name = "FLEX_TAIL"
+bend_radius = 2
 stackup = "FLEX"
 
 [zones.boundary]
-closed = true
-start = [10, 8]
 type = "path"
+start = [10, 8]
+closed = true
 
 [[zones.boundary.segments]]
 kind = "line"
