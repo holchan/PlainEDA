@@ -108,14 +108,20 @@ class NativeEffectiveCSetTests(unittest.TestCase):
     (unless (equal (length paths) 1) (error "REL1_ROUTE_PATH_CARDINALITY"))
     (setq items (axlDRCItem t (car paths)))
     (if items (length items) 0)))
-(setq count (axlDRCUpdate t))
-(unless (numberp count) (error "REL1_DRC_COUNT_UNAVAILABLE"))
-(axlDBRefreshId (axlDBGetDesign))
-(setq out (outfile "reopened-drc.sexp"))
-(unless out (error "REL1_REOPEN_OUTPUT_UNAVAILABLE"))
-(fprintf out "%L\n" (list count (pedaPathDrcCount "SIG_A")
-                              (pedaPathDrcCount "SIG_B")))
-(close out)'''
+(let ((count (axlDRCUpdate t)) (pathsA nil) (pathsB nil))
+  (unless (numberp count) (error "REL1_DRC_COUNT_UNAVAILABLE"))
+  (axlDBRefreshId (axlDBGetDesign))
+  (setq pathsA (pedaPathsForNet "SIG_A"))
+  (setq pathsB (pedaPathsForNet "SIG_B"))
+  (unless (and (equal (length pathsA) 1) (equal (length pathsB) 1))
+    (error "REL1_ROUTE_PATH_CARDINALITY"))
+  (setq out (outfile "reopened-drc.sexp"))
+  (unless out (error "REL1_REOPEN_OUTPUT_UNAVAILABLE"))
+  (fprintf out "%L\n" (list count (pedaPathDrcCount "SIG_A")
+                                (pedaPathDrcCount "SIG_B")
+                                (axlGetMaxSpacingCNS (car pathsA) (car pathsB))
+                                (axlGetMaxSpacingCNS (car pathsB) (car pathsA))))
+  (close out))'''
         run = runtime.run(
             root / label,
             code,
@@ -126,11 +132,12 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                 "axlDBRefreshId",
                 "axlDRCUpdate",
                 "axlDRCItem",
+                "axlGetMaxSpacingCNS",
             ),
         )
         result = parse((run.directory / "reopened-drc.sexp").read_text(encoding="utf-8"))
         self.assertIsInstance(result, tuple)
-        self.assertEqual(len(result), 3)
+        self.assertEqual(len(result), 5)
         return result
 
     def test_effective_rule_is_causal_and_survives_source_only_generation_two(self):
@@ -242,7 +249,9 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         self.assertEqual(reopened.unknowns, ())
         self.assertEqual(compare(expected, reopened.board), ())
         reopened_drc = self._recalculate(runtime, edited, root, "edited-reopen-drc")
-        self.assertEqual(reopened_drc, class_changed[1:4])
+        self.assertEqual(reopened_drc[:3], class_changed[1:4])
+        self.assertEqual(reopened_drc[3], class_changed[7])
+        self.assertEqual(reopened_drc[4], class_changed[8])
 
         extracted = engine.extract(edited, root / "generation-one-source", root / "state-one", port)
         self.assertEqual(compare(expected, load(extracted).value), ())
@@ -258,22 +267,6 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                 "line_line_mode": row[6].name,
             }
 
-        (root / "native-facts.json").write_text(
-            json.dumps(
-                {
-                    "schema": "plaineda/rel1-016-causal-native-evidence/1",
-                    "profile": PROFILE,
-                    "initial": serialized_facts(initial),
-                    "direct_cset_only_changed": serialized_facts(direct_changed),
-                    "class_cset_only_changed": serialized_facts(class_changed),
-                    "fresh_reopen_drc": reopened_drc,
-                },
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-
         first.rename(root / "retired-first.brd")
         edited.rename(root / "retired-edited.brd")
         authored_source.parent.rename(root / "retired-authored-source")
@@ -285,6 +278,32 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         self.assertEqual(second_drc, reopened_drc)
         repeated = engine.extract(second, root / "generation-two-source", root / "state-two", port)
         self.assertEqual(compare(expected, load(repeated).value), ())
+
+        def serialized_reopened_facts(row: tuple) -> dict[str, object]:
+            return {
+                "total_drc_items": row[0],
+                "sig_a_drc_items": row[1],
+                "sig_b_drc_items": row[2],
+                "effective_spacing_forward": [str(value) for value in row[3]],
+                "effective_spacing_reverse": [str(value) for value in row[4]],
+            }
+
+        (root / "native-facts.json").write_text(
+            json.dumps(
+                {
+                    "schema": "plaineda/rel1-016-causal-native-evidence/1",
+                    "profile": PROFILE,
+                    "initial": serialized_facts(initial),
+                    "direct_cset_only_changed": serialized_facts(direct_changed),
+                    "class_cset_only_changed": serialized_facts(class_changed),
+                    "fresh_reopen": serialized_reopened_facts(reopened_drc),
+                    "generation_two_reopen": serialized_reopened_facts(second_drc),
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
 
     def test_removing_direct_assignment_reveals_class_cset_after_reopen(self):
         """A removed direct owner falls back to the retained class-owned CSet."""
