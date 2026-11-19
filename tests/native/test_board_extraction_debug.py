@@ -14,6 +14,10 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
 from plaineda.board import model as board_model
 from plaineda.board import source as board_source
 from plaineda.board.comparison import compare as compare_boards
@@ -38,7 +42,6 @@ from tests.native.test_board_regions import (
     _two_region_geometry_board,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
 CLI_TIMEOUT = 180
 
 _TASK169_ROUTE_DRC = r"""(defun pedaTask169PathsFor (netName)
