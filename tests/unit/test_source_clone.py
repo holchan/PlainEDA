@@ -12,7 +12,6 @@ from threading import Event, Thread
 from unittest.mock import patch
 
 from plaineda.cli import main
-from plaineda.commands.capture_copy import publish
 from plaineda.core import source_clone
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, load, sequence, table
@@ -20,6 +19,7 @@ from plaineda.core.library import Entry, Index
 from plaineda.core.resolution import EMPTY_RESOLVER, Provider, Resolver
 from plaineda.core.source_clone import Clone, clone
 from plaineda.core.source_graph import File, Snapshot, SourceGraph, source
+from plaineda.core.source_publication import publish
 from plaineda.core.source_publication import publish as publish_candidate
 from plaineda.footprint.operations import create
 from plaineda.footprint.package import blank, read

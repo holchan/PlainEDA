@@ -11,6 +11,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import Point, area_geometry_data
 from plaineda.footprint.contacts import Pin, padstack_registry
+from plaineda.footprint.package import Footprint
 from plaineda.footprint.properties import Definition as FootprintPropertyDefinition
 from plaineda.footprint.sources import Sources
 
@@ -86,22 +87,14 @@ def net_class_cset_family(board: m.Board, net_class: m.NetClass) -> str | None:
     return candidates[0]
 
 
-def validate(board: m.Board) -> None:
-    layers = {layer.name for layer in board.technology.effective_layers}
-    nets = {net.name for net in board.logical.nets}
-    definitions = {definition.id.value: definition.footprint for definition in board.footprints}
+def _validate_uniqueness(
+    board: m.Board, definitions: dict[str, Footprint]
+) -> None:
     if any(definition.id != definition.footprint.id for definition in board.footprints):
         raise PlainEDAError(
             "REFERENCE_ID_MISMATCH",
             "A Footprint binding key must match its explicitly expected source identity.",
         )
-    components = {component.refdes: component for component in board.placement.components}
-    pads = set(padstack_registry(board.padstacks))
-    pads.update(
-        recipe.name
-        for definition in board.footprints
-        for recipe in Sources.resolved(definition.footprint).padstacks
-    )
     for values, label in (
         (tuple(definitions), "Footprint definition"),
         (tuple(item.id.value for item in board.footprints), "Footprint definition"),
@@ -141,39 +134,30 @@ def validate(board: m.Board) -> None:
                 "PlainEDA does not rename a semantic key or its references implicitly.",
             )
 
-    def layer(name: str) -> None:
-        if name not in layers:
-            raise PlainEDAError("BOARD_DANGLING_LAYER_REFERENCE", "Layer is not declared.", name)
 
-    def net(name: str) -> None:
-        if name not in nets:
-            raise PlainEDAError("BOARD_DANGLING_NET_REFERENCE", "Net is not declared.", name)
+def _validate_components_and_pins(
+    board: m.Board,
+    definitions: dict[str, Footprint],
+    pads: set[str],
+    point: object,
+) -> tuple[set[str], dict[str, Point]]:
+    from collections.abc import Callable
+    from typing import cast
 
-    def grid(value: Decimal) -> None:
-        if value % board.units.quantum:
-            raise PlainEDAError(
-                "BOARD_OFF_GRID",
-                "A physical dimension is not representable at the declared accuracy.",
-                str(value),
-            )
-
-    def point(at: Point) -> None:
-        grid(at.x)
-        grid(at.y)
-
+    check_point = cast(Callable[[Point], None], point)
     terminal_positions: dict[str, Point] = {}
     terminals: set[str] = set()
     pin_catalog = {
         key: Pin.read_all(footprint.section("pins")) for key, footprint in definitions.items()
     }
-    for component in components.values():
+    for component in board.placement.components:
         if component.footprint not in definitions:
             raise PlainEDAError(
                 "BOARD_DANGLING_FOOTPRINT_REFERENCE",
                 "Component Footprint definition is not declared.",
                 component.footprint,
             )
-        point(component.at)
+        check_point(component.at)
         footprint = definitions[component.footprint]
         for terminal in pin_catalog[component.footprint]:
             if terminal.kind != "NUMBERED":
@@ -202,15 +186,19 @@ def validate(board: m.Board) -> None:
                     "Pin replacement recipe is not declared by the Board or a Footprint.",
                     f"placement.components[{component.refdes}].pin_overrides[{override.pin}].padstack",
                 )
+    return terminals, terminal_positions
 
-    def pin(selector: str) -> None:
-        if selector not in terminals:
-            raise PlainEDAError(
-                "BOARD_DANGLING_PIN_REFERENCE",
-                "Use an existing component refdes and Footprint pin number.",
-                selector,
-            )
 
+def _validate_logical_relations(
+    board: m.Board,
+    check_net: object,
+    check_pin: object,
+) -> dict[str, str]:
+    from collections.abc import Callable
+    from typing import cast
+
+    net = cast(Callable[[str], None], check_net)
+    pin = cast(Callable[[str], None], check_pin)
     membership: dict[str, str] = {}
     for value in board.logical.nets:
         m.unique(value.pins, "net pin member")
@@ -230,11 +218,7 @@ def validate(board: m.Board) -> None:
             raise PlainEDAError(
                 "BOARD_INVALID_DIFF_PAIR", "DiffPair members must be distinct.", pair.name
             )
-    for collection in (
-        board.logical.net_groups,
-        board.logical.buses,
-        board.logical.xnets,
-    ):
+    for collection in (board.logical.net_groups, board.logical.buses, board.logical.xnets):
         for group in collection:
             m.unique(group.nets, "net member")
             for name in group.nets:
@@ -291,30 +275,14 @@ def validate(board: m.Board) -> None:
                     "A scheduled pin must belong to the scheduled net.",
                     selector,
                 )
+    return membership
 
-    component_keys = set(components)
-    diffpair_keys = {pair.name for pair in board.logical.diff_pairs}
-    netclass_keys = {group.name for group in board.constraints.net_classes}
-    region_keys = {region.name for region in board.constraints.regions}
-    matchgroup_keys = {group.name for group in board.logical.match_groups}
 
-    def target(value: m.Target) -> None:
-        possibilities = (
-            (value.net, nets),
-            (value.component, component_keys),
-            (value.pin, terminals),
-            (value.layer, layers),
-            (value.diff_pair, diffpair_keys),
-            (value.net_class, netclass_keys),
-            (value.region, region_keys),
-            (value.match_group, matchgroup_keys),
-        )
-        for selected, keys in possibilities:
-            if selected and selected not in keys:
-                raise PlainEDAError(
-                    "BOARD_DANGLING_TARGET_REFERENCE", "Semantic target is not declared.", selected
-                )
+def _validate_constraints(board: m.Board, check_target: object) -> None:
+    from collections.abc import Callable
+    from typing import cast
 
+    target = cast(Callable[[m.Target], None], check_target)
     set_keys = {(value.family, value.name) for value in board.constraints.sets}
     if len(set_keys) != len(board.constraints.sets):
         raise PlainEDAError("BOARD_DUPLICATE_KEY", "Duplicate constraint set within a family.")
@@ -502,6 +470,169 @@ def validate(board: m.Board) -> None:
                     "This Board profile supports only CONSTRAINT REGION/OUTER_LAYERS.",
                     f"constraints.regions[{region.name}].layers={name}",
                 )
+
+
+def _validate_groups_properties_and_nested(
+    board: m.Board, check_target: object, check_via: object
+) -> None:
+    from collections.abc import Callable
+    from typing import cast
+
+    target = cast(Callable[[m.Target], None], check_target)
+    via = cast(Callable[[m.ViaLocator, str], None], check_via)
+    shape_index: dict[tuple[str, str, Table], int] = {}
+    for shape in board.copper.shapes:
+        key = shape.net, shape.layer, area_geometry_data(shape.boundary)
+        shape_index[key] = shape_index.get(key, 0) + 1
+    for group in board.properties.groups:
+        if len(group.members) != len(set(group.members)):
+            raise PlainEDAError(
+                "BOARD_DUPLICATE_GROUP_MEMBER", "Generic membership is set-like.", group.name
+            )
+        for member in group.members:
+            target(member)
+        for locator in group.vias:
+            via(locator, "")
+        for locator in group.shapes:
+            key = locator.net, locator.layer, area_geometry_data(locator.boundary)
+            if shape_index.get(key, 0) != 1:
+                raise PlainEDAError(
+                    "BOARD_INVALID_SHAPE_LOCATOR",
+                    "A generic group must select exactly one physical authored shape.",
+                )
+    property_scopes = (
+        board.properties.values,
+        *(value.properties for value in board.logical.nets),
+        *(value.properties for value in board.placement.components),
+        *(
+            override.properties
+            for component in board.placement.components
+            for override in component.pin_overrides
+        ),
+        *(value.properties for value in board.routing.vias),
+        *(value.properties for value in board.copper.shapes),
+        *(value.properties for value in board.properties.assignments),
+    )
+    for properties in property_scopes:
+        # Dictionary lookup and native readback use case-folded names. Two
+        # spellings on one owner would therefore compete for one native slot.
+        m.unique(tuple(value.name.casefold() for value in properties), "user property")
+    property_names = tuple(item.name.casefold() for item in board.properties.definitions)
+    if len(property_names) != len(set(property_names)):
+        raise PlainEDAError(
+            "BOARD_DUPLICATE_PROPERTY_DEFINITION", "Duplicate property declaration name."
+        )
+    package_property_names = {
+        definition.name.casefold()
+        for footprint in board.footprints
+        for definition in FootprintPropertyDefinition.read_all(
+            footprint.footprint.section("properties")
+        )
+    }
+    for definition in board.properties.definitions:
+        if definition.name.casefold() in package_property_names:
+            raise PlainEDAError(
+                "BOARD_PROPERTY_OWNER_CONFLICT",
+                "A dictionary already declared by an embedded Footprint cannot be re-owned "
+                "by the Board.",
+                definition.name,
+            )
+    for definition in board.module_definitions:
+        m.Board(
+            definition.id,
+            definition.id.value,
+            board.units,
+            technology=board.technology,
+            logical=definition.logical,
+            placement=m.BoardPlacement(definition.components),
+            routing=definition.routing,
+            copper=definition.copper,
+            drawing=definition.drawing,
+            footprints=board.footprints,
+            padstacks=board.padstacks,
+        )
+    for definition in board.via_structure_definitions:
+        m.Board(
+            definition.id,
+            definition.id.value,
+            board.units,
+            technology=board.technology,
+            logical=definition.logical,
+            routing=definition.routing,
+            copper=definition.copper,
+            drawing=definition.drawing,
+            padstacks=board.padstacks,
+        )
+
+
+def validate(board: m.Board) -> None:
+    layers = {layer.name for layer in board.technology.effective_layers}
+    nets = {net.name for net in board.logical.nets}
+    definitions = {definition.id.value: definition.footprint for definition in board.footprints}
+    components = {component.refdes: component for component in board.placement.components}
+    pads = set(padstack_registry(board.padstacks))
+    pads.update(
+        recipe.name
+        for definition in board.footprints
+        for recipe in Sources.resolved(definition.footprint).padstacks
+    )
+    _validate_uniqueness(board, definitions)
+
+    def layer(name: str) -> None:
+        if name not in layers:
+            raise PlainEDAError("BOARD_DANGLING_LAYER_REFERENCE", "Layer is not declared.", name)
+
+    def net(name: str) -> None:
+        if name not in nets:
+            raise PlainEDAError("BOARD_DANGLING_NET_REFERENCE", "Net is not declared.", name)
+
+    def grid(value: Decimal) -> None:
+        if value % board.units.quantum:
+            raise PlainEDAError(
+                "BOARD_OFF_GRID",
+                "A physical dimension is not representable at the declared accuracy.",
+                str(value),
+            )
+
+    def point(at: Point) -> None:
+        grid(at.x)
+        grid(at.y)
+
+    terminals, terminal_positions = _validate_components_and_pins(board, definitions, pads, point)
+
+    def pin(selector: str) -> None:
+        if selector not in terminals:
+            raise PlainEDAError(
+                "BOARD_DANGLING_PIN_REFERENCE",
+                "Use an existing component refdes and Footprint pin number.",
+                selector,
+            )
+
+    membership = _validate_logical_relations(board, net, pin)
+    component_keys = set(components)
+    diffpair_keys = {pair.name for pair in board.logical.diff_pairs}
+    netclass_keys = {group.name for group in board.constraints.net_classes}
+    region_keys = {region.name for region in board.constraints.regions}
+    matchgroup_keys = {group.name for group in board.logical.match_groups}
+
+    def target(value: m.Target) -> None:
+        possibilities = (
+            (value.net, nets),
+            (value.component, component_keys),
+            (value.pin, terminals),
+            (value.layer, layers),
+            (value.diff_pair, diffpair_keys),
+            (value.net_class, netclass_keys),
+            (value.region, region_keys),
+            (value.match_group, matchgroup_keys),
+        )
+        for selected, keys in possibilities:
+            if selected and selected not in keys:
+                raise PlainEDAError(
+                    "BOARD_DANGLING_TARGET_REFERENCE", "Semantic target is not declared.", selected
+                )
+
+    _validate_constraints(board, target)
     for value in board.routing.vias:
         net(value.net)
         point(value.at)
@@ -624,86 +755,4 @@ def validate(board: m.Board) -> None:
             target(participant)
     for assignment in board.properties.assignments:
         target(assignment.target)
-    shape_index: dict[tuple[str, str, Table], int] = {}
-    for shape in board.copper.shapes:
-        key = shape.net, shape.layer, area_geometry_data(shape.boundary)
-        shape_index[key] = shape_index.get(key, 0) + 1
-    for group in board.properties.groups:
-        if len(group.members) != len(set(group.members)):
-            raise PlainEDAError(
-                "BOARD_DUPLICATE_GROUP_MEMBER", "Generic membership is set-like.", group.name
-            )
-        for member in group.members:
-            target(member)
-        for locator in group.vias:
-            via(locator)
-        for locator in group.shapes:
-            key = locator.net, locator.layer, area_geometry_data(locator.boundary)
-            if shape_index.get(key, 0) != 1:
-                raise PlainEDAError(
-                    "BOARD_INVALID_SHAPE_LOCATOR",
-                    "A generic group must select exactly one physical authored shape.",
-                )
-    property_scopes = (
-        board.properties.values,
-        *(value.properties for value in board.logical.nets),
-        *(value.properties for value in board.placement.components),
-        *(
-            override.properties
-            for component in board.placement.components
-            for override in component.pin_overrides
-        ),
-        *(value.properties for value in board.routing.vias),
-        *(value.properties for value in board.copper.shapes),
-        *(value.properties for value in board.properties.assignments),
-    )
-    for properties in property_scopes:
-        # Dictionary lookup and native readback use case-folded names. Two
-        # spellings on one owner would therefore compete for one native slot.
-        m.unique(tuple(value.name.casefold() for value in properties), "user property")
-    property_names = tuple(item.name.casefold() for item in board.properties.definitions)
-    if len(property_names) != len(set(property_names)):
-        raise PlainEDAError(
-            "BOARD_DUPLICATE_PROPERTY_DEFINITION", "Duplicate property declaration name."
-        )
-    package_property_names = {
-        definition.name.casefold()
-        for footprint in board.footprints
-        for definition in FootprintPropertyDefinition.read_all(
-            footprint.footprint.section("properties")
-        )
-    }
-    for definition in board.properties.definitions:
-        if definition.name.casefold() in package_property_names:
-            raise PlainEDAError(
-                "BOARD_PROPERTY_OWNER_CONFLICT",
-                "A dictionary already declared by an embedded Footprint cannot be re-owned "
-                "by the Board.",
-                definition.name,
-            )
-    for definition in board.module_definitions:
-        m.Board(
-            definition.id,
-            definition.id.value,
-            board.units,
-            technology=board.technology,
-            logical=definition.logical,
-            placement=m.BoardPlacement(definition.components),
-            routing=definition.routing,
-            copper=definition.copper,
-            drawing=definition.drawing,
-            footprints=board.footprints,
-            padstacks=board.padstacks,
-        )
-    for definition in board.via_structure_definitions:
-        m.Board(
-            definition.id,
-            definition.id.value,
-            board.units,
-            technology=board.technology,
-            logical=definition.logical,
-            routing=definition.routing,
-            copper=definition.copper,
-            drawing=definition.drawing,
-            padstacks=board.padstacks,
-        )
+    _validate_groups_properties_and_nested(board, target, via)

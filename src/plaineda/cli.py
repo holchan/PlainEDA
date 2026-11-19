@@ -235,6 +235,7 @@ def _home(
                     "version": __version__,
                     "workspace_found": workspace is not None,
                     "commands": [
+                        "new",
                         "footprint",
                         "symbol",
                         "schematic",
@@ -248,6 +249,7 @@ def _home(
                         "build",
                         "extract",
                         "edit",
+                        "convert",
                         "artwork",
                         "doctor",
                         "reference",
@@ -271,8 +273,8 @@ def _home(
     else:
         print("Use source files directly, or create a workspace: plaineda init <directory>")
     print(
-        "\nCreate: footprint · symbol · schematic · board\n"
-        "Use: validate · inspect · edit · build · extract\n"
+        "\nCreate: new · footprint · symbol · schematic · board\n"
+        "Use: validate · inspect · edit · build · extract · convert\n"
         "Explore: reference · docs · --help"
     )
     if not interactive:
