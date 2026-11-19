@@ -1,11 +1,16 @@
 """Current Board port certifies authored vias with causal edits and source isolation."""
 
 import os
+import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine
 from plaineda.board.comparison import compare
@@ -17,8 +22,6 @@ from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_vias import via_board
 from tests.native.test_board import retire
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")

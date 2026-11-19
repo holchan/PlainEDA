@@ -1,10 +1,15 @@
 """Characterize Board-specific Physical Via List persistence before opening its gate."""
 
 import os
+import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine, source
 from plaineda.board.capabilities import Feature, Profile, Status

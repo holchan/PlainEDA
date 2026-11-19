@@ -1,9 +1,14 @@
 """Names bind pins, vias and test probes through two isolated Allegro generations."""
 
 import os
+import sys
 import unittest
 from pathlib import Path
 from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.document import load
 from plaineda.footprint.sources import Sources
@@ -13,8 +18,6 @@ from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_comparator import verify
 from plaineda.native.allegro.source_reader import read as decode
 from tests.fixtures.padstack_names import sources
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Requires Allegro.")

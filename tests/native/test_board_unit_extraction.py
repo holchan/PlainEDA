@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tomllib
 import unittest
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.application import Context, ExtractRequest
 from plaineda.board import engine
@@ -32,8 +37,6 @@ from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_component import component_board
 from tests.fixtures.board_vias import unit_conversion_via_board
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
