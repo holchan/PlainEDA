@@ -1,8 +1,8 @@
 schema = "plaineda/board-routing/1"
 
 [[routes]]
-layer = "TOP"
 net = "TOP_NET"
+layer = "TOP"
 start = [1, 1]
 width = 0.2
 

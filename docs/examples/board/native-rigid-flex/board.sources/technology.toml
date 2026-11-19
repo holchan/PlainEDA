@@ -6,21 +6,21 @@ width = 0.127
 
 [[layers]]
 name = "TOP"
-si_ignore = false
 thickness = 0.04
+si_ignore = false
 
 [[stackups]]
-layers = ["TOP"]
 name = "FLEX"
+layers = ["TOP"]
 
 [[zones]]
 name = "FLEX_TAIL"
 stackup = "FLEX"
 
 [zones.boundary]
-closed = true
-start = [10, 30]
 type = "path"
+start = [10, 30]
+closed = true
 
 [[zones.boundary.segments]]
 kind = "line"

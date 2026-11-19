@@ -1,18 +1,18 @@
 schema = "plaineda/board-copper/1"
 
 [[shapes]]
-layer = "BOTTOM"
 net = "BOTTOM_NET"
+layer = "BOTTOM"
 
 [shapes.boundary]
+type = "circle"
 center = [25, 25]
 radius = 5
-type = "circle"
 
 [[shapes.voids]]
-closed = true
-start = [24, 26]
 type = "path"
+start = [24, 26]
+closed = true
 
 [[shapes.voids.segments]]
 kind = "line"
@@ -31,13 +31,13 @@ kind = "line"
 to = [24, 26]
 
 [[shapes]]
-layer = "TOP"
 net = "TOP_NET"
+layer = "TOP"
 
 [shapes.boundary]
-closed = true
-start = [0, 10]
 type = "path"
+start = [0, 10]
+closed = true
 
 [[shapes.boundary.segments]]
 kind = "line"
@@ -56,14 +56,14 @@ kind = "line"
 to = [0, 10]
 
 [[shapes.voids]]
+type = "circle"
 center = [3, 3]
 radius = 1
-type = "circle"
 
 [[shapes.voids]]
-closed = true
-start = [7, 8]
 type = "path"
+start = [7, 8]
+closed = true
 
 [[shapes.voids.segments]]
 kind = "line"

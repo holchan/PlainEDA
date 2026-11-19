@@ -1,26 +1,26 @@
 schema = "plaineda/symbol-unit/1"
 
+id = "A"
 bounds = [[-20, -10], [20, 10]]
 convert = true
-id = "A"
 
 [[pins]]
-hotspot = [-10, -5]
 id = "plus"
 name = "+"
 position = 0
 start = [-20, -5]
+hotspot = [-10, -5]
 
 [[pins]]
-hotspot = [-10, 5]
 id = "minus"
 name = "-"
 position = 1
 start = [-20, 5]
+hotspot = [-10, 5]
 
 [[pins]]
-hotspot = [10, 0]
 id = "out"
 name = "OUT"
 position = 2
 start = [20, 0]
+hotspot = [10, 0]

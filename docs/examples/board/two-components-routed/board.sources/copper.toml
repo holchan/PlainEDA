@@ -1,13 +1,13 @@
 schema = "plaineda/board-copper/1"
 
 [[shapes]]
-layer = "BOTTOM"
 net = "GND"
+layer = "BOTTOM"
 
 [shapes.boundary]
-closed = true
-start = [0, 10]
 type = "path"
+start = [0, 10]
+closed = true
 
 [[shapes.boundary.segments]]
 kind = "line"

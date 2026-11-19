@@ -121,8 +121,8 @@ Repository path: `docs/examples/board/native-component-fixed/board.sources/footp
 schema = "plaineda/footprint-artwork/1"
 
 [[documents]]
-file = "artwork/layers/package_geometry/place_bound_top.toml"
 layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+file = "artwork/layers/package_geometry/place_bound_top.toml"
 ----
 
 == composition
@@ -377,9 +377,13 @@ Repository path: `docs/examples/footprint/sections/csets-v1.toml`.
 schema = "plaineda/constraints/1"
 
 [[csets]]
+name = "POWER"
 family = "physical"
 locked = true
-name = "POWER"
+
+[csets.rules]
+vias = ["V18R8-BGA", "V20R10-BGA"]
+width_min = 0.2
 
 [[csets.layers]]
 names = ["TOP", "BOTTOM"]
@@ -388,10 +392,6 @@ width_min = 0.25
 [[csets.layers]]
 names = ["INNER1", "INNER2"]
 neckwidth_min = 0.12
-
-[csets.rules]
-vias = ["V18R8-BGA", "V20R10-BGA"]
-width_min = 0.2
 ----
 
 == design
@@ -456,9 +456,9 @@ Repository path: `docs/examples/footprint/smd-pair/footprint.sources/design.toml
 ----
 schema = "plaineda/footprint-design/1"
 
+units = "mm"
 accuracy = 4
 design_type = "PACKAGE"
-units = "mm"
 
 [extents]
 max_x = 10
@@ -697,18 +697,18 @@ Repository path: `docs/examples/board/native-component-fixed/board.sources/footp
 ----
 schema = "plaineda/artwork/1"
 
+units = "mm"
 accuracy = 4
 layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
-units = "mm"
 
 [[entities]]
-filled = true
 kind = "SHAPE"
+filled = true
 
 [entities.geometry]
-closed = true
-start = [-0.8, -0.4]
 type = "path"
+start = [-0.8, -0.4]
+closed = true
 
 [[entities.geometry.segments]]
 kind = "line"
@@ -989,12 +989,12 @@ schema = "plaineda/footprint-materials/1"
 removed = ["AIR"]
 
 [[materials]]
-flags = []
 name = "Custom substrate"
+flags = []
 
 [[materials.models]]
-rows = [[1000000000, 4.2, 0.02]]
 type = "dielectric"
+rows = [[1000000000, 4.2, 0.02]]
 ----
 
 == padstack
@@ -2253,31 +2253,31 @@ usage = "SMD"
 kind = "NONE"
 
 [[pads]]
-category = "PASTEMASK"
+width = 1
 height = 1.2
+category = "PASTEMASK"
 offset_x = 0
 offset_y = 0
 selector = "PASTEMASK_TOP"
 shape = "RECTANGLE"
-width = 1
 
 [[pads]]
-category = "SOLDERMASK"
+width = 1.1
 height = 1.3
+category = "SOLDERMASK"
 offset_x = 0
 offset_y = 0
 selector = "SOLDERMASK_TOP"
 shape = "RECTANGLE"
-width = 1.1
 
 [[pads]]
-category = "REGULAR"
+width = 1
 height = 1.2
+category = "REGULAR"
 offset_x = 0
 offset_y = 0
 selector = "TOP"
 shape = "RECTANGLE"
-width = 1
 ----
 
 == parameters
@@ -3531,12 +3531,12 @@ schema = "plaineda/footprint-parameters/1"
 [display]
 
 [[text_blocks]]
-character_spacing = 0.1
-height = 0.5
-line_spacing = 1
-line_width = 0.1
 number = 17
 width = 0.5
+height = 0.5
+character_spacing = 0.1
+line_spacing = 1
+line_width = 0.1
 ----
 
 == pins
@@ -3697,19 +3697,19 @@ schema = "plaineda/footprint-pins/1"
 
 [[pins]]
 kind = "NUMBERED"
-mirrored = false
 number = "1"
-padstack = "SMD_1_0x1_2"
 rotation = 0
+padstack = "SMD_1_0x1_2"
+mirrored = false
 x = -0.95
 y = 0
 
 [[pins]]
 kind = "NUMBERED"
-mirrored = false
 number = "2"
-padstack = "SMD_1_0x1_2"
 rotation = 0
+padstack = "SMD_1_0x1_2"
+mirrored = false
 x = 0.95
 y = 0
 ----
@@ -3793,14 +3793,14 @@ Repository path: `docs/examples/footprint/smd-pair/footprint.sources/properties.
 schema = "plaineda/footprint-properties/1"
 
 [[assignments]]
+value = "First terminal; canonical-format example."
 property = "PIN_NOTE"
 target = "pin:number:1"
-value = "First terminal; canonical-format example."
 
 [[definitions]]
+name = "PIN_NOTE"
 data_type = "STRING"
 hidden = false
-name = "PIN_NOTE"
 objects = ["pins"]
 ----
 
@@ -4181,12 +4181,12 @@ Repository path: `docs/examples/board/native-component-fixed/board.sources/footp
 schema = "plaineda/footprint-text/1"
 
 [[texts]]
-justify = "LEFT"
 layer = "REF DES/ASSEMBLY_TOP"
-mirrored = false
 rotation = 0
-text_block = 17
 value = "REF*"
+justify = "LEFT"
+mirrored = false
+text_block = 17
 x = 0
 y = -1
 ----

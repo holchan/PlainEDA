@@ -1,18 +1,18 @@
 schema = "plaineda/board/1"
 
-accuracy = 4
 id = "static-copper-voids"
 name = "Static copper with voids"
 units = "mm"
+accuracy = 4
 
 [copper]
-file = "board.sources/copper.toml"
 schema = "plaineda/board-copper/1"
+file = "board.sources/copper.toml"
 
 [logical]
-file = "board.sources/logical.toml"
 schema = "plaineda/board-logical/1"
+file = "board.sources/logical.toml"
 
 [routing]
-file = "board.sources/routing.toml"
 schema = "plaineda/board-routing/1"
+file = "board.sources/routing.toml"

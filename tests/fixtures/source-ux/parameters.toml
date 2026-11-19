@@ -39,10 +39,10 @@ auto_insert = false
 minimum_spacing = 0
 
 [[text_blocks]]
-character_spacing = 0.12
-height = 1
-line_spacing = 1.2
-line_width = 0.1
 name = "Dimensions"
 number = 8
 width = 0.8
+height = 1
+character_spacing = 0.12
+line_spacing = 1.2
+line_width = 0.1

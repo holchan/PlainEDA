@@ -1,10 +1,10 @@
 schema = "plaineda/board-copper/1"
 
 [[shapes]]
-layer = "TOP"
 net = "SIG_A"
+layer = "TOP"
 
 [shapes.boundary]
+type = "circle"
 center = [10, 10]
 radius = 1
-type = "circle"

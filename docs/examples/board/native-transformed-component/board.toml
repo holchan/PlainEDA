@@ -1,31 +1,31 @@
 schema = "plaineda/board/1"
 
-accuracy = 4
 id = "transformed-component"
 name = "Transformed component routing"
 units = "mm"
+accuracy = 4
 
 [copper]
-file = "board.sources/copper.toml"
 schema = "plaineda/board-copper/1"
+file = "board.sources/copper.toml"
 
 [[footprints]]
-file = "board.sources/footprints/R0402/footprint.toml"
-id = "R0402"
 schema = "plaineda/footprint/1"
+id = "R0402"
+file = "board.sources/footprints/R0402/footprint.toml"
 
 [logical]
-file = "board.sources/logical.toml"
 schema = "plaineda/board-logical/1"
+file = "board.sources/logical.toml"
 
 [[padstacks]]
-file = "board.sources/padstacks/BOARD_THROUGH.toml"
 schema = "plaineda/footprint-padstack/1"
+file = "board.sources/padstacks/BOARD_THROUGH.toml"
 
 [placement]
-file = "board.sources/placement.toml"
 schema = "plaineda/board-placement/1"
+file = "board.sources/placement.toml"
 
 [routing]
-file = "board.sources/routing.toml"
 schema = "plaineda/board-routing/1"
+file = "board.sources/routing.toml"

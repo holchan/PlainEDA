@@ -1,14 +1,14 @@
 schema = "plaineda/board/1"
 
-accuracy = 4
 id = "rigid-flex"
 name = "Rigid Flex"
 units = "mm"
+accuracy = 4
 
 [drawing]
-file = "board.sources/drawing.toml"
 schema = "plaineda/board-drawing/1"
+file = "board.sources/drawing.toml"
 
 [technology]
-file = "board.sources/technology.toml"
 schema = "plaineda/board-technology/1"
+file = "board.sources/technology.toml"

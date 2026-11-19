@@ -1,11 +1,11 @@
 schema = "plaineda/footprint-text/1"
 
 [[texts]]
-justify = "LEFT"
 layer = "REF DES/ASSEMBLY_TOP"
-mirrored = false
 rotation = 0
-text_block = 17
 value = "REF*"
+justify = "LEFT"
+mirrored = false
+text_block = 17
 x = 0
 y = -1

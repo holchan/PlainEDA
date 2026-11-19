@@ -1,5 +1,5 @@
 schema = "plaineda/footprint-artwork/1"
 
 [[documents]]
-file = "artwork/layers/package_geometry/place_bound_top.toml"
 layer = "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+file = "artwork/layers/package_geometry/place_bound_top.toml"

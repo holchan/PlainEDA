@@ -1,12 +1,12 @@
 schema = "plaineda/footprint-properties/1"
 
 [[assignments]]
+value = "First terminal; canonical-format example."
 property = "PIN_NOTE"
 target = "pin:number:1"
-value = "First terminal; canonical-format example."
 
 [[definitions]]
+name = "PIN_NOTE"
 data_type = "STRING"
 hidden = false
-name = "PIN_NOTE"
 objects = ["pins"]

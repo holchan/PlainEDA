@@ -1,14 +1,14 @@
 schema = "plaineda/board/1"
 
-accuracy = 4
 id = "managed-routing"
 name = "Managed Routing"
 units = "mm"
+accuracy = 4
 
 [logical]
-file = "board.sources/logical.toml"
 schema = "plaineda/board-logical/1"
+file = "board.sources/logical.toml"
 
 [routing]
-file = "board.sources/routing.toml"
 schema = "plaineda/board-routing/1"
+file = "board.sources/routing.toml"

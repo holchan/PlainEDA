@@ -4,47 +4,47 @@ id = "top"
 name = "Top"
 
 [[instances]]
+unit = "block"
 at = [100, 100]
 contents = "channel"
 primitive = false
 reference = "X1"
-unit = "block"
 
 [instances.definition]
-id = "block"
 schema = "plaineda/symbol-unit/1"
+id = "block"
 
 [[instances.definition.pins]]
-hotspot = [0, 0]
 id = "IN"
-left_pointing = true
 name = "IN"
 position = 0
-right_pointing = true
 start = [0, 0]
+hotspot = [0, 0]
+left_pointing = true
+right_pointing = true
 
 [instances.properties]
 Value = "Channel"
 
 [[instances]]
+unit = "block"
 at = [300, 100]
 contents = "channel"
 primitive = false
 reference = "X2"
-unit = "block"
 
 [instances.definition]
-id = "block"
 schema = "plaineda/symbol-unit/1"
+id = "block"
 
 [[instances.definition.pins]]
-hotspot = [0, 0]
 id = "IN"
-left_pointing = true
 name = "IN"
 position = 0
-right_pointing = true
 start = [0, 0]
+hotspot = [0, 0]
+left_pointing = true
+right_pointing = true
 
 [instances.properties]
 Value = "Channel"

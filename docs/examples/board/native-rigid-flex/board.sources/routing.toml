@@ -1,8 +1,8 @@
 schema = "plaineda/board-routing/1"
 
 [[routes]]
-layer = "TOP"
 net = "SIG_A"
+layer = "TOP"
 start = [10, 10]
 width = 0.2
 
@@ -11,11 +11,11 @@ kind = "line"
 to = [20, 10]
 
 [[routes.segments]]
-center = [20, 15]
-clockwise = false
 kind = "arc"
 to = [25, 15]
+center = [20, 15]
 width = 0.3
+clockwise = false
 
 [[routes.segments]]
 kind = "line"

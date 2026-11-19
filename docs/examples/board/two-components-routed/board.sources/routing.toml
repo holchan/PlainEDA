@@ -1,11 +1,11 @@
 schema = "plaineda/board-routing/1"
 
 [[routes]]
-end_pin = "J1.1"
-layer = "TOP"
 net = "SIGNAL"
+layer = "TOP"
 start = [10.95, 2]
 start_pin = "R1.2"
+end_pin = "J1.1"
 width = 0.2
 
 [[routes.segments]]

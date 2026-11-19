@@ -4,9 +4,9 @@ schema = "plaineda/board-drawing/1"
 role = "design-outline"
 
 [geometry.geometry]
-closed = true
-start = [0, 8]
 type = "path"
+start = [0, 8]
+closed = true
 
 [[geometry.geometry.segments]]
 kind = "line"
