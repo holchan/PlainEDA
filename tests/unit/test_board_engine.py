@@ -16,6 +16,7 @@ from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
 from plaineda.native.allegro.board.port import PROFILE as TASK138_PROFILE
+from plaineda.native.allegro.board.port import preflight
 from tests.fixtures.board_components_regions import (
     _rectangle_bounds,
     two_component_region_board,
@@ -609,6 +610,43 @@ class BoardEngineTests(unittest.TestCase):
         self.assertEqual(
             unsupported.exception.diagnostic.code,
             "BOARD_DEBUG_PROFILE_UNSUPPORTED",
+        )
+
+    def test_two_region_two_rectangle_profile_is_normal_only(self):
+        from tests.unit.test_board_regions import rectangle, two_region_board
+
+        candidate = two_region_board(region_class_relations=True)
+        first, second = candidate.constraints.regions
+        candidate = replace(
+            candidate,
+            constraints=replace(
+                candidate.constraints,
+                regions=(
+                    replace(
+                        first,
+                        shapes=(
+                            first.shapes[0],
+                            m.RegionShape(
+                                first.layers[0], rectangle(Decimal("-300"))
+                            ),
+                        ),
+                    ),
+                    replace(
+                        second,
+                        shapes=(
+                            second.shapes[0],
+                            m.RegionShape(
+                                second.layers[0], rectangle(Decimal("600"))
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        preflight(candidate)
+        self.assert_debug_scope_refuses(
+            candidate,
+            "region_geometry=two_region_two_rectangle_composition_requires_normal_profile",
         )
 
     def assert_debug_scope_refuses(self, board: m.Board, reason: str) -> None:

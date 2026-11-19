@@ -263,10 +263,10 @@ def three_region_board() -> m.Board:
 
 
 def region_collection_board(count: int) -> m.Board:
-    if not 1 <= count <= 5:
-        raise ValueError("test fixture supports one to five Regions")
+    if not 1 <= count <= 6:
+        raise ValueError("test fixture supports one to six Regions")
     base = source.from_data(source.blank(unit="mm", accuracy=4))
-    letters = "ABCDE"[:count]
+    letters = "ABCDEF"[:count]
     names = tuple(f"POWER_{letter}" for letter in letters)
     return replace(
         base,
@@ -821,7 +821,12 @@ class BoardRegionTests(unittest.TestCase):
             ),
         )
         self.assertTrue(compare(authored, reduced))
-        preflight(reduced)
+        with self.assertRaises(PlainEDAError) as reduced_profile:
+            preflight(reduced)
+        self.assertEqual(
+            reduced_profile.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
 
     def test_multi_shape_region_owners_reject_cross_owner_overlap(self):
         authored = two_region_board(region_class_relations=True)
@@ -859,6 +864,108 @@ class BoardRegionTests(unittest.TestCase):
             "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
         )
         self.assertIn("REGION_A,REGION_B", caught.exception.diagnostic.location)
+        with self.assertRaises(PlainEDAError) as reader_overlap:
+            read_regions(
+                region_collection_observation(overlapping), overlapping.units, overlapping
+            )
+        self.assertEqual(
+            reader_overlap.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+
+    def test_region_shape_profiles_reject_unproven_count_combinations(self):
+        single = board()
+        single_region = single.constraints.regions[0]
+        four_children = replace(
+            single_region,
+            shapes=(
+                *single_region.shapes,
+                m.RegionShape(LAYER, rectangle(D("300"))),
+                m.RegionShape(LAYER, rectangle(D("600"))),
+                m.RegionShape(LAYER, rectangle(D("900"))),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as one_by_four:
+            preflight(
+                replace(
+                    single,
+                    constraints=replace(single.constraints, regions=(four_children,)),
+                )
+            )
+        self.assertEqual(
+            one_by_four.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+
+        two = two_region_board(region_class_relations=True)
+        first, second = two.constraints.regions
+        two_by_one = replace(
+            two,
+            constraints=replace(
+                two.constraints,
+                regions=(
+                    replace(
+                        first,
+                        shapes=(
+                            *first.shapes,
+                            m.RegionShape(LAYER, rectangle(D("-300"))),
+                        ),
+                    ),
+                    second,
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as mixed_two:
+            preflight(two_by_one)
+        self.assertEqual(
+            mixed_two.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+        with self.assertRaises(PlainEDAError) as reader_mixed_two:
+            read_regions(region_collection_observation(two_by_one), two_by_one.units, two_by_one)
+        self.assertEqual(
+            reader_mixed_two.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+
+        three = region_collection_board(3)
+        first_region, *remaining = three.constraints.regions
+        one_multi_child = replace(
+            three,
+            constraints=replace(
+                three.constraints,
+                regions=(
+                    replace(
+                        first_region,
+                        shapes=(
+                            first_region.shapes[0],
+                            m.RegionShape(LAYER, rectangle(D("900"))),
+                        ),
+                    ),
+                    *remaining,
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as three_by_mixed:
+            preflight(one_multi_child)
+        self.assertEqual(
+            three_by_mixed.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+
+        six = region_collection_board(6)
+        with self.assertRaises(PlainEDAError) as six_single_children:
+            preflight(six)
+        self.assertEqual(
+            six_single_children.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
+        with self.assertRaises(PlainEDAError) as reader_six:
+            read_regions(region_collection_observation(six), six.units, six)
+        self.assertEqual(
+            reader_six.exception.diagnostic.code,
+            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        )
 
     def test_additional_region_shape_coordinates_convert_with_the_design_units(self):
         authored = board()
@@ -906,13 +1013,20 @@ class BoardRegionTests(unittest.TestCase):
             two.constraints.regions[0],
             shapes=(
                 *two.constraints.regions[0].shapes,
-                m.RegionShape(LAYER, rectangle(D("700"))),
+                m.RegionShape(LAYER, rectangle(D("-300"))),
+            ),
+        )
+        second = replace(
+            two.constraints.regions[1],
+            shapes=(
+                two.constraints.regions[1].shapes[0],
+                m.RegionShape(LAYER, rectangle(D("600"))),
             ),
         )
         multiple = replace(
             two,
             constraints=replace(
-                two.constraints, regions=(first, *two.constraints.regions[1:])
+                two.constraints, regions=(first, second)
             ),
         )
         preflight(multiple)

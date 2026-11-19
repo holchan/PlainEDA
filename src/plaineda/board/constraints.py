@@ -177,6 +177,7 @@ def require_supported_relations(board: m.Board) -> None:
     """Permit only characterized global and Region-owned constraint relations."""
     if not board.constraints.class_pairs and not board.constraints.regions:
         return
+    _require_region_shape_count_profile(board.constraints.regions)
     from plaineda.board.validation import normalized_csets
 
     classes = {value.name: value for value in board.constraints.net_classes}
@@ -346,6 +347,27 @@ def require_supported_relations(board: m.Board) -> None:
                     "Region-Class precedence is uncharacterized.",
                     f"constraints.regions[{first_name},{second_name}]",
                 )
+
+
+def _require_region_shape_count_profile(regions: tuple[m.Region, ...]) -> None:
+    """Keep supported Region child counts to the characterized collection profiles."""
+    if not regions:
+        return
+    region_count = len(regions)
+    shape_counts = tuple(len(region.shapes) for region in regions)
+    supported = (
+        (region_count == 1 and 1 <= shape_counts[0] <= 3)
+        or (region_count == 2 and shape_counts in {(1, 1), (2, 2)})
+        or (3 <= region_count <= 5 and all(count == 1 for count in shape_counts))
+    )
+    if supported:
+        return
+    raise _region_unsupported(
+        "Region shape collections are characterized only as one Region with one to three "
+        "rectangles (or one circle/simple line polygon), two Regions with one rectangle each or "
+        "exactly two rectangles each, or three to five Regions with one rectangle each.",
+        "constraints.regions",
+    )
 
 
 def region_class_native_family(board: m.Board, rule: m.RegionClassRule) -> str:
