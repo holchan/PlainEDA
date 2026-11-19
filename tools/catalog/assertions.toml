@@ -1,14 +1,6 @@
 schema = "plaineda/assertion-review/1"
 
 [[scopes]]
-file = "src/plaineda/core/geometry.py"
-scope = "_point"
-kind = "A"
-sha256 = "9ecc5665f7a04c4d9f6883f8e540ad239120fe9bfa40206eebcbd87a480a5834"
-expressions = ["isinstance(x, int | Decimal) and isinstance(y, int | Decimal)"]
-reason = "The preceding length/type branch explicitly raises INVALID_POINT for anything other than two non-boolean exact numbers."
-
-[[scopes]]
 file = "src/plaineda/native/allegro/board/copper.py"
 scope = "contains"
 kind = "A"
@@ -39,22 +31,6 @@ kind = "A"
 sha256 = "9ec9d34caf4395291dec2550d6b63feceb5063fb064890b87ee57838071968d7"
 expressions = ["raw_index is None or isinstance(raw_index, int | Decimal)"]
 reason = "validate(document) proves an optional legacy via index is an exact schema integer before decoding it; new source writers omit this transport field."
-
-[[scopes]]
-file = "src/plaineda/footprint/display.py"
-scope = "rgb"
-kind = "A"
-sha256 = "b6ff19bddd5f600acc0b1136dd898f63f6b1bf7d05be9dfeedca1908aebd94ff"
-expressions = ["isinstance(red, int | Decimal) and isinstance(green, int | Decimal)", "isinstance(blue, int | Decimal)"]
-reason = "The preceding length and _integer channel checks explicitly raise INVALID_RGB before tuple unpacking."
-
-[[scopes]]
-file = "src/plaineda/footprint/display.py"
-scope = "LayerStyle.read"
-kind = "A"
-sha256 = "ea43d89f530aef5d621908bcbc9bb5493041903fe8d2aa53674cf8c14f0f1fb9"
-expressions = ["color is None or isinstance(color, int | Decimal)", "pattern is None or isinstance(pattern, int | Decimal)", "visible is None or isinstance(visible, bool)"]
-reason = "Each optional color/pattern/visible field has its own explicit type check and INVALID_LAYER_STYLE error immediately before narrowing."
 
 [[scopes]]
 file = "src/plaineda/footprint/materials.py"
@@ -140,7 +116,7 @@ reason = "Every assertion repeats an earlier tuple/field type check calling loca
 file = "src/plaineda/native/allegro/constraints.py"
 scope = "read_generic"
 kind = "A"
-sha256 = "5ec9504247562a4b229f5f6b3e8e34815c2694702dfb400037fbbbbb032f6e86"
+sha256 = "3e9895979fc4958ce8ad1921d961c1bb4818ba0a1d885c956667a32481c986d9"
 expressions = ["isinstance(name, str) and isinstance(layers, tuple)", "isinstance(layer, str) and isinstance(rows, tuple)", "isinstance(key, str)", "isinstance(family, str) and isinstance(rows, tuple)", "isinstance(value, str)"]
 reason = "Each cset/layer/key/mode tuple has explicit arity/type/membership checks raising INVALID_NATIVE_CONSTRAINT or NATIVE_CONSTRAINT_UNCLASSIFIED before unpacking and narrowing."
 
@@ -156,17 +132,9 @@ reason = "The function now also preserves typed integer Electrical CSet values w
 file = "src/plaineda/native/allegro/constraints.py"
 scope = "read_electrical_modes"
 kind = "A"
-sha256 = "2268e38ae42e6ba58f683a432d8a53c5d00164f7b3ed40e226c83560afcd0868"
+sha256 = "ab8d3811b6b9eb87cbbbdd1f9e8dea3ed111ef7bbd433f2745064679cd37c34f"
 expressions = ["isinstance(name, str)"]
 reason = "Each native mode row validates tuple arity, check-name type and profile membership before unpacking; the assertion only narrows a name already proven to be text."
-
-[[scopes]]
-file = "src/plaineda/native/allegro/curves.py"
-scope = "read"
-kind = "A"
-sha256 = "039cfc1b46d8de191023800fabd44cce185fc18d4b60d04bab94f9e9b77d42c0"
-expressions = ["isinstance(value, str)"]
-reason = "When no metadata frame exists an explicit check raises INVALID_NATIVE_CURVE_CARRIER unless value is a string. The assertion occurs only in that no-frame branch."
 
 [[scopes]]
 file = "src/plaineda/native/allegro/dynamic_shape_parameters.py"
@@ -241,14 +209,6 @@ expressions = ["isinstance(previous, Line) and isinstance(final, Line)"]
 reason = "Earlier branches return unless the immutable Path has at least two segments and every segment is a Line."
 
 [[scopes]]
-file = "src/plaineda/native/allegro/metadata.py"
-scope = "owned_names"
-kind = "A"
-sha256 = "cf6a235dc799d75afd07d98e058e91efda0a6c055b5bf2d3d551d3f0b950a4a1"
-expressions = ["isinstance(part, tuple) and isinstance(part[0], str)"]
-reason = "read(observed) first validates the complete frame through state_transport.resolve, including every part tuple/name. Observation and inventory tuples are immutable."
-
-[[scopes]]
 file = "src/plaineda/native/allegro/pad_outline.py"
 scope = "read"
 kind = "D"
@@ -308,7 +268,7 @@ reason = "live is the result of read(), which always constructs a StaticShapes f
 file = "src/plaineda/native/allegro/technology.py"
 scope = "read"
 kind = "A"
-sha256 = "8569c3c3ac99c76a725e3ee16603d8311ae2c9b2395cbc71d2d624b0cc9c0868"
+sha256 = "4a22d0bdcd652a26d9ef5a3573f9949b2dade6cceb5ecd64c9640f0ee9a94e9d"
 expressions = ["isinstance(name, str)"]
 reason = "The user_masks inventory is normalized only when absent or nil, then explicitly required to be a tuple containing only strings before the drawing-layer loop. This assertion repeats that invariant while resolving PIN-owned masks. The reviewed reader also decodes custom layer parameters separately and rejects malformed values; those branches do not establish or narrow name."
 
