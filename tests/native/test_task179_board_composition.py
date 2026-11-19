@@ -1,16 +1,11 @@
 """Native candidate: Task170 routing/Regions composed with the circular local pin recipe."""
 
 import os
-import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
-
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine, source
 from plaineda.board import model as m
@@ -23,6 +18,7 @@ from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_component import component_sources
 from tests.fixtures.board_real_components import real_component_region_board
 
+ROOT = Path(__file__).resolve().parents[2]
 NATIVE_ROOT = Path(
     os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
 )

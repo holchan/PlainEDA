@@ -12,15 +12,12 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
-
 from plaineda.board import source as board_source
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime
 from tests.native.test_board_regions import _region_board
 
+ROOT = Path(__file__).resolve().parents[2]
 CLI_TIMEOUT = 180
 
 

@@ -1,14 +1,9 @@
 """Opt-in Allegro readback for unflagged Footprint unit extraction."""
 
 import os
-import sys
 import unittest
 from pathlib import Path
 from uuid import uuid4
-
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.document import load
 from plaineda.core.transactions import content_digest

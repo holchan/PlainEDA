@@ -1,14 +1,9 @@
 """Definition and occurrence counts follow semantic relationships, not fixture limits."""
 
 import os
-import sys
 import unittest
 from pathlib import Path
 from uuid import uuid4
-
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine
 from plaineda.board.comparison import compare
@@ -20,6 +15,8 @@ from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_scale import scale_board
 from tests.native.test_board import retire
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")

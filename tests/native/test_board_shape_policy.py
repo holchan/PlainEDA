@@ -1,17 +1,12 @@
 """Static minimum-island area persists without editing authored copper geometry."""
 
 import os
-import sys
 import unittest
 from collections import Counter
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
-
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine
 from plaineda.board import model as m
@@ -22,6 +17,8 @@ from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_copper import copper_board
 from tests.native.test_board import retire
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
