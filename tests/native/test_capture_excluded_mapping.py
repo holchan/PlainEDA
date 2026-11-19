@@ -96,7 +96,9 @@ class NativeCaptureExcludedMappingTests(unittest.TestCase):
     def exercise_device_mappings(self, *, reordered_rows: bool) -> None:
         evidence = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+                "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
             )
         )
         label = "reordered-device-pins" if reordered_rows else "excluded-device-pins"

@@ -46,7 +46,9 @@ from plaineda.symbol.model import (
 class NativeCaptureSymbolsTests(unittest.TestCase):
     def test_value_if_present_display_survives_two_source_only_generations(self):
         base = os.environ.get(
-            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
         )
         directory = Path(base) / str(uuid4())[:8]
         print(f"Capture conditional display evidence: {directory}", flush=True)
@@ -99,7 +101,9 @@ class NativeCaptureSymbolsTests(unittest.TestCase):
 
     def test_grouped_bezier_survives_reopen_and_source_only_generation_two(self):
         base = os.environ.get(
-            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
         )
         directory = Path(base) / str(uuid4())[:8]
         print(f"Capture grouped Bezier evidence: {directory}", flush=True)
@@ -142,7 +146,9 @@ class NativeCaptureSymbolsTests(unittest.TestCase):
 
     def test_grouped_bezier_reopens_in_a_distinct_native_test(self):
         base = os.environ.get(
-            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
         )
         directory = Path(base) / str(uuid4())[:8]
         print(f"Capture grouped Bezier independent reopen evidence: {directory}", flush=True)
@@ -187,7 +193,9 @@ class NativeCaptureSymbolsTests(unittest.TestCase):
 
     def test_grouped_bezier_curve_change_survives_source_only_generation_two(self):
         base = os.environ.get(
-            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
         )
         directory = Path(base) / str(uuid4())[:8]
         print(f"Capture grouped Bezier mutation evidence: {directory}", flush=True)
@@ -257,7 +265,9 @@ class NativeCaptureSymbolsTests(unittest.TestCase):
 
     def test_aliases_that_match_other_primary_names_preserve_separate_definitions(self):
         base = os.environ.get(
-            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
         )
         directory = Path(base) / str(uuid4())[:8]
         print(f"Capture alias evidence: {directory}", flush=True)
@@ -321,7 +331,9 @@ class NativeCaptureSymbolsTests(unittest.TestCase):
 
     def test_exact_pin_numbers_and_displays_with_italic_fonts_two_generations(self):
         base = os.environ.get(
-            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
         )
         directory = Path(base) / str(uuid4())[:8]
         print(f"Capture pin fields evidence: {directory}", flush=True)
@@ -393,7 +405,9 @@ class NativeCaptureSymbolsTests(unittest.TestCase):
 
     def test_pin_source_keys_and_position_mappings_survive_source_isolated_generations(self):
         base = os.environ.get(
-            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
         )
         directory = Path(base) / str(uuid4())[:8]
         print(f"Capture pin-key evidence: {directory}", flush=True)
@@ -437,7 +451,9 @@ class NativeCaptureSymbolsTests(unittest.TestCase):
 
     def test_role_definitions_text_and_default_display_two_generations(self):
         base = os.environ.get(
-            "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+            "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
         )
         directory = Path(base) / str(uuid4())[:8]
         print(f"Capture Symbol evidence: {directory}", flush=True)

@@ -158,7 +158,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         base = Path(
             os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT",
-                str(Path.home() / "Documents/PlainEDA-Engineering/scratch/task173-native"),
+                str(Path.home() / "Documents/PlainEDA-Engineering/scratch/native"),
             )
         )
         self.root = base / uuid4().hex[:10]

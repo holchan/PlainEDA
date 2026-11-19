@@ -25,7 +25,9 @@ class NativeCaptureDeviceVariantXmlTests(unittest.TestCase):
     def test_direct_olb_xml_reader_observes_two_units_from_two_physical_parts(self):
         base = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+                "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
             )
         )
         evidence = base / f"capture-device-variants-xml-{uuid4().hex[:8]}"

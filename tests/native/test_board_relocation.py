@@ -54,7 +54,7 @@ class NativeBoardRelocationTests(unittest.TestCase):
             Path(configured) if configured else Path(os.environ["TEMP"]) / "plaineda-native-tests"
         )
         base.mkdir(parents=True, exist_ok=True)
-        self.root = base / f"task138-board-relocation-{uuid4()}"
+        self.root = base / f"board-relocation-{uuid4()}"
         self.root.mkdir()
         self.logs = self.root / "cli-logs"
         self.logs.mkdir()
@@ -132,7 +132,7 @@ class NativeBoardRelocationTests(unittest.TestCase):
 
     def _save_evidence(self, payload: dict[str, object]) -> None:
         evidence = {
-            "schema": "plaineda/task138-board-relocation-evidence/1",
+            "schema": "plaineda/board-relocation-evidence/1",
             "product_head": subprocess.run(
                 ["git", "rev-parse", "HEAD"],
                 cwd=ROOT,
@@ -145,7 +145,7 @@ class NativeBoardRelocationTests(unittest.TestCase):
             "commands": self.commands,
             **payload,
         }
-        path = self.root / "task138-evidence.json"
+        path = self.root / "evidence.json"
         path.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     def test_public_cli_board_source_relocates_without_generation_one_files(self) -> None:
@@ -324,7 +324,7 @@ class NativeBoardRelocationTests(unittest.TestCase):
                 "relocated_source_vs_generation_two_reopen": second_diff,
                 "region_owners_and_references": (
                     "Validated by public CLI portable validation, graph, refs and semantic diff; "
-                    "scope is the existing Task136 fixture."
+                    "scope is the existing Board fixture."
                 ),
             }
         )
@@ -397,7 +397,7 @@ class NativeBoardRelocationTests(unittest.TestCase):
         self._save_evidence(
             {
                 "negative_case": (
-                    "Task21 characterized BOARD_AUTHOR_TAG unknown persistent Board property"
+                    "Board characterized BOARD_AUTHOR_TAG unknown persistent Board property"
                 ),
                 "native_property_injection_errors": list(injection.errors),
                 "native_input_sha256_before_after": [native_hash, _sha256(unsupported_native)],
@@ -406,7 +406,7 @@ class NativeBoardRelocationTests(unittest.TestCase):
                 "destination_published": existing_destination.exists(),
                 "negative_case_scope": (
                     "Supplemental fail-closed behavior only; not an added INT1-002 acceptance "
-                    "requirement and not the blocked Task91 fixture."
+                    "requirement and not the blocked Board fixture."
                 ),
             }
         )

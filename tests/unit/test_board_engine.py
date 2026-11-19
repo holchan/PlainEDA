@@ -86,7 +86,7 @@ class BoardEngineTests(unittest.TestCase):
         port.profile = TASK138_PROFILE
         port.observed_profile = TASK138_PROFILE.name
         native = root / "input.brd"
-        native.write_bytes(b"task138-native-input")
+        native.write_bytes(b"board-native-input")
         return native, port
 
     def test_build_requires_independent_reopen(self):

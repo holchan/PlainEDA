@@ -34,7 +34,7 @@ from plaineda.native.allegro.source_reader import read as read_native
 from plaineda.native.allegro.text import verify as verify_text
 from tests.fixtures.pad_masters import sources
 
-MARKER = "TASK179_ATTACHED_TEXT_OWNER"
+MARKER = "ATTACHED_TEXT_OWNER"
 
 
 def _seed_sources(units: Units) -> Sources:
@@ -66,9 +66,9 @@ class NativeFootprintAttachedTextProbeTests(unittest.TestCase):
         evidence_base = Path(
             os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
         )
-        root = evidence_base / "task179-attached-text-probe" / str(uuid4())
+        root = evidence_base / "attached-text-probe" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"Task179 attached Text evidence: {root}", flush=True)
+        print(f"Board attached Text evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=180)
         units = Units("mm", 4)
         package = _seed_sources(units).write(root / "seed-source", root / "seed-state")
@@ -80,16 +80,16 @@ class NativeFootprintAttachedTextProbeTests(unittest.TestCase):
         # axlDBGetDesign supplies the DRA's current symbol owner here.
         code = rf'''
 (setq task179TextOwner (axlDBGetDesign))
-(unless task179TextOwner (error "TASK179_TEXT_SYMBOL_OWNER_MISSING"))
+(unless task179TextOwner (error "TEXT_SYMBOL_OWNER_MISSING"))
 (setq task179TextOrientation
  (make_axlTextOrientation ?textBlock "1" ?rotation 0.0 ?mirrored nil ?justify "left"))
 (setq task179TextResult
  (axlDBCreateText "{MARKER}" (list 0 0) task179TextOrientation
   "PACKAGE GEOMETRY/SILKSCREEN_TOP" task179TextOwner))
 (unless (and task179TextResult (car task179TextResult))
- (error "TASK179_ATTACHED_TEXT_CREATE_FAILED"))
+ (error "ATTACHED_TEXT_CREATE_FAILED"))
 (unless (axlSaveDesign ?design "attached.dra" ?noMru t ?noConfirm t)
- (error "TASK179_ATTACHED_TEXT_SAVE_FAILED"))
+ (error "ATTACHED_TEXT_SAVE_FAILED"))
 '''
         runtime.run(
             root / "attach-native-text",
@@ -169,7 +169,7 @@ class NativeFootprintAttachedTextProbeTests(unittest.TestCase):
             verify_text(extracted.texts, extracted.text_blocks, units, unlinked)
 
         result = {
-            "schema": "plaineda/task179-attached-text-probe/1",
+            "schema": "plaineda/attached-text-probe/1",
             "profile": "Allegro 25.1 S010",
             "attachment_api": "axlDBCreateText optional o_attach argument",
             "owner_relation": "reopened root.text collection contains exactly one marker Text",
@@ -188,7 +188,7 @@ class NativeFootprintAttachedTextProbeTests(unittest.TestCase):
         (root / "result.json").write_text(
             json.dumps(result, indent=2) + "\n", encoding="utf-8"
         )
-        print("TASK179_ATTACHED_TEXT_RESULT=" + json.dumps(result, sort_keys=True), flush=True)
+        print("ATTACHED_TEXT_RESULT=" + json.dumps(result, sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":

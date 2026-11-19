@@ -36,9 +36,9 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
         evidence_base = Path(
             os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
         )
-        root = evidence_base / "task179-text-property-ownership" / str(uuid4())
+        root = evidence_base / "text-property-ownership" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"Task179 Text property evidence: {root}", flush=True)
+        print(f"Board Text property evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=180)
 
         base = Sources.resolved(read_package(ROOT / "docs/examples/footprint/contacts-basics"))
@@ -50,9 +50,9 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
             EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2")
         )
         authored_text = Text(
-            EntityId("text:task179-property-note"),
+            EntityId("text:property-note"),
             0,
-            "TASK179_TEXT_PROPERTY_OWNER",
+            "TEXT_PROPERTY_OWNER",
             Point(D(0), D(0)),
             D(0),
             False,
@@ -60,7 +60,7 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
             block.id,
             block_number=1,
         )
-        definition = Definition("TASK179_TEXT_TAG", "STRING", ("texts",), False, "", None, None)
+        definition = Definition("TEXT_TAG", "STRING", ("texts",), False, "", None, None)
         authored = replace(
             base,
             design=design,

@@ -22,9 +22,11 @@ from plaineda.native.allegro.board.port import PROFILE
 from plaineda.native.allegro.board.routing import plan as routing_plan
 from tests.fixtures.board_component import component_sources
 from tests.fixtures.board_real_components import real_component_region_board
-from tests.native.test_board_regions import (
-    _region_board,  # pyright: ignore[reportPrivateUsage]
-    _spacing_region_class_board,  # pyright: ignore[reportPrivateUsage]
+from tests.fixtures.board_regions import (
+    region_board as _region_board,
+)
+from tests.fixtures.board_regions import (
+    spacing_region_class_board as _spacing_region_class_board,
 )
 from tests.support import temporary_directory
 
@@ -42,7 +44,7 @@ def _circular_recipe() -> m.Padstack:
     )
 
 
-def _task170_with_circular_pin(root: Path) -> m.Board:
+def _board_with_circular_pin_override(root: Path) -> m.Board:
     root.mkdir(parents=True, exist_ok=True)
     board = real_component_region_board(root, routed=True)
     recipe = _circular_recipe()
@@ -66,7 +68,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
 
     def test_task170_route_composes_with_one_board_owned_circular_pin_padstack(self):
         with temporary_directory() as root:
-            authored = _task170_with_circular_pin(root / "fixture")
+            authored = _board_with_circular_pin_override(root / "fixture")
             self._require_scope(authored)
 
             with temporary_directory() as source_root:
@@ -115,7 +117,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
 
     def test_debug_scope_bounds_padstack_overrides_by_occurrence_and_recipe_profile(self):
         with temporary_directory() as root:
-            authored = _task170_with_circular_pin(root / "fixture")
+            authored = _board_with_circular_pin_override(root / "fixture")
             component = next(item for item in authored.placement.components if item.refdes == "R1")
             override = component.pin_overrides[0]
 
@@ -314,7 +316,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
 
     def test_debug_scope_accepts_circle_recipe_but_refuses_unproven_rectangle(self):
         with temporary_directory() as root:
-            authored = _task170_with_circular_pin(root / "fixture")
+            authored = _board_with_circular_pin_override(root / "fixture")
             recipe = next(item for item in authored.padstacks if item.name == "BOARD_CIRCULAR_PAD")
             rectangular = replace(
                 recipe,

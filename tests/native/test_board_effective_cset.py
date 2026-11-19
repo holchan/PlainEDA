@@ -73,7 +73,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
 (setq pedaAfterClass (pedaEffectiveFacts "class_changed_only"))
 (setq pedaOut (outfile "effective-rule-facts.sexp"))
 (unless pedaOut (error "REL1_FACTS_OUTPUT_UNAVAILABLE"))
-(fprintf pedaOut "%L\n" (list "rel1-016-effective-rule/1"
+(fprintf pedaOut "%L\n" (list "domain-profile-effective-rule/1"
                                  pedaInitial pedaAfterDirect pedaAfterClass))
 (close pedaOut)
 (unless (axlSaveDesign ?design "edited.brd" ?noMru t ?noConfirm t)
@@ -98,7 +98,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             (run.directory / "effective-rule-facts.sexp").read_text(encoding="utf-8")
         )
         self.assertIsInstance(result, tuple)
-        self.assertEqual(result[0], "rel1-016-effective-rule/1")
+        self.assertEqual(result[0], "domain-profile-effective-rule/1")
         return result
 
     def _recalculate(self, runtime: Runtime, board: Path, root: Path, label: str) -> tuple:
@@ -150,7 +150,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
     def test_effective_rule_is_causal_and_survives_source_only_generation_two(self):
         root = ROOT / str(uuid4())
         root.mkdir(parents=True)
-        print(f"REL1-016 effective CSet causal evidence: {root}", flush=True)
+        print(f"domain-profile effective CSet causal evidence: {root}", flush=True)
         base = from_data(blank(unit="mm", accuracy=4))
         authored = replace(
             base,
@@ -303,7 +303,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         (root / "native-facts.json").write_text(
             json.dumps(
                 {
-                    "schema": "plaineda/rel1-016-causal-native-evidence/1",
+                    "schema": "plaineda/domain-profile-causal-native-evidence/1",
                     "profile": PROFILE,
                     "initial": serialized_facts(initial),
                     "direct_cset_only_changed": serialized_facts(direct_changed),
@@ -321,7 +321,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         """A removed direct owner falls back to the retained class-owned CSet."""
         root = ROOT / str(uuid4())
         root.mkdir(parents=True)
-        print(f"REL1-016 direct-removal fallback evidence: {root}", flush=True)
+        print(f"domain-profile direct-removal fallback evidence: {root}", flush=True)
         base = from_data(blank(unit="mm", accuracy=4))
         authored = replace(
             base,
@@ -415,7 +415,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
 (setq pedaAfterRemoval (pedaFacts "direct-removed"))
 (setq pedaOut (outfile "direct-removal-facts.sexp"))
 (unless pedaOut (error "REL1_FACTS_OUTPUT_UNAVAILABLE"))
-(fprintf pedaOut "%L\n" (list "rel1-016-direct-removal/1" pedaBefore pedaAfterRemoval))
+(fprintf pedaOut "%L\n" (list "domain-profile-direct-removal/1" pedaBefore pedaAfterRemoval))
 (close pedaOut)
 (unless (axlSaveDesign ?design "class-fallback.brd" ?noMru t ?noConfirm t)
   (error "REL1_SAVE_FAILED"))'''
@@ -437,7 +437,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             (run.directory / "direct-removal-facts.sexp").read_text(encoding="utf-8")
         )
         self.assertIsInstance(facts, tuple)
-        self.assertEqual(facts[0], "rel1-016-direct-removal/1")
+        self.assertEqual(facts[0], "domain-profile-direct-removal/1")
         self.assertEqual(len(facts), 3)
         before_facts, removed_facts = facts[1:]
         self.assertEqual(before_facts[0], "direct-assigned")
@@ -499,7 +499,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
   (setq reverseEffective (axlGetMaxSpacingCNS (car pathsB) (car pathsA)))
   (setq out (outfile "reopened-class-fallback.sexp"))
   (unless out (error "REL1_REOPEN_OUTPUT_UNAVAILABLE"))
-  (fprintf out "%L\n" (list "rel1-016-direct-removal-reopen/1" count
+  (fprintf out "%L\n" (list "domain-profile-direct-removal-reopen/1" count
                                 (if itemsA (length itemsA) 0)
                                 (if itemsB (length itemsB) 0)
                                 effective reverseEffective))
@@ -523,7 +523,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             )
         )
         self.assertIsInstance(reopened_facts, tuple)
-        self.assertEqual(reopened_facts[0], "rel1-016-direct-removal-reopen/1")
+        self.assertEqual(reopened_facts[0], "domain-profile-direct-removal-reopen/1")
         self.assertEqual(reopened_facts[4][0], D("0.3"))
         self.assertEqual(reopened_facts[4][2], "CLASS_SPACING")
         self.assertEqual(reopened_facts[4], reopened_facts[5])
@@ -547,7 +547,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         """Equal authored values still distinguish assignment ownership from effect."""
         root = ROOT / str(uuid4())
         root.mkdir(parents=True)
-        print(f"REL1-016 equal-value direct-removal evidence: {root}", flush=True)
+        print(f"domain-profile equal-value direct-removal evidence: {root}", flush=True)
         base = from_data(blank(unit="mm", accuracy=4))
         authored = replace(
             base,
@@ -644,7 +644,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
 (setq pedaAfterRemoval (pedaFacts "equal-values-direct-removed"))
 (setq pedaOut (outfile "equal-direct-removal-facts.sexp"))
 (unless pedaOut (error "REL1_FACTS_OUTPUT_UNAVAILABLE"))
-(fprintf pedaOut "%L\n" (list "rel1-016-equal-direct-removal/1"
+(fprintf pedaOut "%L\n" (list "domain-profile-equal-direct-removal/1"
                                  pedaBefore pedaAfterRemoval))
 (close pedaOut)
 (unless (axlSaveDesign ?design "class-fallback-equal.brd" ?noMru t ?noConfirm t)
@@ -668,7 +668,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             (run.directory / "equal-direct-removal-facts.sexp").read_text(encoding="utf-8")
         )
         self.assertIsInstance(facts, tuple)
-        self.assertEqual(facts[0], "rel1-016-equal-direct-removal/1")
+        self.assertEqual(facts[0], "domain-profile-equal-direct-removal/1")
         self.assertEqual(len(facts), 3)
         before_facts, removed_facts = facts[1:]
         self.assertEqual(before_facts[0], "equal-values-direct-assigned")
@@ -722,7 +722,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
   (setq reverseEffective (axlGetMaxSpacingCNS (car pathsB) (car pathsA)))
   (setq out (outfile "equal-reopened-facts.sexp"))
   (unless out (error "REL1_REOPEN_OUTPUT_UNAVAILABLE"))
-  (fprintf out "%L\n" (list "rel1-016-equal-direct-removal-reopen/1"
+  (fprintf out "%L\n" (list "domain-profile-equal-direct-removal-reopen/1"
                               count (if itemsA (length itemsA) 0)
                               (if itemsB (length itemsB) 0)
                               effective reverseEffective))
@@ -744,7 +744,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             (reopened_run.directory / "equal-reopened-facts.sexp").read_text(encoding="utf-8")
         )
         self.assertIsInstance(reopened_facts, tuple)
-        self.assertEqual(reopened_facts[0], "rel1-016-equal-direct-removal-reopen/1")
+        self.assertEqual(reopened_facts[0], "domain-profile-equal-direct-removal-reopen/1")
         self.assertEqual(reopened_facts[1:4], removed_facts[1:4])
         self.assertEqual(reopened_facts[4], reopened_facts[5])
         self.assertEqual(reopened_facts[4][0], D("0.3"))

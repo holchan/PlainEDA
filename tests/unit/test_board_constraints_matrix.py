@@ -124,11 +124,15 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
         support_only = {
             ("physical", "ConstraintValues.minimum_width"): (
                 ("EVID-OPS-0179-REL1-017-BUNDLE",),
-                "tests.native.test_task179_rel1_017_probe.Task179Rel1017ProbeTests.test_min_line_width_presence_is_independent_of_inherited_equal_value",
+                "tests.native.test_board_net_local_min_width_override."
+                "NativeBoardNetLocalMinWidthOverrideTests."
+                "test_min_line_width_presence_is_independent_of_inherited_equal_value",
             ),
             ("physical", "ConstraintValues.maximum_width"): (
                 ("EVID-OPS-0179-BOARD-MAX-LINE-WIDTH-ROUNDTRIP-1CFBE922",),
-                "tests.native.test_task179_rel1_017_probe.Task179Rel1017ProbeTests.test_maximum_width_typed_source_build_reopen_extract_source_only_generation_two",
+                "tests.native.test_board_net_local_min_width_override."
+                "NativeBoardNetLocalMinWidthOverrideTests."
+                "test_maximum_width_typed_source_build_reopen_extract_source_only_generation_two",
             ),
             ("collection", "BoardConstraints.overrides"): (
                 (

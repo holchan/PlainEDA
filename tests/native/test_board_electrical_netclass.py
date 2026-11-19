@@ -75,7 +75,7 @@ def _one_electrical_netclass_two_net_board() -> m.Board:
 
 
 def _two_electrical_netclass_candidate() -> m.Board:
-    """Exact Task179 discriminator: two direct members and two class CSet owners."""
+    """Exact Board discriminator: two direct members and two class CSet owners."""
     base = from_data(blank(unit="mm", accuracy=4))
     return replace(
         base,
@@ -152,9 +152,9 @@ class NativeBoardElectricalNetClassTests(unittest.TestCase):
             configured_root = os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests")
             )
-        root = Path(configured_root) / "task179-three-electrical-netclasses" / str(uuid4())
+        root = Path(configured_root) / "three-electrical-netclasses" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"Task179 three Electrical NetClasses/six Nets evidence: {root}", flush=True)
+        print(f"Board three Electrical NetClasses/six Nets evidence: {root}", flush=True)
         authored = _three_electrical_netclasses_with_multiple_members()
         source = write_source(authored, root / "authored/board.toml")
         runtime = Runtime.discover(timeout=120)
@@ -214,9 +214,9 @@ class NativeBoardElectricalNetClassTests(unittest.TestCase):
             configured_root = os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests")
             )
-        root = Path(configured_root) / "task179-one-electrical-netclass-two-nets" / str(uuid4())
+        root = Path(configured_root) / "one-electrical-netclass-two-nets" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"Task179 one Electrical NetClass/two Nets evidence: {root}", flush=True)
+        print(f"Board one Electrical NetClass/two Nets evidence: {root}", flush=True)
         authored = _one_electrical_netclass_two_net_board()
         source = write_source(authored, root / "authored/board.toml")
         runtime = Runtime.discover(timeout=120)
@@ -309,9 +309,9 @@ class NativeBoardElectricalNetClassTests(unittest.TestCase):
             configured_root = os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests")
             )
-        root = Path(configured_root) / "task179-two-electrical-netclasses" / str(uuid4())
+        root = Path(configured_root) / "two-electrical-netclasses" / str(uuid4())
         root.mkdir(parents=True)
-        print(f"Task179 two Electrical NetClass evidence: {root}", flush=True)
+        print(f"Board two Electrical NetClass evidence: {root}", flush=True)
         authored = _two_electrical_netclass_candidate()
         source = write_source(authored, root / "authored/board.toml")
         runtime = Runtime.discover(timeout=120)

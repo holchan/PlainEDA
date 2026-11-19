@@ -71,7 +71,9 @@ class CaptureIdentityMigrationTests(unittest.TestCase):
     def compare_symbol_sources(self, fixture, selector):
         evidence = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(Path.home() / "Documents/Codex/capture-tests")
+                "PLAINEDA_NATIVE_TEST_ROOT", str(
+                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
+            )
             )
         )
         root = evidence / str(uuid4())[:8]
