@@ -96,7 +96,7 @@ class CaptureGroupTextTests(unittest.TestCase):
             caught.exception.diagnostic.code, "CAPTURE_GROUP_TEXT_COLOR_UNSUPPORTED"
         )
 
-    def test_native_library_writer_refuses_unverified_grouped_text_before_materialization(self):
+    def test_native_library_writer_and_projection_route_grouped_text_to_dbo(self):
         label = Label("Inside", Point(3, 5))
         group = replace(self.group, labels=(label,))
         symbol = Symbol(
@@ -106,13 +106,23 @@ class CaptureGroupTextTests(unittest.TestCase):
         )
 
         destination = ROOT / ".plaineda/tests" / str(uuid4()) / "grouped.xml"
-        with self.assertRaises(PlainEDAError) as caught:
+        projected = destination.with_name("projected.xml")
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
             write_library(Library((symbol,)), destination)
+            from plaineda.native.capture.materialize import _artwork, symbol_projection
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, "CAPTURE_GROUP_TEXT_NATIVE_NOT_PRESERVED"
-        )
-        self.assertFalse(destination.exists())
+            symbol_projection(destination, projected)
+            projected_root = ET.parse(projected).getroot()
+            self.assertIsNone(projected_root.find(".//SymbolVector/CommentText"))
+            script = "\n".join(_artwork(symbol.units[0].views[0], destination.parent))
+            self.assertIn("$::IterDefs_SYMBOL_VECTORS", script)
+            self.assertIn("$sv NewCommentText", script)
+        finally:
+            if destination.parent.exists():
+                import shutil
+
+                shutil.rmtree(destination.parent, ignore_errors=True)
 
     def test_group_semantics_normalizes_only_generated_unbounded_text_extents(self):
         label = Label("Unbounded", Point(3, 5))

@@ -823,17 +823,6 @@ def read_library(path: Path) -> Library:
 
 
 def write_library(library: Library, path: Path) -> None:
-    for symbol in library.symbols:
-        for unit in symbol.units:
-            for view in unit.views:
-                for group in view.groups:
-                    if group.labels:
-                        raise PlainEDAError(
-                            "CAPTURE_GROUP_TEXT_NATIVE_NOT_PRESERVED",
-                            "The tested Capture save/reopen route omitted the Symbol Unit for "
-                            "grouped Text; this native build route remains refused.",
-                            f"{symbol.name}.{unit.id}.{view.name}.groups[{group.name}].labels",
-                        )
     root = ET.Element(
         "Lib",
         {
