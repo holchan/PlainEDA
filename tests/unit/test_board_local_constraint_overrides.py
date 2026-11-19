@@ -412,6 +412,11 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
 
     def test_three_distinct_net_minimum_width_overrides_are_planned_and_source_roundtrip(self):
         board = override_board()
+        names_and_values = (
+            ("NET_A", D("0.2")),
+            ("NET_B", D("0.35")),
+            ("NET_C", D("0.4")),
+        )
         additional_nets = tuple(
             m.Net(name, classes=m.NetClassMemberships(physical="POWER_RAILS"))
             for name in ("NET_B", "NET_C")
@@ -445,6 +450,24 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
             loaded = load(write_source(third, temporary / "source" / "board.toml")).value
         self.assertEqual(loaded.constraints.overrides, third.constraints.overrides)
         self.assertEqual(compare(third, loaded), ())
+
+        observed_nets = tuple(
+            NativeObject(
+                f"net:{name}",
+                Fields(( ("name", name), ("objType", "net") )),
+                (("MIN_LINE_WIDTH", f"{value} MM"),),
+            )
+            for name, value in names_and_values
+        )
+        observed_overrides = connections.read_net_overrides(
+            Observation("net", ("LAYOUT", "BOARD"), observed_nets, (), ()),
+            Units("mm", 4),
+        )
+        self.assertEqual(len(observed_overrides), 3)
+        self.assertEqual(
+            {item.target.net: item.values.minimum_width for item in observed_overrides},
+            {name: value for name, value in names_and_values},
+        )
 
         changed = replace(
             third,
