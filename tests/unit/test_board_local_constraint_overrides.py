@@ -406,11 +406,11 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
                 with self.assertRaises(PlainEDAError) as caught:
                     operation()
                 self.assertIn(
-                    "only for minimum_width on both Nets",
+                    "Multiple local Net overrides are characterized only for minimum_width",
                     caught.exception.diagnostic.message,
                 )
 
-    def test_third_distinct_net_override_remains_refused(self):
+    def test_three_distinct_net_minimum_width_overrides_are_planned_and_source_roundtrip(self):
         board = override_board()
         additional_nets = tuple(
             m.Net(name, classes=m.NetClassMemberships(physical="POWER_RAILS"))
@@ -432,13 +432,64 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
                 overrides=(*board.constraints.overrides, *additional_overrides),
             ),
         )
-        for operation in (lambda: plan(third, include_setup=False),
-                          lambda: connections.net_overrides_plan(third)):
+        planned = "\n".join(plan(third, include_setup=False))
+        self.assertEqual(planned.count("BOARD_NET_OVERRIDE_FAILED"), 3)
+        self.assertIn('(pedaBoardNet "NET_A")', planned)
+        self.assertIn('(pedaBoardNet "NET_B")', planned)
+        self.assertIn('(pedaBoardNet "NET_C")', planned)
+        self.assertEqual(
+            "\n".join(connections.net_overrides_plan(third)).count("BOARD_NET_OVERRIDE_FAILED"),
+            3,
+        )
+        with temporary_directory() as temporary:
+            loaded = load(write_source(third, temporary / "source" / "board.toml")).value
+        self.assertEqual(loaded.constraints.overrides, third.constraints.overrides)
+        self.assertEqual(compare(third, loaded), ())
+
+        changed = replace(
+            third,
+            constraints=replace(
+                third.constraints,
+                overrides=(
+                    third.constraints.overrides[0],
+                    third.constraints.overrides[1],
+                    replace(
+                        third.constraints.overrides[2],
+                        values=m.ConstraintValues(minimum_width=D("0.41")),
+                    ),
+                ),
+            ),
+        )
+        self.assertNotEqual(compare(third, changed), ())
+
+    def test_multiple_net_overrides_still_refuse_maximum_width(self):
+        board = override_board()
+        second_net = m.Net(
+            "NET_B",
+            classes=m.NetClassMemberships(physical="POWER_RAILS"),
+        )
+        second_override = m.ConstraintOverride(
+            m.Target(net="NET_B"),
+            m.ConstraintValues(maximum_width=D("0.45")),
+            m.ConstraintFamily.PHYSICAL,
+        )
+        multiple_maximum = replace(
+            board,
+            logical=replace(board.logical, nets=(*board.logical.nets, second_net)),
+            constraints=replace(
+                board.constraints,
+                overrides=(*board.constraints.overrides, second_override),
+            ),
+        )
+        for operation in (
+            lambda: plan(multiple_maximum, include_setup=False),
+            lambda: connections.net_overrides_plan(multiple_maximum),
+        ):
             with self.subTest(operation=operation):
                 with self.assertRaises(PlainEDAError) as caught:
                     operation()
                 self.assertIn(
-                    "At most two local Physical width overrides",
+                    "Multiple local Net overrides are characterized only for minimum_width",
                     caught.exception.diagnostic.message,
                 )
 

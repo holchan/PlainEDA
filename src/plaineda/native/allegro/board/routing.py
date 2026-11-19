@@ -67,20 +67,15 @@ def canonical(board: m.Board) -> m.Board:
 
 
 def _validate_net_width_overrides(board: m.Board) -> None:
-    """Constrain local overrides to the bounded two-Net width profile."""
+    """Constrain local overrides to characterized named-Net Physical width owners."""
     if not board.constraints.overrides:
         return
-    if len(board.constraints.overrides) > 2:
-        raise unsupported(
-            "At most two local Physical width overrides on distinct named Nets are characterized.",
-            "constraints.overrides",
-        )
-    if len(board.constraints.overrides) == 2 and any(
+    if len(board.constraints.overrides) > 1 and any(
         override.values.maximum_width is not None
         for override in board.constraints.overrides
     ):
         raise unsupported(
-            "The two-Net profile is characterized only for minimum_width on both Nets.",
+            "Multiple local Net overrides are characterized only for minimum_width on each Net.",
             "constraints.overrides",
         )
     if board.constraints.regions:

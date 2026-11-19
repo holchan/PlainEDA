@@ -129,7 +129,7 @@ def net_csets_plan(board: m.Board) -> tuple[str, ...]:
 
 
 def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
-    """Write up to two local Physical width owners on distinct named Nets."""
+    """Write local Physical width owners on distinct named Nets."""
     if any(not override.target.net for override in board.constraints.overrides):
         raise PlainEDAError(
             "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
@@ -141,18 +141,12 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
     )
     if not selected:
         return ()
-    if len(selected) > 2:
-        raise PlainEDAError(
-            "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
-            "At most two local Physical width overrides on distinct named Nets are characterized.",
-            "constraints.overrides",
-        )
-    if len(selected) == 2 and any(
+    if len(selected) > 1 and any(
         override.values.maximum_width is not None for override in selected
     ):
         raise PlainEDAError(
             "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
-            "The two-Net profile is characterized only for minimum_width on both Nets.",
+            "Multiple local Net overrides are characterized only for minimum_width on each Net.",
             "constraints.overrides",
         )
     named_nets = [net.name for net in board.logical.nets]
