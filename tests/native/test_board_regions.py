@@ -428,6 +428,22 @@ class NativeBoardRegionTests(unittest.TestCase):
             "task179-general-region-circle", authored
         )
 
+    def test_arc_sector_region_survives_native_reopen_extraction_and_generation_two(self):
+        from tests.unit.test_board_regions import arc_sector
+
+        authored = _region_board()
+        region = replace(
+            authored.constraints.regions[0],
+            shapes=(m.RegionShape(REGION_LAYER, arc_sector()),),
+        )
+        authored = replace(
+            authored,
+            constraints=replace(authored.constraints, regions=(region,)),
+        )
+        self._exercise_general_region_source_only_generations(
+            "task179-general-region-arc-sector", authored
+        )
+
     def _assert_region_state(
         self, native: Path, root: Path, runtime: Runtime, expected: m.Board
     ) -> None:

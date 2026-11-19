@@ -519,7 +519,7 @@ def _region_general_shape_program(
         return path_program(boundary, Decimal(0), units)
     raise PlainEDAError(
         "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-        "Region construction requires a supported circle or closed line path.",
+        "Region construction requires a supported circle or closed path.",
         location,
     )
 
