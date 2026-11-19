@@ -18,6 +18,9 @@ def target_classes(objects: tuple[str, ...]) -> tuple[str, ...]:
     normalized = {item.lower() for item in objects}
     if normalized & {"designs", "layouts"}:
         normalized.update(("designs", "layouts"))
+    if normalized & {"text", "texts"}:
+        normalized.difference_update({"text"})
+        normalized.add("texts")
     return tuple(sorted(normalized))
 
 

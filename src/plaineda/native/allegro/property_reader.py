@@ -183,7 +183,8 @@ def read(
         flag(fields.get("write"))
         if integer(fields.get("useCount")) < 0:
             raise PlainEDAError("INVALID_NATIVE_PROPERTY", "Invalid dictionary use count.")
-        objects = fields.get("objects")
+        raw_objects = fields.get("objects")
+        objects = ("texts",) if raw_objects is None else raw_objects
         if (
             not isinstance(objects, tuple)
             or not objects

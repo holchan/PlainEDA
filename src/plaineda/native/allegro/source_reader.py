@@ -16,6 +16,7 @@ from plaineda.footprint.constraints import Assignment as ConstraintAssignment
 from plaineda.footprint.package import blank
 from plaineda.footprint.properties import Definition as PropertyDefinition
 from plaineda.footprint.sources import Sources
+from plaineda.footprint.text import TextReference
 from plaineda.native.allegro import (
     artwork_reader,
     automatic_keepouts,
@@ -233,6 +234,15 @@ def read(
             "The Footprint's effective shape parameters were not observed.",
         )
     shape_overrides.validate_effective(controls.shapes.dynamic, controls.shapes.overrides, layers)
+    block_numbers = {block.id: block.index + 1 for block in presentation.blocks}
+    text_targets = {
+        item.id.value: TextReference.for_text(item, block_numbers).key
+        for item in presentation.texts
+    }
+    assignments = tuple(
+        replace(item, target=text_targets.get(item.target, item.target))
+        for item in routed.properties.assignments
+    )
     return Decoded(
         Sources(
             artifact,
@@ -246,7 +256,7 @@ def read(
             controls,
             presentation.blocks,
             routed.properties.definitions,
-            routed.properties.assignments,
+            assignments,
             routed_masters,
             constraint_state.state,
             materials.observe(observed),

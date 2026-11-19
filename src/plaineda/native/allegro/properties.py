@@ -47,10 +47,13 @@ def definitions_plan(definitions: tuple[Definition, ...]) -> list[str]:
             if definition.minimum is not None or definition.maximum is not None
             else "nil"
         )
+        native_objects = tuple(
+            "text" if item in ("text", "texts") else item for item in definition.objects
+        )
         lines.append(
             f"(unless (or (axlDBGetPropDictEntry {string(definition.name)}) "
             f"(axlDBCreatePropDictEntry {string(definition.name)} "
-            f"{string(definition.data_type)} {literal(definition.objects)} {bounds} "
+            f"{string(definition.data_type)} {literal(native_objects)} {bounds} "
             f"{string(definition.units)} {'t' if definition.hidden else 'nil'})) "
             '(error "PROPERTY_DEFINITION_FAILED"))'
         )
@@ -160,6 +163,8 @@ def verify(
                 "NATIVE_PROPERTY_DEFINITION_MISMATCH", "Property dictionary differs."
             )
         objects = fields.get("objects")
+        if objects is None and set(definition.objects) == {"texts"}:
+            objects = ("texts",)
         if not isinstance(objects, tuple) or set(objects) != set(definition.objects):
             raise PlainEDAError(
                 "NATIVE_PROPERTY_DEFINITION_MISMATCH", "Property target classes differ."
