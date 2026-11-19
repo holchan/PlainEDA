@@ -692,36 +692,52 @@ class OccurrenceOverride:
     """Sparse properties selected by an explicit hierarchy path of Page/instance keys."""
 
     path: tuple[str, ...]
-    properties: Table
+    properties: Table = Table()
     pins: tuple[TerminalOccurrenceOverride, ...] = ()
+    reference: str | None = None
+    value: str | None = None
 
     def __post_init__(self) -> None:
         if len(self.path) % 2:
             raise PlainEDAError("INVALID_OCCURRENCE_PATH", "Use Page/instance key pairs.")
         for item in self.path:
             key(item)
+        if self.reference is not None:
+            key(self.reference)
         properties(self.properties)
+        if {name for name, _ in self.properties.entries} & {
+            "Part Reference",
+            "Reference",
+            "Value",
+        }:
+            raise PlainEDAError(
+                "DUPLICATE_PROPERTY", "Use the occurrence reference/value selections."
+            )
         unique(
             tuple(f"{pin.pin}/{pin.member}" for pin in self.pins), "occurrence terminal overrides"
         )
 
 
 def occurrence_data(value: OccurrenceOverride) -> Table:
-    return Table(
-        (
-            ("path", value.path),
-            ("pins", tuple(terminal_occurrence_data(pin) for pin in value.pins)),
-            ("properties", value.properties),
-        )
-    )
+    rows: list[tuple[str, Value]] = [
+        ("path", value.path),
+        ("pins", tuple(terminal_occurrence_data(pin) for pin in value.pins)),
+        ("properties", value.properties),
+    ]
+    for name, selected in (("reference", value.reference), ("value", value.value)):
+        if selected is not None:
+            rows.append((name, selected))
+    return Table(tuple(sorted(rows)))
 
 
 def occurrence_from_data(value: Table) -> OccurrenceOverride:
-    fields(value, {"path", "properties", "pins"})
+    fields(value, {"path", "properties", "pins", "reference", "value"})
     return OccurrenceOverride(
         tuple(text(item) for item in sequence(value.require("path"))),
         properties(table(value.get("properties", Table()))),
         tuple(terminal_occurrence_from_data(table(row)) for row in sequence(value.get("pins", ()))),
+        text(value.require("reference")) if value.get("reference") is not None else None,
+        text(value.require("value")) if value.get("value") is not None else None,
     )
 
 
