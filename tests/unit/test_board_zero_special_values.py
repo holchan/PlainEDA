@@ -4,10 +4,11 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 
-from plaineda.board import constraints, engine, source, validation
+from plaineda.board import engine, source, validation
 from plaineda.board import model as m
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.native.allegro.board import constraints
 from tests.support import temporary_directory
 
 

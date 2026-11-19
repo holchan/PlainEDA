@@ -29,10 +29,13 @@ class RecipeReaderTests(unittest.TestCase):
 
     def test_public_oracle_has_small_readable_recipes_with_defaults_specials_and_flags(self):
         recipes = self.decode().padstacks
-        self.assertEqual([len(recipe.pads) for recipe in recipes], [6, 13, 5, 2])
-        self.assertEqual(recipes[0].id.value, "padstack:selectors-0")
+        self.assertEqual([len(recipe.pads) for recipe in recipes], [6, 5, 2, 13])
         self.assertEqual(
-            (recipes[2].fixed, recipes[2].span_locked, recipes[2].plural_via), (True, True, True)
+            recipes[0].id.value,
+            "padstack:c1d88415378c2d5365305e648efb666dc69a835783ea26c51078a764821a7909",
+        )
+        self.assertEqual(
+            (recipes[1].fixed, recipes[1].span_locked, recipes[1].plural_via), (True, True, True)
         )
         for recipe in recipes:
             self.assertEqual(

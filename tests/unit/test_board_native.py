@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
 from plaineda.board import source as board_source
 from plaineda.board.capabilities import Feature, Status
@@ -23,6 +22,7 @@ from plaineda.core.geometry import Point as GeometryPoint
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.constraints import Definition
 from plaineda.native.allegro.board import connections, property_dictionary, stackups, technology
+from plaineda.native.allegro.board import constraints as board_constraints
 from plaineda.native.allegro.board import observation as board_observation
 from plaineda.native.allegro.board.audit import differences, records
 from plaineda.native.allegro.board.port import (
@@ -840,7 +840,7 @@ class BoardNativeAuditTests(unittest.TestCase):
         )
         board = from_data(blank(unit="mm", accuracy=4))
         with patch(
-            "plaineda.board.constraints.native.read_generic",
+            "plaineda.native.allegro.board.constraints.native.read_generic",
             return_value=(definitions, ()),
         ):
             observed = board_constraints.read(observation(), Units("mm", 4), board)

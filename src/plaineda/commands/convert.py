@@ -550,7 +550,7 @@ def _prepare_native_footprint(
     args: argparse.Namespace,
     project: Project | None,
 ) -> _NativeConversion:
-    from plaineda.native.allegro import metadata, observation, source_comparator, source_reader
+    from plaineda.native.allegro import observation, source_comparator, source_reader
     from plaineda.native.allegro.profile import BASE_FUNCTIONS
     from plaineda.native.allegro.runtime import Runtime
     from plaineda.native.allegro.skill import string
@@ -571,9 +571,8 @@ def _prepare_native_footprint(
 
     _require_native_source_profile(source_units, target_units, ".dra")
     _require_native_profile(target_units, ".dra")
-    frame = metadata.read(before)
-    label = frame.catalog.name if frame is not None else source.stem
-    artifact = frame.catalog.artifact if frame is not None else EntityId("footprint:native-convert")
+    label = source.stem
+    artifact = EntityId("footprint:native-convert")
     decoded = source_reader.read(before, artifact, label)
     conversion_policy = QuantizationPolicy(
         "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"

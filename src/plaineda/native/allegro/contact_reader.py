@@ -10,7 +10,7 @@ from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.contacts import Pad, Padstack, padstack_identity
 from plaineda.footprint.masters import PadMaster
-from plaineda.native.allegro import drill_reader, metadata
+from plaineda.native.allegro import drill_reader
 from plaineda.native.allegro.contacts import (
     USAGES,
     decode_pad,
@@ -49,15 +49,8 @@ def read(
         )
     native = related(observed.object(observed.root).attributes.get("padstacks"), observed)
     names: set[str] = set()
-    frame = metadata.read(observed)
-    identities = (
-        {name.casefold(): identity for name, identity in frame.catalog.padstacks}
-        if frame is not None
-        else {}
-    )
-    canonical_names = (
-        {name.casefold(): name for name, _ in frame.catalog.padstacks} if frame else {}
-    )
+    identities: dict[str, EntityId] = {}
+    canonical_names: dict[str, str] = {}
     recipes: list[Padstack] = []
     locators: list[tuple[EntityId, str]] = []
     administrative: list[tuple[EntityId, str]] = []
@@ -309,11 +302,7 @@ def read(
             )
         recipes.append(recipe)
         locators.append((identity, item.locator))
-    if frame is not None:
-        order = {identity: index for index, (_, identity) in enumerate(frame.catalog.padstacks)}
-        recipes.sort(key=lambda recipe: (order.get(recipe.id, len(order)), recipe.name))
-    else:
-        recipes.sort(key=lambda recipe: recipe.name.casefold())
+    recipes.sort(key=lambda recipe: recipe.name.casefold())
     verify_recipes(tuple(recipes), units, observed, masters)
     return Recipes(
         tuple(recipes),

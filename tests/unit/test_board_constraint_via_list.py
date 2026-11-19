@@ -3,13 +3,14 @@
 import unittest
 from dataclasses import replace
 
-from plaineda.board import constraints, source
+from plaineda.board import source
 from plaineda.board.capabilities import Feature, Status
 from plaineda.board.comparison import compare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units
 from plaineda.native.allegro import constraints as native_constraints
+from plaineda.native.allegro.board import constraints
 from plaineda.native.allegro.board.port import PROFILE
 from plaineda.native.allegro.observation import Fields, NativeObject, Observation
 from tests.fixtures.board_vias import via_board

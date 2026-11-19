@@ -32,7 +32,6 @@ from plaineda.native.allegro.contacts import native_point
 from plaineda.native.allegro.contacts import related as objects_related
 from plaineda.native.allegro.geometry_comparator import Normalization
 from plaineda.native.allegro.geometry_reader import read as geometry
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.identity_requirements import (
     artwork_ids,
     constraint_state,
@@ -67,15 +66,6 @@ def definition_view(observed: Observation) -> tuple[Observation, dict[str, Nativ
     masters = tuple(item for item in definitions if item != definition)
     for item in masters:
         visit(item)
-    identified: dict[str, NativeObject] = {}
-    for item in objects.values():
-        identity = entity_identity(item)
-        if identity:
-            if identity in identified:
-                raise PlainEDAError(
-                    "NATIVE_COMPILED_ID_COLLISION", "Duplicate definition identity."
-                )
-            identified[identity] = item
     fields = dict(root.attributes.entries)
     fields["symdefs"] = tuple(Foreign(item.locator) for item in masters) or None
     fields["pins"] = definition.attributes.get("pins")
@@ -109,7 +99,7 @@ def definition_view(observed: Observation) -> tuple[Observation, dict[str, Nativ
         ),
         inventory=tuple(inventory.items()),
     )
-    return view, identified
+    return view, {}
 
 
 def verify(
@@ -336,7 +326,6 @@ def verify(
         for item in objects_related(package.attributes.get("children"), observed)
         if "PACKAGE GEOMETRY/PLACE_BOUND_TOP" not in source_layers
         and item.attributes.get("layer") == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
-        and not entity_identity(item)
         and item.locator not in derived.members
     )
     artwork_snapshot = artwork_reader.read(
@@ -455,8 +444,7 @@ def verify(
     unowned = tuple(
         item
         for item in children
-        if not entity_identity(item)
-        and item.locator not in derived.members
+        if item.locator not in derived.members
         and item.locator not in artwork_members
         and item.locator not in text_members
     )

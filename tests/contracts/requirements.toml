@@ -193,7 +193,7 @@ text = "Use at most one owned attachment without chunking."
 doc = "footprint/attachment-frame.adoc"
 gate = "attachment-cardinality"
 implementation_test = "partial"
-tests = ["tests.unit.test_native_metadata.NativeMetadataTests.test_unicode_identity_catalog_survives_an_ascii_deterministic_frame", "tests.native.test_allegro_build.AllegroPersistenceTests.test_freeform_curves_preserve_exact_sources_and_certified_native_proxies"]
+tests = ["tests.native.test_allegro_build.AllegroPersistenceTests.test_freeform_curves_preserve_exact_sources_and_certified_native_proxies"]
 
 [[requirements]]
 id = "PLN-FP-ATT-002"

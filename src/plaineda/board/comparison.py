@@ -144,7 +144,9 @@ def state(board: Board, technology_defaults: BoardTechnology | None = None) -> T
             ),
         ),
     )
-    cset_signature = freeze(board_constraints.signature(board))
+    from plaineda.native.allegro.board.constraints import signature as cset_signature_for
+
+    cset_signature = freeze(cset_signature_for(board))
     value = data(board).without("id", "name")
     constraints = value.get("constraints")
     if isinstance(constraints, Table):

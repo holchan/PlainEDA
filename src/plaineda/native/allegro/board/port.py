@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Never
 
-from plaineda.board import constraints
+from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
 from plaineda.board.capabilities import Feature, Gate, Profile, Status
 from plaineda.board.model import Board
@@ -20,6 +20,7 @@ from plaineda.native.allegro.board import (
     stackups,
     technology,
 )
+from plaineda.native.allegro.board import constraints as native_constraints
 from plaineda.native.allegro.board import (
     drawing as board_drawing,
 )
@@ -248,7 +249,7 @@ def preflight(board: Board) -> None:
 
 
 def _preflight_board(board: Board, profile: Profile) -> None:
-    constraints.require_supported_relations(board)
+    board_constraints.require_supported_relations(board)
     _require_supported_electrical_netclass_profile(board)
     profile.require(required_features(board))
     drawing_code = board_drawing.plan(
@@ -257,7 +258,7 @@ def _preflight_board(board: Board, profile: Profile) -> None:
             profile.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
         ),
     )
-    constraint_code = constraints.plan(
+    constraint_code = native_constraints.plan(
         board,
         allow_physical_via_lists=(
             profile.gate(Feature.CONSTRAINT_VIA_LIST).status is Status.SUPPORTED
@@ -384,7 +385,7 @@ class AllegroBoardPort:
         _preflight_board(board, self.profile)
 
     def materialize(self, plan: BoardBuildPlan, staging: Path) -> Path:
-        constraints.require_supported_relations(plan.board)
+        board_constraints.require_supported_relations(plan.board)
         _require_supported_electrical_netclass_profile(plan.board)
         self.profile.require(plan.required)
         self.profile.require(required_features(plan.board))
@@ -394,7 +395,7 @@ class AllegroBoardPort:
                 self.profile.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
             ),
         )
-        constraint_plan = constraints.plan(
+        constraint_plan = native_constraints.plan(
             plan.board,
             allow_physical_via_lists=(
                 self.profile.gate(Feature.CONSTRAINT_VIA_LIST).status is Status.SUPPORTED
@@ -506,7 +507,7 @@ class AllegroBoardPort:
                     )
                     else ()
                 ),
-                *constraints.required_mode_apis(plan.board.constraints.modes),
+                *native_constraints.required_mode_apis(plan.board.constraints.modes),
             ),
             resources=resources,
         )
@@ -582,7 +583,7 @@ class AllegroBoardPort:
                     shape_static=overrides.shape_static,
                 ),
             )
-            decoded_constraints = constraints.read_state(observed, units, board)
+            decoded_constraints = native_constraints.read_state(observed, units, board)
             observed_classes, class_memberships = connections.read_net_classes(observed)
             board = replace(
                 board,
