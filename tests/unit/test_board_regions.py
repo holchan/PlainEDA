@@ -984,12 +984,10 @@ class BoardRegionTests(unittest.TestCase):
             ),
         )
         self.assertTrue(compare(authored, reduced))
-        with self.assertRaises(PlainEDAError) as reduced_profile:
-            preflight(reduced)
-        self.assertEqual(
-            reduced_profile.exception.diagnostic.code,
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-        )
+        preflight(reduced)
+        reduced_plan = "\n".join(regions_plan(reduced))
+        self.assertEqual(reduced_plan.count("axlRegionCreate"), 2)
+        self.assertEqual(reduced_plan.count("axlDBCreateRectangle"), 3)
 
     def test_multi_shape_region_owners_reject_cross_owner_overlap(self):
         authored = two_region_board(region_class_relations=True)
@@ -1036,7 +1034,7 @@ class BoardRegionTests(unittest.TestCase):
             "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
         )
 
-    def test_region_shape_profiles_reject_unproven_count_combinations(self):
+    def test_region_shape_profiles_admit_arbitrary_disjoint_cardinalities(self):
         single = board()
         single_region = single.constraints.regions[0]
         four_children = replace(
@@ -1048,17 +1046,12 @@ class BoardRegionTests(unittest.TestCase):
                 m.RegionShape(LAYER, rectangle(D("900"))),
             ),
         )
-        with self.assertRaises(PlainEDAError) as one_by_four:
-            preflight(
-                replace(
-                    single,
-                    constraints=replace(single.constraints, regions=(four_children,)),
-                )
-            )
-        self.assertEqual(
-            one_by_four.exception.diagnostic.code,
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+        one_by_four = replace(
+            single,
+            constraints=replace(single.constraints, regions=(four_children,)),
         )
+        preflight(one_by_four)
+        self.assertEqual("\n".join(regions_plan(one_by_four)).count("axlDBCreateRectangle"), 4)
 
         two = two_region_board(region_class_relations=True)
         first, second = two.constraints.regions
@@ -1078,17 +1071,11 @@ class BoardRegionTests(unittest.TestCase):
                 ),
             ),
         )
-        with self.assertRaises(PlainEDAError) as mixed_two:
-            preflight(two_by_one)
+        preflight(two_by_one)
+        self.assertEqual("\n".join(regions_plan(two_by_one)).count("axlDBCreateRectangle"), 3)
         self.assertEqual(
-            mixed_two.exception.diagnostic.code,
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-        )
-        with self.assertRaises(PlainEDAError) as reader_mixed_two:
-            read_regions(region_collection_observation(two_by_one), two_by_one.units, two_by_one)
-        self.assertEqual(
-            reader_mixed_two.exception.diagnostic.code,
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+            read_regions(region_collection_observation(two_by_one), two_by_one.units, two_by_one),
+            two_by_one.constraints.regions,
         )
 
         three = region_collection_board(3)
@@ -1109,25 +1096,19 @@ class BoardRegionTests(unittest.TestCase):
                 ),
             ),
         )
-        with self.assertRaises(PlainEDAError) as three_by_mixed:
-            preflight(one_multi_child)
+        preflight(one_multi_child)
         self.assertEqual(
-            three_by_mixed.exception.diagnostic.code,
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+            "\n".join(regions_plan(one_multi_child)).count("axlDBCreateRectangle"), 4
         )
 
         six = region_collection_board(6)
-        with self.assertRaises(PlainEDAError) as six_single_children:
-            preflight(six)
+        preflight(six)
+        six_plan = "\n".join(regions_plan(six))
+        self.assertEqual(six_plan.count("axlRegionCreate"), 6)
+        self.assertEqual(six_plan.count("axlDBCreateRectangle"), 6)
         self.assertEqual(
-            six_single_children.exception.diagnostic.code,
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
-        )
-        with self.assertRaises(PlainEDAError) as reader_six:
-            read_regions(region_collection_observation(six), six.units, six)
-        self.assertEqual(
-            reader_six.exception.diagnostic.code,
-            "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
+            read_regions(region_collection_observation(six), six.units, six),
+            six.constraints.regions,
         )
 
     def test_additional_region_shape_coordinates_convert_with_the_design_units(self):
