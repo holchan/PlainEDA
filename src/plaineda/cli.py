@@ -125,6 +125,16 @@ def command_interface() -> CommandInterface:
     artifacts = artifact_commands.parsers(sub)
     capture = capture_commands.parsers(sub)
     board = board_commands.parsers(sub)
+    new_cmd = sub.add_parser(
+        "new", help="Create a new Footprint, Symbol, Schematic, or Board source"
+    )
+    new_cmd.add_argument("domain", choices=("footprint", "symbol", "schematic", "board"))
+    new_cmd.add_argument("name", help="Display name")
+    new_cmd.add_argument("--id", dest="identity", help="Choose a stable source key")
+    new_cmd.add_argument("--template", help="Copy an existing source or template")
+    new_cmd.add_argument("--output", type=Path, help="Destination path")
+    new_cmd.add_argument("--unit", choices=("mm", "mil", "in", "um"), default="mm")
+    new_cmd.add_argument("--accuracy", type=int, choices=range(7), default=4)
     refactor = refactor_commands.parsers(sub)
     reference = sub.add_parser(
         "reference", help="Consult canonical schemas and deterministic defaults"
@@ -154,6 +164,7 @@ def command_interface() -> CommandInterface:
         *artifacts,
         *capture,
         *board,
+        new_cmd,
         *refactor,
     )
     for command in commands:
@@ -402,6 +413,27 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
         elif args.command == "board":
             workspace = discover_workspace(Path.cwd(), args.workspace, checkout)
             return board_commands.run(args, workspace, _resolver(args, workspace), project)
+        elif args.command == "new":
+            workspace = discover_workspace(Path.cwd(), args.workspace, checkout)
+            resolver = _resolver(args, workspace)
+            if args.domain == "footprint":
+                selected = argparse.Namespace(**{**vars(args), "footprint_command": "new"})
+                return footprint_commands.run(selected, workspace, resolver, project)
+            template_path = Path(args.template) if args.template else None
+            if args.domain in {"symbol", "schematic"}:
+                selected = argparse.Namespace(
+                    **{
+                        **vars(args),
+                        "capture_domain": args.domain,
+                        "capture_command": "new",
+                        "template": template_path,
+                    }
+                )
+                return capture_commands.run(selected, workspace, resolver)
+            selected = argparse.Namespace(
+                **{**vars(args), "board_command": "new", "template": template_path}
+            )
+            return board_commands.run(selected, workspace, resolver, project)
         elif args.command == "max":
             workspace = discover_workspace(Path.cwd(), args.workspace, checkout)
             return max_commands.run(args, workspace, checkout)

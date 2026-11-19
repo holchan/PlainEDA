@@ -43,6 +43,8 @@ positional arguments:
     symbol             Create symbol sources
     schematic          Create schematic sources
     board              Create and rebuild Board sources
+    new                Create a new Footprint, Symbol, Schematic, or Board
+                       source
     refactor           Review and apply typed semantic-key changes
     reference          Consult canonical schemas and deterministic defaults
     convert            Convert units in extracted sources or native Allegro
@@ -706,6 +708,32 @@ options:
   --id IDENTITY         Choose a source key
   --template TEMPLATE   Copy an independent source package
   --output OUTPUT       Destination Board TOML file
+  --unit {mm,mil,in,um}
+  --accuracy {0,1,2,3,4,5,6}
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
+----
+
+== new
+
+[source,text]
+----
+usage: plaineda new [-h] [--id IDENTITY] [--template TEMPLATE]
+                    [--output OUTPUT] [--unit {mm,mil,in,um}]
+                    [--accuracy {0,1,2,3,4,5,6}] [--json] [--workspace PATH]
+                    [--library NAME=PATH]
+                    {footprint,symbol,schematic,board} name
+
+positional arguments:
+  {footprint,symbol,schematic,board}
+  name                  Display name
+
+options:
+  -h, --help            show this help message and exit
+  --id IDENTITY         Choose a stable source key
+  --template TEMPLATE   Copy an existing source or template
+  --output OUTPUT       Destination path
   --unit {mm,mil,in,um}
   --accuracy {0,1,2,3,4,5,6}
   --json                Emit JSON for automation
