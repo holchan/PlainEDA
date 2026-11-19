@@ -175,8 +175,8 @@ def _validate_net_width_overrides(board: m.Board) -> None:
             inherited_owner = owner
         elif owner != inherited_owner:
             raise unsupported(
-                "Two local width overrides must share one Physical NetClass and global "
-                "width_min CSet.",
+                "All local width overrides in this profile must share one Physical NetClass "
+                "and global width_min CSet.",
                 f"{location}.target.net={net.name}",
             )
         if (
