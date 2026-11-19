@@ -1,10 +1,15 @@
 """NetClass membership is a direct Net-owned relationship."""
 
+import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import engine
 from plaineda.board import model as m
@@ -27,7 +32,11 @@ from plaineda.native.allegro.board.connections import (
 from plaineda.native.allegro.board.connections import (
     read as read_nets,
 )
-from plaineda.native.allegro.board.port import AllegroBoardPort, preflight
+from plaineda.native.allegro.board.port import (
+    AllegroBoardPort,
+    _require_supported_electrical_netclass_profile,  # pyright: ignore[reportPrivateUsage]
+    preflight,
+)
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.runtime import Runtime
 from tests.support import temporary_directory
@@ -346,16 +355,14 @@ class BoardNetClassTests(unittest.TestCase):
     def test_net_membership_must_match_declared_class_domain(self):
         value = self.board()
         with self.assertRaises(PlainEDAError) as caught:
-            (
-                replace(
-                    value,
-                    logical=replace(
-                        value.logical,
-                        nets=(
-                            replace(
-                                value.logical.nets[0],
-                                classes=m.NetClassMemberships(spacing="POWER_RAILS"),
-                            ),
+            _ = replace(
+                value,
+                logical=replace(
+                    value.logical,
+                    nets=(
+                        replace(
+                            value.logical.nets[0],
+                            classes=m.NetClassMemberships(spacing="POWER_RAILS"),
                         ),
                     ),
                 ),
@@ -365,14 +372,13 @@ class BoardNetClassTests(unittest.TestCase):
     def test_spacing_domain_cset_family_is_inferred_only_when_unambiguous(self):
         base = from_data(blank(unit="mm", accuracy=4))
         with self.assertRaises(PlainEDAError) as caught:
-            (
-                replace(
-                    base,
-                    constraints=m.BoardConstraints(
-                        csets=(
-                            CSet(
-                                "CLEARANCE",
-                                "spacing",
+            _ = replace(
+                base,
+                constraints=m.BoardConstraints(
+                    csets=(
+                        CSet(
+                            "CLEARANCE",
+                            "spacing",
                                 (ConstraintRule("shape_shape", D("0.30")),),
                             ),
                             CSet(
@@ -381,9 +387,8 @@ class BoardNetClassTests(unittest.TestCase):
                                 (ConstraintRule("shape_shape", D("0.25")),),
                             ),
                         ),
-                        net_classes=(
-                            m.NetClass("CLEARANCE_CLASS", m.NetClassDomain.SPACING, "CLEARANCE"),
-                        ),
+                    net_classes=(
+                        m.NetClass("CLEARANCE_CLASS", m.NetClassDomain.SPACING, "CLEARANCE"),
                     ),
                 ),
             )
@@ -677,7 +682,7 @@ class BoardNetClassTests(unittest.TestCase):
     def test_electrical_netclass_candidate_rejects_scope_and_reference_mixups(self):
         authored = self.two_electrical_netclass_candidate()
         with self.assertRaises(PlainEDAError) as wrong_domain_error:
-            replace(
+            _ = replace(
                 authored,
                 constraints=replace(
                     authored.constraints,
@@ -686,7 +691,7 @@ class BoardNetClassTests(unittest.TestCase):
                         authored.constraints.net_classes[1],
                     ),
                 ),
-            ),
+            )
         self.assertEqual(
             wrong_domain_error.exception.diagnostic.code,
             "BOARD_NET_CLASS_DOMAIN_MISMATCH",
@@ -927,7 +932,6 @@ class BoardNetClassTests(unittest.TestCase):
             two_classes_with_empty_member_set,
             unassigned_electrical_cset,
             reused_cset_owner,
-            mixed_domains,
             direct_and_class_owners,
         )
         for value in rejected:
@@ -942,6 +946,7 @@ class BoardNetClassTests(unittest.TestCase):
         preflight(three_classes)
         preflight(one_class_uncharacterized_value)
         preflight(two_classes_uncharacterized_values)
+        preflight(mixed_domains)
         with self.assertRaises(PlainEDAError) as noninteger_error:
             replace(
                 self.one_electrical_netclass_proven_profile(),
@@ -1450,6 +1455,437 @@ class BoardNetClassTests(unittest.TestCase):
                 with self.assertRaises(PlainEDAError) as caught:
                     read_class_pairs(observed, authored)
                 self.assertEqual(caught.exception.diagnostic.code, diagnostic)
+
+    def test_preflight_admits_mixed_domains_with_disjoint_physical_spacing_and_electrical_classes(
+        self,
+    ):
+        """Mixed domains with disjoint classes across physical, spacing, electrical are admitted."""
+        base = from_data(blank(unit="mm", accuracy=4))
+        # 1. Electrical + Physical
+        elec_and_phys = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_E", classes=m.NetClassMemberships(electrical="ELEC_CLASS")),
+                    m.Net("NET_P", classes=m.NetClassMemberships(physical="PHYS_CLASS")),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "LIMIT_E",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                    CSet(
+                        "LIMIT_P",
+                        "physical",
+                        (ConstraintRule("width_min", D("0.2")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),
+                    m.NetClass("PHYS_CLASS", m.NetClassDomain.PHYSICAL, "LIMIT_P"),
+                ),
+            ),
+        )
+        preflight(elec_and_phys)
+        _require_supported_electrical_netclass_profile(elec_and_phys)
+
+        # 2. Electrical + Spacing
+        elec_and_spacing = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_E", classes=m.NetClassMemberships(electrical="ELEC_CLASS")),
+                    m.Net("NET_S", classes=m.NetClassMemberships(spacing="SPACE_CLASS")),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "LIMIT_E",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                    CSet(
+                        "LIMIT_S",
+                        "spacing",
+                        (ConstraintRule("shape_shape", D("0.3")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),
+                    m.NetClass("SPACE_CLASS", m.NetClassDomain.SPACING, "LIMIT_S"),
+                ),
+            ),
+        )
+        preflight(elec_and_spacing)
+        _require_supported_electrical_netclass_profile(elec_and_spacing)
+
+        # 3. Tri-domain: Electrical + Physical + Spacing
+        tri_domain = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_E", classes=m.NetClassMemberships(electrical="ELEC_CLASS")),
+                    m.Net("NET_P", classes=m.NetClassMemberships(physical="PHYS_CLASS")),
+                    m.Net("NET_S", classes=m.NetClassMemberships(spacing="SPACE_CLASS")),
+                )
+            ),
+            constraints=m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "LIMIT_E",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                    CSet(
+                        "LIMIT_P",
+                        "physical",
+                        (ConstraintRule("width_min", D("0.2")),),
+                    ),
+                    CSet(
+                        "LIMIT_S",
+                        "spacing",
+                        (ConstraintRule("shape_shape", D("0.3")),),
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),
+                    m.NetClass("PHYS_CLASS", m.NetClassDomain.PHYSICAL, "LIMIT_P"),
+                    m.NetClass("SPACE_CLASS", m.NetClassDomain.SPACING, "LIMIT_S"),
+                ),
+            ),
+        )
+        preflight(tri_domain)
+        _require_supported_electrical_netclass_profile(tri_domain)
+
+        # 4. Same net belonging to disjoint classes across all three domains
+        coexisting_single_net = replace(
+            base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "NET_SHARED",
+                        classes=m.NetClassMemberships(
+                            electrical="ELEC_CLASS",
+                            physical="PHYS_CLASS",
+                            spacing="SPACE_CLASS",
+                        ),
+                    ),
+                )
+            ),
+            constraints=tri_domain.constraints,
+        )
+        preflight(coexisting_single_net)
+        _require_supported_electrical_netclass_profile(coexisting_single_net)
+
+        # 5. Native plan contains creations for all classes
+        plan_code = "\n".join(net_classes_plan(tri_domain))
+        self.assertIn('(axlNetClassCreate "ELEC_CLASS" \'electrical)', plan_code)
+        self.assertIn('(axlNetClassCreate "PHYS_CLASS" \'physical)', plan_code)
+        self.assertIn('(axlNetClassCreate "SPACE_CLASS" \'spacing)', plan_code)
+
+    def test_mixed_domain_netclasses_reject_duplicate_class_names_across_domains(self):
+        """Duplicate class names across domains are rejected with actionable diagnostics."""
+        base = from_data(blank(unit="mm", accuracy=4))
+        # Rejected at Board validation level:
+        with self.assertRaises(PlainEDAError) as duplicate_key_error:
+            _ = replace(
+                base,
+                constraints=m.BoardConstraints(
+                    csets=(
+                        CSet(
+                            "LIMIT_A",
+                            "electrical",
+                            (ConstraintRule("Maximum_Via_Count", 2),),
+                            locked=True,
+                        ),
+                        CSet(
+                            "LIMIT_B",
+                            "physical",
+                            (ConstraintRule("width_min", D("0.2")),),
+                        ),
+                    ),
+                    net_classes=(
+                        m.NetClass("SHARED_NAME", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
+                        m.NetClass("SHARED_NAME", m.NetClassDomain.PHYSICAL, "LIMIT_B"),
+                    ),
+                ),
+            )
+        self.assertEqual(
+            duplicate_key_error.exception.diagnostic.code,
+            "BOARD_DUPLICATE_KEY",
+        )
+        self.assertIn("NetClass", duplicate_key_error.exception.diagnostic.message)
+
+        # Also verified directly against _require_supported_electrical_netclass_profile
+        bypassed_board = object.__new__(m.Board)
+        object.__setattr__(bypassed_board, "units", base.units)
+        object.__setattr__(
+            bypassed_board,
+            "constraints",
+            m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "LIMIT_A",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("SHARED_NAME", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
+                    m.NetClass("SHARED_NAME", m.NetClassDomain.PHYSICAL, "LIMIT_A"),
+                ),
+            ),
+        )
+        object.__setattr__(
+            bypassed_board,
+            "logical",
+            m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="SHARED_NAME")),
+                )
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as profile_error:
+            _require_supported_electrical_netclass_profile(bypassed_board)
+        self.assertEqual(
+            profile_error.exception.diagnostic.code,
+            "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
+        )
+        self.assertIn(
+            "constraints.net_classes=duplicate_name", profile_error.exception.diagnostic.location
+        )
+
+    def test_mixed_domain_netclasses_reject_electrical_class_under_physical_or_spacing_slot(
+        self,
+    ):
+        """A net assigned to an electrical class under physical or spacing slot is rejected."""
+        base = from_data(blank(unit="mm", accuracy=4))
+        # 1. Electrical class under physical slot (caught by Board validation)
+        with self.assertRaises(PlainEDAError) as caught_phys:
+            _ = replace(
+                base,
+                logical=m.BoardLogical(
+                    nets=(
+                        m.Net("NET_A", classes=m.NetClassMemberships(physical="ELEC_CLASS")),
+                    )
+                ),
+                constraints=m.BoardConstraints(
+                    csets=(
+                        CSet(
+                            "LIMIT_E",
+                            "electrical",
+                            (ConstraintRule("Maximum_Via_Count", 2),),
+                            locked=True,
+                        ),
+                    ),
+                    net_classes=(
+                        m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),
+                    ),
+                ),
+            )
+        self.assertEqual(caught_phys.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_MISMATCH")
+        self.assertIn("classes.physical", caught_phys.exception.diagnostic.location)
+
+        # 2. Electrical class under spacing slot (caught by Board validation)
+        with self.assertRaises(PlainEDAError) as caught_space:
+            _ = replace(
+                base,
+                logical=m.BoardLogical(
+                    nets=(
+                        m.Net("NET_A", classes=m.NetClassMemberships(spacing="ELEC_CLASS")),
+                    )
+                ),
+                constraints=m.BoardConstraints(
+                    csets=(
+                        CSet(
+                            "LIMIT_E",
+                            "electrical",
+                            (ConstraintRule("Maximum_Via_Count", 2),),
+                            locked=True,
+                        ),
+                    ),
+                    net_classes=(
+                        m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),
+                    ),
+                ),
+            )
+        self.assertEqual(caught_space.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_MISMATCH")
+        self.assertIn("classes.spacing", caught_space.exception.diagnostic.location)
+
+        # 3. Direct verification of electrical profile for slot mismatches
+        bypassed_phys = object.__new__(m.Board)
+        object.__setattr__(bypassed_phys, "units", base.units)
+        object.__setattr__(
+            bypassed_phys,
+            "constraints",
+            m.BoardConstraints(
+                csets=(
+                    CSet(
+                        "LIMIT_E",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=True,
+                    ),
+                ),
+                net_classes=(
+                    m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),
+                ),
+            ),
+        )
+        object.__setattr__(
+            bypassed_phys,
+            "logical",
+            m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "NET_A",
+                        classes=m.NetClassMemberships(
+                            electrical="ELEC_CLASS",
+                            physical="ELEC_CLASS",
+                        ),
+                    ),
+                )
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught_phys_profile:
+            _require_supported_electrical_netclass_profile(bypassed_phys)
+        self.assertEqual(
+            caught_phys_profile.exception.diagnostic.code,
+            "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
+        )
+        self.assertIn(
+            "logical.nets[NET_A].classes.physical=ELEC_CLASS",
+            caught_phys_profile.exception.diagnostic.location,
+        )
+
+        bypassed_space = object.__new__(m.Board)
+        object.__setattr__(bypassed_space, "units", base.units)
+        object.__setattr__(bypassed_space, "constraints", bypassed_phys.constraints)
+        object.__setattr__(
+            bypassed_space,
+            "logical",
+            m.BoardLogical(
+                nets=(
+                    m.Net(
+                        "NET_A",
+                        classes=m.NetClassMemberships(
+                            electrical="ELEC_CLASS",
+                            spacing="ELEC_CLASS",
+                        ),
+                    ),
+                )
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught_space_profile:
+            _require_supported_electrical_netclass_profile(bypassed_space)
+        self.assertEqual(
+            caught_space_profile.exception.diagnostic.code,
+            "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
+        )
+        self.assertIn(
+            "logical.nets[NET_A].classes.spacing=ELEC_CLASS",
+            caught_space_profile.exception.diagnostic.location,
+        )
+
+    def test_mixed_domain_netclasses_still_enforce_electrical_class_requirements(self):
+        """Mixed domain boards still strictly enforce electrical profile constraints."""
+        authored = self.two_electrical_netclass_candidate()
+        # Add a physical class to the two electrical classes
+        mixed_base = replace(
+            authored,
+            logical=m.BoardLogical(
+                nets=(
+                    *authored.logical.nets,
+                    m.Net("NET_P", classes=m.NetClassMemberships(physical="CLASS_P")),
+                )
+            ),
+            constraints=replace(
+                authored.constraints,
+                csets=(
+                    *authored.constraints.csets,
+                    CSet("LIMIT_P", "physical", (ConstraintRule("width_min", D("0.2")),)),
+                ),
+                net_classes=(
+                    *authored.constraints.net_classes,
+                    m.NetClass("CLASS_P", m.NetClassDomain.PHYSICAL, "LIMIT_P"),
+                ),
+            ),
+        )
+        preflight(mixed_base)
+
+        # 1. Empty electrical member set in mixed domain
+        empty_elec = replace(
+            mixed_base,
+            logical=m.BoardLogical(
+                nets=(
+                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="CLASS_A")),
+                    m.Net("NET_P", classes=m.NetClassMemberships(physical="CLASS_P")),
+                )
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught_empty:
+            preflight(empty_elec)
+        self.assertEqual(
+            caught_empty.exception.diagnostic.code,
+            "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
+        )
+        self.assertIn("empty_class", caught_empty.exception.diagnostic.location)
+
+        # 2. Direct electrical CSet coexisting with class in mixed domain
+        direct_elec = replace(
+            mixed_base,
+            logical=m.BoardLogical(
+                nets=(
+                    replace(
+                        mixed_base.logical.nets[0],
+                        csets=m.NetCSetAssignments(electrical="LIMIT_A"),
+                    ),
+                    *mixed_base.logical.nets[1:],
+                )
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught_direct:
+            preflight(direct_elec)
+        self.assertEqual(
+            caught_direct.exception.diagnostic.code,
+            "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
+        )
+        self.assertIn(
+            "direct_and_class_owners_coexist", caught_direct.exception.diagnostic.location
+        )
+
+        # 3. Unlocked electrical CSet in mixed domain
+        unlocked_elec = replace(
+            mixed_base,
+            constraints=replace(
+                mixed_base.constraints,
+                csets=(
+                    CSet(
+                        "LIMIT_A",
+                        "electrical",
+                        (ConstraintRule("Maximum_Via_Count", 2),),
+                        locked=False,
+                    ),
+                    mixed_base.constraints.csets[1],
+                    mixed_base.constraints.csets[2],
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught_unlocked:
+            preflight(unlocked_elec)
+        self.assertEqual(
+            caught_unlocked.exception.diagnostic.code,
+            "BOARD_ELECTRICAL_NET_CLASS_PROFILE_UNSUPPORTED",
+        )
+        self.assertIn("requires_locked_owner", caught_unlocked.exception.diagnostic.location)
 
 
 if __name__ == "__main__":
