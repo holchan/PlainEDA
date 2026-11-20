@@ -25,13 +25,31 @@ from plaineda.footprint.constraints import (
     cset_catalog,
 )
 from plaineda.native.allegro import constraints as native
+from plaineda.native.allegro.board import connections
 from plaineda.native.allegro.board.connections import read_net_classes
+from plaineda.native.allegro.contacts import numeric
 from plaineda.native.allegro.observation import Observation
+from plaineda.native.allegro.properties import decimal_text
+from plaineda.native.allegro.properties import decode as decode_property
 
 _SOURCE_FAMILIES = {native_family: source for source, native_family in native.CSET_FAMILIES.items()}
-_ELECTRICAL_MODE_CHECKS = frozenset(
-    {"Impedance", "Maximum_Via_Count", "Relative_Propagation_Delay"}
+_ELECTRICAL_MODE_CHECKS = frozenset(native.DEFAULT_MODES)
+
+_OVERRIDE_PROPERTY_SPECS: tuple[tuple[str, str, str, m.ConstraintFamily], ...] = (
+    ("minimum_width", "MIN_LINE_WIDTH", "design", m.ConstraintFamily.PHYSICAL),
+    ("maximum_width", "MAX_LINE_WIDTH", "design", m.ConstraintFamily.PHYSICAL),
+    ("vias", "VIA_LIST", "vias", m.ConstraintFamily.PHYSICAL),
+    ("minimum_spacing", "MIN_LINE_SPACING", "design", m.ConstraintFamily.SPACING),
+    ("minimum_line_to_pad", "MIN_LINE_TO_PAD", "design", m.ConstraintFamily.SPACING),
+    ("maximum_length", "MAX_ETCH_LENGTH", "design", m.ConstraintFamily.ELECTRICAL),
+    ("minimum_length", "MIN_ETCH_LENGTH", "design", m.ConstraintFamily.ELECTRICAL),
+    ("maximum_delay", "MAX_PROP_DELAY", "scalar", m.ConstraintFamily.ELECTRICAL),
+    ("relative_delay", "REL_PROP_DELAY", "signed_scalar", m.ConstraintFamily.ELECTRICAL),
+    ("impedance", "IMPEDANCE", "scalar", m.ConstraintFamily.ELECTRICAL),
 )
+_OVERRIDE_BY_PROP = {
+    prop.casefold(): (field, kind, fam) for field, prop, kind, fam in _OVERRIDE_PROPERTY_SPECS
+}
 
 
 def plan(board: m.Board, *, allow_physical_via_lists: bool = False) -> tuple[str, ...]:
@@ -61,6 +79,7 @@ def plan(board: m.Board, *, allow_physical_via_lists: bool = False) -> tuple[str
                 eligible_layers=eligible,
             )
         )
+        catalog = cset_catalog()
         for cset in electrical_csets:
             cset_name = native.string(cset.name)
             result.extend(
@@ -70,8 +89,9 @@ def plan(board: m.Board, *, allow_physical_via_lists: bool = False) -> tuple[str
                 )
             )
             for rule in cset.rules:
+                spec = catalog.find("electrical", rule.name)
                 result.append(
-                    f"(unless (axlCNSEcsetValueSet {cset_name} '{rule.name} "
+                    f"(unless ({spec.setter_api} {cset_name} '{spec.native_name} "
                     f"{native.literal(rule.value)}) (error \"CONSTRAINT_VALUE_FAILED\"))"
                 )
             if cset.locked:
@@ -235,7 +255,38 @@ def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardCo
                 if type(electrical_value) is not int or electrical_value < 0:
                     raise PlainEDAError(
                         "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
-                        "Native Maximum_Via_Count must be an exact non-negative integer.",
+                        "Native Electrical integer rule must be an exact non-negative integer.",
+                        f"{definition.name}.{value.name}={electrical_value}",
+                    )
+            elif spec.value_type is RuleType.LENGTH:
+                if isinstance(electrical_value, bool) or not isinstance(
+                    electrical_value, int | Decimal
+                ):
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
+                        "Native Electrical length rule must be an exact design-unit number.",
+                        f"{definition.name}.{value.name}={electrical_value}",
+                    )
+                electrical_value = numeric(electrical_value, units)
+            elif spec.value_type is RuleType.STRING:
+                if not isinstance(electrical_value, str) or not electrical_value.strip():
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
+                        "Native Electrical string rule must be a nonempty string.",
+                        f"{definition.name}.{value.name}={electrical_value}",
+                    )
+            elif spec.value_type is RuleType.BOOLEAN:
+                if not isinstance(electrical_value, bool):
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
+                        "Native Electrical boolean rule must be true or false.",
+                        f"{definition.name}.{value.name}={electrical_value}",
+                    )
+            elif spec.value_type is RuleType.ENUM:
+                if not isinstance(electrical_value, str) or electrical_value not in spec.choices:
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_ELECTRICAL_CSET_UNCLASSIFIED",
+                        "Native Electrical enum rule is outside profiled choices.",
                         f"{definition.name}.{value.name}={electrical_value}",
                     )
             else:
@@ -367,3 +418,343 @@ def signature(
         if cset.family == "electrical"
     )
     return tuple(sorted((*generic, *electrical)))
+
+
+def _override_target_expr(target: m.Target) -> tuple[str, str]:
+    if target.net:
+        return ("net", f"(axlDBFindByName 'net {native.string(target.net)})")
+    if target.pin:
+        return ("pin", f"(axlDBFindByName 'pin {native.string(target.pin)})")
+    if target.region:
+        return ("region", f"(axlDBFindByName 'region {native.string(target.region)})")
+    raise PlainEDAError(
+        "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+        "Data-driven Board overrides support net, pin, and region targets.",
+        "constraints.overrides",
+    )
+
+
+def plan_overrides(board: m.Board) -> tuple[str, ...]:
+    """Plan SKILL axlDBAddProp calls for multi-net, pin, and region ConstraintOverrides."""
+    if not board.constraints.overrides:
+        return ()
+    declared_nets = {net.name for net in board.logical.nets}
+    declared_regions = {region.name for region in board.constraints.regions}
+    lines: list[str] = []
+    seen: set[tuple[str, str, m.ConstraintFamily]] = set()
+    for override in sorted(
+        board.constraints.overrides,
+        key=lambda item: (
+            item.target.net or item.target.pin or item.target.region,
+            item.family.value,
+        ),
+    ):
+        kind, finder = _override_target_expr(override.target)
+        target_name = override.target.net or override.target.pin or override.target.region
+        if kind == "net" and target_name not in declared_nets:
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+                "Override target net is not declared.",
+                f"constraints.overrides[{target_name}]",
+            )
+        if kind == "region" and target_name not in declared_regions:
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+                "Override target region is not declared.",
+                f"constraints.overrides[{target_name}]",
+            )
+        key = (kind, target_name.casefold(), override.family)
+        if key in seen:
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+                "Duplicate override owner for the same target and family.",
+                f"constraints.overrides[{target_name}]",
+            )
+        seen.add(key)
+        props: list[str] = []
+        for field, prop_name, value_kind, _default_family in _OVERRIDE_PROPERTY_SPECS:
+            value = getattr(override.values, field)
+            if value is None:
+                continue
+            if value_kind == "vias":
+                if not isinstance(value, tuple):
+                    raise PlainEDAError(
+                        "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+                        "Override vias must be an ordered tuple of padstack names.",
+                        f"constraints.overrides[{target_name}].vias",
+                    )
+                from typing import cast
+
+                raw_items = cast(tuple[object, ...], value)
+                via_names = tuple(v for v in raw_items if isinstance(v, str))
+                if len(via_names) != len(raw_items):
+                    raise PlainEDAError(
+                        "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+                        "Override vias must be an ordered tuple of padstack names.",
+                        f"constraints.overrides[{target_name}].vias",
+                    )
+                encoded = "VIA:" + ":".join(via_names) + ":" if via_names else "VIA:"
+                props.append(f'(list {native.string(prop_name)} {native.string(encoded)})')
+            else:
+                assert isinstance(value, Decimal)
+                props.append(f"(list {native.string(prop_name)} {decimal_text(value)})")
+        if not props:
+            raise PlainEDAError(
+                "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
+                "An override requires at least one ConstraintValues field.",
+                f"constraints.overrides[{target_name}]",
+            )
+        lines.append(
+            f"(unless (axlDBAddProp (list {finder}) (list {' '.join(props)})) "
+            '(error "BOARD_OVERRIDE_FAILED"))'
+        )
+    return tuple(lines)
+
+
+def read_overrides(observed: Observation, units: Units) -> tuple[m.ConstraintOverride, ...]:
+    """Decode net, pin, and region constraint override properties from an Observation."""
+    result: list[m.ConstraintOverride] = []
+    for item in observed.objects:
+        obj_type = item.attributes.get("objType")
+        if obj_type == "net":
+            name = item.attributes.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            target = m.Target(net=name)
+        elif obj_type == "pin":
+            name = item.attributes.get("name") or item.attributes.get("number")
+            if not isinstance(name, str) or not name:
+                continue
+            target = m.Target(pin=name)
+        elif obj_type == "group" and item.attributes.get("type") == "REGION":
+            name = item.attributes.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            target = m.Target(region=name)
+        else:
+            continue
+
+        raw = item.properties
+        if not raw or not isinstance(raw, tuple):
+            continue
+        by_family: dict[m.ConstraintFamily, dict[str, object]] = defaultdict(dict)
+        for row in raw:
+            if not isinstance(row, tuple) or len(row) != 2 or not isinstance(row[0], str):
+                continue
+            spec = _OVERRIDE_BY_PROP.get(row[0].casefold())
+            if spec is None:
+                continue
+            field, value_kind, family = spec
+            if value_kind == "vias":
+                raw_vias = row[1]
+                if not isinstance(raw_vias, str):
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
+                        "Override VIA_LIST property must be a string.",
+                    )
+                by_family[family][field] = _vias(raw_vias, "vias")
+            elif value_kind == "design":
+                decoded = decode_property(row[1], "DESIGN_UNITS", units)
+                if not isinstance(decoded, Decimal):
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
+                        f"Override property {row[0]} must decode to a design-unit Decimal.",
+                    )
+                by_family[family][field] = decoded
+            else:
+                decoded = decode_property(row[1], "FLOAT", units)
+                if isinstance(decoded, int) and not isinstance(decoded, bool):
+                    decoded = Decimal(decoded)
+                if not isinstance(decoded, Decimal):
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_CONSTRAINT_OVERRIDE_UNCLASSIFIED",
+                        f"Override property {row[0]} must decode to a numeric Decimal.",
+                    )
+                by_family[family][field] = decoded
+        for family, fields in sorted(by_family.items(), key=lambda entry: entry[0].value):
+            result.append(
+                m.ConstraintOverride(
+                    target,
+                    m.ConstraintValues(**fields),  # type: ignore[arg-type]
+                    family,
+                )
+            )
+    return tuple(
+        sorted(
+            result,
+            key=lambda ov: (
+                ov.target.net or ov.target.pin or ov.target.region,
+                ov.family.value,
+            ),
+        )
+    )
+
+
+def plan_class_pairs(board: m.Board) -> tuple[str, ...]:
+    """Data-driven SKILL planner for global and regional ClassPair (Physical, Spacing, SameNet)."""
+    if not board.constraints.class_pairs:
+        return ()
+    csets_by_name = {cset.name: cset.family for cset in board.constraints.csets}
+    classes_by_name = {nc.name: nc for nc in board.constraints.net_classes}
+    region_names = {r.name for r in board.constraints.regions}
+    lines: list[str] = []
+    for index, pair in enumerate(board.constraints.class_pairs):
+        location = f"constraints.class_pairs[{index}]"
+        first, second = pair.classes
+        if first not in classes_by_name or second not in classes_by_name:
+            raise PlainEDAError(
+                "BOARD_CLASS_PAIR_UNSUPPORTED",
+                "ClassPair endpoints must reference declared NetClasses.",
+                location,
+            )
+        if pair.region is not None and pair.region not in region_names:
+            raise PlainEDAError(
+                "BOARD_CLASS_PAIR_UNSUPPORTED",
+                "Regional ClassPair must reference a declared Region.",
+                f"{location}.region={pair.region}",
+            )
+        family = csets_by_name.get(pair.cset)
+        if family not in {"physical", "spacing", "same_net"}:
+            raise PlainEDAError(
+                "BOARD_CLASS_PAIR_UNSUPPORTED",
+                "ClassPair must reference a declared Physical, Spacing, or SameNet CSet.",
+                f"{location}.cset={pair.cset}",
+            )
+        native_family = {"physical": "physical", "spacing": "spacing", "same_net": "samenet"}[
+            family
+        ]
+        region = "nil" if pair.region is None else native.string(pair.region)
+        lines.extend(
+            (
+                f"(when (axlCnsClassTableSeek {native.string(first)} {native.string(second)} "
+                f'{region}) (error "BOARD_CLASS_PAIR_PREEXISTS"))',
+                f"(unless (axlCnsClassTableCreate {native.string(first)} {native.string(second)} "
+                f"{region} '{native_family} {native.string(pair.cset)}) "
+                '(error "BOARD_CLASS_PAIR_CREATE_FAILED"))',
+            )
+        )
+    return tuple(lines)
+
+
+def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair, ...]:
+    """Data-driven decoder for global and regional ClassPair across Physical, Spacing, SameNet."""
+    inventories = dict(observed.inventory)
+    rows = inventories.get("board_class_pairs") or ()
+    regional_rows = inventories.get("board_class_class_region_pairs") or ()
+    raw_regions = inventories.get("board_regions") or ()
+    if (
+        not isinstance(rows, tuple)
+        or not isinstance(regional_rows, tuple)
+        or not isinstance(raw_regions, tuple)
+        or any(not isinstance(name, str) for name in raw_regions)
+    ):
+        raise PlainEDAError(
+            "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED", "Native Class-Class inventory is invalid."
+        )
+    regions: set[str] = {name for name in raw_regions if isinstance(name, str)}
+    cset_families = {cset.name: cset.family for cset in board.constraints.csets}
+    result: list[m.ClassPair] = []
+    seen: set[tuple[str | None, str, str, str]] = set()
+    for selected_rows, is_regional in ((rows, False), (regional_rows, True)):
+        for row in selected_rows:
+            if not isinstance(row, tuple) or len(row) != 6:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED", "Invalid native Class-Class row."
+                )
+            first, second, region, physical, spacing, same_net = row
+            if is_regional:
+                if not isinstance(region, str) or region not in regions:
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                        "Regional ClassPair row must resolve to a declared Region.",
+                        repr(region),
+                    )
+                scope: str | None = region
+            else:
+                if region is not None:
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                        "Global ClassPair row cannot carry a Region owner.",
+                        repr(region),
+                    )
+                scope = None
+            if not isinstance(first, str) or not first or not isinstance(second, str) or not second:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED", "Invalid ClassPair endpoints."
+                )
+            populated = [
+                (fam, val)
+                for fam, val in (
+                    ("physical", physical),
+                    ("spacing", spacing),
+                    ("same_net", same_net),
+                )
+                if isinstance(val, str) and val
+            ]
+            if len(populated) != 1:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                    "ClassPair row must populate exactly one of physical, spacing, or same_net.",
+                )
+            fam, cset_name = populated[0]
+            if cset_families and cset_families.get(cset_name) != fam:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                    f"ClassPair CSet {cset_name!r} does not match declared family {fam!r}.",
+                )
+            sorted_first, sorted_second = sorted((first, second))
+            key = (scope, sorted_first, sorted_second, fam)
+            if key in seen:
+                raise PlainEDAError(
+                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                    "Duplicate unordered ClassPair row.",
+                )
+            seen.add(key)
+            result.append(m.ClassPair((first, second), cset_name, scope))
+    return tuple(sorted(result, key=lambda item: (item.region or "", item.classes, item.cset)))
+
+
+def plan_regions(board: m.Board) -> tuple[str, ...]:
+    """Plan Region boundaries (rectangles, circles, polygons, and arc sectors) and class rules."""
+    return connections.regions_plan(board)
+
+
+def read_regions(observed: Observation, units: Units, board: m.Board) -> tuple[m.Region, ...]:
+    """Decode Region boundaries and class rules from an Observation."""
+    return connections.read_regions(observed, units, board)
+
+
+def constraints_signature(board: m.Board) -> tuple[object, ...]:
+    """Canonical semantic signature across CSets, modes, NetClasses, ClassPairs, and Overrides."""
+    csets_sig = signature(board)
+    modes_sig = tuple((mode.family, mode.name, mode.value) for mode in board.constraints.modes)
+    classes_sig = tuple(
+        (nc.name, nc.domain.value, nc.cset) for nc in board.constraints.net_classes
+    )
+    pairs_sig = tuple(
+        (pair.region or "", pair.classes, pair.cset) for pair in board.constraints.class_pairs
+    )
+    overrides_sig = tuple(
+        (
+            ov.target.net or ov.target.pin or ov.target.region,
+            ov.family.value,
+            tuple(
+                (field, getattr(ov.values, field))
+                for field, _, _, _ in _OVERRIDE_PROPERTY_SPECS
+                if getattr(ov.values, field) is not None
+            ),
+        )
+        for ov in sorted(
+            board.constraints.overrides,
+            key=lambda item: (
+                item.target.net or item.target.pin or item.target.region,
+                item.family.value,
+            ),
+        )
+    )
+    return (csets_sig, modes_sig, classes_sig, pairs_sig, overrides_sig)
+
+
+def compare_constraints(expected: m.Board, actual: m.Board) -> bool:
+    """Return True iff expected and actual Boards have semantically identical constraints."""
+    return constraints_signature(expected) == constraints_signature(actual)
