@@ -708,6 +708,46 @@ def terminal_occurrence_from_data(value: Table) -> TerminalOccurrenceOverride:
 
 
 @dataclass(frozen=True)
+class TitleBlockOccurrenceOverride:
+    """Sparse TitleBlock properties owned by one hierarchy occurrence."""
+
+    page: str
+    index: int = 0
+    properties: Table = Table()
+
+    def __post_init__(self) -> None:
+        key(self.page)
+        if self.index < 0:
+            raise PlainEDAError(
+                "INVALID_TITLEBLOCK_INDEX", "A TitleBlock selector is nonnegative."
+            )
+        properties(self.properties)
+
+
+def titleblock_occurrence_data(value: TitleBlockOccurrenceOverride) -> Table:
+    return Table(
+        tuple(
+            sorted(
+                (
+                    ("index", value.index),
+                    ("page", value.page),
+                    ("properties", value.properties),
+                )
+            )
+        )
+    )
+
+
+def titleblock_occurrence_from_data(value: Table) -> TitleBlockOccurrenceOverride:
+    fields(value, {"page", "index", "properties"})
+    return TitleBlockOccurrenceOverride(
+        text(value.require("page")),
+        integer(value.get("index", 0)),
+        properties(table(value.get("properties", Table()))),
+    )
+
+
+@dataclass(frozen=True)
 class OccurrenceOverride:
     """Sparse properties selected by an explicit hierarchy path of Page/instance keys."""
 
@@ -716,6 +756,7 @@ class OccurrenceOverride:
     pins: tuple[TerminalOccurrenceOverride, ...] = ()
     reference: str | None = None
     value: str | None = None
+    titleblocks: tuple[TitleBlockOccurrenceOverride, ...] = ()
 
     def __post_init__(self) -> None:
         if len(self.path) % 2:
@@ -736,6 +777,10 @@ class OccurrenceOverride:
         unique(
             tuple(f"{pin.pin}/{pin.member}" for pin in self.pins), "occurrence terminal overrides"
         )
+        unique(
+            tuple(f"{tb.page}/{tb.index}" for tb in self.titleblocks),
+            "occurrence titleblock overrides",
+        )
 
 
 def occurrence_data(value: OccurrenceOverride) -> Table:
@@ -743,6 +788,7 @@ def occurrence_data(value: OccurrenceOverride) -> Table:
         ("path", value.path),
         ("pins", tuple(terminal_occurrence_data(pin) for pin in value.pins)),
         ("properties", value.properties),
+        ("titleblocks", tuple(titleblock_occurrence_data(tb) for tb in value.titleblocks)),
     ]
     for name, selected in (("reference", value.reference), ("value", value.value)):
         if selected is not None:
@@ -751,13 +797,17 @@ def occurrence_data(value: OccurrenceOverride) -> Table:
 
 
 def occurrence_from_data(value: Table) -> OccurrenceOverride:
-    fields(value, {"path", "properties", "pins", "reference", "value"})
+    fields(value, {"path", "properties", "pins", "reference", "value", "titleblocks"})
     return OccurrenceOverride(
         tuple(text(item) for item in sequence(value.require("path"))),
         properties(table(value.get("properties", Table()))),
         tuple(terminal_occurrence_from_data(table(row)) for row in sequence(value.get("pins", ()))),
         text(value.require("reference")) if value.get("reference") is not None else None,
         text(value.require("value")) if value.get("value") is not None else None,
+        tuple(
+            titleblock_occurrence_from_data(table(row))
+            for row in sequence(value.get("titleblocks", ()))
+        ),
     )
 
 

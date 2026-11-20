@@ -88,6 +88,12 @@ def document(value: Table) -> Table:
         value = value.with_field(
             "symbols", tuple(symbol_document(table(row)) for row in sequence(value.get("symbols")))
         )
+    if value.get("occurrence_overrides"):
+        overrides = tuple(
+            omit(table(row), titleblocks=())
+            for row in sequence(value.get("occurrence_overrides"))
+        )
+        value = value.with_field("occurrence_overrides", overrides)
     # Explicit occurrence values and selectors are kept, including false, zero and empty strings.
     return omit(
         value,

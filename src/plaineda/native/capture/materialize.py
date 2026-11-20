@@ -921,6 +921,12 @@ def _occurrences(value: Schematic, native: Path, runtime: Runtime, directory: Pa
             "pe_visit $root {}",
         )
     )
+    page_lookup = {
+        page.id: (scene.name, page.name)
+        for scene in value.memberships
+        for page in value.pages
+        if page.id in scene.pages
+    }
     for override in value.occurrence_overrides:
         path = "[list " + " ".join(quoted(part) for part in override.path) + "]"
         script.append(f"set occurrence [dict get $occurrences {path}]")
@@ -932,6 +938,30 @@ def _occurrences(value: Schematic, native: Path, runtime: Runtime, directory: Pa
             script.append(
                 f"$occurrence NewUserProp {cstring(name)} {cstring(str(content))} $status"
             )
+        for tb_override in override.titleblocks:
+            tb_scene, tb_page = page_lookup[tb_override.page]
+            script.extend(
+                (
+                    f"set tb_scene [$lib GetSchematic {cstring(tb_scene)} $status]",
+                    f"set tb_page [$tb_scene GetPage {cstring(tb_page)} $status]",
+                    "set tbs [$tb_page NewTitleBlocksIter $status]",
+                    "set tb [$tbs NextTitleBlock $status]",
+                    f"for {{set tb_idx 0}} "
+                    f"{{$tb_idx < {tb_override.index} && $tb ne \"NULL\"}} "
+                    "{incr tb_idx} {",
+                    " set tb [$tbs NextTitleBlock $status]",
+                    "}",
+                    'if {$tb eq "NULL"} {error OCCURRENCE_TITLEBLOCK_SELECTION_FAILED}',
+                    "set tb_id [$tb GetId $status]",
+                    "set tb_occ [$occurrence GetTitleBlockOccurrence $tb_id $status]",
+                    'if {$tb_occ eq "NULL"} {error OCCURRENCE_TITLEBLOCK_SELECTION_FAILED}',
+                )
+            )
+            for name, content in tb_override.properties.entries:
+                script.append(
+                    f"$tb_occ SetEffectivePropStringValue {cstring(name)} {cstring(str(content))}"
+                )
+            script.append("delete_DboPageTitleBlocksIter $tbs")
         instance = selected_instances[override.path]
         if override.pins and instance is not None:
             symbol = symbol_for(instance, value.definitions)

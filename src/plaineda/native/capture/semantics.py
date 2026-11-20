@@ -445,6 +445,22 @@ def schematic_state(value: Schematic, *, expected: Schematic | None = None) -> T
                 )
             ),
         )
+        row = row.with_field(
+            "titleblocks",
+            tuple(
+                sorted(
+                    (
+                        table(tb).with_field(
+                            "page",
+                            f"{scopes[str(table(tb).require('page'))]}/"
+                            f"{names[str(table(tb).require('page'))]}",
+                        )
+                        for tb in sequence(row.get("titleblocks", ()))
+                    ),
+                    key=canonical_json,
+                )
+            ),
+        )
         overrides.append(
             row.with_field(
                 "path",

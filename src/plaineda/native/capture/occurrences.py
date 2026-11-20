@@ -14,6 +14,7 @@ from plaineda.schematic.model import (
     OccurrenceOverride,
     Schematic,
     TerminalOccurrenceOverride,
+    TitleBlockOccurrenceOverride,
     contents_for,
     symbol_for,
 )
@@ -29,7 +30,10 @@ def terminal_properties(value: TerminalOccurrenceOverride) -> Table:
 
 
 def read(
-    node: ET.Element | None, value: Schematic, locators: dict[tuple[str, str], tuple[str, str]]
+    node: ET.Element | None,
+    value: Schematic,
+    locators: dict[tuple[str, str], tuple[str, str]],
+    titleblock_locators: dict[tuple[str, str], tuple[str, int]] | None = None,
 ) -> tuple[OccurrenceOverride, ...]:
     if node is None:
         return ()
@@ -183,6 +187,7 @@ def read(
         own_properties, occ_reference, occ_value = properties(reader, path)
         instance = resolved[path]
         terminals: list[TerminalOccurrenceOverride] = []
+        titleblocks: list[TitleBlockOccurrenceOverride] = []
         child_scene = (
             contents_for(instance, value.definitions) if instance is not None else value.root
         )
@@ -197,8 +202,8 @@ def read(
                         terminals.append(selected)
                     continue
                 port_name = item.text("refPortName")
+                ref_inst_id = item.text("refInstId")
                 for attribute in (
-                    "refInstId",
                     "refBusMemberName",
                     "keyType",
                     "refKey",
@@ -206,9 +211,11 @@ def read(
                     "FlatNetName",
                 ):
                     item.text(attribute)
+                tb_rows: list[tuple[str, str]] = []
                 for prop in item.take("OccUserProp"):
                     prop_reader = Reader(prop)
                     name, content = prop_reader.text("name"), prop_reader.text("val")
+                    prop_reader.integer("useredit", 0)
                     prop_reader.finish()
                     hierarchy_name = "/" + "/".join(
                         part.reference + part.device
@@ -221,16 +228,33 @@ def read(
                         or (tag == "PortOccurrence" and name == "Name" and content == port_name)
                     ):
                         continue
+                    if tag == "TitleBlockOccurrence" and titleblock_locators is not None:
+                        tb_rows.append((name, content))
+                        continue
                     raise PlainEDAError(
                         "CAPTURE_OCCURRENCE_OVERRIDE_UNCHARACTERIZED",
                         "A pin/connector occurrence override needs a typed writer.",
                         name,
+                    )
+                if tb_rows and titleblock_locators is not None:
+                    target = titleblock_locators.get((child_scene, ref_inst_id))
+                    if target is None:
+                        raise PlainEDAError(
+                            "REFERENCE_NOT_FOUND",
+                            "TitleBlock occurrence locator is missing.",
+                            ref_inst_id,
+                        )
+                    titleblocks.append(
+                        TitleBlockOccurrenceOverride(
+                            target[0], target[1], Table(tuple(sorted(tb_rows)))
+                        )
                     )
                 item.finish()
         reader.finish()
         if (
             own_properties.entries
             or terminals
+            or titleblocks
             or occ_reference is not None
             or occ_value is not None
         ):
@@ -241,6 +265,7 @@ def read(
                     tuple(terminals),
                     occ_reference,
                     occ_value,
+                    tuple(sorted(titleblocks, key=lambda tb: (tb.page, tb.index))),
                 )
             )
 
@@ -251,7 +276,12 @@ def read(
     return tuple(sorted(result, key=lambda item: item.path))
 
 
-def write(parent: ET.Element, value: Schematic, locators: dict[tuple[str, str], int]) -> None:
+def write(
+    parent: ET.Element,
+    value: Schematic,
+    locators: dict[tuple[str, str], int],
+    titleblock_locators: dict[tuple[str, int], int] | None = None,
+) -> None:
     resolved = paths(value)
     overrides = {override.path: override for override in value.occurrence_overrides}
     if any(path not in resolved for path in overrides):
@@ -306,3 +336,12 @@ def write(parent: ET.Element, value: Schematic, locators: dict[tuple[str, str], 
                 )
                 for name, content in terminal_properties(terminal).entries:
                     element(child, "OccUserProp", name=name, val=content, useredit=0)
+        if override is not None and titleblock_locators is not None:
+            for tb_override in override.titleblocks:
+                tb_child = element(
+                    node,
+                    "TitleBlockOccurrence",
+                    refInstId=titleblock_locators[(tb_override.page, tb_override.index)],
+                )
+                for name, content in tb_override.properties.entries:
+                    element(tb_child, "OccUserProp", name=name, val=content, useredit=0)

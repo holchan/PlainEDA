@@ -6270,6 +6270,9 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`value`
 |String
 |inherit if absent.
+|`titleblocks`
+|Array of <<type-TitleBlockOccurrenceOverride,TitleBlockOccurrenceOverride>>
+|deterministic. Default: `[]`.
 |===
 
 [[type-PageSettings]]
@@ -7338,6 +7341,23 @@ Named properties with text values.
 |`fixed`
 |Boolean
 |deterministic. Default: `false`.
+|===
+
+[[type-TitleBlockOccurrenceOverride]]
+=== `TitleBlockOccurrenceOverride`
+
+[cols="3,4,3",options="header"]
+|===
+|Field |Authored structure |Presence and default
+|`page`
+|String
+|Required.
+|`index`
+|Integer
+|deterministic. Default: `0`.
+|`properties`
+|Named String values
+|deterministic. Default: `{}`.
 |===
 
 [[type-UnitFile]]

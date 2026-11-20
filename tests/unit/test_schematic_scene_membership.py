@@ -219,6 +219,66 @@ class SchematicSceneMembershipTests(unittest.TestCase):
             images.read(bad_el)
         self.assertEqual(caught.exception.diagnostic.code, "INVALID_IMAGE_ASSET")
 
+    def test_titleblock_occurrence_override_roundtrips_model_source_and_capture_xml(self):
+        from plaineda.core.document import Table
+        from plaineda.core.geometry import Point
+        from plaineda.native.capture.occurrences import read as read_occurrences
+        from plaineda.native.capture.occurrences import write as write_occurrences
+        from plaineda.native.capture.semantics import schematic_state
+        from plaineda.schematic.model import (
+            Connection,
+            ConnectionRole,
+            OccurrenceOverride,
+            TitleBlockOccurrenceOverride,
+            occurrence_data,
+            occurrence_from_data,
+        )
+        from plaineda.schematic.source import document as schematic_document
+        from plaineda.symbol.model import Role, Symbol, Unit, View
+
+        tb_sym = Symbol("tb", "TB", units=(Unit("u1", (View("normal"),)),), role=Role.TITLEBLOCK)
+        tb_conn = Connection(
+            ConnectionRole.TITLEBLOCK, "TB", "tb", Point(0, 0), properties=Table((("Rev", "A"),))
+        )
+        tb_ov = TitleBlockOccurrenceOverride("p1", 0, Table((("Page Number", "2"), ("Rev", "B"))))
+        ov = OccurrenceOverride((), titleblocks=(tb_ov,))
+        self.assertEqual(occurrence_from_data(occurrence_data(ov)), ov)
+
+        sch = Schematic(
+            "design",
+            "Design",
+            (Page("p1", "Page1", connections=(tb_conn,)),),
+            symbols=(tb_sym,),
+            occurrence_overrides=(ov,),
+        )
+        # Source roundtrip omits empty defaults and preserves titleblocks.
+        doc = schematic_document(
+            Table(
+                tuple(
+                    sorted(
+                        (
+                            ("schema", "plaineda/schematic/1"),
+                            ("id", "design"),
+                            ("name", "Design"),
+                            ("pages", ()),
+                            ("occurrence_overrides", (occurrence_data(ov),)),
+                        )
+                    )
+                )
+            )
+        )
+        self.assertIn("occurrence_overrides", dict(doc.entries))
+        self.assertIsInstance(schematic_state(sch), Table)
+
+        import xml.etree.ElementTree as ET
+
+        parent = ET.Element("Design")
+        write_occurrences(parent, sch, {}, {("p1", 0): 42})
+        occ_root = parent.find("Occurrences")
+        self.assertIsNotNone(occ_root)
+        reopened = read_occurrences(occ_root, sch, {}, {("main", "42"): ("p1", 0)})
+        self.assertEqual(reopened, (ov,))
+
 
 if __name__ == "__main__":
     unittest.main()
