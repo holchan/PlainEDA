@@ -56,6 +56,29 @@ class SchematicSceneMembershipTests(unittest.TestCase):
         self.assertIsInstance(schematic_state(value), Table)
         self.assertEqual(resolve(value, compile(value)).occurrences, ((),))
 
+    def test_erc_connection_diagnostic_fields_roundtrip_and_reject_non_erc(self):
+        from plaineda.core.diagnostics import PlainEDAError
+        from plaineda.core.geometry import Point
+        from plaineda.schematic.model import (
+            Connection,
+            ConnectionRole,
+            connection_data,
+            connection_from_data,
+        )
+
+        erc = Connection(
+            ConnectionRole.ERC,
+            "Error(ORCAP-1628)",
+            "erc",
+            Point(10, 20),
+            detail="J1,1 Power Connected to Output",
+            error="ERROR(ORCAP-1628): Possible pin type conflict",
+            strlocation="SCHEMATIC1, PAGE1 (10.0, 20.0)",
+        )
+        self.assertEqual(connection_from_data(connection_data(erc)), erc)
+        with self.assertRaises(PlainEDAError):
+            Connection(ConnectionRole.PORT, "P1", "port", Point(0, 0), detail="unexpected")
+
 
 if __name__ == "__main__":
     unittest.main()

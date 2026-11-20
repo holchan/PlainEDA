@@ -3,7 +3,13 @@
 from dataclasses import replace
 
 from plaineda.board import constraints as board_constraints
-from plaineda.board.model import Board, BoardTechnology, FootprintDefinition, Layer
+from plaineda.board.model import (
+    Board,
+    BoardTechnology,
+    FootprintDefinition,
+    Layer,
+    LayerFunction,
+)
 from plaineda.board.source import data
 from plaineda.board.unit_conversion import convert_footprint
 from plaineda.core.comparison import Change
@@ -16,9 +22,15 @@ from plaineda.core.values import Units
 def technology_state(value: BoardTechnology, defaults: BoardTechnology) -> BoardTechnology:
     """Equal live bootstrap values have no independent authored-presence semantics."""
     baseline = {layer.name: layer for layer in defaults.layers}
+    conductor_default = baseline.get("TOP")
     layers: list[Layer] = []
     for layer in value.layers:
         default = baseline.get(layer.name)
+        if default is None and conductor_default is not None:
+            if layer.function is LayerFunction.SIGNAL:
+                default = conductor_default
+            elif layer.function is LayerFunction.PLANE:
+                default = replace(conductor_default, shield=True)
         if default is not None:
             layer = replace(
                 layer,
@@ -43,7 +55,14 @@ def technology_state(value: BoardTechnology, defaults: BoardTechnology) -> Board
             )
         if layer.name not in {"TOP", "BOTTOM"} or layer != Layer(layer.name):
             layers.append(layer)
-    return replace(value, layers=tuple(layers))
+    default_materials = {mat.name.casefold(): mat for mat in defaults.materials}
+    referenced = {layer.material.casefold() for layer in layers if layer.material}
+    materials = tuple(
+        mat
+        for mat in value.materials
+        if mat.name.casefold() in referenced or default_materials.get(mat.name.casefold()) != mat
+    )
+    return replace(value, layers=tuple(layers), materials=materials)
 
 
 def _constraint_assignment_signature(board: Board) -> tuple[tuple[object, ...], ...]:

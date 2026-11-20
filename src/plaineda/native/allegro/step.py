@@ -90,7 +90,7 @@ def mappings(raw: NativeValue, units: Units) -> tuple[Model, ...]:
         )
         color = fields["color"]
         if color == -1:
-            color = None
+            color = 0
         if color is not None and type(color) is not int:
             raise PlainEDAError(
                 "NATIVE_STEP_UNCLASSIFIED", "STEP color is not an indexed native color."

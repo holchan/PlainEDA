@@ -135,6 +135,7 @@ def read(
     constraint_owned: tuple[tuple[EntityId, str], ...] = (),
     generated_definitions: tuple[Definition, ...] = (),
     constraint_values: tuple[tuple[EntityId, str, Scalar], ...] = (),
+    step_owned: bool = False,
 ) -> Properties:
     inventory = dict(observed.inventory)
     if "property_definitions" not in inventory or "property_visibility" not in inventory:
@@ -298,6 +299,23 @@ def read(
                 raise PlainEDAError(
                     "NATIVE_PROPERTY_OWNER_UNAVAILABLE", "A property has no semantic owner.", name
                 )
+            if (
+                step_owned
+                and target == "design"
+                and name.upper() in {"PKGDEF_STEP_FILE", "PKGDEF_STEP_TRANSFORMATION"}
+            ):
+                if (
+                    definition.data_type != "STRING"
+                    or fields.get("readOnly") is not True
+                    or fields.get("write") is not None
+                ):
+                    raise PlainEDAError(
+                        "NATIVE_PROPERTY_CLASSIFICATION_INVALID",
+                        "STEP mapping property dictionary differs.",
+                        name,
+                    )
+                classified.append(Classification(target, name, "step-mapping-property"))
+                continue
             if target == "design" and name.upper() in parameter_properties.NAMES:
                 parameter_properties.verify(name.upper(), raw, fields, observed, units)
                 parameter_names.add(key)

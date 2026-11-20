@@ -381,8 +381,9 @@ def plan(
 ) -> tuple[str, ...]:
     validate(technology, geometry=geometry, units=units)
     lines: list[str] = []
-    if technology.materials:
-        lines.extend(allegro_materials.plan(_to_footprint_library(technology.materials)))
+    explicit_materials = tuple(mat for mat in technology.materials if mat != m.Material(mat.name))
+    if explicit_materials:
+        lines.extend(allegro_materials.plan(_to_footprint_library(explicit_materials)))
     for layer in technology.layers:
         explicit = values(layer)
         if not explicit:
@@ -559,9 +560,12 @@ def _decode_materials(observed: Observation, bootstrap: Observation) -> tuple[m.
                 converted = _from_footprint_material(item)
                 base_names[converted.name.casefold()] = converted
         result: list[m.Material] = []
+        seen: set[str] = set()
         for item in lib.materials:
             converted = _from_footprint_material(item)
-            if base_names.get(converted.name.casefold()) != converted:
+            key = converted.name.casefold()
+            if key not in seen and base_names.get(key) != converted:
+                seen.add(key)
                 result.append(converted)
         return tuple(result)
     raw = obs_inv.get("board_materials")
@@ -575,10 +579,14 @@ def _decode_materials(observed: Observation, bootstrap: Observation) -> tuple[m.
             if mat is not None:
                 baseline_by_name[mat.name.casefold()] = mat
     result = []
+    seen = set()
     for entry in raw:
         mat = _decode_axl_material_entry(entry)
-        if mat is not None and baseline_by_name.get(mat.name.casefold()) != mat:
-            result.append(mat)
+        if mat is not None:
+            key = mat.name.casefold()
+            if key not in seen and baseline_by_name.get(key) != mat:
+                seen.add(key)
+                result.append(mat)
     return tuple(result)
 
 
@@ -798,12 +806,12 @@ def read(observed: Observation, bootstrap: Observation) -> m.BoardTechnology:
         raise invalid("Bootstrap units differ from the observed Board.")
     selected = technology_state(layers(observed), layers(bootstrap))
     materials = _decode_materials(observed, bootstrap)
-    declared_mat_names = {mat.name for mat in materials}
-    extra_mats = tuple(
-        m.Material(layer.material)
-        for layer in selected.layers
-        if layer.material and layer.material not in declared_mat_names
-    )
+    declared_mat_names = {mat.name.casefold() for mat in materials}
+    extra_names: dict[str, str] = {}
+    for layer in selected.layers:
+        if layer.material and layer.material.casefold() not in declared_mat_names:
+            extra_names.setdefault(layer.material.casefold(), layer.material)
+    extra_mats = tuple(m.Material(name) for _, name in sorted(extra_names.items()))
     all_materials = materials + extra_mats
     shape_static = _decode_shape_policy(observed, bootstrap, units, dynamic=False)
     shape_dynamic = _decode_shape_policy(observed, bootstrap, units, dynamic=True)

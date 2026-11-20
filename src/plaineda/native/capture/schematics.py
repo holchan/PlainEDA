@@ -716,6 +716,7 @@ def read_connection(
     props = read_properties(reader, node.tag + "UserProp")
     displays = read_displays(reader, node.tag + "DisplayProp")
     keep_lower_right, page_count, page_number = False, 0, 0
+    detail, error, strlocation = "", "", ""
     if role == ConnectionRole.TITLEBLOCK:
         keep_text = read_scalar(reader, "KeepInLowerRightCorner", default="false")
         if keep_text not in ("true", "false"):
@@ -723,6 +724,10 @@ def read_connection(
         keep_lower_right = keep_text == "true"
         page_count = int(read_scalar(reader, "PageCount", attribute="count", default="0"))
         page_number = int(read_scalar(reader, "PageNumber", default="0"))
+    elif role == ConnectionRole.ERC:
+        detail = reader.text("detail", "")
+        error = reader.text("error", "")
+        strlocation = reader.text("strlocation", "").rstrip()
     reader.finish()
     return Connection(
         role,
@@ -738,6 +743,9 @@ def read_connection(
         keep_lower_right,
         page_count,
         page_number,
+        detail,
+        error,
+        strlocation,
     )
 
 
@@ -748,6 +756,16 @@ def write_connection(
     tag = CONNECTION_TAGS[value.role]
     from plaineda.native.capture.symbols import PIN_TYPES
 
+    extra: dict[str, str | int | bool] = {}
+    if value.role == ConnectionRole.PORT:
+        extra["type"] = PIN_TYPES.index(value.electrical)
+    elif value.role == ConnectionRole.ERC:
+        if value.detail:
+            extra["detail"] = value.detail
+        if value.error:
+            extra["error"] = value.error
+        if value.strlocation:
+            extra["strlocation"] = value.strlocation
     node = element(
         parent,
         tag,
@@ -760,9 +778,7 @@ def write_connection(
         rotation=value.rotation // 90,
         mirror=value.mirror,
         color=value.color,
-        **(
-            {"type": PIN_TYPES.index(value.electrical)} if value.role == ConnectionRole.PORT else {}
-        ),
+        **extra,
     )
     if value.role == ConnectionRole.TITLEBLOCK:
         element(node, "KeepInLowerRightCorner", val="true" if value.keep_lower_right else "false")

@@ -416,6 +416,9 @@ class Connection:
     keep_lower_right: bool = False
     page_count: int = 0
     page_number: int = 0
+    detail: str = ""
+    error: str = ""
+    strlocation: str = ""
 
     def __post_init__(self) -> None:
         key(self.definition)
@@ -426,6 +429,8 @@ class Connection:
             self.keep_lower_right or self.page_count or self.page_number
         ) and self.role != ConnectionRole.TITLEBLOCK:
             raise PlainEDAError("INVALID_CONNECTION", "Page presentation belongs to a TitleBlock.")
+        if (self.detail or self.error or self.strlocation) and self.role != ConnectionRole.ERC:
+            raise PlainEDAError("INVALID_CONNECTION", "ERC diagnostic fields belong to an ERC.")
 
 
 def connection_data(value: Connection) -> Table:
@@ -446,6 +451,15 @@ def connection_data(value: Connection) -> Table:
                     ("keep_lower_right", value.keep_lower_right),
                     ("page_count", value.page_count),
                     ("page_number", value.page_number),
+                    *(
+                        (
+                            ("detail", value.detail),
+                            ("error", value.error),
+                            ("strlocation", value.strlocation),
+                        )
+                        if (value.detail or value.error or value.strlocation)
+                        else ()
+                    ),
                 )
             )
         )
@@ -470,6 +484,9 @@ def connection_from_data(value: Table) -> Connection:
             "keep_lower_right",
             "page_count",
             "page_number",
+            "detail",
+            "error",
+            "strlocation",
         },
     )
     if value.get("id") is not None:
@@ -492,6 +509,9 @@ def connection_from_data(value: Table) -> Connection:
         boolean(value.get("keep_lower_right", False)),
         integer(value.get("page_count", 0)),
         integer(value.get("page_number", 0)),
+        text(value.get("detail", "")),
+        text(value.get("error", "")),
+        text(value.get("strlocation", "")),
     )
 
 
