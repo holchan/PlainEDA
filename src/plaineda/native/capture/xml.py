@@ -214,6 +214,12 @@ def read_display_state(reader: Reader, tag: str) -> tuple[tuple[Display, ...], f
                 name,
             )
         assignments[name] = edit
+        lock = item.one("DispPropLock")
+        locked = False
+        if lock is not None:
+            lock_reader = Reader(lock)
+            locked = lock_reader.boolean("val")
+            lock_reader.finish()
         font = read_font(item.one("PropFont"))
         color = int(read_scalar(item, "PropColor", default="48"))
         mode = item.one("PropDispType")
@@ -227,7 +233,9 @@ def read_display_state(reader: Reader, tag: str) -> tuple[tuple[Display, ...], f
             )
             mode_reader.finish()
         item.finish()
-        result.append(Display(name, at, rotation, justification, font, color, display_mode, valued))
+        result.append(
+            Display(name, at, rotation, justification, font, color, display_mode, valued, locked)
+        )
     return tuple(result), frozenset(name for name, edited in assignments.items() if edited)
 
 
@@ -242,6 +250,8 @@ def write_displays(parent: ET.Element, tag: str, values: tuple[Display, ...]) ->
             rotation=value.rotation // 90,
             textJustification=value.justification,
         )
+        if value.locked:
+            element(child, "DispPropLock", val=1)
         write_font(child, "PropFont", value.font)
         element(child, "PropColor", val=value.color)
         element(child, "PropDispType", val=value.mode, ValueIfValueExist=value.value_if_present)

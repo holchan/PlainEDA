@@ -79,6 +79,54 @@ class SchematicSceneMembershipTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             Connection(ConnectionRole.PORT, "P1", "port", Point(0, 0), detail="unexpected")
 
+    def test_erc_xml_strips_trailing_spaces_on_diagnostic_fields(self):
+        import xml.etree.ElementTree as ET
+
+        from plaineda.core.geometry import Point
+        from plaineda.native.capture.schematics import read_connection
+        from plaineda.symbol.model import Role, Symbol, Unit, View
+
+        erc_symbol = Symbol(
+            "erc",
+            "ERC",
+            units=(Unit("u1", (View("normal"),)),),
+            role=Role.ERC,
+        )
+        node = ET.fromstring(
+            '<ERC><Defn dbId="1" detail="TOP_DIFF_85_P " error="ERR_1 " '
+            'libName="" locX="10" locY="20" mirror="0" name="ERC1" rotation="0" '
+            'strlocation="PAGE1 (1, 2) " symbolName="ERC"/></ERC>'
+        )
+        conn = read_connection(node, (erc_symbol,), None)
+        self.assertEqual(conn.at, Point(10, 20))
+        self.assertEqual(conn.detail, "TOP_DIFF_85_P")
+        self.assertEqual(conn.error, "ERR_1")
+        self.assertEqual(conn.strlocation, "PAGE1 (1, 2)")
+
+    def test_display_prop_lock_roundtrips_model_and_capture_xml(self):
+        import xml.etree.ElementTree as ET
+
+        from plaineda.core.geometry import Point
+        from plaineda.native.capture.xml import Reader, read_display_state, write_displays
+        from plaineda.symbol.model import Display, display_data, display_from_data
+
+        locked = Display("Part Reference", Point(0, -10), locked=True)
+        unlocked = Display("Value", Point(0, 10), locked=False)
+        self.assertEqual(display_from_data(display_data(locked)), locked)
+        self.assertEqual(display_from_data(display_data(unlocked)), unlocked)
+
+        parent = ET.Element("PartInst")
+        ET.SubElement(parent, "Defn")
+        write_displays(parent, "PartInstDisplayProp", (locked, unlocked))
+        for child in parent.findall("PartInstDisplayProp"):
+            child.find("Defn").set("dbId", "1")
+            child.find("Defn").set("useredit", "1")
+        self.assertIsNotNone(parent.findall("PartInstDisplayProp")[0].find("DispPropLock"))
+        self.assertIsNone(parent.findall("PartInstDisplayProp")[1].find("DispPropLock"))
+
+        reopened, _ = read_display_state(Reader(parent), "PartInstDisplayProp")
+        self.assertEqual(reopened, (locked, unlocked))
+
 
 if __name__ == "__main__":
     unittest.main()

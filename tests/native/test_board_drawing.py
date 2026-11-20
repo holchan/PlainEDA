@@ -107,7 +107,7 @@ class NativeBoardDrawingTests(unittest.TestCase):
     def test_board_owned_multisegment_chain_reopens_extracts_and_rebuilds_generation_two(
         self,
     ) -> None:
-        root = ROOT / ".plaineda/native-tests" / "board-drawing-chain-public-5edbc02"
+        root = ROOT / ".plaineda/native-tests" / f"board-drawing-chain-{uuid4()}"
         root.mkdir(parents=True)
         print(f"Board drawing chain evidence: {root}", flush=True)
 

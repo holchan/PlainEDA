@@ -5228,6 +5228,15 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`page_number`
 |Integer
 |deterministic. Default: `0`.
+|`detail`
+|String
+|deterministic. Default: `""`.
+|`error`
+|String
+|deterministic. Default: `""`.
+|`strlocation`
+|String
+|deterministic. Default: `""`.
 |===
 
 Legacy `id` is accepted and discarded on decode. Canonical source has no replacement identity; template clone preserves the original text.
@@ -5479,6 +5488,9 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`0` / `1` / `2` / `3` / `4`
 |deterministic. Default: `1`.
 |`value_if_present`
+|Boolean
+|deterministic. Default: `false`.
+|`locked`
 |Boolean
 |deterministic. Default: `false`.
 |===
