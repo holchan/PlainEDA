@@ -351,7 +351,7 @@ class BoardLayerTransportTests(unittest.TestCase):
         self.assertEqual(decoded_by_name["INNER1"].spacing, D("0.15"))
         self.assertEqual(decoded_by_name["INNER1"].frequency, D("1000"))
         self.assertEqual(decoded_by_name["GND"].function, m.LayerFunction.PLANE)
-        self.assertEqual(decoded_by_name["GND"].shield, True)
+        self.assertIsNone(decoded_by_name["GND"].shield)
         self.assertEqual(decoded_by_name["CORE1"].function, m.LayerFunction.DIELECTRIC)
         self.assertEqual(decoded_by_name["CORE1"].thickness, D("0.15"))
 
@@ -704,6 +704,50 @@ class BoardDynamicCopperTests(unittest.TestCase):
         )
         decoded = copper.read(shape_obj, obs, Units("mm", 4), "GND")
         self.assertEqual(decoded, shape)
+
+    def test_internal_plane_defaults_and_stub_materials_normalize_to_bootstrap(self):
+        from plaineda.board.comparison import technology_state
+
+        defaults = m.BoardTechnology(
+            layers=(
+                m.Layer(
+                    "TOP",
+                    function=m.LayerFunction.SIGNAL,
+                    material="COPPER",
+                    thickness=D("0.03048"),
+                    conductivity=D("596000"),
+                    shield=False,
+                ),
+                m.Layer(
+                    "BOTTOM",
+                    function=m.LayerFunction.SIGNAL,
+                    material="COPPER",
+                    thickness=D("0.03048"),
+                    conductivity=D("596000"),
+                    shield=False,
+                ),
+            ),
+            materials=(m.Material("COPPER"),),
+        )
+        observed = m.BoardTechnology(
+            layers=(
+                m.Layer(
+                    "GND",
+                    function=m.LayerFunction.PLANE,
+                    material="COPPER",
+                    thickness=D("0.03048"),
+                    conductivity=D("596000"),
+                    shield=True,
+                ),
+            ),
+            materials=(m.Material("COPPER"),),
+        )
+        normalized = technology_state(observed, defaults)
+        self.assertEqual(normalized.layers, (m.Layer("GND", function=m.LayerFunction.PLANE),))
+        self.assertEqual(normalized.materials, ())
+        # Stub materials with no explicit physical properties must not overwrite native tables
+        stub_only = m.BoardTechnology(materials=(m.Material("COPPER"),))
+        self.assertEqual(technology.plan(stub_only, geometry=False), ())
 
 
 if __name__ == "__main__":

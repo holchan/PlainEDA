@@ -191,6 +191,7 @@ def read(
             for value in definition.values
             if value.name == "Minimum_Line_Width"
         ),
+        step_owned=bool(step.inventory(observed, units).models),
     )
     _reject_unmodeled_text_constraints(
         frozenset(item.id.value for item in presentation.texts),

@@ -54,6 +54,9 @@ def page_document(value: Table) -> Table:
                     keep_lower_right=False,
                     page_count=0,
                     page_number=0,
+                    detail="",
+                    error="",
+                    strlocation="",
                 )
                 for row in rows
             )

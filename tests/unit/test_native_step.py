@@ -151,7 +151,7 @@ class NativeStepTests(unittest.TestCase):
             finally:
                 path.write_bytes(original)
 
-    def test_unset_step_color_minus_one_normalizes_to_none(self):
+    def test_unset_step_color_minus_one_normalizes_to_zero(self):
         raw = (
             ("primary",),
             (
@@ -181,4 +181,4 @@ class NativeStepTests(unittest.TestCase):
         )
         models = step.mappings(raw, Units("mm", 4))
         self.assertEqual(len(models), 1)
-        self.assertIsNone(models[0].color)
+        self.assertEqual(models[0].color, 0)
