@@ -6,7 +6,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from plaineda.board import model as m
-from plaineda.core.constraints import RuleCatalog, RuleScope, RuleType
+from plaineda.core.constraints import RuleCatalog, RuleScope
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Geometry, Line, Path, Point
 from plaineda.footprint.constraints import (
@@ -139,18 +139,16 @@ def cset_state(board: m.Board, *, allow_physical_via_lists: bool = False) -> Con
                 except PlainEDAError as exc:
                     raise PlainEDAError(
                         "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
-                        "Only the characterized global Electrical Maximum_Via_Count value "
-                        "is supported.",
+                        f"Electrical CSet rule {rule.name!r} is not in the RuleCatalog.",
                         f"constraints.csets[{index}].rules.{rule.name}",
                     ) from exc
                 if (
-                    spec.value_type is not RuleType.INTEGER
-                    or spec.scope is not RuleScope.GLOBAL_CSET
+                    spec.scope is not RuleScope.GLOBAL_CSET
+                    or _NATIVE_CONTEXT not in spec.verified_contexts
                 ):
                     raise PlainEDAError(
                         "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
-                        "Only the characterized global Electrical Maximum_Via_Count value "
-                        "is supported.",
+                        f"Electrical CSet rule {rule.name!r} is not verified for Board.",
                         f"constraints.csets[{index}].rules.{rule.name}",
                     )
     return Constraints(csets=board.constraints.csets, source_schema=CONSTRAINTS_SCHEMA)
@@ -196,14 +194,16 @@ def require_supported_relations(board: m.Board) -> None:
                 f"{location}.classes={pair.classes[0]}",
             )
         matching = tuple(
-            value for value in csets if value.name == pair.cset and value.family == "spacing"
+            value
+            for value in csets
+            if value.name == pair.cset and value.family in {"spacing", "same_net"}
         )
         if len(matching) != 1:
             raise PlainEDAError(
                 "BOARD_CLASS_PAIR_UNSUPPORTED",
-                "A Class-Class relation must reference exactly one Spacing CSet.",
+                "A Class-Class relation must reference exactly one Spacing or SameNet CSet.",
                 f"{location}.cset={pair.cset}",
-                "Physical, SameNet, or ambiguous CSet owners remain fail-closed.",
+                "Physical or ambiguous CSet owners remain fail-closed.",
             )
 
     if not board.constraints.regions:

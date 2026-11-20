@@ -39,6 +39,7 @@ class RuleType(StrEnum):
     BOOLEAN = "boolean"
     ENUM = "enum"
     ORDERED_PADSTACK_LIST = "ordered_padstack_list"
+    STRING = "string"
 
 
 class ConstraintOwner(StrEnum):
@@ -717,6 +718,14 @@ def _validate_value(
             raise PlainEDAError(
                 "INVALID_RULE_TYPE",
                 "Via rules require an ordered list of padstack names.",
+                location,
+            )
+        return
+    if spec.value_type is RuleType.STRING:
+        if not isinstance(value, str) or not value.strip():
+            raise PlainEDAError(
+                "INVALID_RULE_TYPE",
+                "A string rule needs a nonempty string value.",
                 location,
             )
         return
