@@ -881,6 +881,7 @@ def read_page(
     symbols: tuple[Symbol, ...],
     topology: TopologyObservation | None = None,
     cache: Cache | None = None,
+    titleblock_locators: dict[str, int] | None = None,
 ) -> tuple[Page, dict[str, str]]:
     reader = Reader(node)
     name = reader.text("name")
@@ -965,8 +966,15 @@ def read_page(
             net_nodes.extend((child, True) for child in net_reader.take("NetScalar"))
             net_reader.finish()
     connections: list[Connection] = []
+    tb_index = 0
     for tag in CONNECTION_TAGS.values():
-        connections.extend(read_connection(child, symbols, cache) for child in reader.take(tag))
+        for child in reader.take(tag):
+            if tag == "TitleBlock" and titleblock_locators is not None:
+                defn = child.find("Defn")
+                if defn is not None and defn.get("dbId"):
+                    titleblock_locators[defn.attrib["dbId"]] = tb_index
+                tb_index += 1
+            connections.append(read_connection(child, symbols, cache))
     graphics = tuple(read_page_graphic(child) for tag in GRAPHIC_TAGS for child in reader.take(tag))
     labels = tuple(
         read_label(child)
@@ -1039,6 +1047,7 @@ def read_design(path: Path, topology: TopologyObservation | None = None) -> Sche
     pages: list[Page] = []
     scenes: list[Scene] = []
     locators: dict[tuple[str, str], tuple[str, str]] = {}
+    tb_locators: dict[tuple[str, str], tuple[str, int]] = {}
     for scene in reader.take("Schematic"):
         scene_reader = Reader(scene)
         group = scene_reader.text("name")
@@ -1046,10 +1055,14 @@ def read_design(path: Path, topology: TopologyObservation | None = None) -> Sche
         scene_reader.one("SchematicDateTime")
         membership: list[str] = []
         for child in scene_reader.take("Page"):
-            page, page_locators = read_page(child, group, symbols, topology, native_cache)
+            page_tbs: dict[str, int] = {}
+            page, page_locators = read_page(
+                child, group, symbols, topology, native_cache, page_tbs
+            )
             pages.append(page)
             membership.append(page.id)
             locators.update(((group, dbid), (page.id, ref)) for dbid, ref in page_locators.items())
+            tb_locators.update(((group, dbid), (page.id, idx)) for dbid, idx in page_tbs.items())
         scene_reader.finish()
         scenes.append(Scene(group, tuple(membership)))
     occurrences = reader.one("Occurrences")
@@ -1091,7 +1104,9 @@ def read_design(path: Path, topology: TopologyObservation | None = None) -> Sche
                 references[dbid] = instances[instance_key]
         verify_default(cis, occurrences, references)
 
-    return replace(value, occurrence_overrides=read_occurrences(occurrences, value, locators))
+    return replace(
+        value, occurrence_overrides=read_occurrences(occurrences, value, locators, tb_locators)
+    )
 
 
 def write_design(value: Schematic, path: Path) -> None:
@@ -1125,6 +1140,7 @@ def write_design(value: Schematic, path: Path) -> None:
         definition.set("sourceLibName", cache_source(symbol))
     dbid = 9000000
     instance_locators: dict[tuple[str, str], int] = {}
+    tb_locators: dict[tuple[str, int], int] = {}
     for membership in value.memberships:
         scene = element(root, "Schematic", name=membership.name)
         for page in value.pages:
@@ -1136,7 +1152,11 @@ def write_design(value: Schematic, path: Path) -> None:
             for instance in page.instances:
                 instance_locators[(page.id, instance.key)] = dbid
                 dbid = write_instance(node, instance, value.definitions, dbid)
+            tb_index = 0
             for connection in page.connections:
+                if connection.role == ConnectionRole.TITLEBLOCK:
+                    tb_locators[(page.id, tb_index)] = dbid
+                    tb_index += 1
                 write_connection(node, connection, value.definitions, dbid)
                 dbid += 1000
             for wire in split_wires(page, value.definitions):
@@ -1196,5 +1216,5 @@ def write_design(value: Schematic, path: Path) -> None:
             if tag == "DrawnInstDisplayProp":
                 definition.set("useredit", "0")
             dbid += 1000
-    write_occurrences(root, value, instance_locators)
+    write_occurrences(root, value, instance_locators, tb_locators)
     save(root, path)
