@@ -31,8 +31,7 @@ def _circular_recipe() -> Padstack:
         id=EntityId("BOARD_CIRCULAR_PAD"),
         name="BOARD_CIRCULAR_PAD",
         pads=tuple(
-            replace(pad, shape="CIRCLE", width=D("0.9"), height=D("0.9"))
-            for pad in base.pads
+            replace(pad, shape="CIRCLE", width=D("0.9"), height=D("0.9")) for pad in base.pads
         ),
     )
 

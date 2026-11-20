@@ -37,10 +37,7 @@ def _cross(a: Point, b: Point, c: Point) -> Decimal:
 
 
 def _on_segment(a: Point, b: Point, point: Point) -> bool:
-    return (
-        min(a.x, b.x) <= point.x <= max(a.x, b.x)
-        and min(a.y, b.y) <= point.y <= max(a.y, b.y)
-    )
+    return min(a.x, b.x) <= point.x <= max(a.x, b.x) and min(a.y, b.y) <= point.y <= max(a.y, b.y)
 
 
 def _intersects(a: Point, b: Point, c: Point, d: Point) -> bool:
@@ -145,13 +142,11 @@ def plan(technology: m.BoardTechnology, units: Units) -> tuple[str, ...]:
             m.LayerFunction.PLANE,
         }:
             raise invalid("An internal stackup layer has no supported signal/plane owner.", layer)
-        layer_type = (
-            "PLANE" if definition.function is m.LayerFunction.PLANE else "CONDUCTOR"
-        )
+        layer_type = "PLANE" if definition.function is m.LayerFunction.PLANE else "CONDUCTOR"
         lines.extend(
             (
                 "(setq pedaInternalConductor (axlXSectionModify "
-                f"?name {string(layer)} ?layerType {string(layer_type)} ?material \"COPPER\"))",
+                f'?name {string(layer)} ?layerType {string(layer_type)} ?material "COPPER"))',
                 "(unless (axlXSectionCreate nil 'bottom pedaInternalConductor) "
                 '(error "BOARD_INTERNAL_CONDUCTOR_CREATE_FAILED"))',
                 "(setq pedaInternalDielectric (axlXSectionModify "
@@ -211,14 +206,11 @@ def read(observed: Observation, units: Units) -> m.BoardTechnology:
                 layer_type = layer.attributes.get("layerType")
                 if layer_type not in {"CONDUCTOR", "PLANE"}:
                     raise invalid(
-                        "A named stackup member is not a classified signal or plane "
-                        "conductor.",
+                        "A named stackup member is not a classified signal or plane conductor.",
                         name,
                     )
                 function = (
-                    m.LayerFunction.PLANE
-                    if layer_type == "PLANE"
-                    else m.LayerFunction.SIGNAL
+                    m.LayerFunction.PLANE if layer_type == "PLANE" else m.LayerFunction.SIGNAL
                 )
                 previous = layer_functions.setdefault(name, function)
                 if previous is not function:
@@ -244,16 +236,12 @@ def read(observed: Observation, units: Units) -> m.BoardTechnology:
     # unconsumed layer fields, generated keepouts and native Zone properties.
     if stacks == [m.Stackup("PRIMARY", ("TOP", "BOTTOM"))] and not zones:
         return m.BoardTechnology()
-    primary_layers = next(
-        (stack.layers for stack in stacks if stack.name == "PRIMARY"), ()
-    )
+    primary_layers = next((stack.layers for stack in stacks if stack.name == "PRIMARY"), ())
     declared_layers = tuple(
         m.Layer(name, function=layer_functions[name])
         for name in primary_layers
         if name not in {"TOP", "BOTTOM"}
     )
-    result = m.BoardTechnology(
-        layers=declared_layers, stackups=tuple(stacks), zones=tuple(zones)
-    )
+    result = m.BoardTechnology(layers=declared_layers, stackups=tuple(stacks), zones=tuple(zones))
     validate(result)
     return result

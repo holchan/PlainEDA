@@ -495,9 +495,7 @@ class ContactTests(unittest.TestCase):
 
     def test_thermal_aperture_flash_is_serialized_and_reconstructed_by_native_plan(self):
         recipe, pin, _ = self.fixture()
-        thermal = Pad(
-            "TOP", "THERMAL", "CIRCLE", D(50), D(50), Point(D(0), D(0)), flash="TR30_20"
-        )
+        thermal = Pad("TOP", "THERMAL", "CIRCLE", D(50), D(50), Point(D(0), D(0)), flash="TR30_20")
         recipe = replace(recipe, pads=(*recipe.pads, thermal))
         source = Padstack.read(recipe.document())
         restored = next(pad for pad in source.pads if pad.category == "THERMAL")

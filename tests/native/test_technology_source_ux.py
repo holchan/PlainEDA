@@ -6,6 +6,8 @@ from dataclasses import replace
 from decimal import Decimal as D
 from uuid import uuid4
 
+from plaineda.native.allegro.identities import entity_identity
+
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
 from plaineda.core.values import EntityId, Units
@@ -15,7 +17,6 @@ from plaineda.footprint.sources import Sources
 from plaineda.footprint.technology import Technology
 from plaineda.native.allegro import technology as native_technology
 from plaineda.native.allegro.build import build
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.observation import Fields, read
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_reader import read as read_sources
@@ -218,10 +219,7 @@ class TechnologySourceUXTests(unittest.TestCase):
             observed = read(result.diagnostics / "reopen/observation.sexp")
             xsections = dict(observed.inventory)["xsection_objects"]
             self.assertTrue(
-                all(
-                    not entity_identity(observed.object(item.representation))
-                    for item in xsections
-                )
+                all(not entity_identity(observed.object(item.representation)) for item in xsections)
             )
             decoded = read_sources(observed, package.id, package.name).sources
             self.assertEqual(decoded.technology.document(), technology.document())

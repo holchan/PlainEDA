@@ -87,9 +87,7 @@ def net_class_cset_family(board: m.Board, net_class: m.NetClass) -> str | None:
     return candidates[0]
 
 
-def _validate_uniqueness(
-    board: m.Board, definitions: dict[str, Footprint]
-) -> None:
+def _validate_uniqueness(board: m.Board, definitions: dict[str, Footprint]) -> None:
     if any(definition.id != definition.footprint.id for definition in board.footprints):
         raise PlainEDAError(
             "REFERENCE_ID_MISMATCH",
@@ -226,6 +224,39 @@ def _validate_logical_relations(
     for xnet in board.logical.xnets:
         for selector in xnet.bridge_pins:
             pin(selector)
+            if selector in membership and membership[selector] not in set(xnet.nets):
+                raise PlainEDAError(
+                    "BOARD_INVALID_XNET_BRIDGE_PIN",
+                    "XNet bridge pin net membership must belong to the XNet.",
+                    selector,
+                )
+    xnet_net_owners: set[str] = set()
+    for xnet in board.logical.xnets:
+        for name in xnet.nets:
+            if name in xnet_net_owners:
+                raise PlainEDAError(
+                    "BOARD_OVERLAPPING_XNET",
+                    "A net may belong to at most one XNet.",
+                    name,
+                )
+            xnet_net_owners.add(name)
+    bridge_pins = {selector for xnet in board.logical.xnets for selector in xnet.bridge_pins}
+    for component in board.placement.components:
+        for override in component.pin_overrides:
+            if override.no_connect is True:
+                selector = f"{component.refdes}.{override.pin}"
+                if selector in membership:
+                    raise PlainEDAError(
+                        "BOARD_CONTRADICTORY_NO_CONNECT",
+                        "A no-connect pin cannot belong to an authored net.",
+                        selector,
+                    )
+                if selector in bridge_pins:
+                    raise PlainEDAError(
+                        "BOARD_CONTRADICTORY_NO_CONNECT",
+                        "A no-connect pin cannot be an XNet bridge pin.",
+                        selector,
+                    )
     for pair in board.logical.pin_pairs:
         if len(pair.pins) != 2 or pair.pins[0] == pair.pins[1]:
             raise PlainEDAError(
@@ -717,7 +748,8 @@ def validate(board: m.Board) -> None:
         if drawing.layer and "/" not in drawing.layer:
             layer(drawing.layer)
     for text in board.drawing.texts:
-        layer(text.layer)
+        if text.layer and "/" not in text.layer:
+            layer(text.layer)
         point(text.at)
     for module in board.placement.modules:
         if module.definition not in {

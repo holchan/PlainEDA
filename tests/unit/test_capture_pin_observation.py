@@ -183,10 +183,12 @@ class CapturePinObservationTests(unittest.TestCase):
     def test_source_pin_visibility_override_is_refused_explicitly(self) -> None:
         with self.assertRaises(PlainEDAError) as caught:
             override_from_data(
-                Table((
-                    ("pin", "input"),
-                    ("visible", False),
-                ))
+                Table(
+                    (
+                        ("pin", "input"),
+                        ("visible", False),
+                    )
+                )
             )
 
         self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_PIN_VISIBILITY_UNSUPPORTED")
@@ -230,19 +232,13 @@ class CapturePinObservationTests(unittest.TestCase):
 
         with self.assertRaises(PlainEDAError) as caught:
             read_instance(instance_node, (self.symbol,))
-        self.assertEqual(
-            caught.exception.diagnostic.code, "CAPTURE_DISPLAY_EDIT_UNCHARACTERIZED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_DISPLAY_EDIT_UNCHARACTERIZED")
 
     def test_native_restore_repairs_only_exact_pin_property_text(self) -> None:
         exact = '  "literal pin annotation"  '
         override = PinOverride(
             "input",
-            properties=Table(
-                (
-                    ("USER_PIN_NOTE", exact),
-                )
-            ),
+            properties=Table((("USER_PIN_NOTE", exact),)),
         )
         instance = replace(
             self.instance,

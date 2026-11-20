@@ -97,9 +97,7 @@ class SchematicDefinitionScopeTests(unittest.TestCase):
                 self.assertEqual(
                     caught.exception.diagnostic.code, "CONNECTION_SYMBOL_ROLE_MISMATCH"
                 )
-                self.assertEqual(
-                    caught.exception.diagnostic.location, "page/connections[0]"
-                )
+                self.assertEqual(caught.exception.diagnostic.location, "page/connections[0]")
 
 
 if __name__ == "__main__":

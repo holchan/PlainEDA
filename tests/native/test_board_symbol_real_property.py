@@ -43,9 +43,7 @@ def authored(root: Path, value: D) -> m.Board:
 
 
 def symbols(observed: Observation) -> dict[str, NativeObject]:
-    components = related(
-        observed.object(observed.root).attributes.get("components"), observed
-    )
+    components = related(observed.object(observed.root).attributes.get("components"), observed)
     result: dict[str, NativeObject] = {}
     for component in components:
         name = component.attributes.get("name")
@@ -120,9 +118,7 @@ class NativeBoardSymbolRealPropertyTests(unittest.TestCase):
             port,
         )
         second_guard = content_digest(second)
-        second_reopened = port.observe_reopened(
-            second, root / "exact" / "generation-2-reopen"
-        )
+        second_reopened = port.observe_reopened(second, root / "exact" / "generation-2-reopen")
         self.assertEqual(second_reopened.unknowns, ())
         self.assertEqual(compare(generation_one_source, second_reopened.board), ())
         self.assertEqual(content_digest(second), second_guard)
@@ -149,9 +145,7 @@ class NativeBoardSymbolRealPropertyTests(unittest.TestCase):
         port = AllegroBoardPort(Runtime.discover(timeout=240))
         with self.assertRaises(PlainEDAError) as caught:
             engine.build(high_precision_source, target, precision_root / "state", port)
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_NATIVE_SEMANTIC_MISMATCH"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_SEMANTIC_MISMATCH")
         self.assertEqual(
             caught.exception.diagnostic.location,
             "placement.components[0].properties[0].value",

@@ -72,7 +72,7 @@ def plan(board: m.Board, *, allow_physical_via_lists: bool = False) -> tuple[str
             for rule in cset.rules:
                 result.append(
                     f"(unless (axlCNSEcsetValueSet {cset_name} '{rule.name} "
-                    f"{native.literal(rule.value)}) (error \"CONSTRAINT_VALUE_FAILED\"))"
+                    f'{native.literal(rule.value)}) (error "CONSTRAINT_VALUE_FAILED"))'
                 )
             if cset.locked:
                 result.append(
@@ -103,10 +103,7 @@ def _profiled_modes(modes: tuple[m.ConstraintMode, ...]) -> tuple[m.ConstraintMo
         if mode.family == "Electrical":
             # Keep Board Electrical modes restricted to named checks in this
             # product profile; Allegro's available checks vary by installation.
-            if (
-                mode.name not in _ELECTRICAL_MODE_CHECKS
-                or mode.name not in native.DEFAULT_MODES
-            ):
+            if mode.name not in _ELECTRICAL_MODE_CHECKS or mode.name not in native.DEFAULT_MODES:
                 raise PlainEDAError(
                     "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
                     "Only characterized Electrical Impedance, Maximum_Via_Count, and "
@@ -307,9 +304,7 @@ def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardCo
         layer_order = {name: index for index, name in enumerate(layers)}
         for layer, layer_rules in per_layer.items():
             if layer_rules:
-                grouped[
-                    tuple(layer_rules[name] for name in sorted(layer_rules))
-                ].append(layer)
+                grouped[tuple(layer_rules[name] for name in sorted(layer_rules))].append(layer)
         groups = tuple(
             CSetLayerGroup(tuple(sorted(names, key=layer_order.__getitem__)), rules)
             for rules, names in sorted(

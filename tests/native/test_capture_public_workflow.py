@@ -838,9 +838,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         extracted_1 = self.extract(g1, self.root / "package-d-extracted-1")
         self.assertEqual(self.digest(g1), g1_hash)
 
-        debug_source = self.extract(
-            g1, self.root / "package-d-debug", mode="debug"
-        )
+        debug_source = self.extract(g1, self.root / "package-d-debug", mode="debug")
         self.run_cli("diff", str(extracted_1), str(debug_source))
         self.assertEqual(self.digest(g1), g1_hash)
 
@@ -857,7 +855,16 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         self.assertEqual(tuple(len(unit.views[0].pins) for unit in actual.units), (3, 2))
         self.assertEqual(
             {mapping.unit: (mapping.designator, mapping.numbers) for mapping in actual.mappings},
-            {"A": ("A", ((0, "1"), (1, "2"), (2, "3")),), "B": ("B", ((0, "4"), (1, "5")),)},
+            {
+                "A": (
+                    "A",
+                    ((0, "1"), (1, "2"), (2, "3")),
+                ),
+                "B": (
+                    "B",
+                    ((0, "4"), (1, "5")),
+                ),
+            },
         )
         self.assertEqual(actual.properties, symbol.properties)
         self.assertEqual(
@@ -873,9 +880,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             {(D(-18), D(0)), (D(18), D(0)), (D(-10), D(0))},
         )
         geometry_types = {
-            type(graphic.geometry)
-            for unit in actual.units
-            for graphic in unit.views[0].graphics
+            type(graphic.geometry) for unit in actual.units for graphic in unit.views[0].graphics
         }
         self.assertTrue({DrawingArc, DrawingLine, DrawingPolyline, Ellipse} <= geometry_types)
         self.assertEqual(
@@ -1033,9 +1038,9 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             return {
                 str(
                     loads(
-                        (
-                            manifest.parent / str(table(row).require("file"))
-                        ).read_text(encoding="utf-8")
+                        (manifest.parent / str(table(row).require("file"))).read_text(
+                            encoding="utf-8"
+                        )
                     ).require("id")
                 ): (manifest.parent / str(table(row).require("file"))).resolve()
                 for row in sequence(loads(manifest.read_text(encoding="utf-8")).require("symbols"))
@@ -1065,8 +1070,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         )
         source.write_text(dumps(root), encoding="utf-8", newline="\n")
         authored_hashes = {
-            path.relative_to(authoring): self.digest(path)
-            for path in authoring.rglob("*.toml")
+            path.relative_to(authoring): self.digest(path) for path in authoring.rglob("*.toml")
         }
 
         relocated_authoring = self.root / "relocated-multipage-authoring"
@@ -1108,9 +1112,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         extracted_1 = self.extract(g1, self.root / "package-e-extracted-1")
         self.assertEqual(self.digest(g1), g1_hash)
 
-        debug_source = self.extract(
-            g1, self.root / "package-e-debug", mode="debug"
-        )
+        debug_source = self.extract(g1, self.root / "package-e-debug", mode="debug")
         self.run_cli("diff", str(extracted_1), str(debug_source))
         self.assertEqual(self.digest(g1), g1_hash)
 
@@ -1172,9 +1174,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             {(pin.page, pin.instance) for pin in root_net.pins}, {("main/Parent", "R1")}
         )
         self.assertGreaterEqual(len(connectivity.nets), 3)
-        parent_segments = {
-            frozenset(wire.points) for wire in observed_pages["main/Parent"].wires
-        }
+        parent_segments = {frozenset(wire.points) for wire in observed_pages["main/Parent"].wires}
         self.assertEqual(
             parent_segments,
             {
@@ -1221,9 +1221,9 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             table(raw).with_field(
                 "connections",
                 tuple(
-                    table(connection).with_field("role", "offpage").with_field(
-                        "definition", "offpage"
-                    )
+                    table(connection)
+                    .with_field("role", "offpage")
+                    .with_field("definition", "offpage")
                     if str(table(connection).get("role", "")) == "port"
                     else table(connection)
                     for connection in sequence(table(raw).require("connections"))
@@ -1300,10 +1300,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         unavailable_native.parent.mkdir(parents=True)
         g1.rename(unavailable_native)
         self.assertEqual(
-            {
-                relative: self.digest(unavailable_source / relative)
-                for relative in authored_hashes
-            },
+            {relative: self.digest(unavailable_source / relative) for relative in authored_hashes},
             authored_hashes,
         )
         self.assertEqual(self.digest(unavailable_native), g1_hash)
@@ -1323,10 +1320,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             flattened,
         )
         self.assertEqual(
-            {
-                relative: self.digest(unavailable_source / relative)
-                for relative in authored_hashes
-            },
+            {relative: self.digest(unavailable_source / relative) for relative in authored_hashes},
             authored_hashes,
         )
         self.assertEqual(self.digest(unavailable_native), g1_hash)
@@ -1354,27 +1348,20 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         self.build(source, native)
         original_hash = self.digest(native)
 
-        extracted = self.extract(
-            native, self.root / "package-f-debug", mode="debug"
-        )
+        extracted = self.extract(native, self.root / "package-f-debug", mode="debug")
         self.assertEqual(self.digest(native), original_hash)
         observed = load_schematic(extracted).value
         flat = compile_connectivity(observed).flat
         self.assertIsNotNone(flat)
         assert flat is not None
-        membership = {
-            frozenset((pin.page, pin.instance) for pin in net.pins)
-            for net in flat.nets
-        }
+        membership = {frozenset((pin.page, pin.instance) for pin in net.pins) for net in flat.nets}
         for page, instance in (
             ("main/Parent", "R1"),
             ("child/Child", "R3"),
             ("child/Second", "R4"),
         ):
             self.assertIn(frozenset({(page, instance)}), membership)
-        local_nets = [
-            net for net in flat.nets if net.names == ("LOCAL_SIGNAL",)
-        ]
+        local_nets = [net for net in flat.nets if net.names == ("LOCAL_SIGNAL",)]
         self.assertEqual(len(local_nets), 3)
         self.assertTrue(all(net.global_names == () for net in local_nets))
         self.assertTrue(

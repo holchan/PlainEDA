@@ -67,9 +67,7 @@ class NativeBoardFixedRouteTests(unittest.TestCase):
     def test_direct_cline_fixed_persists_and_a_native_removal_changes_only_its_owner(self):
         configured = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
         base = (
-            Path(configured)
-            if configured
-            else Path(os.environ["TEMP"]) / "plaineda-native-tests"
+            Path(configured) if configured else Path(os.environ["TEMP"]) / "plaineda-native-tests"
         )
         root = base / "board-fixed-cline" / str(uuid4())
         print(f"Board fixed CLINE evidence: {root}", flush=True)

@@ -12,7 +12,8 @@ from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
 from plaineda.board.source import blank, data, from_data
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Arc, Line, Path
+from plaineda.core.geometry import Arc, Circle, Line, Path
+from plaineda.core.values import Units
 from plaineda.native.allegro.artwork_plan import path_program
 from plaineda.native.allegro.board import (
     components,
@@ -32,6 +33,7 @@ from plaineda.native.allegro.geometry_reader import read as geometry
 from plaineda.native.allegro.observation import Foreign, NativeObject, NativeValue, Observation
 from plaineda.native.allegro.skill import string
 from plaineda.native.allegro.source_reader import read_units
+from plaineda.native.allegro.voids import circle_path
 
 FUNCTIONS = (
     "axlDBChangeDesignUnits",
@@ -44,6 +46,7 @@ FUNCTIONS = (
     "axlDBCreateOpenShape",
     "axlDBCreateCloseShape",
     "axlDBCreateVoid",
+    "axlDBCreateFillet",
     *technology.FUNCTIONS,
     *stackups.FUNCTIONS,
     *vias.FUNCTIONS,
@@ -71,8 +74,7 @@ def _validate_net_width_overrides(board: m.Board) -> None:
     if not board.constraints.overrides:
         return
     if len(board.constraints.overrides) > 1 and any(
-        override.values.maximum_width is not None
-        for override in board.constraints.overrides
+        override.values.maximum_width is not None for override in board.constraints.overrides
     ):
         raise unsupported(
             "Multiple local Net overrides are characterized only for minimum_width on each Net.",
@@ -179,10 +181,7 @@ def _validate_net_width_overrides(board: m.Board) -> None:
                 "and global width_min CSet.",
                 f"{location}.target.net={net.name}",
             )
-        if (
-            values.maximum_width is not None
-            and values.maximum_width <= inherited_minimum
-        ):
+        if values.maximum_width is not None and values.maximum_width <= inherited_minimum:
             raise unsupported(
                 "A local MAX_LINE_WIDTH must be greater than the inherited Physical "
                 "width_min value.",
@@ -215,15 +214,18 @@ def validate(board: m.Board) -> m.Board:
         raise unsupported(
             "This native slice cannot materialize the authored sections.", ", ".join(sorted(extra))
         )
-    if replace(
-        board.constraints,
-        csets=(),
-        net_classes=(),
-        class_pairs=(),
-        modes=(),
-        regions=(),
-        overrides=(),
-    ) != m.BoardConstraints():
+    if (
+        replace(
+            board.constraints,
+            csets=(),
+            net_classes=(),
+            class_pairs=(),
+            modes=(),
+            regions=(),
+            overrides=(),
+        )
+        != m.BoardConstraints()
+    ):
         raise unsupported(
             "Typed Board constraint values and assignments remain gated.",
             "constraints",
@@ -242,6 +244,7 @@ def validate(board: m.Board) -> m.Board:
         match_groups=board.logical.match_groups,
         schedules=board.logical.schedules,
         buses=board.logical.buses,
+        xnets=board.logical.xnets,
     ):
         raise unsupported(
             "Only named nets, inherited-gap directed DiffPairs, non-overlapping named NetGroups, "
@@ -262,9 +265,7 @@ def validate(board: m.Board) -> m.Board:
         for prop in net.properties:
             location = f"logical.nets[{net.name}].properties[{prop.name}]"
             definition = definitions.get(prop.name.casefold())
-            built_in_type = property_dictionary.BUILTIN_NET_PROPERTY_TYPES.get(
-                prop.name.casefold()
-            )
+            built_in_type = property_dictionary.BUILTIN_NET_PROPERTY_TYPES.get(prop.name.casefold())
             if built_in_type is not None:
                 if definition is not None:
                     raise unsupported(
@@ -321,11 +322,10 @@ def validate(board: m.Board) -> m.Board:
                 route.end_pin,
                 route.start_via,
                 route.end_via,
-                route.dynamic_fillet,
             )
         ):
             raise unsupported(
-                "Pin/via endpoint assertions and routing controls need their native routes.",
+                "Pin/via endpoint assertions need their native routes.",
                 "routing.routes",
             )
         if route.layer not in conductor_layers:
@@ -338,7 +338,7 @@ def validate(board: m.Board) -> m.Board:
                 "routing.routes.width",
             )
         for segment in route.segments:
-            if any((segment.taper, segment.static_fillet, segment.route_tab, segment.fixed)):
+            if any((segment.route_tab, segment.fixed)):
                 raise unsupported(
                     "Managed segment features require their characterized native route.",
                     "routing.routes.segments",
@@ -386,6 +386,7 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
     lines.extend(connections.diff_pairs_plan(board))
     lines.extend(connections.net_groups_plan(board))
     lines.extend(connections.buses_plan(board))
+    lines.extend(connections.xnets_plan(board))
     lines.extend(connections.net_properties_plan(board))
     lines.extend(connections.net_csets_plan(board))
     lines.extend(connections.net_overrides_plan(board))
@@ -424,10 +425,47 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
         # Set the property as part of creation: otherwise Allegro can merge
         # this CLINE with a neighbor before a property can be assigned.
         properties = ' (list (list "FIXED" t))' if route.fixed else ""
-        lines.append(
-            f"(unless (axlDBCreatePath pedaPath {string('ETCH/' + route.layer)} "
-            f'{string(route.net)} nil{properties}) (error "BOARD_ROUTE_FAILED"))'
+        layer_arg = string("ETCH/" + route.layer)
+        has_fillets = route.dynamic_fillet is not None or any(
+            segment.taper is not None or segment.static_fillet is not None
+            for segment in route.segments
         )
+        if not has_fillets:
+            lines.append(
+                f"(unless (axlDBCreatePath pedaPath {layer_arg} "
+                f'{string(route.net)} nil{properties}) (error "BOARD_ROUTE_FAILED"))'
+            )
+        else:
+            lines.append(
+                f"(setq pedaRouteResult (axlDBCreatePath pedaPath {layer_arg} "
+                f"{string(route.net)} nil{properties}))"
+            )
+            lines.append(
+                '(unless (and pedaRouteResult (car pedaRouteResult)) (error "BOARD_ROUTE_FAILED"))'
+            )
+            if route.dynamic_fillet is not None:
+                fillet_val = "t" if route.dynamic_fillet.enabled else "nil"
+                lines.append(
+                    f'(unless (axlDBAddProp (car pedaRouteResult) '
+                    f'(list (list "DYNAMIC_FILLET" {fillet_val}))) '
+                    '(error "BOARD_ROUTE_FILLET_FAILED"))'
+                )
+            for segment in route.segments:
+                if segment.taper is not None:
+                    taper_width = segment.taper.end_width
+                    taper_path = Path((Line(segment.geometry.start, segment.geometry.end),))
+                    lines.extend(path_program(taper_path, taper_width, board.units))
+                    lines.append(
+                        f"(unless (axlDBCreateFillet pedaPath {layer_arg} (car pedaRouteResult)) "
+                        '(error "BOARD_ROUTE_TAPER_FAILED"))'
+                    )
+                if segment.static_fillet is not None:
+                    fillet_circle = Circle(segment.geometry.start, segment.static_fillet.radius)
+                    lines.extend(circle_path(fillet_circle, Decimal(0), board.units))
+                    lines.append(
+                        f"(unless (axlDBCreateFillet pedaPath {layer_arg} (car pedaRouteResult)) "
+                        '(error "BOARD_ROUTE_FILLET_FAILED"))'
+                    )
     return tuple(lines)
 
 
@@ -449,6 +487,40 @@ def read_fixed(path: NativeObject) -> bool:
     if len(values) != 1 or values[0] is not True:
         raise unsupported("Observed CLINE FIXED property is ambiguous or invalid.", path.locator)
     return True
+
+
+def read_dynamic_fillet(path: NativeObject) -> m.DynamicFilletPolicy | None:
+    """Read an explicit DYNAMIC_FILLET property on a CLINE if present."""
+    raw = path.properties
+    if not isinstance(raw, tuple):
+        return None
+    for row in raw:
+        if (
+            isinstance(row, tuple)
+            and len(row) == 2
+            and row[0] == "DYNAMIC_FILLET"
+            and isinstance(row[1], bool)
+        ):
+            return m.DynamicFilletPolicy(enabled=row[1])
+    return None
+
+
+def _read_segment_taper(segment: NativeObject, units: Units) -> m.Taper | None:
+    attrs = dict(segment.attributes.entries)
+    raw_end = attrs.get("taperEndWidth")
+    if raw_end is None:
+        return None
+    end_width = numeric(raw_end, units)
+    raw_len = attrs.get("taperLength")
+    length = numeric(raw_len, units) if raw_len is not None else None
+    return m.Taper(end_width=end_width, length=length)
+
+
+def _read_segment_fillet(segment: NativeObject, units: Units) -> m.StaticFillet | None:
+    raw_radius = dict(segment.attributes.entries).get("filletRadius")
+    if raw_radius is None:
+        return None
+    return m.StaticFillet(radius=numeric(raw_radius, units))
 
 
 def read(
@@ -514,12 +586,19 @@ def read(
                 numeric(segment.attributes.get("width"), units) for segment in native_segments
             )
             segments: list[m.RouteSegment] = []
-            for part, width in zip(path.segments, widths, strict=True):
+            for part, native_seg, width in zip(path.segments, native_segments, widths, strict=True):
                 if not isinstance(part, Line | Arc):
                     raise unsupported(
                         "Native routing has an unsupported segment kind.", item.locator
                     )
-                segments.append(m.RouteSegment(part, width if width != widths[0] else None))
+                segments.append(
+                    m.RouteSegment(
+                        part,
+                        width if width != widths[0] else None,
+                        taper=_read_segment_taper(native_seg, units),
+                        static_fillet=_read_segment_fillet(native_seg, units),
+                    )
+                )
             routes.append(
                 m.Route(
                     net_name(item),
@@ -527,6 +606,7 @@ def read(
                     widths[0],
                     tuple(segments),
                     fixed=read_fixed(item),
+                    dynamic_fillet=read_dynamic_fillet(item),
                 )
             )
     base = from_data(blank(unit=units.name, accuracy=units.accuracy))
@@ -535,7 +615,7 @@ def read(
         replace(
             base,
             technology=observed_technology,
-            logical=m.BoardLogical(nets),
+            logical=m.BoardLogical(nets, xnets=connections.read_xnets(observed)),
             routing=m.BoardRouting(tuple(routes), placed_vias),
             copper=m.BoardCopper(tuple(shapes)),
             drawing=board_drawing.read(

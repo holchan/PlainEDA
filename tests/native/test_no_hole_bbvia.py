@@ -65,9 +65,7 @@ class NativeNoHoleBbviaTests(unittest.TestCase):
         actual = read(
             observe(built.output, root / "independent", runtime), expected.id, expected.name
         ).sources
-        self.assertEqual(
-            tuple(item.document() for item in actual.padstacks), (recipe.document(),)
-        )
+        self.assertEqual(tuple(item.document() for item in actual.padstacks), (recipe.document(),))
         self.assertEqual(actual.pins, (pin,))
 
     def test_usage_geometry_and_inactive_tolerance_four_units_and_two_generations(self):

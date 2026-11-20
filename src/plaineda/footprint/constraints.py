@@ -81,9 +81,7 @@ class Assignment:
     definition: EntityId
 
     def document(self) -> Table:
-        return table(
-            freeze({"target": target_document(self.target), "set": self.definition.value})
-        )
+        return table(freeze({"target": target_document(self.target), "set": self.definition.value}))
 
 
 @dataclass(frozen=True)

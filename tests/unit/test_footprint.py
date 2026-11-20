@@ -118,9 +118,7 @@ class FootprintTests(unittest.TestCase):
         self.example()
         manifest_path = self.package / "footprint.toml"
         legacy_name = "MiXeD Legacy Footprint"
-        legacy = load(manifest_path).with_field("name", legacy_name).with_field(
-            "kind", "footprint"
-        )
+        legacy = load(manifest_path).with_field("name", legacy_name).with_field("kind", "footprint")
         manifest_path.write_text(dumps(legacy), encoding="utf-8")
         loaded = read(self.package)
 
@@ -169,7 +167,7 @@ class FootprintTests(unittest.TestCase):
         constraints.write_text(
             'schema = "plaineda/constraints/1"\n\n'
             '[[csets]]\nname = "POWER"\nfamily = "physical"\n\n'
-            '[csets.rules]\nwidth_min = 0.20\n\n'
+            "[csets.rules]\nwidth_min = 0.20\n\n"
             '[[csets.layers]]\nnames = ["TOP"]\nwidth_min = 0.25\n',
             encoding="utf-8",
         )
@@ -205,8 +203,7 @@ class FootprintTests(unittest.TestCase):
     def test_canonical_cset_writer_omits_legacy_sets_in_package_output(self):
         self.example()
         self.write_constraints_source(
-            '[[csets]]\nname = "POWER"\nfamily = "physical"\n'
-            '[csets.rules]\nwidth_min = 0.20\n'
+            '[[csets]]\nname = "POWER"\nfamily = "physical"\n[csets.rules]\nwidth_min = 0.20\n'
         )
 
         from plaineda.footprint.constraints import Constraints
@@ -219,9 +216,9 @@ class FootprintTests(unittest.TestCase):
         self.assertIsNotNone(document.get("csets"))
         self.assertIsNone(document.get("sets"))
 
-        serialized = (
-            self.root / "canonical" / "footprint.sources" / "constraints.toml"
-        ).read_text(encoding="utf-8")
+        serialized = (self.root / "canonical" / "footprint.sources" / "constraints.toml").read_text(
+            encoding="utf-8"
+        )
         self.assertIn('schema = "plaineda/constraints/1"', serialized)
         self.assertNotRegex(serialized, r"(?m)^\s*sets\s*=")
 
@@ -258,7 +255,7 @@ class FootprintTests(unittest.TestCase):
         self.write_constraints_source("")
         (self.package / "footprint.sources" / "constraints.toml").write_text(
             'schema = "plaineda/footprint-constraints/1"\n'
-            'assignments = []\nmodes = []\n\n'
+            "assignments = []\nmodes = []\n\n"
             '[[sets]]\nid = "constraint:physical:DEFAULT"\nname = "DEFAULT"\n'
             'family = "Physical"\nvalues = []\n\n'
             '[[sets]]\nid = "constraint:samenet:DEFAULT"\nname = "DEFAULT"\n'
@@ -274,9 +271,10 @@ class FootprintTests(unittest.TestCase):
         package = read(self.package)
         written = Sources.resolved(package).write(self.root / "canonical", self.state)
         self.assertEqual(
-            tuple((item.family, item.name) for item in Constraints.read(
-                written.section("constraints")
-            ).definitions),
+            tuple(
+                (item.family, item.name)
+                for item in Constraints.read(written.section("constraints")).definitions
+            ),
             (("Physical", "DEFAULT"), ("SameNet", "DEFAULT"), ("Spacing", "DEFAULT")),
         )
 
@@ -310,9 +308,7 @@ class FootprintTests(unittest.TestCase):
         self.assertIn("pins[number=1].padstack", plan.changes[0].path)
         updated = apply_replacement(plan, self.state)
         pins = sequence(updated.section("pins").get("pins"))
-        self.assertEqual(
-            [table(pin).get("padstack") for pin in pins], ["NEW_PAD", "SMD_1_0x1_2"]
-        )
+        self.assertEqual([table(pin).get("padstack") for pin in pins], ["NEW_PAD", "SMD_1_0x1_2"])
         self.assertEqual(load(self.section_path("pins")).get("schema"), "plaineda/composition/1")
         self.assertEqual(original.section("design"), updated.section("design"))
 

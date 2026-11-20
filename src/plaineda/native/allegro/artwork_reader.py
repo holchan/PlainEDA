@@ -137,9 +137,7 @@ def read(
         definition = Fields.from_native(record)
         name = definition.get("name")
         if not isinstance(name, str) or name.casefold() in dictionaries:
-            raise PlainEDAError(
-                "INVALID_NATIVE_PROPERTY", "Invalid or duplicate dictionary name."
-            )
+            raise PlainEDAError("INVALID_NATIVE_PROPERTY", "Invalid or duplicate dictionary name.")
         dictionaries[name.casefold()] = definition
 
     def assignments(item: NativeObject) -> Table:
@@ -279,9 +277,7 @@ def read(
     for item, parent in holes:
         entity = decode(item, parent)
         entities.append(entity)
-    document_ids = tuple(
-        sorted({entity.layer for entity in entities if entity.owner is None})
-    )
+    document_ids = tuple(sorted({entity.layer for entity in entities if entity.owner is None}))
     groups: list[list[Entity]] = [[] for _ in document_ids]
     assigned: dict[int, int] = {}
     group_index: dict[str, int] = {layer: index for index, layer in enumerate(document_ids)}

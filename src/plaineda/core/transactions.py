@@ -169,9 +169,7 @@ class Publication(AbstractContextManager["Publication"]):
         self.writer: WriterLock | None = None
         self.group: str | None = None
         self.owner = Owner.current(self.identity)
-        self.destination_bindings: tuple[
-            tuple[Path, str, tuple[int, int] | None], ...
-        ] = ()
+        self.destination_bindings: tuple[tuple[Path, str, tuple[int, int] | None], ...] = ()
         self.state_bindings: tuple[tuple[Path, str, tuple[int, int] | None], ...] = ()
         self.previous_retained = False
         self.destination_mutated = False
@@ -294,8 +292,7 @@ class Publication(AbstractContextManager["Publication"]):
                     "Restore access to the original state directories and retry.",
                 ) from exc
             if resolved != expected_resolved or (
-                expected_identity is not None
-                and (info.st_dev, info.st_ino) != expected_identity
+                expected_identity is not None and (info.st_dev, info.st_ino) != expected_identity
             ):
                 raise PlainEDAError(
                     "STATE_CHANGED",
@@ -554,10 +551,7 @@ class Publication(AbstractContextManager["Publication"]):
                 self.backup.unlink()
             self.previous_retained = False
         except (OSError, PlainEDAError) as error:
-            if (
-                isinstance(error, PlainEDAError)
-                and error.diagnostic.code == "DESTINATION_CHANGED"
-            ):
+            if isinstance(error, PlainEDAError) and error.diagnostic.code == "DESTINATION_CHANGED":
                 raise
             raise PlainEDAError(
                 "POST_COMMIT_PREVIOUS_CLEANUP_FAILED",

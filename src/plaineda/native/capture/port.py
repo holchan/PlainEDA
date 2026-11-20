@@ -77,10 +77,7 @@ class NativeCapture:
     def plan_schematic(self, value: Schematic, path: Path) -> Schematic:
         for page in value.pages:
             for instance in page.instances:
-                if (
-                    isinstance(instance.definition, str)
-                    and instance.properties.get("Value") == ""
-                ):
+                if isinstance(instance.definition, str) and instance.properties.get("Value") == "":
                     raise PlainEDAError(
                         "CAPTURE_EMPTY_INSTANCE_VALUE_UNSUPPORTED",
                         "Capture does not preserve an empty placed Value after save and reopen.",

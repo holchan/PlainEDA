@@ -41,9 +41,7 @@ def _seed_sources(units: Units) -> Sources:
     base = sources(units)
     # Match the ±50 bounds used by passing native Text fixtures so the probe's
     # attachment question is not confounded by text crossing the DRA extents.
-    extents = table(
-        freeze({"min_x": D(-50), "min_y": D(-50), "max_x": D(50), "max_y": D(50)})
-    )
+    extents = table(freeze({"min_x": D(-50), "min_y": D(-50), "max_x": D(50), "max_y": D(50)}))
     return replace(
         base,
         design=base.design.with_field("extents", extents),
@@ -185,9 +183,7 @@ class NativeFootprintAttachedTextProbeTests(unittest.TestCase):
                 "Root-symbol-owned standalone Text only; no property-local Text ownership claim."
             ),
         }
-        (root / "result.json").write_text(
-            json.dumps(result, indent=2) + "\n", encoding="utf-8"
-        )
+        (root / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print("ATTACHED_TEXT_RESULT=" + json.dumps(result, sort_keys=True), flush=True)
 
 

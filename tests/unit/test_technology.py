@@ -176,7 +176,7 @@ class TechnologyTests(unittest.TestCase):
         accepted = list(self.model.stackup)
         accepted[6] = replace(layer, label="PWR")
         program = "\n".join(technology.plan(replace(self.model, stackup=tuple(accepted))))
-        self.assertIn("?layerId \"PWR\"", program)
+        self.assertIn('?layerId "PWR"', program)
 
         with self.assertRaises(PlainEDAError) as caught:
             replace(layer, label="POWER")
@@ -256,9 +256,7 @@ class TechnologyTests(unittest.TestCase):
             self.assertEqual(restored.document(compact=compact), document)
 
     def test_typed_stackup_dimensions_convert_without_changing_material_properties(self):
-        converted, report = convert_technology_units(
-            self.model, Units("mm", 4), Units("um", 6)
-        )
+        converted, report = convert_technology_units(self.model, Units("mm", 4), Units("um", 6))
         before, after = self.model.stackup[1], converted.stackup[1]
         self.assertEqual(after.thickness, D("12.345680"))
         self.assertEqual(after.tolerance_minus, before.tolerance_minus * D(1000))
@@ -401,9 +399,7 @@ class TechnologyTests(unittest.TestCase):
         self.assertEqual(canonical.require("layers")[0].require("next_layer"), "NCROUTE_PATH")
         with self.assertRaises(PlainEDAError) as caught:
             technology.plan(restored)
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_DRAWING_LAYER_STATE_UNSUPPORTED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_DRAWING_LAYER_STATE_UNSUPPORTED")
         self.assertIn(native_name, caught.exception.diagnostic.location)
 
     def test_drawing_layer_plan_refuses_read_only_state_before_native_mutation(self):
@@ -420,9 +416,7 @@ class TechnologyTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError) as caught:
             technology.plan(nondefault)
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_DRAWING_LAYER_STATE_UNSUPPORTED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_DRAWING_LAYER_STATE_UNSUPPORTED")
 
     def test_numeric_native_name_is_distinct_from_an_unnamed_structural_position(self):
         document = self.model.document()

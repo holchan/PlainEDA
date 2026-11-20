@@ -340,8 +340,7 @@ class MaxArtworkTests(unittest.TestCase):
             net="SIG_CHANGED",
         )
         expected = tuple(
-            expected_circle if entity.id == circle.id else entity
-            for entity in canonical.entities
+            expected_circle if entity.id == circle.id else entity for entity in canonical.entities
         )
         self.assertProjected(replace(canonical, entities=expected), edited)
         self.assertEqual(edited, artwork_io.read(root / "metadata-reopened.toml"))

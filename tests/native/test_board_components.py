@@ -88,7 +88,7 @@ class NativeBoardComponentTests(unittest.TestCase):
         runtime.run(
             root / "native-edit",
             connections.LOOKUP
-            + "\n(setq targetPin (pedaBoardPin \"R1\" \"2\"))\n"
+            + '\n(setq targetPin (pedaBoardPin "R1" "2"))\n'
             + '(unless (axlReplacePadstack targetPin "LOCAL_PAD_B") '
             + '(error "LOCAL_PADSTACK_REPLACE_FAILED"))\n'
             + '(unless (and (equal targetPin->name "LOCAL_PAD_B") targetPin->isExploded) '
@@ -214,9 +214,7 @@ class NativeBoardComponentTests(unittest.TestCase):
         extracted_guard = content_digest(extracted.parent)
 
         second = engine.build(extracted, root / "second.brd", root / "second-state", port)
-        repeated = engine.extract(
-            second, root / "second-extracted", root / "second-state", port
-        )
+        repeated = engine.extract(second, root / "second-extracted", root / "second-state", port)
         self.assertEqual(compare(authored, load(repeated).value), ())
         self.assertEqual(content_digest(extracted.parent), extracted_guard)
 
@@ -242,8 +240,7 @@ class NativeBoardComponentTests(unittest.TestCase):
             sources.padstacks[0],
             name="R0402_LOCAL_PAD",
             pads=tuple(
-                replace(pad, width=D(".9"), height=D(".8"))
-                for pad in sources.padstacks[0].pads
+                replace(pad, width=D(".9"), height=D(".8")) for pad in sources.padstacks[0].pads
             ),
         )
         local_sources = replace(
@@ -252,8 +249,7 @@ class NativeBoardComponentTests(unittest.TestCase):
             name="ALT0402",
             padstacks=(local_recipe,),
             pins=tuple(
-                replace(pin, padstack=PadstackRef(local_recipe.name))
-                for pin in sources.pins
+                replace(pin, padstack=PadstackRef(local_recipe.name)) for pin in sources.pins
             ),
         )
         local_footprint = local_sources.write(
@@ -301,7 +297,7 @@ class NativeBoardComponentTests(unittest.TestCase):
         runtime.run(
             root / "native-edit",
             connections.LOOKUP
-            + "\n(setq targetPin (pedaBoardPin \"R1\" \"2\"))\n"
+            + '\n(setq targetPin (pedaBoardPin "R1" "2"))\n'
             + '(unless (axlReplacePadstack targetPin "R0402_LOCAL_PAD") '
             + '(error "LOCAL_PADSTACK_REPLACE_FAILED"))\n'
             + '(unless (equal targetPin->name "R0402_LOCAL_PAD") '

@@ -98,9 +98,7 @@ class BoardParameterPropertyTests(unittest.TestCase):
             before, backed = parameter_board(**changes)
             unknowns = differences(before, backed)
             self.assertTrue(unknowns)
-            self.assertTrue(
-                all(item.category == "unclassified-native-state" for item in unknowns)
-            )
+            self.assertTrue(all(item.category == "unclassified-native-state" for item in unknowns))
             self.assertTrue(all(item.reason for item in unknowns))
         before, backed = parameter_board()
         root = backed.objects[0]

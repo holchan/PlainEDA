@@ -607,7 +607,6 @@ def read_symbol(node: ET.Element) -> Symbol:
 
     validate_device_numbering(numbering, tuple(item[1] for item in pending))
     for index, (views, designator, pin_numbers, pin_swaps, shared_pins) in enumerate(pending):
-
         designator = designator or default_designator(index, len(pending), numbering)
         identity = designator or ("main" if len(pending) == 1 else f"part-{index + 1}")
         units.append(Unit(identity, views))
@@ -665,9 +664,7 @@ def write_symbol(parent: ET.Element, value: Symbol) -> None:
     from plaineda.native.capture.mapping import cells, validate_device_numbering
 
     symbol_cells = cells(value)
-    designators = tuple(
-        mapping.designator for cell in symbol_cells for mapping in cell.mappings
-    )
+    designators = tuple(mapping.designator for cell in symbol_cells for mapping in cell.mappings)
     validate_device_numbering(value.numbering, designators)
 
     node = element(

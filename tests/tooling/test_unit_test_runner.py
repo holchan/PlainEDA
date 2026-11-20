@@ -83,9 +83,7 @@ class UnitTestRunnerTests(unittest.TestCase):
                 "error_cases": [],
                 "skipped_cases": ["suite.Test.test_skipped", "suite.Other.test_skip"],
             }
-            result = ProcessResult(
-                "FAILED", 1, 1.25, summary, stdout, stderr, "a" * 64, "b" * 64
-            )
+            result = ProcessResult("FAILED", 1, 1.25, summary, stdout, stderr, "a" * 64, "b" * 64)
             record = _mode_record("normal", result, root)
             self.assertEqual(
                 record["counts"],

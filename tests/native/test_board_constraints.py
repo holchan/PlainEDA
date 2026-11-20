@@ -36,9 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardConstraintsTests(unittest.TestCase):
-    def assert_no_private_identity_or_state(
-        self, native: Path, directory: Path, runtime: Runtime
-    ):
+    def assert_no_private_identity_or_state(self, native: Path, directory: Path, runtime: Runtime):
         observed = observe_board(native, directory, runtime)
         serialized = (directory / "observation.sexp").read_text(encoding="utf-8").upper()
         self.assertNotIn("PLAINEDA_ENTITY_ID", serialized)
@@ -64,9 +62,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         )
         return observed
 
-    def assert_same_net_only_owner(
-        self, native: Path, directory: Path, runtime: Runtime
-    ) -> None:
+    def assert_same_net_only_owner(self, native: Path, directory: Path, runtime: Runtime) -> None:
         observed = self.assert_no_private_identity_or_state(native, directory, runtime)
         inventory = dict(observed.inventory)
         self.assertIn("board_net_classes", inventory)
@@ -87,14 +83,10 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
             logical=m.BoardLogical(
-                nets=(
-                    m.Net("VCORE", csets=m.NetCSetAssignments(same_net="LOCAL")),
-                )
+                nets=(m.Net("VCORE", csets=m.NetCSetAssignments(same_net="LOCAL")),)
             ),
             constraints=m.BoardConstraints(
-                csets=(
-                    CSet("LOCAL", "same_net", (ConstraintRule("shape_shape", D("0.20")),)),
-                )
+                csets=(CSet("LOCAL", "same_net", (ConstraintRule("shape_shape", D("0.20")),)),)
             ),
         )
         source = write_source(authored, root / "authored/board.toml")
@@ -127,9 +119,9 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         )
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
-            logical=m.BoardLogical(nets=(
-                m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),
-            )),
+            logical=m.BoardLogical(
+                nets=(m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),)
+            ),
             constraints=m.BoardConstraints(csets=(cset,)),
         )
         source = write_source(authored, root / "authored/board.toml")
@@ -202,9 +194,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         source = write_source(authored, root / "authored/board.toml")
 
         def assert_locked(board_path: Path, label: str) -> None:
-            observed = self.assert_no_private_identity_or_state(
-                board_path, root / label, runtime
-            )
+            observed = self.assert_no_private_identity_or_state(board_path, root / label, runtime)
             decoded = board_constraints.read(observed, authored.units, authored)
             self.assertEqual(
                 tuple((item.family, item.name, item.locked) for item in decoded),
@@ -546,18 +536,14 @@ class NativeBoardConstraintsTests(unittest.TestCase):
                         "SPACING_LAYER",
                         "spacing",
                         layers=(
-                            CSetLayerGroup(
-                                ("TOP",), (ConstraintRule("line_line", D("0.205")),)
-                            ),
+                            CSetLayerGroup(("TOP",), (ConstraintRule("line_line", D("0.205")),)),
                         ),
                     ),
                     CSet(
                         "SAMENET_LAYER",
                         "same_net",
                         layers=(
-                            CSetLayerGroup(
-                                ("TOP",), (ConstraintRule("shape_shape", D("0.205")),)
-                            ),
+                            CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
                         ),
                     ),
                 )
@@ -663,8 +649,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
                             CSetLayerGroup(
                                 ("TOP",),
                                 tuple(
-                                    ConstraintRule(field, D("0.205"))
-                                    for field in physical_fields
+                                    ConstraintRule(field, D("0.205")) for field in physical_fields
                                 ),
                             ),
                         ),
@@ -673,9 +658,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
                         spacing_name,
                         "spacing",
                         layers=(
-                            CSetLayerGroup(
-                                ("TOP",), (ConstraintRule("shape_shape", D("0.205")),)
-                            ),
+                            CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
                         ),
                     ),
                 )
@@ -827,9 +810,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         )
         second_board = replace(extracted, technology=second_technology)
         self.assertEqual(second_board.constraints.csets, extracted.constraints.csets)
-        second_source = write_source(
-            second_board, root / "generation-two/source/board.toml"
-        )
+        second_source = write_source(second_board, root / "generation-two/source/board.toml")
         second = engine.build(
             second_source,
             root / "generation-two/board.brd",
@@ -838,9 +819,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         )
         self.assertEqual(content_digest(extracted_source.parent), extracted_source_digest)
 
-        second_reopened = port.observe_reopened(
-            second, root / "generation-two/independent-reopen"
-        )
+        second_reopened = port.observe_reopened(second, root / "generation-two/independent-reopen")
         self.assertEqual(second_reopened.unknowns, ())
         self.assertEqual(compare(second_board, second_reopened.board), ())
         self.assertEqual(second_reopened.board.constraints.csets, extracted.constraints.csets)
@@ -858,9 +837,9 @@ class NativeBoardConstraintsTests(unittest.TestCase):
                     native_constraints.numeric(layer_values[layer]["width_min"], units), expected
                 )
         inner2_width = native_constraints.numeric(layer_values["INNER2"]["width_min"], units)
-        characterized_default = native_constraints.default_values(
-            "Physical", "INNER2", units
-        )["width_min"]
+        characterized_default = native_constraints.default_values("Physical", "INNER2", units)[
+            "width_min"
+        ]
         self.assertEqual(inner2_width, characterized_default)
         self.assertNotEqual(inner2_width, D("0.30"))
 
@@ -896,9 +875,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         source_guard = content_digest(source.parent)
 
         def assert_native_state(board_path: Path, label: str) -> None:
-            observed = self.assert_no_private_identity_or_state(
-                board_path, root / label, runtime
-            )
+            observed = self.assert_no_private_identity_or_state(board_path, root / label, runtime)
             inventory = dict(observed.inventory)
             raw_modes = inventory["generic_constraint_modes"]
             by_family = {family: dict(rows) for family, rows in raw_modes}
@@ -1000,15 +977,9 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         )
         self.assertEqual(native_mode_by_mode["explicit-off"], "off")
         self.assertEqual(native_mode_by_mode["default-on"], "on")
-        self.assertNotEqual(
-            native_mode_by_mode["explicit-off"], native_mode_by_mode["default-on"]
-        )
-        self.assertEqual(
-            inventory_by_mode["explicit-off"], inventory_by_mode["default-on"]
-        )
-        self.assertEqual(
-            readback_by_mode["explicit-off"], readback_by_mode["default-on"]
-        )
+        self.assertNotEqual(native_mode_by_mode["explicit-off"], native_mode_by_mode["default-on"])
+        self.assertEqual(inventory_by_mode["explicit-off"], inventory_by_mode["default-on"])
+        self.assertEqual(readback_by_mode["explicit-off"], readback_by_mode["default-on"])
         self.assertEqual(readback_by_mode["explicit-off"], (cset,))
 
     def test_documented_electrical_impedance_batch_mode_survives_generation_two(self):
@@ -1044,9 +1015,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         source_guard = content_digest(source.parent)
 
         def assert_native_state(board_path: Path, label: str) -> None:
-            observed = self.assert_no_private_identity_or_state(
-                board_path, root / label, runtime
-            )
+            observed = self.assert_no_private_identity_or_state(board_path, root / label, runtime)
             inventory = dict(observed.inventory)
             electrical_modes = dict(inventory["electrical_constraint_modes"])
             self.assertEqual(electrical_modes["Impedance"], "batch")
@@ -1088,9 +1057,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         source_guard = content_digest(source.parent)
 
         def assert_native_state(board_path: Path, label: str) -> None:
-            observed = self.assert_no_private_identity_or_state(
-                board_path, root / label, runtime
-            )
+            observed = self.assert_no_private_identity_or_state(board_path, root / label, runtime)
             electrical_modes = dict(dict(observed.inventory)["electrical_constraint_modes"])
             self.assertEqual(electrical_modes["Relative_Propagation_Delay"], "batch")
             decoded = board_constraints.read_state(observed, authored.units, authored)
@@ -1141,9 +1108,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
         source_guard = content_digest(source.parent)
 
         def assert_native_state(board_path: Path, label: str) -> None:
-            observed = self.assert_no_private_identity_or_state(
-                board_path, root / label, runtime
-            )
+            observed = self.assert_no_private_identity_or_state(board_path, root / label, runtime)
             inventory = dict(observed.inventory)
             electrical_modes = dict(inventory["electrical_constraint_modes"])
             self.assertEqual(electrical_modes["Impedance"], "batch")
@@ -1217,9 +1182,7 @@ class NativeBoardConstraintsTests(unittest.TestCase):
                 ),
             )
             source = write_source(authored, root / mode / "authored/board.toml")
-            native = engine.build(
-                source, root / mode / "board.brd", root / mode / "state", port
-            )
+            native = engine.build(source, root / mode / "board.brd", root / mode / "state", port)
 
             observed = self.assert_no_private_identity_or_state(
                 native, root / mode / "independent-reopen", runtime
@@ -1241,16 +1204,14 @@ class NativeBoardConstraintsTests(unittest.TestCase):
 
             self.assertTrue(
                 any(
-                    item.attributes.get("objType") == "path"
-                    and belongs_to_target(item)
+                    item.attributes.get("objType") == "path" and belongs_to_target(item)
                     for item in observed.objects
                 ),
                 "The native route must remain on the constrained Net.",
             )
             self.assertEqual(
                 sum(
-                    item.attributes.get("objType") == "via"
-                    and belongs_to_target(item)
+                    item.attributes.get("objType") == "via" and belongs_to_target(item)
                     for item in observed.objects
                 ),
                 2,

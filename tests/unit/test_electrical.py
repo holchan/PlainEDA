@@ -20,9 +20,7 @@ from tests.support import temporary_directory
 class ElectricalTests(unittest.TestCase):
     def test_natural_net_keys_accept_native_punctuation_and_maximum_name_length(self):
         def observed_net(name):
-            root = NativeObject(
-                "root", Fields((("nets", (Foreign("net"),)),)), None
-            )
+            root = NativeObject("root", Fields((("nets", (Foreign("net"),)),)), None)
             net = NativeObject(
                 "net",
                 Fields(
@@ -110,9 +108,7 @@ class ElectricalTests(unittest.TestCase):
             net=Foreign("net"),
             objType="shape",
         )
-        observed = Observation(
-            "root", ("SYMBOL", "PACKAGE"), (root, net, branch, shape), (), ()
-        )
+        observed = Observation("root", ("SYMBOL", "PACKAGE"), (root, net, branch, shape), (), ())
 
         decoded = native_electrical.verify(
             Electrical((Net(EntityId("net:authored-alias"), "GND"),)),

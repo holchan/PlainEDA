@@ -133,7 +133,7 @@ class SourceGraphTests(unittest.TestCase):
                 path.write_text('noise = {}\n[child]\nfile = "child.toml"\n', encoding="utf8")
                 graph.document(path)
             selected = root / "edit.toml"
-            selected.write_text('[[compose]]\n[compose.set]\nanswer = 42\n', encoding="utf8")
+            selected.write_text("[[compose]]\n[compose.set]\nanswer = 42\n", encoding="utf8")
             self.assertEqual(graph.resolve_table(selected).require("answer"), 42)
             with self.assertRaises(PlainEDAError) as caught:
                 graph.owner(table(freeze({"file": "child.toml"})), selected)
@@ -352,13 +352,9 @@ class SourceGraphTests(unittest.TestCase):
                 directory.mkdir()
                 index = directory / "artwork.toml"
                 owners[layer] = index
-                (directory / "child.toml").write_text(
-                    f'value = "{value}"\n', encoding="utf-8"
-                )
+                (directory / "child.toml").write_text(f'value = "{value}"\n', encoding="utf-8")
                 index.write_text(
-                    "[[documents]]\n"
-                    f'layer = "{layer}"\n'
-                    'source = { file = "child.toml" }\n',
+                    f'[[documents]]\nlayer = "{layer}"\nsource = {{ file = "child.toml" }}\n',
                     encoding="utf-8",
                 )
 
@@ -556,9 +552,7 @@ class SourceGraphTests(unittest.TestCase):
                 }
             )
         )
-        ambiguous = Composition(
-            (Edit(EditKind.SET, ("pins[number=1]", "padstack"), "B"),)
-        )
+        ambiguous = Composition((Edit(EditKind.SET, ("pins[number=1]", "padstack"), "B"),))
         with self.assertRaisesRegex(PlainEDAError, "exactly one"):
             resolve(ambiguous, Table(), lambda _: Table(), initial=original)
         changed_key = Composition((Edit(EditKind.SET, ("pins[number=1]", "number"), "3"),))

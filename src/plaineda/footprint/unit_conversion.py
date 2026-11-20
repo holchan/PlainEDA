@@ -189,13 +189,7 @@ def convert_sources_units(
         default_quantization=default_quantization,
     )
     report.extend(changes)
-    use(
-        {
-            key
-            for key in selected
-            if re.fullmatch(r"text\[index=\d+\]", key[0])
-        }
-    )
+    use({key for key in selected if re.fullmatch(r"text\[index=\d+\]", key[0])})
 
     font_style_policies: dict[tuple[str, str], QuantizationPolicy] = {}
     font_style_policy_keys: dict[tuple[str, str], tuple[str, str]] = {}
@@ -241,9 +235,7 @@ def convert_sources_units(
             default_quantization=default_quantization,
         )
         property_policies = {
-            key: value
-            for key, value in artwork_property_policies.items()
-            if key[0] == artwork.id
+            key: value for key, value in artwork_property_policies.items() if key[0] == artwork.id
         }
         converted, property_changes, used_property_policies = _convert_artwork_properties(
             converted,
@@ -255,13 +247,7 @@ def convert_sources_units(
         )
         converted_artworks.append(converted)
         report.extend((*changes, *property_changes))
-        use(
-            {
-                artwork_policy_keys[key]
-                for key in owner_policies
-                if key in artwork_policy_keys
-            }
-        )
+        use({artwork_policy_keys[key] for key in owner_policies if key in artwork_policy_keys})
         use(
             {
                 artwork_property_policy_keys[key]
@@ -282,9 +268,7 @@ def convert_sources_units(
             default_quantization=default_quantization,
         )
         property_policies = {
-            key: value
-            for key, value in artwork_property_policies.items()
-            if key[0] == artwork.id
+            key: value for key, value in artwork_property_policies.items() if key[0] == artwork.id
         }
         converted, property_changes, used_property_policies = _convert_artwork_properties(
             converted,
@@ -296,13 +280,7 @@ def convert_sources_units(
         )
         converted_masters.append(replace(master, artwork=converted))
         report.extend((*changes, *property_changes))
-        use(
-            {
-                artwork_policy_keys[key]
-                for key in owner_policies
-                if key in artwork_policy_keys
-            }
-        )
+        use({artwork_policy_keys[key] for key in owner_policies if key in artwork_policy_keys})
         use(
             {
                 artwork_property_policy_keys[key]

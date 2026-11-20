@@ -47,9 +47,7 @@ class CaptureRuntimeProcessTests(unittest.TestCase):
             patch.object(capture_runtime, "_remove_cache_alias"),
             patch.object(capture_runtime.subprocess, "run", return_value=process),
         ):
-            self.assertEqual(
-                Runtime(root).run("puts PLAINEDA_COMPLETE", root), process.stdout
-            )
+            self.assertEqual(Runtime(root).run("puts PLAINEDA_COMPLETE", root), process.stdout)
             self.assertEqual(
                 (root / "native.log").read_text(encoding="utf-8"),
                 "process_returncode=0\nPLAINEDA_COMPLETE\n",

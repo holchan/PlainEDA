@@ -64,8 +64,7 @@ def assignments(footprint: Footprint) -> tuple[Assignment, ...]:
                 result.append(Assignment(artwork_handle(entity), name, value))
     texts = Text.read_all(footprint.section("text"))
     block_numbers = {
-        block.id: block.index + 1
-        for block in TextBlock.read_all(footprint.section("parameters"))
+        block.id: block.index + 1 for block in TextBlock.read_all(footprint.section("parameters"))
     }
     return tuple(
         Assignment(identity, item.property, item.value)

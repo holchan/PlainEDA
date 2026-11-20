@@ -27,8 +27,7 @@ def _rectangle(left: D, bottom: D, right: D, top: D) -> Path:
     )
     return Path(
         tuple(
-            Line(start, end)
-            for start, end in zip(points, (*points[1:], points[0]), strict=True)
+            Line(start, end) for start, end in zip(points, (*points[1:], points[0]), strict=True)
         ),
         closed=True,
     )
@@ -144,15 +143,21 @@ def real_component_region_board(root: FilePath, *, routed: bool = False) -> m.Bo
         routing=m.BoardRouting(
             routes=(
                 m.Route(
-                    "NET_A", "TOP", D("0.30"),
+                    "NET_A",
+                    "TOP",
+                    D("0.30"),
                     (m.RouteSegment(Line(pin_points["R1.1"], via_inside)),),
                 ),
                 m.Route(
-                    "NET_A", "TOP", D("0.30"),
+                    "NET_A",
+                    "TOP",
+                    D("0.30"),
                     (m.RouteSegment(Line(pin_points["C1.1"], via_outside)),),
                 ),
                 m.Route(
-                    "NET_A", "TOP", D("0.30"),
+                    "NET_A",
+                    "TOP",
+                    D("0.30"),
                     tuple(
                         m.RouteSegment(segment)
                         for segment in (
@@ -165,9 +170,7 @@ def real_component_region_board(root: FilePath, *, routed: bool = False) -> m.Bo
                     "NET_B",
                     "TOP",
                     D("0.20"),
-                    (
-                        m.RouteSegment(Line(pin_points["R1.2"], pin_points["C1.2"])),
-                    ),
+                    (m.RouteSegment(Line(pin_points["R1.2"], pin_points["C1.2"])),),
                 ),
             ),
             vias=(
@@ -232,21 +235,13 @@ def repeated_master_multinet_board(root: FilePath) -> m.Board:
                     "POWER_REGION",
                     _rectangle(D("12"), D("17"), D("22"), D("23")),
                     (_REGION_LAYER,),
-                    (
-                        m.RegionClassRule(
-                            m.NetClassDomain.PHYSICAL, "POWER", "REGION_POWER"
-                        ),
-                    ),
+                    (m.RegionClassRule(m.NetClassDomain.PHYSICAL, "POWER", "REGION_POWER"),),
                 ),
                 m.Region(
                     "CONTROL_REGION",
                     _rectangle(D("40"), D("47"), D("50"), D("53")),
                     (_REGION_LAYER,),
-                    (
-                        m.RegionClassRule(
-                            m.NetClassDomain.PHYSICAL, "CONTROL", "REGION_CONTROL"
-                        ),
-                    ),
+                    (m.RegionClassRule(m.NetClassDomain.PHYSICAL, "CONTROL", "REGION_CONTROL"),),
                 ),
             ),
         ),
@@ -264,8 +259,7 @@ def repeated_master_multinet_board(root: FilePath) -> m.Board:
                 position = component_pin_position(board, component, footprint, pin)
                 if position is None:
                     raise AssertionError(
-                        "Fixture pin position is unresolved: "
-                        f"{component.refdes}.{pin.number}"
+                        f"Fixture pin position is unresolved: {component.refdes}.{pin.number}"
                     )
                 pin_points[f"{component.refdes}.{pin.number}"] = position
 

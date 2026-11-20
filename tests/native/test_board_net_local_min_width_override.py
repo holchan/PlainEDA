@@ -84,9 +84,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
                         (ConstraintRule("width_min", Decimal("0.2")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
-                ),
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
                 overrides=(
                     m.ConstraintOverride(
                         m.Target(net="NET_A"),
@@ -122,9 +120,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
 
         first = engine.build(source, root / "first.brd", root / "first-state", port)
         assert_native_widths(first, "first-independent-reopen")
-        generation_one = engine.extract(
-            first, root / "generation-one", root / "first-state", port
-        )
+        generation_one = engine.extract(first, root / "generation-one", root / "first-state", port)
         first_source = load(generation_one).value
         self.assertEqual(first_source.constraints.overrides, authored.constraints.overrides)
         self.assertEqual(compare(authored, first_source), ())
@@ -132,9 +128,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
 
         retire(root, first, "retired-first.brd")
         retire(root, source.parent, "retired-authored")
-        second = engine.build(
-            generation_one, root / "second.brd", root / "second-state", port
-        )
+        second = engine.build(generation_one, root / "second.brd", root / "second-state", port)
         assert_native_widths(second, "second-independent-reopen")
         generation_two = engine.extract(
             second, root / "generation-two", root / "second-state", port
@@ -167,9 +161,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
                         (ConstraintRule("width_min", Decimal("0.2")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
-                ),
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
                 overrides=(
                     m.ConstraintOverride(
                         m.Target(net="NET_A"),
@@ -225,9 +217,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
                         (ConstraintRule("width_min", Decimal("0.2")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
-                ),
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
             ),
         )
         source = write_source(authored, root / "authored" / "board.toml")
@@ -249,7 +239,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
                 "(foreach net (axlDBGetDesign)->nets "
                 '(when (equal net->name "NET_A") (setq selected net)))',
                 '(unless selected (error "NET_A_MISSING"))',
-                '(unless (axlDBAddProp (list selected) '
+                "(unless (axlDBAddProp (list selected) "
                 '(list (list "MIN_LINE_WIDTH" {value}))) '
                 '(error "MIN_LINE_WIDTH_ADD_FAILED"))',
                 '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
@@ -319,7 +309,6 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
         self.assertEqual(property_rows(repeated_net, "MIN_LINE_WIDTH"), ())
         self.assertTrue(all(path.is_file() for path in (inherited, equal, different, removed)))
 
-
     def test_max_line_width_builtin_net_property_survives_independent_reopen(self):
         configured_root = Path(
             os.environ.get("PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests"))
@@ -344,9 +333,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
                         (ConstraintRule("width_min", Decimal("0.2")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
-                ),
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
             ),
         )
         source = write_source(authored, root / "authored" / "board.toml")
@@ -369,7 +356,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
                     "(foreach net (axlDBGetDesign)->nets "
                     '(when (equal net->name "NET_A") (setq selected net)))',
                     '(unless selected (error "NET_A_MISSING"))',
-                    '(setq affected (axlDBAddProp (list selected) '
+                    "(setq affected (axlDBAddProp (list selected) "
                     '(list (list "MAX_LINE_WIDTH" 0.45))))',
                     '(printf "MAX_LINE_WIDTH_ADD_RESULT=%L\\n" affected)',
                     '(unless affected (error "MAX_LINE_WIDTH_ADD_FAILED"))',
@@ -387,9 +374,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(design_value(rows[0]), Decimal("0.45"))
         classes, memberships = connections.read_net_classes(observed)
-        self.assertIn(
-            m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"), classes
-        )
+        self.assertIn(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"), classes)
         self.assertEqual(memberships["NET_A"].physical, "POWER_RAILS")
         self.assertTrue(result.is_file())
 
@@ -417,9 +402,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
                         (ConstraintRule("width_min", Decimal("0.2")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
-                ),
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
                 overrides=(
                     m.ConstraintOverride(
                         m.Target(net="NET_A"),
@@ -444,16 +427,12 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
         first_rows = property_rows(first_net, "MAX_LINE_WIDTH")
         self.assertEqual(len(first_rows), 1)
         self.assertEqual(design_value(first_rows[0]), Decimal("0.45"))
-        generation_one = engine.extract(
-            first, root / "generation-one", root / "first-state", port
-        )
+        generation_one = engine.extract(first, root / "generation-one", root / "first-state", port)
         first_source = load(generation_one).value
         self.assertEqual(first_source.constraints.overrides, authored.constraints.overrides)
         self.assertEqual(compare(authored, first_source), ())
 
-        second = engine.build(
-            generation_one, root / "second.brd", root / "second-state", port
-        )
+        second = engine.build(generation_one, root / "second.brd", root / "second-state", port)
         second_observation = observe(second, root / "second-independent-reopen", runtime)
         second_net = net_observation(second_observation, "NET_A")
         second_rows = property_rows(second_net, "MAX_LINE_WIDTH")
@@ -491,9 +470,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
                         (ConstraintRule("width_min", Decimal("0.2")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
-                ),
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
                 overrides=(
                     m.ConstraintOverride(
                         m.Target(net="NET_A"),
@@ -546,6 +523,7 @@ class NativeBoardNetLocalMinWidthOverrideTests(unittest.TestCase):
         source_two = load(generation_two).value
         self.assertEqual(source_two.constraints.overrides, authored.constraints.overrides)
         self.assertEqual(compare(authored, source_two), ())
+
 
 if __name__ == "__main__":
     unittest.main()

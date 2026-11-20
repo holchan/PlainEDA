@@ -34,8 +34,7 @@ def custom_properties(item: NativeObject) -> dict[str, object]:
     return {
         name: value
         for name, value in raw
-        if isinstance(name, str)
-        and name.casefold() in {"board_pin_note", "board_pin_count"}
+        if isinstance(name, str) and name.casefold() in {"board_pin_note", "board_pin_count"}
     }
 
 
@@ -72,12 +71,8 @@ class NativeBoardPinPropertyTests(unittest.TestCase):
         initial = observe(native, root / "baseline-independent", runtime)
         initial_pins = terminals(initial)
         self.assertEqual(set(initial_pins), {"R1.1", "R1.2", "R2.1", "R2.2"})
-        self.assertEqual(
-            custom_properties(initial_pins["R1.1"]), {"BOARD_PIN_COUNT": "4"}
-        )
-        self.assertEqual(
-            custom_properties(initial_pins["R1.2"]), {"BOARD_PIN_NOTE": "source-pin"}
-        )
+        self.assertEqual(custom_properties(initial_pins["R1.1"]), {"BOARD_PIN_COUNT": "4"})
+        self.assertEqual(custom_properties(initial_pins["R1.2"]), {"BOARD_PIN_NOTE": "source-pin"})
         self.assertFalse(custom_properties(initial_pins["R2.1"]))
         self.assertFalse(custom_properties(initial_pins["R2.2"]))
 
@@ -89,7 +84,7 @@ class NativeBoardPinPropertyTests(unittest.TestCase):
                     '(setq selectedPin (pedaBoardPin "R1" "2"))',
                     '(unless (axlDBDeleteProp selectedPin "BOARD_PIN_NOTE") '
                     '(error "PIN_PROPERTY_DELETE_FAILED"))',
-                    '(unless (axlDBAddProp (list selectedPin) '
+                    "(unless (axlDBAddProp (list selectedPin) "
                     '(list (list "BOARD_PIN_NOTE" "native-pin-edit"))) '
                     '(error "PIN_PROPERTY_EDIT_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
@@ -102,9 +97,7 @@ class NativeBoardPinPropertyTests(unittest.TestCase):
         edited = root / "native-value-edit/result.brd"
         after_edit = observe(edited, root / "edited-independent", runtime)
         edited_pins = terminals(after_edit)
-        self.assertEqual(
-            custom_properties(edited_pins["R1.1"]), {"BOARD_PIN_COUNT": "4"}
-        )
+        self.assertEqual(custom_properties(edited_pins["R1.1"]), {"BOARD_PIN_COUNT": "4"})
         self.assertEqual(
             custom_properties(edited_pins["R1.2"]), {"BOARD_PIN_NOTE": "native-pin-edit"}
         )
@@ -118,9 +111,7 @@ class NativeBoardPinPropertyTests(unittest.TestCase):
                 m.PinOverride("2", properties=(m.Property("BOARD_PIN_NOTE", "native-pin-edit"),)),
             ),
         )
-        expected = replace(
-            authored, placement=m.BoardPlacement((expected_first, second))
-        )
+        expected = replace(authored, placement=m.BoardPlacement((expected_first, second)))
         extracted = engine.extract(edited, root / "extracted", root / "state", port)
         self.assertEqual(compare(expected, load(extracted).value), ())
         source_guard = content_digest(extracted.parent)

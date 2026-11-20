@@ -179,7 +179,7 @@ class Text:
             "mirrored": self.mirrored,
             "layer": self.layer,
             "justify": self.justify,
-                }
+        }
         if self.font_style is not None:
             fields["font_style"] = self.font_style
         elif self.block is not None:
@@ -297,9 +297,7 @@ class TextReference:
                 "INVALID_TEXT_REFERENCE",
                 "A Text selector contains observed facts, not an id or array index.",
             )
-        candidate = table(
-            freeze({"schema": "plaineda/footprint-text/1", "texts": (facts,)})
-        )
+        candidate = table(freeze({"schema": "plaineda/footprint-text/1", "texts": (facts,)}))
         (parsed,) = Text.read_all(candidate)
         normalized = parsed.source_document()
         if normalized != facts:
@@ -309,9 +307,7 @@ class TextReference:
         return cls(facts)
 
     @classmethod
-    def for_text(
-        cls, item: Text, block_numbers: Mapping[EntityId, int]
-    ) -> TextReference:
+    def for_text(cls, item: Text, block_numbers: Mapping[EntityId, int]) -> TextReference:
         selected = item
         if item.font_style is None and item.block is not None:
             number = item.block_number or block_numbers.get(item.block)
@@ -373,9 +369,7 @@ def matching_text_ids(
     if not target.startswith(TEXT_REFERENCE_PREFIX):
         return ()
     reference = TextReference.from_key(target)
-    matches = tuple(
-        item.id.value for item in texts if reference.matches(item, block_numbers)
-    )
+    matches = tuple(item.id.value for item in texts if reference.matches(item, block_numbers))
     if not matches:
         raise PlainEDAError(
             "TEXT_REFERENCE_NOT_FOUND", "A Text selector matches no source Text occurrence."
@@ -393,9 +387,7 @@ def resolve_text_target_ids(
     return matches if matches else (target,)
 
 
-def validate_font_style_references(
-    texts: tuple[Text, ...], styles: tuple[FontStyle, ...]
-) -> None:
+def validate_font_style_references(texts: tuple[Text, ...], styles: tuple[FontStyle, ...]) -> None:
     """Reject dangling natural-name references at the source boundary."""
     names = {style.name for style in styles}
     for item in texts:

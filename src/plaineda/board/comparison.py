@@ -41,9 +41,7 @@ def technology_state(value: BoardTechnology, defaults: BoardTechnology) -> Board
 
 
 def _constraint_assignment_signature(board: Board) -> tuple[tuple[object, ...], ...]:
-    declared = {
-        (item.family.value, item.name) for item in board.constraints.sets
-    } | {
+    declared = {(item.family.value, item.name) for item in board.constraints.sets} | {
         (item.family.replace("_", "-"), item.name) for item in board.constraints.csets
     }
     selectors = (
@@ -64,8 +62,10 @@ def _constraint_assignment_signature(board: Board) -> tuple[tuple[object, ...], 
             if name == assignment.set
             and (assignment.family is None or family == assignment.family.value)
         }
-        family = next(iter(matches)) if len(matches) == 1 else (
-            assignment.family.value if assignment.family is not None else ""
+        family = (
+            next(iter(matches))
+            if len(matches) == 1
+            else (assignment.family.value if assignment.family is not None else "")
         )
         target = tuple(
             (name, getattr(assignment.target, name))
@@ -139,8 +139,14 @@ def state(board: Board, technology_defaults: BoardTechnology | None = None) -> T
         board,
         logical=replace(
             board.logical,
-            nets=tuple(
-                replace(net, pins=tuple(sorted(net.pins))) for net in board.logical.nets
+            nets=tuple(replace(net, pins=tuple(sorted(net.pins))) for net in board.logical.nets),
+            xnets=tuple(
+                replace(
+                    xnet,
+                    nets=tuple(sorted(xnet.nets)),
+                    bridge_pins=tuple(sorted(xnet.bridge_pins)),
+                )
+                for xnet in board.logical.xnets
             ),
         ),
     )

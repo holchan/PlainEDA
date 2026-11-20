@@ -256,8 +256,10 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(first_reopened.unknowns, ())
         self.assertEqual(compare(expected, first_reopened.board), ())
         raw_observation = (
-            root / "first-independent" / "independent" / "observation.sexp"
-        ).read_text(encoding="utf-8").upper()
+            (root / "first-independent" / "independent" / "observation.sexp")
+            .read_text(encoding="utf-8")
+            .upper()
+        )
         self.assertNotIn("PLAINEDA_ENTITY_ID", raw_observation)
         self.assertNotIn("PLAINEDA_STATE_V1", raw_observation)
 
@@ -270,8 +272,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         )
         self.assertEqual(compare(expected, source.load(generation_one).value), ())
         generation_one_source = "\n".join(
-            path.read_text(encoding="utf-8")
-            for path in generation_one.parent.rglob("*.toml")
+            path.read_text(encoding="utf-8") for path in generation_one.parent.rglob("*.toml")
         ).upper()
         self.assertNotIn("PLAINEDA_ENTITY_ID", generation_one_source)
         self.assertNotIn("PLAINEDA_STATE_V1", generation_one_source)
@@ -329,9 +330,7 @@ class NativeBoardRegionTests(unittest.TestCase):
             authored,
             constraints=replace(authored.constraints, regions=(region,)),
         )
-        self._exercise_general_region_source_only_generations(
-            "general-region-circle", authored
-        )
+        self._exercise_general_region_source_only_generations("general-region-circle", authored)
 
     def test_arc_sector_region_survives_native_reopen_extraction_and_generation_two(self):
         from tests.unit.test_board_regions import arc_sector
@@ -345,9 +344,7 @@ class NativeBoardRegionTests(unittest.TestCase):
             authored,
             constraints=replace(authored.constraints, regions=(region,)),
         )
-        self._exercise_general_region_source_only_generations(
-            "general-region-arc-sector", authored
-        )
+        self._exercise_general_region_source_only_generations("general-region-arc-sector", authored)
 
     def _assert_region_state(
         self, native: Path, root: Path, runtime: Runtime, expected: m.Board
@@ -372,9 +369,7 @@ class NativeBoardRegionTests(unittest.TestCase):
                     same_net = rule.cset
                 else:
                     self.fail(f"Unexpected Region-Class test family: {family}")
-                relation_rows.add(
-                    (rule.class_name, None, region.name, physical, spacing, same_net)
-                )
+                relation_rows.add((rule.class_name, None, region.name, physical, spacing, same_net))
         self.assertEqual(set(inventories["board_region_class_rules"] or ()), relation_rows)
         self.assertEqual(
             inventories["board_other_class_table_scopes"],
@@ -534,10 +529,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(first_region.name, "REGION_A")
         self.assertEqual(len(first_region.shapes), 3)
         self.assertEqual(
-            {
-                (rule.domain, rule.class_name, rule.cset)
-                for rule in first_region.class_rules
-            },
+            {(rule.domain, rule.class_name, rule.cset) for rule in first_region.class_rules},
             {(m.NetClassDomain.PHYSICAL, "POWER", "REGION_PHYSICAL")},
         )
 

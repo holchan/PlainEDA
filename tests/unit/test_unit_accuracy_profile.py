@@ -53,8 +53,7 @@ class FootprintAccuracyProfileTests(unittest.TestCase):
             destination.write_bytes(b"previous published artifact")
             state = root / "state"
             source_hashes = {
-                path: hashlib.sha256(path.read_bytes()).hexdigest()
-                for path, _ in package.inputs
+                path: hashlib.sha256(path.read_bytes()).hexdigest() for path, _ in package.inputs
             }
 
             with self.assertRaises(PlainEDAError) as caught:
@@ -66,17 +65,12 @@ class FootprintAccuracyProfileTests(unittest.TestCase):
                     replace=True,
                 )
 
-            self.assertEqual(
-                caught.exception.diagnostic.code, "NATIVE_ACCURACY_NOT_CERTIFIED"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_ACCURACY_NOT_CERTIFIED")
             self.assertEqual(destination.read_bytes(), b"previous published artifact")
             self.assertFalse(state.exists())
             self.assertEqual(
                 source_hashes,
-                {
-                    path: hashlib.sha256(path.read_bytes()).hexdigest()
-                    for path, _ in package.inputs
-                },
+                {path: hashlib.sha256(path.read_bytes()).hexdigest() for path, _ in package.inputs},
             )
 
     def test_invalid_unit_accuracy_pair_is_rejected_before_native_launch(self):
@@ -95,13 +89,9 @@ class FootprintAccuracyProfileTests(unittest.TestCase):
             report = root / "state/extraction-status.toml"
 
             with self.assertRaises(PlainEDAError) as caught:
-                _require_certified_target(
-                    source, Units("mil", 5), Units("mil", 5), report
-                )
+                _require_certified_target(source, Units("mil", 5), Units("mil", 5), report)
 
-            self.assertEqual(
-                caught.exception.diagnostic.code, "NATIVE_ACCURACY_NOT_CERTIFIED"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_ACCURACY_NOT_CERTIFIED")
             self.assertIn("mil/5", caught.exception.diagnostic.message)
             self.assertIn("no downgrade", caught.exception.diagnostic.message)
             status = load(report)

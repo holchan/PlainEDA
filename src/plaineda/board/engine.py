@@ -568,9 +568,7 @@ def _debug_placement_and_routing_reasons(
     if len(components_by_refdes) != len(components):
         reasons.append("component_refdes=ambiguous")
     authored_pin_overrides = tuple(
-        (component, override)
-        for component in components
-        for override in component.pin_overrides
+        (component, override) for component in components for override in component.pin_overrides
     )
     local_padstack_overrides = tuple(
         (component, override)
@@ -617,9 +615,7 @@ def _debug_placement_and_routing_reasons(
             reasons.append(f"component_pose={component.refdes}:outside_top_quarter_turn_profile")
         footprint = definitions[component.footprint]
         pins = {
-            pin.number
-            for pin in Pin.read_all(footprint.section("pins"))
-            if pin.kind == "NUMBERED"
+            pin.number for pin in Pin.read_all(footprint.section("pins")) if pin.kind == "NUMBERED"
         }
         numbered_pins[component.refdes.casefold()] = pins
 
@@ -782,9 +778,7 @@ def _debug_placement_and_routing_reasons(
             or padstack.span_locked
             or padstack.plural_via
             or {pad.selector for pad in padstack.pads} != {"TOP", "BOTTOM"}
-            or any(
-                pad.category != "REGULAR" or pad.shape != "RECTANGLE" for pad in padstack.pads
-            )
+            or any(pad.category != "REGULAR" or pad.shape != "RECTANGLE" for pad in padstack.pads)
             or padstack.drill.kind != "CIRCLE_DRILL"
             or padstack.drill.width != Decimal("0.3")
             or padstack.drill.height != Decimal("0.3")
@@ -821,13 +815,11 @@ def _debug_placement_and_routing_reasons(
                 and not local_recipe.plural_via
                 and local_recipe.drill.kind == "NONE"
                 and any(
-                    pad.selector == "TOP" and pad.category == "REGULAR"
-                    for pad in local_recipe.pads
+                    pad.selector == "TOP" and pad.category == "REGULAR" for pad in local_recipe.pads
                 )
                 and {pad.shape for pad in local_recipe.pads} == {"CIRCLE"}
                 and all(
-                    (pad.selector, pad.category) in allowed_local_pads
-                    for pad in local_recipe.pads
+                    (pad.selector, pad.category) in allowed_local_pads for pad in local_recipe.pads
                 )
                 and all(pad.flash is None for pad in local_recipe.pads)
                 for local_recipe in local_recipes

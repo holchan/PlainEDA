@@ -330,9 +330,7 @@ def read_instance(
     default_value = view.value or definition.name
     if value is not None:
         props = (
-            props.without("Value")
-            if value == default_value
-            else props.with_field("Value", value)
+            props.without("Value") if value == default_value else props.with_field("Value", value)
         )
     pin_lookup = {pin.position: pin for pin in view.pins}
     overrides: list[PinOverride] = []

@@ -24,9 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def symbols(observed: Observation) -> dict[str, NativeObject]:
-    components = related(
-        observed.object(observed.root).attributes.get("components"), observed
-    )
+    components = related(observed.object(observed.root).attributes.get("components"), observed)
     result: dict[str, NativeObject] = {}
     for component in components:
         name = component.attributes.get("name")
@@ -103,7 +101,7 @@ class NativeBoardComponentPropertyTests(unittest.TestCase):
                     '(unless selected (error "COMPONENT_MISSING"))',
                     '(unless (axlDBDeleteProp selected->symbol "BOARD_OCC_NOTE") '
                     '(error "PROPERTY_DELETE_FAILED"))',
-                    '(unless (axlDBAddProp (list selected->symbol) '
+                    "(unless (axlDBAddProp (list selected->symbol) "
                     '(list (list "BOARD_OCC_NOTE" "native-edited"))) '
                     '(error "PROPERTY_EDIT_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
@@ -133,9 +131,7 @@ class NativeBoardComponentPropertyTests(unittest.TestCase):
                 m.Property("BOARD_OCC_COUNT", 7),
             ),
         )
-        expected = replace(
-            authored, placement=m.BoardPlacement((expected_first, second))
-        )
+        expected = replace(authored, placement=m.BoardPlacement((expected_first, second)))
         extracted = engine.extract(edited, root / "extracted", root / "state", port)
         self.assertEqual(compare(expected, load(extracted).value), ())
         source_guard = content_digest(extracted.parent)

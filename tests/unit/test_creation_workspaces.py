@@ -322,9 +322,7 @@ class CreationWorkspaceTests(unittest.TestCase):
         with temporary_directory() as root:
             template = root / "template/symbol.toml"
             template.parent.mkdir()
-            template.write_text(
-                dumps(blank("symbol:template", "Template")), encoding="utf-8"
-            )
+            template.write_text(dumps(blank("symbol:template", "Template")), encoding="utf-8")
             destination = root / "copy/symbol.toml"
             protected = root / "outside/A.toml"
             protected.parent.mkdir()

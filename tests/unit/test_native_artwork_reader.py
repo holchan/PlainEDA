@@ -50,9 +50,9 @@ class NativeArtworkReaderTests(unittest.TestCase):
                 width=D("0.1"),
                 net=None,
             ),
-            properties if properties is not None else (
-                (("PLAINEDA_ENTITY_ID", identity),) if identity else None
-            ),
+            properties
+            if properties is not None
+            else ((("PLAINEDA_ENTITY_ID", identity),) if identity else None),
         )
 
     def observation(self, *objects, inventory=()):
@@ -165,9 +165,12 @@ class NativeArtworkReaderTests(unittest.TestCase):
             id=self.artifact,
         )
 
-        self.assertTrue(all(item.properties is None for item in self.observation(
-            self.line("DBID-1"), self.line("DBID-2")
-        ).objects[1:]))
+        self.assertTrue(
+            all(
+                item.properties is None
+                for item in self.observation(self.line("DBID-1"), self.line("DBID-2")).objects[1:]
+            )
+        )
         self.assertEqual(source_comparator.artwork(source, first.documents[0]), ())
         self.assertEqual(source_comparator.artwork(source, reopened.documents[0]), ())
         self.assertEqual(

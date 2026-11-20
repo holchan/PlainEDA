@@ -143,11 +143,7 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
         result: dict[str, str | tuple[str, ...]] = {}
         for unit in symbol.units:
             designators = tuple(
-                sorted(
-                    mapping.designator
-                    for mapping in symbol.mappings
-                    if mapping.unit == unit.id
-                )
+                sorted(mapping.designator for mapping in symbol.mappings if mapping.unit == unit.id)
             )
             if len(designators) > 1:
                 result[unit.id] = ("physical-devices", *designators)
@@ -208,9 +204,7 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
                             "graphics", _without_ids(sequence(raw_group.require("graphics")))
                         )
                     )
-                view = view.with_field(
-                    "groups", tuple(canonical_groups)
-                )
+                view = view.with_field("groups", tuple(canonical_groups))
             view = view.with_field(
                 "images",
                 tuple(
@@ -221,9 +215,7 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
                 ),
             )
             views.append(view)
-        units.append(
-            unit.with_field("id", selected[unit_id]).with_field("views", tuple(views))
-        )
+        units.append(unit.with_field("id", selected[unit_id]).with_field("views", tuple(views)))
     return table(
         _presentation(
             document.with_field("units", tuple(units)).with_field(

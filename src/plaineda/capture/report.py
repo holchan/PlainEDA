@@ -68,8 +68,11 @@ class CaptureExtractionReport:
                 "native_input_validation",
                 "capture_runtime_resolution",
                 "native_observation",
-                *( ("native_topology_verification", "native_flat_verification")
-                   if domain == "schematic" else () ),
+                *(
+                    ("native_topology_verification", "native_flat_verification")
+                    if domain == "schematic"
+                    else ()
+                ),
                 "canonical_source_serialization",
                 "canonical_source_validation",
                 *_DEBUG_STAGES,
@@ -135,16 +138,20 @@ class CaptureExtractionReport:
         row["status"] = "PASS"
         self.write()
 
-    def fail(self, error: BaseException, *, input_after: str, destination_before: str,
-             destination_after: str) -> None:
+    def fail(
+        self,
+        error: BaseException,
+        *,
+        input_after: str,
+        destination_before: str,
+        destination_after: str,
+    ) -> None:
         diagnostic = error.diagnostic if isinstance(error, PlainEDAError) else None
         blocked = isinstance(error, KeyboardInterrupt) or (
             diagnostic is not None
             and diagnostic.code in {"NATIVE_TIMEOUT", "OPERATION_CANCELLED", "TIMEOUT"}
         )
-        current = next(
-            (row for row in self.stage_rows if row["status"] == "RUNNING"), None
-        )
+        current = next((row for row in self.stage_rows if row["status"] == "RUNNING"), None)
         if current is not None:
             current["status"] = "BLOCKED" if blocked else "FAIL"
             current["error_code"] = (
@@ -193,8 +200,7 @@ class CaptureExtractionReport:
                 "publication_status": "PUBLISHED",
                 "canonical_source_published": True,
                 "input_sha256_after": input_after,
-                "input_unchanged": input_after
-                == self.fields.get("input_sha256_before"),
+                "input_unchanged": input_after == self.fields.get("input_sha256_before"),
                 "canonical_source_digest": destination_digest,
                 "destination": str(self.destination.resolve()),
                 "elapsed_seconds": str(round(time.perf_counter() - self.started, 6)),
@@ -226,9 +232,7 @@ def record_runtime_failure(
         keep_previous=keep_previous,
     )
     report.write()
-    input_stage = next(
-        row for row in report.stage_rows if row["name"] == "native_input_validation"
-    )
+    input_stage = next(row for row in report.stage_rows if row["name"] == "native_input_validation")
     input_stage["reason"] = "runtime_resolution_failed_before_engine_validation"
     report.begin("capture_runtime_resolution")
     try:

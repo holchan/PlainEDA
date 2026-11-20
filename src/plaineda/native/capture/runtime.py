@@ -133,9 +133,7 @@ class Runtime:
         finally:
             _remove_cache_alias(home)
         (directory / "native.log").write_text(
-            f"process_returncode={process.returncode}\n"
-            + process.stdout
-            + process.stderr,
+            f"process_returncode={process.returncode}\n" + process.stdout + process.stderr,
             encoding="utf-8",
         )
         if (

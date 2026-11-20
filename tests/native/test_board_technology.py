@@ -45,9 +45,7 @@ class NativeBoardTechnologyTests(unittest.TestCase):
                     m.Layer("POWER", function=m.LayerFunction.PLANE),
                 ),
                 stackups=(
-                    m.Stackup(
-                        "PRIMARY", ("TOP", "GND", "INNER1", "INNER2", "POWER", "BOTTOM")
-                    ),
+                    m.Stackup("PRIMARY", ("TOP", "GND", "INNER1", "INNER2", "POWER", "BOTTOM")),
                 ),
             ),
         )
@@ -115,9 +113,7 @@ class NativeBoardTechnologyTests(unittest.TestCase):
         )
         self.assertEqual(primary.layers, ("TOP", "INNER1", "BOTTOM"))
 
-        extracted = engine.extract(
-            native, root / "extracted", root / "state", port
-        )
+        extracted = engine.extract(native, root / "extracted", root / "state", port)
         self.assertEqual(content_digest(native), before_extract)
         recovered = load(extracted)
         self.assertEqual(compare(expected, recovered.value), ())
@@ -179,13 +175,9 @@ class NativeBoardTechnologyTests(unittest.TestCase):
 
                 expected = replace(
                     authored,
-                    technology=m.BoardTechnology(
-                        layers=(m.Layer("TOP", conductivity=target),)
-                    ),
+                    technology=m.BoardTechnology(layers=(m.Layer("TOP", conductivity=target),)),
                 )
-                extracted = engine.extract(
-                    edited, case / "extracted", case / "state", port
-                )
+                extracted = engine.extract(edited, case / "extracted", case / "state", port)
                 self.assertEqual(compare(expected, load(extracted).value), ())
 
                 conductivity_default_value = literal(f"{top_default} mho/cm")
@@ -225,9 +217,7 @@ class NativeBoardTechnologyTests(unittest.TestCase):
                     layer.conductivity for layer in second_values.layers if layer.name == "TOP"
                 )
                 self.assertEqual(second_actual, target)
-                repeated = engine.extract(
-                    second, case / "repeated", case / "state", port
-                )
+                repeated = engine.extract(second, case / "repeated", case / "state", port)
                 self.assertEqual(compare(expected, load(repeated).value), ())
 
         self.assertEqual(observed_targets, [target, target])
@@ -241,9 +231,7 @@ class NativeBoardTechnologyTests(unittest.TestCase):
         required = (*BASE_FUNCTIONS, "axlXSectionGet", "axlXSectionSet", "axlXSectionModify")
         authored = replace(
             from_data(blank(unit="mm", accuracy=4)),
-            technology=m.BoardTechnology(
-                layers=(m.Layer("TOP", etch_factor=D("120")),)
-            ),
+            technology=m.BoardTechnology(layers=(m.Layer("TOP", etch_factor=D("120")),)),
         )
         source_path = write_source(authored, root / "authored" / "board.toml")
         first = engine.build(source_path, root / "initial.brd", root / "state", port)
@@ -275,9 +263,7 @@ class NativeBoardTechnologyTests(unittest.TestCase):
 
         expected = replace(
             authored,
-            technology=m.BoardTechnology(
-                layers=(m.Layer("TOP", etch_factor=D("270")),)
-            ),
+            technology=m.BoardTechnology(layers=(m.Layer("TOP", etch_factor=D("270")),)),
         )
         extracted = engine.extract(edited, root / "extracted", root / "state", port)
         self.assertEqual(compare(expected, load(extracted).value), ())

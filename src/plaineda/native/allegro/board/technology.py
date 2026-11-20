@@ -115,9 +115,7 @@ def validate(
     ):
         raise invalid("Only signal and plane conductors are characterized in the primary stackup.")
     outer_functions = {layer.name: layer.function for layer in technology.effective_layers}
-    if any(
-        outer_functions.get(name) is not m.LayerFunction.SIGNAL for name in ("TOP", "BOTTOM")
-    ):
+    if any(outer_functions.get(name) is not m.LayerFunction.SIGNAL for name in ("TOP", "BOTTOM")):
         raise invalid("TOP and BOTTOM must remain signal conductors in this profile.")
     if any(
         layer.conductivity is not None
@@ -150,8 +148,7 @@ def validate(
     static_policy = technology.shape_static
     if static_policy is not None and (
         static_policy.minimum_island_area is None
-        or static_policy
-        != m.ShapePolicy(minimum_island_area=static_policy.minimum_island_area)
+        or static_policy != m.ShapePolicy(minimum_island_area=static_policy.minimum_island_area)
     ):
         raise invalid(
             "Only technology.shape_static.minimum_island_area is characterized; dynamic and "
@@ -176,15 +173,15 @@ def validate(
                 and replace(layer, function=m.LayerFunction.SIGNAL) != m.Layer(layer.name)
             )
             or replace(
-                    layer,
-                    function=m.LayerFunction.SIGNAL,
-                    thickness=None,
-                    width=None,
-                    conductivity=None,
-                    si_ignore=None,
-                    etch_factor=None,
-                )
-                != m.Layer(layer.name)
+                layer,
+                function=m.LayerFunction.SIGNAL,
+                thickness=None,
+                width=None,
+                conductivity=None,
+                si_ignore=None,
+                etch_factor=None,
+            )
+            != m.Layer(layer.name)
             for layer in technology.layers
         )
     ):
@@ -265,9 +262,7 @@ def layers(observed: Observation) -> m.BoardTechnology:
     for layer in actual.stackup:
         if layer.name not in primary.layers or layer.kind not in {"CONDUCTOR", "PLANE"}:
             continue
-        function = (
-            m.LayerFunction.PLANE if layer.kind == "PLANE" else m.LayerFunction.SIGNAL
-        )
+        function = m.LayerFunction.PLANE if layer.kind == "PLANE" else m.LayerFunction.SIGNAL
         if layer.name in {"TOP", "BOTTOM"}:
             selected_layers.append(
                 m.Layer(

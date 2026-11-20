@@ -92,9 +92,7 @@ class CaptureGroupTextTests(unittest.TestCase):
         root = ET.Element("LibPart")
         with self.assertRaises(PlainEDAError) as caught:
             write_view(root, colored_view)
-        self.assertEqual(
-            caught.exception.diagnostic.code, "CAPTURE_GROUP_TEXT_COLOR_UNSUPPORTED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_GROUP_TEXT_COLOR_UNSUPPORTED")
 
     def test_native_library_writer_and_projection_route_grouped_text_to_dbo(self):
         label = Label("Inside", Point(3, 5))

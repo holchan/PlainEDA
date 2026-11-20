@@ -254,9 +254,7 @@ def _preflight_board(board: Board, profile: Profile) -> None:
     profile.require(required_features(board))
     drawing_code = board_drawing.plan(
         board,
-        allow_multisegment=(
-            profile.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
-        ),
+        allow_multisegment=(profile.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED),
     )
     constraint_code = native_constraints.plan(
         board,
@@ -271,9 +269,7 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
     """Admit the characterized Electrical NetClass owner shape and reject other owners."""
     all_classes = board.constraints.net_classes
     electrical_classes = tuple(
-        net_class
-        for net_class in all_classes
-        if net_class.domain is m.NetClassDomain.ELECTRICAL
+        net_class for net_class in all_classes if net_class.domain is m.NetClassDomain.ELECTRICAL
     )
     if not electrical_classes:
         return
@@ -306,9 +302,7 @@ def _require_supported_electrical_netclass_profile(board: Board) -> None:
 
     members_by_class = {
         net_class.name: tuple(
-            net.name
-            for net in board.logical.nets
-            if net.classes.electrical == net_class.name
+            net.name for net in board.logical.nets if net.classes.electrical == net_class.name
         )
         for net_class in electrical_classes
     }

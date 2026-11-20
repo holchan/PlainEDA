@@ -341,19 +341,17 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
     args = command_interface().root.parse_args(argv)
     try:
         project: Project | None = None
-        generic_project_supported_extract = (
-            args.command == "extract"
-            and Path(args.file).suffix.lower() in {".dra", ".brd"}
-        )
+        generic_project_supported_extract = args.command == "extract" and Path(
+            args.file
+        ).suffix.lower() in {".dra", ".brd"}
         project_supported_extract = (
             generic_project_supported_extract
             or (args.command == "footprint" and args.footprint_command == "extract")
             or (args.command == "board" and args.board_command == "extract")
         )
         capture_extract = (
-            (args.command in {"symbol", "schematic"} and args.capture_command == "extract")
-            or (args.command == "extract" and Path(args.file).suffix.lower() in {".olb", ".dsn"})
-        )
+            args.command in {"symbol", "schematic"} and args.capture_command == "extract"
+        ) or (args.command == "extract" and Path(args.file).suffix.lower() in {".olb", ".dsn"})
         is_extract = project_supported_extract or capture_extract
         supports_project = project_supported_extract or args.command == "convert"
         workspace_context: Workspace | None = None

@@ -42,9 +42,7 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
                     "--output",
                     type=Path,
                     help=(
-                        "Destination (default: Workspace storage)"
-                        if action == "extract"
-                        else None
+                        "Destination (default: Workspace storage)" if action == "extract" else None
                     ),
                 )
                 if action == "build":

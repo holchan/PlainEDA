@@ -140,11 +140,7 @@ def verify(
     has_style_references = any(
         dict(item.attributes.entries).get("textStyle") is not None for item in actual
     )
-    owners = (
-        fontstyles.read(observed, units)
-        if styles or has_style_references
-        else ()
-    )
+    owners = fontstyles.read(observed, units) if styles or has_style_references else ()
 
     def native(item: NativeObject) -> TextFact:
         fields = item.attributes
@@ -173,9 +169,7 @@ def verify(
         ):
             raise PlainEDAError("NATIVE_TEXT_MISMATCH", "Invalid persisted text presentation.")
         if style_reference is not None:
-            selector = "style:" + fontstyles.reference_name(
-                style_reference, owners, item.locator
-            )
+            selector = "style:" + fontstyles.reference_name(style_reference, owners, item.locator)
         elif isinstance(block, str):
             selector = "block:" + block
         else:
@@ -202,16 +196,11 @@ def verify(
         )
         if not required <= source_by_id.keys():
             raise PlainEDAError("NATIVE_TEXT_SET_MISMATCH", "Unknown standalone text owner key.")
-        selected_owners = [
-            (identity, identified.get(identity)) for identity in sorted(required)
-        ]
-        if (
-            any(
-                item is None or item.locator not in actual_by_locator
-                for _, item in selected_owners
-            )
-            or len({item.locator for _, item in selected_owners if item is not None})
-            != len(selected_owners)
+        selected_owners = [(identity, identified.get(identity)) for identity in sorted(required)]
+        if any(
+            item is None or item.locator not in actual_by_locator for _, item in selected_owners
+        ) or len({item.locator for _, item in selected_owners if item is not None}) != len(
+            selected_owners
         ):
             raise PlainEDAError("NATIVE_TEXT_SET_MISMATCH", "Standalone text owners differ.")
         for identity, item in selected_owners:

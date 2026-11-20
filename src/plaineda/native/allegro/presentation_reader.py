@@ -53,9 +53,7 @@ def match_pin_owners(
             pin,
             padstack=PadstackRef(pin.padstack.value.casefold()),
             rotation=angle(pin.rotation),
-            presentation=replace(
-                pin.presentation, rotation=angle(pin.presentation.rotation)
-            ),
+            presentation=replace(pin.presentation, rotation=angle(pin.presentation.rotation)),
         )
         return canonical_json(normalized.document().without("id", "index"))
 
@@ -73,9 +71,7 @@ def match_pin_owners(
     result: list[tuple[EntityId, str]] = []
     for key, source_group in expected_groups.items():
         observed_group = actual_groups[key]
-        if len(source_group) > 1 and len(
-            {facts.get(pin.id.value, "") for pin in source_group}
-        ) > 1:
+        if len(source_group) > 1 and len({facts.get(pin.id.value, "") for pin in source_group}) > 1:
             raise PlainEDAError(
                 "NATIVE_PIN_MATCH_AMBIGUOUS",
                 "Equivalent pins have different external owners and cannot be distinguished.",
@@ -110,8 +106,8 @@ def match_text_owners(
     actual_groups: dict[str, list[Text]] = {}
 
     def signature(value: Text, numbers: dict[EntityId, int]) -> str:
-        document = value.document().without("id", "index").with_field(
-            "rotation", angle(value.rotation)
+        document = (
+            value.document().without("id", "index").with_field("rotation", angle(value.rotation))
         )
         if value.font_style is not None:
             return canonical_json(document)
@@ -135,9 +131,10 @@ def match_text_owners(
     result: list[tuple[EntityId, str]] = []
     for key, source_group in expected_groups.items():
         observed_group = actual_groups[key]
-        if len(source_group) > 1 and len(
-            {facts.get(value.id.value, "") for value in source_group}
-        ) > 1:
+        if (
+            len(source_group) > 1
+            and len({facts.get(value.id.value, "") for value in source_group}) > 1
+        ):
             raise PlainEDAError(
                 "NATIVE_TEXT_MATCH_AMBIGUOUS",
                 "Equivalent text owners have different external assignments.",
@@ -482,11 +479,7 @@ def read(observed: Observation, units: Units, artifact: EntityId, recipes: Recip
     pins.sort(key=lambda item: canonical_json(item.document()))
     texts: list[Text] = []
     inventory = dict(observed.inventory).get("text_style_owners")
-    style_owners = (
-        fontstyles.read(observed, units)
-        if inventory is not None
-        else ()
-    )
+    style_owners = fontstyles.read(observed, units) if inventory is not None else ()
     font_style_definitions = tuple(style for style, _ in style_owners)
     for ordinal, item in enumerate(native_texts):
         _absent(item.attributes, ("parent",), item.locator)

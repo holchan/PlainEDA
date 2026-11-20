@@ -70,9 +70,7 @@ try:
             rt.resetMaxFile(rt.name("noPrompt"))
             plugin.import_artwork(root / "input.toml")
             plugin.export_artwork(root / "metadata-untouched.toml")
-            circle = next(
-                node for node in rt.objects if str(node.name) == config["circle_id"]
-            )
+            circle = next(node for node in rt.objects if str(node.name) == config["circle_id"])
             plugin.set_metadata(
                 circle,
                 kind="CIRCLE",

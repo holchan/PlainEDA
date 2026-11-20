@@ -31,9 +31,10 @@ class OccurrenceMaterializationTests(unittest.TestCase):
     def test_empty_occurrence_overrides_do_not_open_occurrence_tree(self) -> None:
         schematic = Schematic("design", "Design", ())
 
-        with temporary_directory() as directory, patch.object(
-            materialize, "_occurrences"
-        ) as write_occurrences:
+        with (
+            temporary_directory() as directory,
+            patch.object(materialize, "_occurrences") as write_occurrences,
+        ):
             self._finish(schematic, directory)
 
         write_occurrences.assert_not_called()
@@ -42,9 +43,10 @@ class OccurrenceMaterializationTests(unittest.TestCase):
         override = OccurrenceOverride(("main", "U1"), Table())
         schematic = Schematic("design", "Design", (), occurrence_overrides=(override,))
 
-        with temporary_directory() as directory, patch.object(
-            materialize, "_occurrences"
-        ) as write_occurrences:
+        with (
+            temporary_directory() as directory,
+            patch.object(materialize, "_occurrences") as write_occurrences,
+        ):
             self._finish(schematic, directory)
 
         write_occurrences.assert_called_once_with(
