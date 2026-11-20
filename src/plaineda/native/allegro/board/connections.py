@@ -333,19 +333,26 @@ def net_classes_plan(board: m.Board) -> tuple[str, ...]:
 
 
 def class_pairs_plan(board: m.Board) -> tuple[str, ...]:
-    """Create characterized global or Region-scoped Spacing Class-Class owners."""
+    """Create characterized global or Region-scoped Spacing/SameNet Class-Class owners."""
     if not board.constraints.class_pairs:
         return ()
+    csets_by_name = {
+        cset.name: cset.family
+        for cset in board.constraints.csets
+        if cset.family in {"spacing", "same_net"}
+    }
     lines: list[str] = []
     for pair in board.constraints.class_pairs:
         first, second = pair.classes
         region = "nil" if pair.region is None else string(pair.region)
+        family = csets_by_name.get(pair.cset, "spacing")
+        native_family = "samenet" if family == "same_net" else "spacing"
         lines.extend(
             (
                 f"(when (axlCnsClassTableSeek {string(first)} {string(second)} {region}) "
                 '(error "BOARD_CLASS_PAIR_PREEXISTS"))',
                 f"(unless (axlCnsClassTableCreate {string(first)} {string(second)} {region} "
-                f"'spacing {string(pair.cset)}) "
+                f"'{native_family} {string(pair.cset)}) "
                 '(error "BOARD_CLASS_PAIR_CREATE_FAILED"))',
             )
         )
@@ -406,6 +413,7 @@ def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair
 
     net_classes = {value.name: value for value in board.constraints.net_classes}
     spacing_csets = {value.name for value in board.constraints.csets if value.family == "spacing"}
+    same_net_csets = {value.name for value in board.constraints.csets if value.family == "same_net"}
     result: list[m.ClassPair] = []
     seen: set[tuple[str | None, str, str]] = set()
     for selected_rows, is_regional in ((rows, False), (regional_rows, True)):
@@ -431,19 +439,22 @@ def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair
                         f"{region!r}",
                     )
                 scope = None
+            has_spacing = isinstance(spacing, str) and bool(spacing)
+            has_same_net = isinstance(same_net, str) and bool(same_net)
             if (
                 not isinstance(first, str)
                 or not first
                 or not isinstance(second, str)
                 or not second
                 or physical is not None
-                or same_net is not None
-                or not isinstance(spacing, str)
-                or not spacing
+                or (has_spacing == has_same_net)
+                or (spacing is not None and not has_spacing)
+                or (same_net is not None and not has_same_net)
             ):
                 raise PlainEDAError(
                     "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
-                    "Only global or named Region-scoped Class-Class Spacing rows are supported.",
+                    "Only global or named Region-scoped Class-Class Spacing/SameNet rows are "
+                    "supported.",
                     f"{first!r}/{second!r}",
                 )
             classes = (first, second)
@@ -465,13 +476,27 @@ def read_class_pairs(observed: Observation, board: m.Board) -> tuple[m.ClassPair
                     "Native Class-Class endpoints do not resolve to declared Spacing NetClasses.",
                     f"{key[0]}/{key[1]}",
                 )
-            if spacing not in spacing_csets:
-                raise PlainEDAError(
-                    "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
-                    "Native Class-Class Spacing CSet does not resolve to one declared source CSet.",
-                    f"{key[0]}/{key[1]} -> {spacing}",
-                )
-            result.append(m.ClassPair(classes, spacing, scope))
+            if has_spacing:
+                assert isinstance(spacing, str)
+                if spacing not in spacing_csets:
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                        "Native Class-Class Spacing CSet does not resolve to one declared "
+                        "source CSet.",
+                        f"{key[0]}/{key[1]} -> {spacing}",
+                    )
+                cset_name = spacing
+            else:
+                assert isinstance(same_net, str)
+                if same_net not in same_net_csets:
+                    raise PlainEDAError(
+                        "BOARD_NATIVE_CLASS_PAIR_UNCLASSIFIED",
+                        "Native Class-Class SameNet CSet does not resolve to one declared "
+                        "source CSet.",
+                        f"{key[0]}/{key[1]} -> {same_net}",
+                    )
+                cset_name = same_net
+            result.append(m.ClassPair(classes, cset_name, scope))
     return tuple(sorted(result, key=lambda item: (item.region or "", item.classes, item.cset)))
 
 

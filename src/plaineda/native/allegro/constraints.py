@@ -824,7 +824,7 @@ def read(
             if not isinstance(row, tuple) or len(row) != 2 or not isinstance(row[0], str):
                 raise PlainEDAError("INVALID_NATIVE_CONSTRAINT", "Invalid Electrical CSet value.")
             value: NativeValue = row[1]
-            if isinstance(value, Decimal):
+            if isinstance(value, int | Decimal) and not isinstance(value, bool):
                 try:
                     spec = cset_catalog().find("electrical", row[0])
                 except PlainEDAError:
