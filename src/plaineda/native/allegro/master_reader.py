@@ -8,6 +8,7 @@ from plaineda.core.values import EntityId, Units, number
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.masters import PadMaster
 from plaineda.native.allegro import artwork_reader
+from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
 from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.observation import NativeObject, Observation
 from plaineda.native.allegro.registered_geometry import restore
@@ -110,15 +111,21 @@ def read(
         snapshot = artwork_reader.read(observed, units, identity, owner=item)
         offset = registration(item, units)
         document = replace(snapshot.documents[0], id=identity.value)
-        document = document.with_entities(
-            tuple(
-                replace(entity, geometry=restore(entity.geometry, offset, units))
-                for entity in document.entities
-            )
+        restored_entities = tuple(
+            replace(entity, geometry=restore(entity.geometry, offset, units))
+            for entity in document.entities
+        )
+        handle_remap = {
+            artwork_handle(old): EntityId(artwork_handle(new))
+            for old, new in zip(document.entities, restored_entities, strict=True)
+        }
+        document = document.with_entities(restored_entities)
+        restored_locators = tuple(
+            (handle_remap.get(eid.value, eid), loc) for eid, loc in snapshot.locators
         )
         values.append(PadMaster(name, str(kind), document))
         frames.append((identity, offset))
-        locators.extend(((identity, item.locator), *snapshot.locators))
+        locators.extend(((identity, item.locator), *restored_locators))
         members.update(artwork_reader.descendants(item, observed))
         registrations.extend((identity, axis) for axis in ("SHAPE_X_OFF", "SHAPE_Y_OFF"))
     values.sort(key=lambda item: (item.kind, item.name.casefold()))

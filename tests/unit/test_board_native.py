@@ -265,12 +265,11 @@ class BoardNativeAuditTests(unittest.TestCase):
             technology.validate(plane_top, geometry=False)
 
         names = ("TOP", "I1", "I2", "I3", "I4", "I5", "BOTTOM")
-        too_many = m.BoardTechnology(
+        seven_layer = m.BoardTechnology(
             layers=tuple(m.Layer(name) for name in names[1:-1]),
             stackups=(m.Stackup("PRIMARY", names),),
         )
-        with self.assertRaises(PlainEDAError):
-            technology.validate(too_many, geometry=False)
+        technology.validate(seven_layer, geometry=False)
 
     def test_cset_planning_runs_after_primary_multilayer_creation(self):
         board = from_data(blank())

@@ -66,6 +66,8 @@ def unsupported(message: str, location: str = "drawing") -> PlainEDAError:
 def is_supported_layer(layer: str) -> bool:
     if layer in _STANDARD_LAYERS:
         return True
+    if layer.startswith("ETCH/") and len(layer) > len("ETCH/"):
+        return True
     return any(
         layer.startswith(prefix) and len(layer) > len(prefix) for prefix in _KEEPOUT_PREFIXES
     )
@@ -333,16 +335,19 @@ def read(
         if fields.get("parent") is not None:
             continue
         layer = fields.get("layer")
-        if not isinstance(layer, str) or layer.startswith("ETCH/"):
+        if not isinstance(layer, str):
+            continue
+        netless_etch = layer.startswith("ETCH/") and fields.get("net") is None
+        if layer.startswith("ETCH/") and not netless_etch:
             continue
         if obj_type == "path":
-            if item.locator not in selected_paths:
+            if not netless_etch and item.locator not in selected_paths:
                 raise unsupported(
                     "A design-owned path is absent from the native artwork selection."
                 )
             if (
                 not is_supported_layer(layer)
-                or fields.get("isEtch") is True
+                or (fields.get("isEtch") is True and not netless_etch)
                 or fields.get("net") is not None
                 or (item.properties is not None and item.properties != ())
             ):
@@ -355,14 +360,14 @@ def read(
         elif obj_type == "shape":
             if (
                 not is_supported_layer(layer)
-                or fields.get("isEtch") is True
+                or (fields.get("isEtch") is True and not netless_etch)
                 or fields.get("net") is not None
             ):
                 continue
             geom = read_geometry(item, observed, units)
             drawings.append(m.Drawing(_role_from_layer(layer, "shape"), geom, layer))
         elif obj_type == "circle":
-            if not is_supported_layer(layer) or fields.get("isEtch") is True:
+            if not is_supported_layer(layer) or (fields.get("isEtch") is True and not netless_etch):
                 continue
             geom = read_geometry(item, observed, units)
             width_raw = fields.get("width")

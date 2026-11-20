@@ -89,6 +89,8 @@ def mappings(raw: NativeValue, units: Units) -> tuple[Model, ...]:
             grid(fields["rotation_" + axis], Units("mm", 4)) for axis in ("x", "y", "z")
         )
         color = fields["color"]
+        if color == -1:
+            color = None
         if color is not None and type(color) is not int:
             raise PlainEDAError(
                 "NATIVE_STEP_UNCLASSIFIED", "STEP color is not an indexed native color."
@@ -409,7 +411,7 @@ def recover(
         raise PlainEDAError("NATIVE_STEP_UNCLASSIFIED", "Attachment inventory is incomplete.")
     attachments = {item for item in declared if isinstance(item, str)}
     for model in state.models:
-        if not {"3D:" + model.file + "/" + cache for cache in ("ACIS", "HOOPS")} <= attachments:
+        if "3D:" + model.file + "/ACIS" not in attachments:
             raise PlainEDAError(
                 "NATIVE_STEP_CACHE_MISSING",
                 "STEP association has no complete embedded model.",

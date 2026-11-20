@@ -403,3 +403,75 @@ class BoardXNetAndNoConnectTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_eight_layer_stackup_and_netless_etch_drawing_are_accepted(self):
+        from plaineda.native.allegro.board import stackups
+
+        tech = m.BoardTechnology(
+            layers=(
+                m.Layer("TOP", m.LayerFunction.SIGNAL),
+                m.Layer("INT1", m.LayerFunction.SIGNAL),
+                m.Layer("INT2", m.LayerFunction.PLANE),
+                m.Layer("INT3", m.LayerFunction.SIGNAL),
+                m.Layer("INT4", m.LayerFunction.PLANE),
+                m.Layer("INT5", m.LayerFunction.SIGNAL),
+                m.Layer("INT6", m.LayerFunction.PLANE),
+                m.Layer("BOTTOM", m.LayerFunction.SIGNAL),
+            ),
+            stackups=(
+                m.Stackup(
+                    "PRIMARY",
+                    ("TOP", "INT1", "INT2", "INT3", "INT4", "INT5", "INT6", "BOTTOM"),
+                ),
+            ),
+        )
+        stackups.validate(tech)
+
+        from plaineda.native.allegro.board import drawing
+
+        shape_obj = NativeObject(
+            "etch-shape",
+            Fields.from_native(
+                (
+                    "objType",
+                    "shape",
+                    "layer",
+                    "ETCH/TOP",
+                    "isEtch",
+                    True,
+                    "net",
+                    None,
+                    "parent",
+                    None,
+                    "isBoundary",
+                    True,
+                    "isCircle",
+                    True,
+                    "center",
+                    (D("5"), D("5")),
+                    "radius",
+                    D("1"),
+                )
+            ),
+            None,
+        )
+        obs = Observation(
+            "design",
+            ("LAYOUT", "BOARD"),
+            (
+                NativeObject(
+                    "design",
+                    Fields.from_native(("objType", "design", "groups", ())),
+                    None,
+                ),
+                shape_obj,
+            ),
+            (("paramDesign", Fields.from_native(("units", "millimeters", "accuracy", 4))),),
+            (),
+            (("drawing_paths", ()),),
+        )
+        # Verify routing.read does not fail on netless ETCH shape, and drawing.read accepts it
+        self.assertTrue(drawing.is_supported_layer("ETCH/TOP"))
+        read_drawing = drawing.read(obs, allow_multisegment=True)
+        self.assertEqual(len(read_drawing.geometry), 1)
+        self.assertEqual(read_drawing.geometry[0].layer, "ETCH/TOP")

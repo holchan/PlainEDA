@@ -184,6 +184,15 @@ class TechfilePropertyTests(unittest.TestCase):
         )
         self.assertEqual(invalid_error.exception.diagnostic.code, "INVALID_NATIVE_PROPERTY")
 
+    def test_missing_user_property_definitions_section_returns_empty_dict(self):
+        xml = (
+            b'<cft:root-Cadence-Allegro-Technology-File '
+            b'xmlns:cft="http://www.cadence.com/xsd/wholeFile">'
+            b'<cft:xml-Header Name="Header"/>'
+            b"</cft:root-Cadence-Allegro-Technology-File>"
+        )
+        self.assertEqual(parse_user_property_definitions(xml), {})
+
 
 if __name__ == "__main__":
     unittest.main()
