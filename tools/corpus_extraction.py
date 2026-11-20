@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import shutil
@@ -243,7 +244,19 @@ def run_case(
     if sha256(source) != expected or sha256(copy) != expected:
         raise ValueError("A corpus input changed while making its isolated copy")
     try:
-        package = (extractor or extract)(copy, attempt / "published", attempt / "state", runtime)
+        target_extract = extractor or extract
+        params = inspect.signature(target_extract).parameters
+        if "mode" in params and "artifact_tier" in params:
+            package = target_extract(
+                copy,
+                attempt / "published",
+                attempt / "state",
+                runtime,
+                mode="debug",
+                artifact_tier="full",
+            )
+        else:
+            package = target_extract(copy, attempt / "published", attempt / "state", runtime)
         verified = proof(attempt)
         if verified["published_digest"] != package.semantic_digest:
             raise ValueError("Published extraction digest differs from the returned package")

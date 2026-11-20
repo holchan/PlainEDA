@@ -66,6 +66,8 @@ def parse_user_property_definitions(
         if _local_name(node.tag) == "xml-userPropertyDefinitions"
         and node.attrib.get("Name") == "userPropertyDefinitions"
     ]
+    if not sections:
+        return {}
     if len(sections) != 1:
         raise PlainEDAError(
             "NATIVE_PROPERTY_TECHFILE_INCOMPLETE",

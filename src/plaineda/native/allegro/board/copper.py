@@ -65,10 +65,7 @@ def validate(
         or not supported(shape.boundary)
         or any(not supported(hole) for hole in shape.voids)
         or shape.layer not in allowed_layers
-        or (
-            shape.kind == m.ShapeKind.STATIC
-            and (shape.priority is not None or shape.parameters is not None)
-        )
+        or (shape.kind == m.ShapeKind.STATIC and shape.priority is not None)
         or (
             shape.kind == m.ShapeKind.DYNAMIC
             and shape.priority is not None

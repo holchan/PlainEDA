@@ -150,3 +150,35 @@ class NativeStepTests(unittest.TestCase):
                 self.assertNotEqual(resources[0].digest, bytes_digest(changed))
             finally:
                 path.write_bytes(original)
+
+    def test_unset_step_color_minus_one_normalizes_to_none(self):
+        raw = (
+            ("primary",),
+            (
+                None,
+                "objType",
+                "step",
+                "step_name",
+                "battery.step",
+                "type",
+                "primary",
+                "color",
+                -1,
+                "offset_x",
+                D("0"),
+                "offset_y",
+                D("0"),
+                "offset_z",
+                D("0"),
+                "rotation_x",
+                D("0"),
+                "rotation_y",
+                D("0"),
+                "rotation_z",
+                D("0"),
+            ),
+            None,
+        )
+        models = step.mappings(raw, Units("mm", 4))
+        self.assertEqual(len(models), 1)
+        self.assertIsNone(models[0].color)

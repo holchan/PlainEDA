@@ -564,7 +564,7 @@ def read(
         kind, layer = fields.get("objType"), fields.get("layer")
         if not isinstance(layer, str) or not layer.startswith("ETCH/"):
             continue
-        if kind == "shape" and item.locator not in holes:
+        if kind == "shape" and item.locator not in holes and fields.get("net") is not None:
             shapes.append(
                 copper.read(
                     item,
@@ -575,7 +575,7 @@ def read(
                     property_definitions,
                 )
             )
-        elif kind == "path" and fields.get("isEtch") is True:
+        elif kind == "path" and fields.get("isEtch") is True and fields.get("net") is not None:
             path = geometry(item, observed, units)
             if not isinstance(path, Path):
                 raise unsupported("This native route is not a line/arc path.", item.locator)

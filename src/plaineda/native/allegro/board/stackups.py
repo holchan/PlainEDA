@@ -101,7 +101,7 @@ def validate(technology: m.BoardTechnology) -> None:
     secondary = tuple(stack for stack in technology.effective_stackups if stack.name != "PRIMARY")
     if (
         primary is None
-        or not 2 <= len(primary.layers) <= 6
+        or len(primary.layers) < 2
         or primary.layers[0] != "TOP"
         or primary.layers[-1] != "BOTTOM"
         or len(secondary) > 1
