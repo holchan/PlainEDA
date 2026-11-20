@@ -507,6 +507,19 @@ class AllegroBoardPort:
                     )
                     else ()
                 ),
+                *(
+                    ("axlGetAttachment", "axlSetAttachment")
+                    if plan.board.technology.materials
+                    else ()
+                ),
+                *(
+                    ("axlShapeRaisePriority", "axlShapeDynamicUpdate")
+                    if any(
+                        shape.kind == m.ShapeKind.DYNAMIC
+                        for shape in plan.board.copper.shapes
+                    )
+                    else ()
+                ),
                 *native_constraints.required_mode_apis(plan.board.constraints.modes),
             ),
             resources=resources,
@@ -580,7 +593,11 @@ class AllegroBoardPort:
                 technology=replace(
                     board.technology,
                     layers=overrides.layers,
+                    materials=overrides.materials,
                     shape_static=overrides.shape_static,
+                    shape_dynamic=overrides.shape_dynamic,
+                    dynamic_fillet=overrides.dynamic_fillet,
+                    custom_smooth=overrides.custom_smooth,
                 ),
             )
             decoded_constraints = native_constraints.read_state(observed, units, board)

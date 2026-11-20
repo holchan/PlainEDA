@@ -9,3 +9,6 @@
 (foreach pedaZone (axlDBGetDesign)->zone
   (pedaObject pedaZone)
   (foreach pedaBoundary pedaZone->shapeBoundary (pedaObject pedaBoundary)))
+; Observe active material table entries via axlMaterialGet.
+(pedaRecord "inventory" (list "board_materials"
+  (foreach mapcar pedaMaterial (axlMaterialGet 'all) pedaMaterial->??)))

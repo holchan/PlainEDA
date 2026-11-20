@@ -11,12 +11,12 @@ from typing import cast
 from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Geometry, Line, Path, Point
-from plaineda.core.values import Units
+from plaineda.core.values import Units, decimal_text
 from plaineda.native.allegro.artwork_plan import path_program
-from plaineda.native.allegro.contacts import related
+from plaineda.native.allegro.contacts import numeric, related
 from plaineda.native.allegro.geometry_reader import read as geometry
 from plaineda.native.allegro.observation import Observation
-from plaineda.native.allegro.skill import string
+from plaineda.native.allegro.skill import literal, string
 
 FUNCTIONS = (
     "axlXSectionCreate",
@@ -126,11 +126,36 @@ def validate(technology: m.BoardTechnology) -> None:
                 "has no characterized native transport.",
                 "technology.zones.name",
             )
-        if zone.bend_radius is not None or not simple_polygon(zone.boundary):
+        if not simple_polygon(zone.boundary):
             raise invalid(
-                "This profile supports a simple straight-edge Zone boundary without bend radius.",
+                "This profile supports a simple straight-edge Zone boundary.",
                 "technology.zones",
             )
+
+
+def _internal_layer_attrs(layer: m.Layer) -> str:
+    attrs: list[str] = []
+    if layer.thickness is not None:
+        attrs.append(f"?thickness {literal(layer.thickness)}")
+    if layer.width is not None:
+        attrs.append(f"?width {literal(layer.width)}")
+    if layer.conductivity is not None:
+        attrs.append(f"?conductivity {literal(f'{decimal_text(layer.conductivity)} mho/cm')}")
+    if layer.si_ignore is not None:
+        attrs.append(f"?siIgnore {literal(layer.si_ignore)}")
+    if layer.embedded is not None:
+        attrs.append(f"?embedded {string('BODY_UP' if layer.embedded else 'NOT_EMBEDDED')}")
+    if layer.etch_factor is not None:
+        attrs.append(f"?etchFactor {literal(layer.etch_factor)}")
+    if layer.coupling is not None:
+        attrs.append(f"?diffCouplingType {string('EDGE') if layer.coupling > 0 else 'nil'}")
+    if layer.spacing is not None:
+        attrs.append(f"?diffSpacing {literal(layer.spacing)}")
+    if layer.frequency is not None:
+        attrs.append(f"?freqDepFile {string(decimal_text(layer.frequency))}")
+    if layer.shield is not None:
+        attrs.append(f"?shield {literal(layer.shield)}")
+    return (" " + " ".join(attrs)) if attrs else ""
 
 
 def plan(technology: m.BoardTechnology, units: Units) -> tuple[str, ...]:
@@ -143,15 +168,34 @@ def plan(technology: m.BoardTechnology, units: Units) -> tuple[str, ...]:
         if definition is None or definition.function not in {
             m.LayerFunction.SIGNAL,
             m.LayerFunction.PLANE,
+            m.LayerFunction.DIELECTRIC,
         }:
-            raise invalid("An internal stackup layer has no supported signal/plane owner.", layer)
+            raise invalid(
+                "An internal stackup layer has no supported signal, plane, or dielectric owner.",
+                layer,
+            )
+        extra = _internal_layer_attrs(definition)
+        if definition.function is m.LayerFunction.DIELECTRIC:
+            material = definition.material or "FR-4"
+            lines.extend(
+                (
+                    "(setq pedaInternalDielectric (axlXSectionModify "
+                    f'?name {string(layer)} ?layerType "DIELECTRIC" '
+                    f"?material {string(material)}{extra}))",
+                    "(unless (axlXSectionCreate nil 'bottom pedaInternalDielectric) "
+                    '(error "BOARD_INTERNAL_DIELECTRIC_CREATE_FAILED"))',
+                )
+            )
+            continue
         layer_type = (
             "PLANE" if definition.function is m.LayerFunction.PLANE else "CONDUCTOR"
         )
+        material = definition.material or "COPPER"
         lines.extend(
             (
                 "(setq pedaInternalConductor (axlXSectionModify "
-                f"?name {string(layer)} ?layerType {string(layer_type)} ?material \"COPPER\"))",
+                f"?name {string(layer)} ?layerType {string(layer_type)} "
+                f"?material {string(material)}{extra}))",
                 "(unless (axlXSectionCreate nil 'bottom pedaInternalConductor) "
                 '(error "BOARD_INTERNAL_CONDUCTOR_CREATE_FAILED"))',
                 "(setq pedaInternalDielectric (axlXSectionModify "
@@ -187,6 +231,11 @@ def plan(technology: m.BoardTechnology, units: Units) -> tuple[str, ...]:
                 '(error "BOARD_ZONE_STACKUP_FAILED"))',
             )
         )
+        if zone.bend_radius is not None:
+            lines.append(
+                f"(unless (axlZoneSet pedaZone 'bendRadius {decimal_text(zone.bend_radius)}) "
+                '(error "BOARD_ZONE_BEND_RADIUS_FAILED"))'
+            )
     return tuple(lines)
 
 
@@ -209,15 +258,17 @@ def read(observed: Observation, units: Units) -> m.BoardTechnology:
                 if not isinstance(name, str) or not name:
                     raise invalid("An observed layer name is unclassified.")
                 layer_type = layer.attributes.get("layerType")
-                if layer_type not in {"CONDUCTOR", "PLANE"}:
+                if layer_type not in {"CONDUCTOR", "PLANE", "DIELECTRIC"}:
                     raise invalid(
-                        "A named stackup member is not a classified signal or plane "
-                        "conductor.",
+                        "A named stackup member is not a classified signal, plane, or "
+                        "dielectric layer.",
                         name,
                     )
                 function = (
                     m.LayerFunction.PLANE
                     if layer_type == "PLANE"
+                    else m.LayerFunction.DIELECTRIC
+                    if layer_type == "DIELECTRIC"
                     else m.LayerFunction.SIGNAL
                 )
                 previous = layer_functions.setdefault(name, function)
@@ -238,7 +289,16 @@ def read(observed: Observation, units: Units) -> m.BoardTechnology:
             raise invalid("A Zone needs one explicit boundary, name and stackup.", zone.locator)
         if boundaries[0].attributes.get("layer") != "RIGID FLEX/ZONE_OUTLINE":
             raise invalid("The observed Zone outline is unclassified.", zone.locator)
-        zones.append(m.Zone(stackup, geometry(boundaries[0], observed, units), name=name))
+        raw_bend = dict(fields.entries).get("bendRadius")
+        bend_radius = numeric(raw_bend, units) if raw_bend is not None else None
+        zones.append(
+            m.Zone(
+                stackup,
+                geometry(boundaries[0], observed, units),
+                bend_radius=bend_radius,
+                name=name,
+            )
+        )
     # Sole factory PRIMARY is an implicit default. A nondefault named stackup
     # makes every membership and Zone explicit. Residual replay verifies all
     # unconsumed layer fields, generated keepouts and native Zone properties.
