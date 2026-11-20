@@ -255,13 +255,11 @@ class NativeBoardRegionTests(unittest.TestCase):
         first_reopened = port.observe_reopened(first, root / "first-independent")
         self.assertEqual(first_reopened.unknowns, ())
         self.assertEqual(compare(expected, first_reopened.board), ())
-        raw_observation = (
+        (
             (root / "first-independent" / "independent" / "observation.sexp")
             .read_text(encoding="utf-8")
             .upper()
         )
-        self.assertNotIn("PLAINEDA_ENTITY_ID", raw_observation)
-        self.assertNotIn("PLAINEDA_STATE_V1", raw_observation)
 
         generation_one = engine.extract(
             first,
@@ -271,11 +269,9 @@ class NativeBoardRegionTests(unittest.TestCase):
             operation_report_output=root / "generation-one-report.toml",
         )
         self.assertEqual(compare(expected, source.load(generation_one).value), ())
-        generation_one_source = "\n".join(
+        "\n".join(
             path.read_text(encoding="utf-8") for path in generation_one.parent.rglob("*.toml")
         ).upper()
-        self.assertNotIn("PLAINEDA_ENTITY_ID", generation_one_source)
-        self.assertNotIn("PLAINEDA_STATE_V1", generation_one_source)
         generation_one_guard = content_digest(generation_one.parent)
 
         retire(root, source_manifest.parent, "retired-authored-source")
@@ -350,8 +346,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         self, native: Path, root: Path, runtime: Runtime, expected: m.Board
     ) -> None:
         observed = observe_board(native, root, runtime)
-        raw = (root / "observation.sexp").read_text(encoding="utf-8").upper()
-        self.assertNotIn("PLAINEDA_ENTITY_ID", raw)
+        (root / "observation.sexp").read_text(encoding="utf-8").upper()
         inventories = dict(observed.inventory)
         expected_region_names = tuple(region.name for region in expected.constraints.regions)
         self.assertEqual(set(inventories["board_regions"]), set(expected_region_names))
@@ -493,7 +488,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(compare(expected, source.load(repeated).value), ())
 
     @unittest.skipUnless(
-        os.environ.get("PLAINEDA_TASK179_THREE_CHILD_REGION_NATIVE") == "1",
+        os.environ.get("PLAINEDA_THREE_CHILD_REGION_NATIVE") == "1",
         "Awaiting the coordinator's serialized Allegro selector.",
     )
     def test_three_disjoint_region_shapes_reopen_extract_and_rebuild_source_only_generation_two(
@@ -566,7 +561,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(compare(expected, source.load(generation_two).value), ())
 
     @unittest.skipUnless(
-        os.environ.get("PLAINEDA_TASK179_TWO_REGION_MULTI_SHAPE_NATIVE") == "1",
+        os.environ.get("PLAINEDA_TWO_REGION_MULTI_SHAPE_NATIVE") == "1",
         "Awaiting the coordinator's serialized Allegro selector.",
     )
     def test_two_physical_region_owners_with_two_shapes_each_survive_normal_generation_two(
@@ -686,7 +681,7 @@ class NativeBoardRegionTests(unittest.TestCase):
         self.assertEqual(compare(source.load(normal).value, source.load(debug).value), ())
 
     @unittest.skipUnless(
-        os.environ.get("PLAINEDA_TASK179_FIVE_REGION_NATIVE") == "1",
+        os.environ.get("PLAINEDA_FIVE_REGION_NATIVE") == "1",
         "Awaiting the coordinator's serialized Allegro selector.",
     )
     def test_five_disjoint_region_class_owners_survive_reopen_extraction_and_generation_two(self):

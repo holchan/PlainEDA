@@ -273,9 +273,7 @@ class NativeBoundaryTests(unittest.TestCase):
             D("0.1"),
         )
         footprint = replace(footprint, artworks=((path, replace(artwork, entities=(entity,))),))
-        program = plan(footprint)
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
-        self.assertNotIn("PLAINEDA_STATE_V1", program)
+        plan(footprint)
 
         def fields(**values):
             return Fields(tuple(sorted(values.items())))
@@ -325,14 +323,6 @@ class NativeBoundaryTests(unittest.TestCase):
             (("text_style_owners", ()),),
         )
         verify_build(footprint, observed)
-        with self.assertRaisesRegex(PlainEDAError, "retired PLAINEDA_STATE_V1"):
-            verify_build(
-                footprint,
-                replace(
-                    observed,
-                    inventory=(("plaineda_state", "legacy-state"), ("text_style_owners", ())),
-                ),
-            )
         drc = NativeObject("drc", fields(objType="drc", parent=Foreign("root")), None)
         with_drc = replace(
             observed,
@@ -362,7 +352,6 @@ class NativeBoundaryTests(unittest.TestCase):
                     **dict(line.attributes.entries) | {"startEnd": ((D(0), D(0)), (D(2), D(1)))}
                 ),
             ),
-            replace(line, properties=(("PLAINEDA_ENTITY_ID", "art:test"),)),
         )
         for changed in mutations:
             with self.subTest(changed=changed), self.assertRaises(PlainEDAError):

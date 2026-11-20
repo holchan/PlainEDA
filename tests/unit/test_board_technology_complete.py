@@ -293,9 +293,7 @@ class BoardLayerTransportTests(unittest.TestCase):
         tech = m.BoardTechnology(
             materials=(custom_mat,),
             layers=(inner_sig, inner_plane, inner_diel),
-            stackups=(
-                m.Stackup("PRIMARY", ("TOP", "INNER1", "GND", "CORE1", "BOTTOM")),
-            ),
+            stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "GND", "CORE1", "BOTTOM")),),
         )
         tech_code = "\n".join(technology.plan(tech, geometry=False, units=Units("mm", 4)))
         stack_code = "\n".join(stackups.plan(tech, Units("mm", 4)))
@@ -421,9 +419,9 @@ class BoardPolicyAndZoneTransportTests(unittest.TestCase):
         code = "\n".join(technology.plan(tech, geometry=True, units=Units("mm", 4)))
         self.assertIn('(axlGetParam "shapeStatic")', code)
         self.assertIn('(axlGetParam "shapeDynamic")', code)
-        self.assertIn('shapeOversize = 0.3', code)
-        self.assertIn('xHatchLineSpacing1 = 0.8', code)
-        self.assertIn('deleteIsolatedShapes = t', code)
+        self.assertIn("shapeOversize = 0.3", code)
+        self.assertIn("xHatchLineSpacing1 = 0.8", code)
+        self.assertIn("deleteIsolatedShapes = t", code)
         self.assertIn('allowSplit = "Yes"', code)
 
         baseline = _base_observation(
@@ -556,9 +554,7 @@ class BoardPolicyAndZoneTransportTests(unittest.TestCase):
         segs = (
             NativeObject(
                 "seg:1",
-                Fields(
-                    (("objType", "line"), ("startEnd", ((D("0"), D("0")), (D("10"), D("0")))))
-                ),
+                Fields((("objType", "line"), ("startEnd", ((D("0"), D("0")), (D("10"), D("0")))))),
                 None,
             ),
             NativeObject(
@@ -570,9 +566,7 @@ class BoardPolicyAndZoneTransportTests(unittest.TestCase):
             ),
             NativeObject(
                 "seg:3",
-                Fields(
-                    (("objType", "line"), ("startEnd", ((D("10"), D("10")), (D("0"), D("0")))))
-                ),
+                Fields((("objType", "line"), ("startEnd", ((D("10"), D("10")), (D("0"), D("0")))))),
                 None,
             ),
         )

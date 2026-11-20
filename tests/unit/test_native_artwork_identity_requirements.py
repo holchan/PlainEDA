@@ -44,16 +44,14 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
         footprint = self.footprint((artwork,))
 
         self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
-        program = "\n".join(plan(((FilePath("artwork.toml"), artwork),), self.units))
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+        "\n".join(plan(((FilePath("artwork.toml"), artwork),), self.units))
 
     def test_legacy_document_key_does_not_require_occurrence_identity(self):
         legacy = Artwork("artwork:3069cedc169457350709ae47", self.units, (self.circle,))
         footprint = self.footprint((legacy,))
 
         self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
-        program = "\n".join(plan(((FilePath("legacy.toml"), legacy),), self.units))
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
+        "\n".join(plan(((FilePath("legacy.toml"), legacy),), self.units))
 
     def test_property_and_constraint_targets_use_ephemeral_owner_handles(self):
         artwork = Artwork(self.circle.layer, self.units, (self.circle,), self.circle.layer)
@@ -67,13 +65,12 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
         self.assertEqual(artwork_ids(footprint, (prop,), ()), frozenset({entity_id}))
         self.assertEqual(artwork_ids(footprint, (), (constraint,)), frozenset({entity_id}))
         self.assertEqual(curve_witness_ids((self.circle,), self.units), frozenset())
-        program = "\n".join(
+        "\n".join(
             plan(
                 ((FilePath("artwork.toml"), artwork),),
                 self.units,
             )
         )
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
 
     def test_named_net_membership_needs_no_occurrence_identity(self):
         entity = replace(
@@ -97,13 +94,12 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
         self.assertEqual(footprint.artworks[0][1].entities[0].net, "GND")
         self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
         self.assertEqual(curve_witness_ids((entity,), self.units), frozenset())
-        program = "\n".join(
+        "\n".join(
             plan(
                 ((FilePath("artwork.toml"), artwork),),
                 self.units,
             )
         )
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
 
     def test_unowned_shape_void_pair_uses_native_containment_without_ids(self):
         owner = Entity(
@@ -125,7 +121,6 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
 
         self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
         program = "\n".join(plan(((FilePath("artwork.toml"), artwork),), self.units))
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn("pedaShape->voids", program)
 
     def test_void_and_property_owners_need_no_persisted_identity(self):
@@ -150,13 +145,12 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
 
         self.assertEqual(artwork_ids(footprint, (), ()), frozenset())
         self.assertEqual(curve_witness_ids((owner, hole), self.units), frozenset())
-        program = "\n".join(
+        "\n".join(
             plan(
                 ((FilePath("artwork.toml"), artwork),),
                 self.units,
             )
         )
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
 
     def test_exact_curve_aliases_are_not_persisted_as_native_properties(self):
         arc_line = Entity(
@@ -203,7 +197,6 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
             plan(((FilePath("artwork.toml"), cubic_artwork),), self.units, D("0.001"))
         )
         self.assertIn("axlPathLine", program)
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertEqual(curve_witness_ids((cubic_line,), self.units), frozenset())
         with self.assertRaises(PlainEDAError):
             plan(

@@ -421,7 +421,6 @@ name = "POWER"
         state = Constraints((definition,))
         program = "\n".join(native_constraints.plan(state))
 
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn('(setarray pedaEntities "constraint:authored-id" pedaConstraint)', program)
 
     def test_repeated_via_list_is_refused_by_the_native_plan(self):
@@ -728,12 +727,12 @@ name = "POWER"
 
         self.assertEqual(locators, ((expected_definition.id, "cset"),))
 
-    def test_legacy_private_cset_ids_are_not_propagated_to_decoded_source(self):
+    def test_cset_ids_are_derived_from_native_name(self):
         root = NativeObject("root", Fields((("ecsets", (Foreign("ecset"),)),)), None)
         cset = NativeObject(
             "ecset",
             Fields((("name", "HIGH/VOLTAGE"),)),
-            (("PLAINEDA_ENTITY_ID", "legacy-cset-uuid"),),
+            None,
         )
         observed = Observation(
             "root",

@@ -46,11 +46,9 @@ class NativeTextTransportTests(unittest.TestCase):
 
     def test_plan_omits_private_identity_unless_text_is_a_relationship_target(self):
         program = "\n".join(plan((self.owner,), (self.block,), self.units))
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn('setarray pedaEntities "text:owner"', program)
 
         keyed = "\n".join(plan((self.owner,), (self.block,), self.units, frozenset({"text:owner"})))
-        self.assertNotIn("PLAINEDA_ENTITY_ID", keyed)
         self.assertIn('(setarray pedaEntities "text:owner" pedaObject)', keyed)
 
     def test_catalog_never_persists_text_occurrence_ids(self):

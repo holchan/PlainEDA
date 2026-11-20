@@ -32,7 +32,7 @@ from plaineda.native.allegro.source_reader import read as read_native
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeFontStyleTests(unittest.TestCase):
     def test_both_source_selectors_prefer_style_through_source_only_g2(self):
-        configured_root = os.environ.get("PLAINEDA_TASK179_TX1_003_EVIDENCE_ROOT")
+        configured_root = os.environ.get("PLAINEDA_FONT_STYLE_EVIDENCE_ROOT")
         root = (
             Path(configured_root)
             if configured_root
@@ -60,7 +60,7 @@ class NativeFontStyleTests(unittest.TestCase):
         )
         block = TextBlock(EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2"))
         style = FontStyle(
-            "PLAINEDA_TASK179_TX1_003_STYLE",
+            "PLAINEDA_TEST_FONT_STYLE",
             "Arial",
             D("1.25"),
             D("1.75"),

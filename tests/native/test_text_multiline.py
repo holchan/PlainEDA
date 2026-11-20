@@ -35,9 +35,7 @@ from plaineda.native.allegro.source_reader import read as read_native
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeTextMultilineTests(unittest.TestCase):
     def test_multiline_dbids_extract_as_independent_source_only_texts(self):
-        evidence_base = Path(
-            os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
-        )
+        evidence_base = Path(os.environ.get("PLAINEDA_TEXT_EVIDENCE_ROOT", tempfile.gettempdir()))
         root = evidence_base / "text-multiline" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Board multiline evidence: {root}", flush=True)
@@ -67,7 +65,7 @@ class NativeTextMultilineTests(unittest.TestCase):
 (setq pedaTextOrientation
  (make_axlTextOrientation ?textBlock "1" ?rotation 0.0 ?mirrored nil ?justify "left"))
 (setq pedaMultilineResult
- (axlDBCreateText {byte_string(b"LINE_A\nTASK179_LINE_B")}
+ (axlDBCreateText {byte_string(b"LINE_A\nSECOND_LINE_B")}
   (list 0 0) pedaTextOrientation "PACKAGE GEOMETRY/SILKSCREEN_TOP" nil))
 (unless (and pedaMultilineResult
              (equal (length (car pedaMultilineResult)) 2))

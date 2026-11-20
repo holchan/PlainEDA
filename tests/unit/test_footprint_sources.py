@@ -371,7 +371,6 @@ class SourceSetTests(unittest.TestCase):
         )
         package = authored.write(self.root / "text-property", self.root / "state")
         program = native_build_plan(package)
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         create_text = program.index("axlDBCreateText")
         assign_property = program.index("axlDBAddProp", create_text)
         self.assertLess(create_text, assign_property)

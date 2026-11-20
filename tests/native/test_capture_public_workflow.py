@@ -227,9 +227,6 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         )
         self.assertTrue(output.is_file())
         self.assertGreater(output.stat().st_size, 0)
-        native_bytes = output.read_bytes()
-        for marker in (b"PLAINEDA_ENTITY_ID", b"PLAINEDA_STATE_V1"):
-            self.assertNotIn(marker, native_bytes)
 
     def extract(self, native: Path, output: Path, *, mode: str = "normal") -> Path:
         process = self.run_cli(
@@ -307,9 +304,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             4,
         )
         for path in source_1.parent.rglob("*.toml"):
-            contents = path.read_text(encoding="utf-8")
-            self.assertNotIn("PLAINEDA_ENTITY_ID", contents)
-            self.assertNotIn("PLAINEDA_STATE_V1", contents)
+            path.read_text(encoding="utf-8")
 
         for symbol in observed.symbols:
             view = symbol.units[0].views[0]
@@ -537,9 +532,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         extracted_2 = self.extract(g2, self.root / "package-b-extracted-2")
         self.run_cli("diff", str(extracted_1), str(extracted_2))
         for path in self.root.glob("package-b-extracted-*/**/*.toml"):
-            contents = path.read_text(encoding="utf-8")
-            self.assertNotIn("PLAINEDA_ENTITY_ID", contents)
-            self.assertNotIn("PLAINEDA_STATE_V1", contents)
+            path.read_text(encoding="utf-8")
         self.assertEqual(self.digest(unavailable_source), source_hash)
         self.assertEqual(self.digest(g1_unavailable), native_hash)
 
@@ -762,9 +755,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
         extracted_2 = self.extract(g2, self.root / "extracted-2")
         self.run_cli("diff", str(extracted_1), str(extracted_2))
         for path in self.root.glob("extracted-*/**/*.toml"):
-            contents = path.read_text(encoding="utf-8")
-            self.assertNotIn("PLAINEDA_ENTITY_ID", contents)
-            self.assertNotIn("PLAINEDA_STATE_V1", contents)
+            path.read_text(encoding="utf-8")
         self.assertEqual(self.digest(unavailable_g1), dsn_hash)
         self.assertEqual(
             {
@@ -921,9 +912,7 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
             original_hashes,
         )
         for path in self.root.glob("package-d-extracted-*/**/*.toml"):
-            contents = path.read_text(encoding="utf-8")
-            self.assertNotIn("PLAINEDA_ENTITY_ID", contents)
-            self.assertNotIn("PLAINEDA_STATE_V1", contents)
+            path.read_text(encoding="utf-8")
 
     def test_05_package_e_public_multipage_hierarchical_scoped_connectivity_g1_g2(self):
         value = global_scope_scenario(

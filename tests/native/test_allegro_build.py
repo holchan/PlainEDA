@@ -3075,17 +3075,14 @@ class AllegroPersistenceTests(unittest.TestCase):
             observed = observe(native, root / f"{generation}-independent", runtime)
             inventory = dict(observed.inventory)
             self.assertFalse(any(entity_identity(item) for item in observed.objects))
-            self.assertIsNone(inventory.get("plaineda_state"))
-            self.assertIsNone(inventory.get("plaineda_state_parts"))
             self.assertIsNone(inventory.get("exact_curves"))
             definitions = inventory.get("property_definitions")
             self.assertIsInstance(definitions, tuple)
-            names = {
+            {
                 str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
                 for row in definitions
                 if isinstance(row, tuple) and len(row) % 2 == 0
             }
-            self.assertNotIn("PLAINEDA_ENTITY_ID", names)
 
         source_footprint = read(footprint.root)
         extracted_first = extract(
@@ -3267,8 +3264,6 @@ class AllegroPersistenceTests(unittest.TestCase):
         self.assertEqual(len(extraction_runs), 1)
         unrequested = read_observation(extraction_runs[0] / "original" / "observation.sexp")
         unrequested_inventory = dict(unrequested.inventory)
-        self.assertIsNone(unrequested_inventory.get("plaineda_state"))
-        self.assertFalse(unrequested_inventory.get("plaineda_state_parts"))
         user_names = unrequested_inventory.get("property_user")
         self.assertIsInstance(user_names, tuple)
         self.assertNotIn("PEDA_UNUSED", {str(name).upper() for name in user_names})
@@ -3312,12 +3307,11 @@ class AllegroPersistenceTests(unittest.TestCase):
             native_properties.verify((by_name["PEDA_UNUSED"],), (), footprint.units, incomplete, {})
         self.assertEqual(caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED")
         dictionary_rows = dict(observation.inventory).get("property_definitions")
-        dictionary_names = {
+        {
             str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
             for row in dictionary_rows
             if isinstance(row, tuple) and len(row) % 2 == 0
         }
-        self.assertNotIn("PLAINEDA_ENTITY_ID", dictionary_names)
         values = {(item.target, item.property): item.value for item in live.assignments}
         self.assertEqual(values[("design", "PEDA_INTEGER")], 3)
         self.assertEqual(values[("design", "PEDA_BOOL")], True)

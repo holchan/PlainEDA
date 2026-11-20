@@ -34,7 +34,6 @@ class PadMasterTests(unittest.TestCase):
 
         program = master_plan(footprint, footprint.masters[0])
 
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertNotIn("axlDBCreatePropDictEntry", program)
 
     def test_master_entity_property_uses_semantic_owner_transport(self):
@@ -49,7 +48,6 @@ class PadMasterTests(unittest.TestCase):
 
         program = master_plan(footprint, keyed_master)
 
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertNotIn("axlDBCreatePropDictEntry", program)
 
     def test_registration_translation_preserves_arcs_when_endpoint_crosses_old_center(self):

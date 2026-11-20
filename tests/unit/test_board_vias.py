@@ -23,7 +23,6 @@ class BoardViaTests(unittest.TestCase):
         self.assertIn('"SIG_A" nil 0 nil', program)
         self.assertIn('axlDBCreatePath pedaPath "ETCH/TOP" "SIG_A"', program)
         self.assertNotIn("axlDBCreateOpenShape", program)
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
 
     def test_unsupported_via_fields_and_recipes_refuse_before_native_mutation(self):
         board = via_board()

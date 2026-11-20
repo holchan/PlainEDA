@@ -155,23 +155,6 @@
 (pedaRecord "inventory" (list "material_library"
   (let ((attachment (axlGetAttachment "CMFDBAttachment" 'string)))
     (if attachment attachment->data nil))))
-(pedaRecord "inventory" (list "plaineda_state"
-  (let ((attachment (axlGetAttachment "PLAINEDA_STATE_V1" 'string)))
-    (if attachment attachment->data nil))))
-(pedaRecord "inventory" (list "plaineda_state_parts"
-  (let ((parts nil) (total 0) (attachment nil) (payload nil))
-    (foreach name (axlGetAllAttachmentNames)
-      (when (rexMatchp "^PLAINEDA_STATE_V1_" name)
-        (when (geqp (length parts) pedaStatePartsMax)
-          (error "STATE_PART_COUNT_EXCEEDED"))
-        (setq attachment (axlGetAttachment name 'string))
-        (setq payload (and attachment attachment->data))
-        (unless (stringp payload) (error "STATE_PART_UNREADABLE"))
-        (setq total (plus total (strlen payload)))
-        (when (greaterp total pedaStateTransportMax)
-          (error "STATE_TRANSPORT_SIZE_EXCEEDED"))
-        (setq parts (cons (list name payload) parts))))
-    (reverse parts))))
 (pedaRecord "inventory" (list "exact_curves"
   (let ((attachment (axlGetAttachment "PLAINEDA_EXACT_CURVES_V1" 'string)))
     (if attachment attachment->data nil))))

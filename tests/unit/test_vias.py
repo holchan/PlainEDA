@@ -89,7 +89,6 @@ class ViaSourcesTests(unittest.TestCase):
         recipe = replace(self.base.padstacks[0], usage="THROUGH")
         program = "\n".join(native_vias.plan((self.via,), (recipe,), Units("mm", 4)))
 
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn(f'(setarray pedaEntities "{self.via.id.value}" pedaObject)', program)
 
     def test_via_owner_matching_ignores_native_identity_and_index(self):

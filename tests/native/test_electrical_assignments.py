@@ -92,8 +92,7 @@ class NativeElectricalAssignmentTests(unittest.TestCase):
             item
             for item in observed.objects
             if item.attributes.get("objType") == "pin"
-            and item.properties is not None
-            and any(pair == ("PLAINEDA_ENTITY_ID", pin.id.value) for pair in item.properties)
+            and item.attributes.get("number") == pin.number
         )
         self.assertIsNone(native_pin.attributes.get("net"))
         branch = native_pin.attributes.get("branch")

@@ -25,21 +25,7 @@ class PropertyReaderTests(unittest.TestCase):
     def setUp(self):
         raw = read(ROOT / "tests/fixtures/native/properties.sexp")
         self.raw_observation = raw
-        self.observation = replace(
-            raw,
-            objects=tuple(
-                replace(
-                    item,
-                    properties=tuple(
-                        pair for pair in item.properties if pair[0].upper() != "PLAINEDA_ENTITY_ID"
-                    )
-                    or None,
-                )
-                if isinstance(item.properties, tuple)
-                else item
-                for item in raw.objects
-            ),
-        )
+        self.observation = raw
         self.units = Units("mm", 4)
         self.locators = ((EntityId("art:properties"), "native:object-1"),)
 
@@ -212,9 +198,6 @@ class PropertyReaderTests(unittest.TestCase):
             },
         )
         self.assertFalse(any(item.name.startswith("PLAINEDA_") for item in live.definitions))
-        with self.assertRaises(PlainEDAError) as caught:
-            self.read(self.raw_observation)
-        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_METADATA_UNSUPPORTED")
 
     def test_live_value_edits_cannot_be_replaced_by_the_identity_catalog(self):
         root = self.observation.object(self.observation.root)

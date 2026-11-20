@@ -186,7 +186,7 @@ class TechfilePropertyTests(unittest.TestCase):
 
     def test_missing_user_property_definitions_section_returns_empty_dict(self):
         xml = (
-            b'<cft:root-Cadence-Allegro-Technology-File '
+            b"<cft:root-Cadence-Allegro-Technology-File "
             b'xmlns:cft="http://www.cadence.com/xsd/wholeFile">'
             b'<cft:xml-Header Name="Header"/>'
             b"</cft:root-Cadence-Allegro-Technology-File>"

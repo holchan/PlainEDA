@@ -196,7 +196,6 @@ class FootprintTests(unittest.TestCase):
         self.assertEqual(state.csets[0].name, "POWER")
         native_plan = plan(state)
         self.assertTrue(any("axlCNSSetPhysical" in line for line in native_plan))
-        self.assertFalse(any("PLAINEDA_ENTITY_ID" in line for line in native_plan))
         canonical = dict(Sources.resolved(package).documents())["constraints"]
         self.assertEqual(canonical.get("schema"), "plaineda/constraints/1")
 

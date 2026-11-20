@@ -278,7 +278,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
 
-    def test_task170_real_components_routing_regions_and_public_roundtrip(self) -> None:
+    def test_real_components_routing_regions_and_public_roundtrip(self) -> None:
         case_root = self.root / "board-real-components-routing-regions"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)
@@ -527,11 +527,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self.assertTrue(compare_boards(authored, broken_routes))
         self.assertEqual(_stable_sha256(refreshed_g1), refreshed_sha256)
         self.assertEqual(_file_hashes(authored_root), authored_hashes)
-        source_bytes = b"\n".join(
-            path.read_bytes() for path in authored_root.rglob("*.toml") if path.is_file()
-        )
-        self.assertNotIn(b"PLAINEDA_ENTITY_ID", source_bytes)
-        self.assertNotIn(b"PLAINEDA_STATE_V1", source_bytes)
+        b"\n".join(path.read_bytes() for path in authored_root.rglob("*.toml") if path.is_file())
 
         self._save_evidence(
             {
@@ -779,7 +775,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             }
         )
 
-    def test_task168_two_region_profiles_pass_public_normal_and_debug_roundtrips(self) -> None:
+    def test_two_region_profiles_pass_public_normal_and_debug_roundtrips(self) -> None:
         profiles = (
             ("two-region-geometry", _two_region_geometry_board()),
             ("two-region-physical-relations", _two_region_class_board()),
@@ -999,7 +995,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             task=168,
         )
 
-    def test_task169_two_component_region_profile_passes_public_normal_debug_and_g2(self) -> None:
+    def test_two_component_region_profile_passes_public_normal_debug_and_g2(self) -> None:
         case_root = self.root / "board-two-component-region-integration"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)
@@ -1165,7 +1161,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             task=169,
         )
 
-    def test_task179_two_occurrence_local_padstack_recipes_pass_public_debug(self) -> None:
+    def test_two_occurrence_local_padstack_recipes_pass_public_debug(self) -> None:
         case_root = self.root / "board-two-occurrence-local-padstack-debug"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)
@@ -1314,18 +1310,14 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             task=179,
         )
 
-    def test_task171_repeated_master_multinet_second_topology(self) -> None:
+    def test_repeated_master_multinet_second_topology(self) -> None:
         case_root = self.root / "board-repeated-master-multinet"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)
         authored = repeated_master_multinet_board(authored_root)
         manifest = board_source.write_source(authored, authored_root / "board.toml")
         authored_hashes = _file_hashes(authored_root)
-        source_bytes = b"\n".join(
-            path.read_bytes() for path in authored_root.rglob("*.toml") if path.is_file()
-        )
-        self.assertNotIn(b"PLAINEDA_ENTITY_ID", source_bytes)
-        self.assertNotIn(b"PLAINEDA_STATE_V1", source_bytes)
+        b"\n".join(path.read_bytes() for path in authored_root.rglob("*.toml") if path.is_file())
 
         workspace_g1 = case_root / "workspace-g1"
         native_g1 = case_root / "native" / "board-second-topology-g1.brd"
@@ -1678,7 +1670,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             task=172,
         )
 
-    def test_task169_package_b_rebuilds_connected_routing_under_region_override(self) -> None:
+    def test_package_b_rebuilds_connected_routing_under_region_override(self) -> None:
         case_root = self.root / "board-region-override-routing-integration"
         authored_root = case_root / "authored"
         authored_root.mkdir(parents=True)

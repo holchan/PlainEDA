@@ -78,7 +78,7 @@ class BoardEngineTests(unittest.TestCase):
         artifact.write_text(dumps(source.blank()), encoding="utf-8")
         return artifact, FakePort(source.load(artifact).value)
 
-    def prepare_task138_native(self, root):
+    def prepare_debug_profile_native(self, root):
         authored = root / "authored"
         authored.mkdir()
         artifact = source.write_source(_region_board(), authored / "board.toml")
@@ -295,7 +295,7 @@ class BoardEngineTests(unittest.TestCase):
 
     def test_debug_runs_two_source_only_generations_and_records_their_observations(self):
         with temporary_directory() as root:
-            native, port = self.prepare_task138_native(root)
+            native, port = self.prepare_debug_profile_native(root)
             report = root / "state" / "extraction-reports" / "debug.toml"
             input_digest = content_digest(native)
 
@@ -345,7 +345,7 @@ class BoardEngineTests(unittest.TestCase):
 
     def test_debug_timeout_preserves_original_and_previous_publication_with_not_run_stages(self):
         with temporary_directory() as root:
-            native, port = self.prepare_task138_native(root)
+            native, port = self.prepare_debug_profile_native(root)
             port.materialize_error = PlainEDAError("NATIVE_TIMEOUT", "native operation timed out")
             destination = root / "existing"
             destination.mkdir()
@@ -507,7 +507,7 @@ class BoardEngineTests(unittest.TestCase):
         )
         for label, port_type, code, status, stage, stage_status, unchanged in cases:
             with self.subTest(case=label), temporary_directory() as root:
-                native, baseline = self.prepare_task138_native(root)
+                native, baseline = self.prepare_debug_profile_native(root)
                 port = port_type(baseline.board)
                 port.profile = TASK138_PROFILE
                 port.observed_profile = TASK138_PROFILE.name
@@ -523,7 +523,7 @@ class BoardEngineTests(unittest.TestCase):
                 )
 
         with self.subTest(case="input_changed_before_publication"), temporary_directory() as root:
-            native, baseline = self.prepare_task138_native(root)
+            native, baseline = self.prepare_debug_profile_native(root)
             port = ChangedInputPort(baseline.board, native)
             port.profile = TASK138_PROFILE
             port.observed_profile = TASK138_PROFILE.name
@@ -538,9 +538,9 @@ class BoardEngineTests(unittest.TestCase):
                 input_unchanged=False,
             )
 
-    def test_debug_refuses_a_board_outside_the_task138_profile_before_publication(self):
+    def test_debug_refuses_a_board_outside_the_debug_profile_before_publication(self):
         with temporary_directory() as root:
-            native, port = self.prepare_task138_native(root)
+            native, port = self.prepare_debug_profile_native(root)
             mixed = _two_region_class_board()
             mixed_region = replace(mixed.constraints.regions[1], class_rules=())
             port.board = replace(
@@ -1046,8 +1046,7 @@ class BoardEngineTests(unittest.TestCase):
                 routing=replace(
                     candidate.routing,
                     vias=tuple(
-                        replace(via, padstack="CUSTOM_VIA_400")
-                        for via in candidate.routing.vias
+                        replace(via, padstack="CUSTOM_VIA_400") for via in candidate.routing.vias
                     ),
                 ),
                 constraints=replace(candidate.constraints, csets=multi_rule_csets),

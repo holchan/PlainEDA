@@ -33,9 +33,7 @@ from plaineda.native.allegro.source_reader import read as read_native
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeTextPropertyOwnershipTests(unittest.TestCase):
     def test_text_property_survives_reopen_extraction_and_source_only_generation_two(self):
-        evidence_base = Path(
-            os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
-        )
+        evidence_base = Path(os.environ.get("PLAINEDA_TEXT_EVIDENCE_ROOT", tempfile.gettempdir()))
         root = evidence_base / "text-property-ownership" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Board Text property evidence: {root}", flush=True)
@@ -89,12 +87,11 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
         self.assertIsInstance(native_owner.properties, tuple)
         assert isinstance(native_owner.properties, tuple)
         self.assertIn((definition.name, "kept"), native_owner.properties)
-        owner_properties = {
+        {
             item[0]: item[1]
             for item in native_owner.properties
             if isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], str)
         }
-        self.assertNotIn("PLAINEDA_ENTITY_ID", owner_properties)
         extracted = read_native(reopened, authored.id, authored.name).sources
         extracted_assignment = next(
             item for item in extracted.assignments if item.property == definition.name

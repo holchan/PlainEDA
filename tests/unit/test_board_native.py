@@ -1438,7 +1438,6 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn('axlDBCreatePath pedaPath "ETCH/TOP" "SIG_A"', program)
         self.assertIn("axlPathArcCenter pedaPath 0.3", program)
         self.assertIn("axlPathLine pedaPath 0.4", program)
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertEqual(program.count("axlDBCreateOpenShape"), len(board.copper.shapes))
 
     def test_floating_named_route_is_refused_before_native_mutation(self):

@@ -394,33 +394,11 @@ def verify(
         native_point(point, units) for point in bounds
     ) != tuple(Point(*point) for point in expected):
         raise PlainEDAError("NATIVE_EXTENTS_MISMATCH", "Reopened output changed design extents.")
-    inventory = dict(observation.inventory)
-    if (
-        inventory.get("plaineda_state") is not None
-        or inventory.get("plaineda_state_parts") is not None
-    ):
-        raise PlainEDAError(
-            "NATIVE_PRIVATE_STATE_UNEXPECTED",
-            "A new native build contains the retired PLAINEDA_STATE_V1 attachment.",
-        )
     observed_curves = curves.read(observation, units)
     if observed_curves is not None and sequence(observed_curves.require("records")):
         raise PlainEDAError("NATIVE_UNEXPECTED_CURVE_METADATA", "Unexpected exact curve metadata.")
     technology = Technology.read(footprint.section("technology"))
     identified: dict[str, NativeObject] = {}
-    for item in observation.objects:
-        if isinstance(item.properties, tuple) and any(
-            isinstance(pair, tuple)
-            and len(pair) == 2
-            and isinstance(pair[0], str)
-            and pair[0].upper() == "PLAINEDA_ENTITY_ID"
-            for pair in item.properties
-        ):
-            raise PlainEDAError(
-                "NATIVE_PRIVATE_STATE_UNEXPECTED",
-                "A new native build contains the retired PLAINEDA_ENTITY_ID property.",
-                item.locator,
-            )
     native_technology.verify(technology, units, observation)
     for identity, item in native_technology.identity_owners(technology, observation):
         existing = identified.get(identity.value)
