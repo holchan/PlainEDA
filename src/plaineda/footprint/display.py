@@ -14,11 +14,16 @@ type RGB = tuple[int, int, int]
 
 def rgb(value: Value | None) -> RGB:
     items = sequence(value)
-    if len(items) != 3 or any(not _integer(item) or not 0 <= item <= 255 for item in items):
+    if len(items) != 3:
         raise PlainEDAError("INVALID_RGB", "An RGB color requires three integer channels 0..255.")
     red, green, blue = items
-    assert isinstance(red, int | Decimal) and isinstance(green, int | Decimal)
-    assert isinstance(blue, int | Decimal)
+    if (
+        not _integer(red)
+        or not _integer(green)
+        or not _integer(blue)
+        or not (0 <= red <= 255 and 0 <= green <= 255 and 0 <= blue <= 255)
+    ):
+        raise PlainEDAError("INVALID_RGB", "An RGB color requires three integer channels 0..255.")
     return int(red), int(green), int(blue)
 
 
@@ -71,24 +76,19 @@ class LayerStyle:
             raise PlainEDAError("INVALID_LAYER_STYLE", "Specify at least one appearance field.")
         if {name for name, _ in document.entries} - {"color", "pattern", "visible"}:
             raise PlainEDAError("INVALID_LAYER_STYLE", "Unknown layer appearance field.")
-        color, pattern, visible = (
-            document.get("color"),
-            document.get("pattern"),
-            document.get("visible"),
-        )
-        if color is not None and not _integer(color):
+        color_val = document.get("color")
+        pattern_val = document.get("pattern")
+        visible_val = document.get("visible")
+        if color_val is not None and not _integer(color_val):
             raise PlainEDAError("INVALID_LAYER_STYLE", "Color must be an integer.")
-        if pattern is not None and not _integer(pattern):
+        if pattern_val is not None and not _integer(pattern_val):
             raise PlainEDAError("INVALID_LAYER_STYLE", "Pattern must be an integer.")
-        if visible is not None and type(visible) is not bool:
+        if visible_val is not None and type(visible_val) is not bool:
             raise PlainEDAError("INVALID_LAYER_STYLE", "Visibility must be Boolean.")
-        assert color is None or isinstance(color, int | Decimal)
-        assert pattern is None or isinstance(pattern, int | Decimal)
-        assert visible is None or isinstance(visible, bool)
         return cls(
-            int(color) if color is not None else None,
-            int(pattern) if pattern is not None else None,
-            visible,
+            int(color_val) if color_val is not None else None,
+            int(pattern_val) if pattern_val is not None else None,
+            visible_val,
         )
 
 

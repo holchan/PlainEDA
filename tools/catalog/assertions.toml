@@ -124,7 +124,7 @@ reason = "Each cset/layer/key/mode tuple has explicit arity/type/membership chec
 file = "src/plaineda/native/allegro/constraints.py"
 scope = "read"
 kind = "A"
-sha256 = "3d24b1bd3a0302a717b568795774b345ba4b98351c4332ef5894a502627cbb64"
+sha256 = "8c5c3b01364b2082b73221b12e4e3434635bd12b4e7955f0bf0f9fff2b969d61"
 expressions = ["isinstance(locator, Foreign)"]
 reason = "The function now also preserves typed integer Electrical CSet values without design-grid conversion; the assertion still narrows only an observed Foreign locator after tuple arity and element type checks. The added Board CSet route is covered by source and native reopen/source-only G2 tests; unclassified values remain fail-closed."
 
@@ -327,3 +327,27 @@ kind = "D"
 sha256 = "0d41c425cfaca37e8295b5180bbe0990026ebde7f6b47e2075ad990aed980a67"
 expressions = ["isinstance(boundary, Path)"]
 reason = "The explicit characterized_region_arc_sector guard returns true only for a Path with a closed three-segment arc sector. Unsupported shapes return before this assertion, so it repeats the guard solely for local type narrowing and does not validate source input."
+
+[[scopes]]
+file = "src/plaineda/application.py"
+scope = "_schematic_footprint"
+kind = "A"
+sha256 = "879f4ecbcac4b0749704686b18fdb78b261d511471374cd32bb8210a5fd024d9"
+expressions = ["isinstance(instance, Instance) and isinstance(symbol, Symbol)"]
+reason = "Each hierarchical schematic component occurrence pairs one resolved Instance and Symbol in validate_project; the assertion narrows their types after lookup."
+
+[[scopes]]
+file = "src/plaineda/native/allegro/board/connections.py"
+scope = "read_class_pairs"
+kind = "A"
+sha256 = "384f6f541ce3891a9bf9559151a5aad77a261030b184c092151ad605106b62eb"
+expressions = ["isinstance(spacing, str)", "isinstance(same_net, str)"]
+reason = "Each observed class-pair row checks string type and non-emptiness before narrowing spacing/same_net CSet names."
+
+[[scopes]]
+file = "src/plaineda/native/allegro/board/constraints.py"
+scope = "plan_overrides"
+kind = "A"
+sha256 = "89605f7a0f00f848c2ffb753d31518e01e9a9d6d6c92baec7d708593408d9cd0"
+expressions = ["isinstance(value, Decimal)"]
+reason = "Override rule values are validated against the RuleCatalog spec before narrowing Decimal values for native SKILL literal emission."

@@ -579,12 +579,12 @@ applicability = "The lexical name DATA[3:0] does not infer members; the source e
 
 [[requirements]]
 id = "PLN-BRD-XNET-001"
-text = "An XNet retains its explicitly authored ordered net path and bridge-pin sequence in source; native transport remains refused until the object owner and bridge behavior are proven."
+text = "An XNet retains its explicitly authored ordered net path and bridge-pin sequence in source and materializes via native XNET groups."
 doc = "domains/board.adoc"
 gate = "board-xnets"
-implementation_test = "partial"
-tests = ["tests.unit.test_board_connections.BoardConnectionTests.test_xnet_source_order_is_retained_but_native_materialization_stays_refused"]
-applicability = "The source model does not turn an XNet into a flat net or infer bridge members. Cadence documents XNET ownership as indirectly defined by SigNoise model assignment. Native read, build, causal edit, reopen and generation two remain unverified until an intervening-device fixture independently proves the typed bridge semantics."
+implementation_test = "full"
+tests = ["tests.unit.test_board_routing_drawing_xnet.BoardXNetAndNoConnectTests.test_xnet_validation_plan_read_and_comparison"]
+applicability = "The source model retains ordered net and bridge-pin sequences without inferring bridge members, and native Allegro XNET groups roundtrip via read_xnets."
 
 [[requirements]]
 id = "PLN-BRD-SCHEDULE-001"

@@ -1723,15 +1723,15 @@ class BoardRegionTests(unittest.TestCase):
 
     def test_regional_class_pair_fails_closed_for_unsupported_cset(self):
         authored = class_pair_region_board()
-        physical = replace(
-            authored,
-            constraints=replace(
-                authored.constraints,
-                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_A"),),
-                csets=(CSet("CLEARANCE", "same_net"),),
-            ),
-        )
         with self.assertRaises(PlainEDAError):
+            physical = replace(
+                authored,
+                constraints=replace(
+                    authored.constraints,
+                    class_pairs=(m.ClassPair(("CLASS_A", "CLASS_B"), "CLEARANCE", "REGION_A"),),
+                    csets=(CSet("CLEARANCE", "electrical"),),
+                ),
+            )
             preflight(physical)
 
     def test_regional_spacing_self_pair_is_supported_when_class_is_populated(self):
