@@ -127,6 +127,98 @@ class SchematicSceneMembershipTests(unittest.TestCase):
         reopened, _ = read_display_state(Reader(parent), "PartInstDisplayProp")
         self.assertEqual(reopened, (locked, unlocked))
 
+    def test_net_name_user_property_provenance_accepts_authored_and_refuses_unproven(self):
+        import xml.etree.ElementTree as ET
+
+        from plaineda.core.geometry import Point
+        from plaineda.native.capture.schematics import read_page
+        from plaineda.native.capture.topology import NativeWire, Observation
+
+        xml = (
+            '<Page><Defn name="P1"/><PageDateTime val="0"/>'
+            '<NetScalar><Defn NetColor="48" NetLineStyle="5" NetLineWidth="3" name="P3V3_STBY"/>'
+            '<WireScalar><Defn dbId="1" endX="100" endY="0" name="" startX="0" startY="0"/>'
+            '<WireColor><Defn val="48"/></WireColor>'
+            '<WireLineStyle><Defn val="5"/></WireLineStyle>'
+            '<WireLineWidth><Defn val="3"/></WireLineWidth>'
+            '<WireUserProp><Defn name="Net Name" val="P3V3_STBY"/></WireUserProp>'
+            "</WireScalar></NetScalar></Page>"
+        )
+        page_el = ET.fromstring(xml)
+        good_obs = Observation(
+            (),
+            (
+                NativeWire(
+                    "main",
+                    "P1",
+                    Point(0, 0),
+                    Point(100, 0),
+                    1,
+                    "P3V3_STBY",
+                    "P3V3_STBY",
+                    "P3V3_STBY",
+                    False,
+                ),
+            ),
+        )
+        page, _ = read_page(page_el, "main", (), good_obs, None)
+        self.assertEqual(page.wires[0].properties.get("Net Name"), "P3V3_STBY")
+
+        bad_obs = Observation(
+            (),
+            (
+                NativeWire(
+                    "main",
+                    "P1",
+                    Point(0, 0),
+                    Point(100, 0),
+                    1,
+                    "P3V3_STBY",
+                    "",
+                    "OTHER_NET",
+                    False,
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            read_page(page_el, "main", (), bad_obs, None)
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_NET_PROVENANCE_REQUIRED")
+
+    def test_bitmap_image_roundtrips_and_rejects_invalid_base64(self):
+        import struct
+        import xml.etree.ElementTree as ET
+
+        from plaineda.core.geometry import Point
+        from plaineda.native.capture import images
+        from plaineda.symbol.images import Bitmap, Image
+
+        # Minimal valid 1x1 24-bit uncompressed BMP (58 bytes).
+        bmp = (
+            b"BM"
+            + struct.pack("<IHHI", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0)
+            + b"\x00\x00\x00\x00"
+        )
+        image = Image(Point(10, 20), (Point(10, 20), Point(11, 21)), Bitmap.decode(bmp))
+        parent = ET.Element("Page")
+        images.write(parent, image)
+        bitmap_el = parent.find("Bitmap")
+        self.assertIsNotNone(bitmap_el)
+        assert bitmap_el is not None
+        defn = bitmap_el.find("Defn")
+        assert defn is not None
+        defn.set("dbId", "1")
+        reopened = images.read(bitmap_el)
+        self.assertEqual(reopened, image)
+
+        bad_el = ET.fromstring(
+            '<Bitmap><Defn dbId="2" locX="0" locY="0" '
+            'x1="0" y1="0" x2="1" y2="1" val="not-base64!"/></Bitmap>'
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            images.read(bad_el)
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_IMAGE_ASSET")
+
 
 if __name__ == "__main__":
     unittest.main()
