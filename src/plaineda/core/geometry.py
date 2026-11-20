@@ -163,12 +163,16 @@ type _Hull = tuple[_Pair, _Pair, _Pair, _Pair]
 
 def _point(value: Value) -> Point:
     values = sequence(value)
-    if len(values) != 2 or any(
-        isinstance(v, bool) or not isinstance(v, int | Decimal) for v in values
-    ):
+    if len(values) != 2:
         raise PlainEDAError("INVALID_POINT", "A point requires two exact numbers.")
     x, y = values
-    assert isinstance(x, int | Decimal) and isinstance(y, int | Decimal)
+    if (
+        isinstance(x, bool)
+        or not isinstance(x, int | Decimal)
+        or isinstance(y, bool)
+        or not isinstance(y, int | Decimal)
+    ):
+        raise PlainEDAError("INVALID_POINT", "A point requires two exact numbers.")
     return Point(number(x), number(y))
 
 

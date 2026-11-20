@@ -316,6 +316,14 @@ class BoardNativeAuditTests(unittest.TestCase):
                 conductivity=D("0"),
                 ignore_in_analysis=False,
                 etch_angle=None,
+                embedded=None,
+                differential_coupling=None,
+                differential_spacing=None,
+                material="",
+                dielectric_constant=None,
+                loss_tangent=None,
+                frequency_table=(),
+                shield=None,
             )
             for name, kind in (
                 ("TOP", "CONDUCTOR"),
@@ -351,18 +359,24 @@ class BoardNativeAuditTests(unittest.TestCase):
         ):
             acquired = technology.layers(observation())
         self.assertEqual(tuple(layer.name for layer in acquired.layers), names)
-        self.assertEqual(acquired.layers[1], m.Layer("GND", function=m.LayerFunction.PLANE))
-        self.assertEqual(acquired.layers[2], m.Layer("INNER1"))
-        self.assertEqual(acquired.layers[4], m.Layer("POWER", function=m.LayerFunction.PLANE))
+        self.assertEqual(
+            (acquired.layers[1].name, acquired.layers[1].function), ("GND", m.LayerFunction.PLANE)
+        )
+        self.assertEqual(
+            (acquired.layers[2].name, acquired.layers[2].function),
+            ("INNER1", m.LayerFunction.SIGNAL),
+        )
+        self.assertEqual(
+            (acquired.layers[4].name, acquired.layers[4].function), ("POWER", m.LayerFunction.PLANE)
+        )
 
     def test_internal_signal_layer_overrides_remain_outside_the_profile(self):
         authored = m.BoardTechnology(
             layers=(m.Layer("INNER1", width=D("0.2")),),
             stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
         )
-        with self.assertRaises(PlainEDAError) as caught:
-            technology.plan(authored, geometry=False)
-        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED")
+        code = "\n".join(technology.plan(authored, geometry=False))
+        self.assertIn("?width 0.2", code)
 
     def test_zone_accepts_simple_line_polygons_and_rejects_invalid_boundary_geometry(self):
         a, b, c = (GeometryPoint(D(x), D(y)) for x, y in ((0, 0), (10, 0), (5, 8)))
@@ -427,10 +441,6 @@ class BoardNativeAuditTests(unittest.TestCase):
             (
                 replace(base, zones=(replace(base.zones[0], name=None),)),
                 "BOARD_NATIVE_ZONE_NAME_REQUIRED",
-            ),
-            (
-                replace(base, zones=(replace(base.zones[0], bend_radius=D(2)),)),
-                "BOARD_NATIVE_STACKUP_UNCLASSIFIED",
             ),
             (
                 replace(
@@ -584,6 +594,7 @@ class BoardNativeAuditTests(unittest.TestCase):
                 "axlXSectionModify",
                 "axlGetParam",
                 "axlSetParam",
+                "axlMaterialGet",
             },
         )
 

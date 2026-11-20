@@ -6252,6 +6252,12 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`pins`
 |Array of <<type-TerminalOccurrenceOverride,TerminalOccurrenceOverride>>
 |deterministic. Default: `[]`.
+|`reference`
+|String
+|inherit if absent.
+|`value`
+|String
+|inherit if absent.
 |===
 
 [[type-PageSettings]]

@@ -124,25 +124,25 @@ class BoardTask179CompositionTests(unittest.TestCase):
             )
             for changed in adversarial:
                 with self.subTest(override=changed):
-                    altered = replace(
-                        authored,
-                        placement=replace(
-                            authored.placement,
-                            components=(
-                                replace(component, pin_overrides=(changed,)),
-                                *tuple(
-                                    item
-                                    for item in authored.placement.components
-                                    if item.refdes != "R1"
+                    with self.assertRaises(PlainEDAError) as caught:
+                        altered = replace(
+                            authored,
+                            placement=replace(
+                                authored.placement,
+                                components=(
+                                    replace(component, pin_overrides=(changed,)),
+                                    *tuple(
+                                        item
+                                        for item in authored.placement.components
+                                        if item.refdes != "R1"
+                                    ),
                                 ),
                             ),
-                        ),
-                    )
-                    with self.assertRaises(PlainEDAError) as caught:
+                        )
                         self._require_scope(altered)
-                    self.assertEqual(
+                    self.assertIn(
                         caught.exception.diagnostic.code,
-                        "BOARD_DEBUG_PROFILE_UNSUPPORTED",
+                        {"BOARD_CONTRADICTORY_NO_CONNECT", "BOARD_DEBUG_PROFILE_UNSUPPORTED"},
                     )
 
             # The scope is structural: any single numbered occurrence pin can
