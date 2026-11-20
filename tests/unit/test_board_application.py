@@ -270,3 +270,27 @@ class BoardApplicationTests(unittest.TestCase):
             self.assertEqual(result.manufacturing.films[0].layers[0].subclass, "FRONT")
             self.assertEqual(result.manufacturing.films[0].layers[1].subclass, "TOP")
             self.assertEqual(result.properties.assignments[0].target.layer, "FRONT")
+
+    def test_inspect_summary_and_provenance_report_counts_and_derived_fields(self):
+        from plaineda.application import Context
+        from plaineda.board import application as board_application
+        from plaineda.core.diagnostics import PlainEDAError
+        from plaineda.core.source_graph import SourceGraph
+
+        graph = SourceGraph()
+        loaded = board_application.load(EXAMPLE / "board.toml", Context(EXAMPLE), graph)
+        rows = dict(board_application.inspect_summary(loaded))
+        self.assertEqual(rows["Source key"], "two-components-routed")
+        self.assertIn(rows["Layers"], {"2", "4"})
+        self.assertEqual(rows["Stackups"], "1")
+        self.assertEqual(rows["Native capability gates"], "1")
+
+        with self.assertRaises(PlainEDAError) as missing:
+            board_application.provenance(loaded, ("native_capabilities",))
+        self.assertEqual(missing.exception.diagnostic.code, "MISSING_SOURCE_CONTEXT")
+
+        with_context = replace(loaded, path=EXAMPLE / "board.toml", graph=graph)
+        cap_prov = board_application.provenance(with_context, ("native_capabilities",))
+        self.assertEqual(cap_prov[0].category, "default/derived")
+        units_prov = board_application.provenance(with_context, ("units",))
+        self.assertTrue(units_prov)
