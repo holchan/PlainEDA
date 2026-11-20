@@ -147,9 +147,7 @@ def verify(
                 raise PlainEDAError("NATIVE_VOID_MISMATCH", "A void has no semantic owner.")
             expected[artwork_handle(parent)].add(native.locator)
             if native.attributes.get("objType") != "polygon":
-                raise PlainEDAError(
-                    "NATIVE_VOID_MISMATCH", "Void primitive changed.", entity.layer
-                )
+                raise PlainEDAError("NATIVE_VOID_MISMATCH", "Void primitive changed.", entity.layer)
     for entity in entities:
         if entity.kind not in {Kind.SHAPE, Kind.RECTANGLE}:
             continue
@@ -159,13 +157,8 @@ def verify(
             raise PlainEDAError(
                 "NATIVE_VOID_MISMATCH", "A shape with voids has no observed native owner."
             )
-        actual = related(
-            dict(native.attributes.entries).get("voids"), observed
-        )
-        if (
-            len(actual) != len(expected[key])
-            or {item.locator for item in actual} != expected[key]
-        ):
+        actual = related(dict(native.attributes.entries).get("voids"), observed)
+        if len(actual) != len(expected[key]) or {item.locator for item in actual} != expected[key]:
             raise PlainEDAError(
                 "NATIVE_VOID_MISMATCH", "Persisted shape void membership differs.", entity.layer
             )

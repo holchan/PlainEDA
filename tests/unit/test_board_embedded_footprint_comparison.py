@@ -116,9 +116,7 @@ class BoardEmbeddedFootprintComparisonTests(unittest.TestCase):
             # of the Board-native semantic projection.
             self.assertNotEqual(file_source.snapshot.edges, ref_source.snapshot.edges)
             self.assertNotEqual(file_source.snapshot.edges, inline_source.snapshot.edges)
-            self.assertTrue(
-                any(edge.relationship == "file" for edge in file_source.snapshot.edges)
-            )
+            self.assertTrue(any(edge.relationship == "file" for edge in file_source.snapshot.edges))
             self.assertTrue(any(edge.relationship == "ref" for edge in ref_source.snapshot.edges))
             self.assertFalse(
                 any(

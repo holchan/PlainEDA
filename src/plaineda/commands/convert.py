@@ -249,9 +249,7 @@ def _publish_source_conversion(
                 raise PlainEDAError(
                     "CONVERSION_VALIDATION_FAILED", "Converted Board did not validate."
                 )
-        report_publication.staged.write_text(
-            dumps(report_document), encoding="utf-8", newline="\n"
-        )
+        report_publication.staged.write_text(dumps(report_document), encoding="utf-8", newline="\n")
         group.commit()
 
 
@@ -323,9 +321,7 @@ def run(
     return 0
 
 
-def _validate_native_destination(
-    source: Path, suffix: str, args: argparse.Namespace
-) -> Path:
+def _validate_native_destination(source: Path, suffix: str, args: argparse.Namespace) -> Path:
     """Resolve and validate the output path for native Allegro conversion."""
     destination = args.output.absolute() if args.output is not None else source
     if args.output is None:
@@ -446,9 +442,7 @@ def _run_native(
         report_document = _native_report_document(
             source, destination, suffix, prepared, source_digest, candidate_digest
         )
-        report_publication.staged.write_text(
-            dumps(report_document), encoding="utf-8", newline="\n"
-        )
+        report_publication.staged.write_text(dumps(report_document), encoding="utf-8", newline="\n")
 
         def verify_published_candidate() -> None:
             if content_digest(native_publication.destination) != candidate_digest:
@@ -488,27 +482,25 @@ def _preflight_native_profile(
     args: argparse.Namespace, project: Project | None, suffix: str
 ) -> None:
     unit = args.unit if args.unit is not None else project.units if project else None
-    accuracy = (
-        args.accuracy
-        if args.accuracy is not None
-        else project.accuracy if project else None
-    )
+    accuracy = args.accuracy if args.accuracy is not None else project.accuracy if project else None
     if unit is not None and accuracy is not None:
         _require_native_profile(Units(unit, accuracy), suffix)
 
 
-def _target_native_units(
-    args: argparse.Namespace, project: Project | None, source: Units
-) -> Units:
+def _target_native_units(args: argparse.Namespace, project: Project | None, source: Units) -> Units:
     unit = (
         args.unit
         if args.unit is not None
-        else project.units if project and project.units is not None else source.name
+        else project.units
+        if project and project.units is not None
+        else source.name
     )
     accuracy = (
         args.accuracy
         if args.accuracy is not None
-        else project.accuracy if project and project.accuracy is not None else source.accuracy
+        else project.accuracy
+        if project and project.accuracy is not None
+        else source.accuracy
     )
     return Units(unit, accuracy)
 

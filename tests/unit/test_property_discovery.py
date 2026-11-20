@@ -17,12 +17,8 @@ class PropertyDiscoveryTests(unittest.TestCase):
         status = _property_dictionary_completeness_fields(observed)
 
         self.assertEqual(status["property_definition_discovery"], "PARTIAL")
-        self.assertEqual(
-            status["hidden_unused_property_dictionary_completeness"], "NOT_GUARANTEED"
-        )
-        self.assertEqual(
-            status["extraction_fidelity_scope"], "OBSERVABLE_AND_REPRESENTABLE_FACTS"
-        )
+        self.assertEqual(status["hidden_unused_property_dictionary_completeness"], "NOT_GUARANTEED")
+        self.assertEqual(status["extraction_fidelity_scope"], "OBSERVABLE_AND_REPRESENTABLE_FACTS")
         self.assertFalse(status["full_fidelity_claimed"])
         inventory = dict(observed.inventory)
         self.assertEqual(

@@ -25,9 +25,8 @@ class NativeCaptureDeviceVariantXmlTests(unittest.TestCase):
     def test_direct_olb_xml_reader_observes_two_units_from_two_physical_parts(self):
         base = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(
-                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
-            )
+                "PLAINEDA_NATIVE_TEST_ROOT",
+                str(Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"),
             )
         )
         evidence = base / f"capture-device-variants-xml-{uuid4().hex[:8]}"
@@ -104,8 +103,7 @@ class NativeCaptureDeviceVariantXmlTests(unittest.TestCase):
         self.assertEqual(tuple(unit.id for unit in observed.units), ("1", "2"))
         self.assertEqual(
             tuple(
-                (mapping.unit, mapping.designator, mapping.numbers)
-                for mapping in observed.mappings
+                (mapping.unit, mapping.designator, mapping.numbers) for mapping in observed.mappings
             ),
             (("1", "1", ((0, "1"),)), ("2", "2", ((0, "2"),))),
         )

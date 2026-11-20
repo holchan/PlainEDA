@@ -30,9 +30,7 @@ class NativeBoundaryTests(unittest.TestCase):
             value = replace(
                 sources(), artworks=(Artwork("artwork:boundary", Units("mm", 4), (entity,)),)
             )
-            decoded = Decoded(
-                value, ((EntityId(artwork_handle(entity)), "boundary"),), ()
-            )
+            decoded = Decoded(value, ((EntityId(artwork_handle(entity)), "boundary"),), ())
             root = NativeObject("root", Fields(((field, Foreign("boundary")),)), None)
             boundary = NativeObject(
                 "boundary", Fields((("layer", layer), ("objType", "polygon"))), None

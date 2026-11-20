@@ -37,9 +37,7 @@ class BoardComponentTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(PlainEDAError) as caught:
                 replace(unfixed, fixed=value)
             self.assertEqual(caught.exception.diagnostic.code, "BOARD_EXPECTED_BOOLEAN")
-            self.assertEqual(
-                caught.exception.diagnostic.location, "placement.components.fixed"
-            )
+            self.assertEqual(caught.exception.diagnostic.location, "placement.components.fixed")
 
     def test_two_distinct_real_package_masters_keep_natural_pin_and_unit_facts(self):
         with temporary_directory() as root:
@@ -56,10 +54,7 @@ class BoardComponentTests(unittest.TestCase):
             self.assertEqual(len(smc_sources.artworks), 3)
             self.assertEqual(len(smc_sources.texts), 3)
             self.assertEqual(
-                {
-                    item.name: item.data_type
-                    for item in smc_sources.definitions
-                },
+                {item.name: item.data_type for item in smc_sources.definitions},
                 {
                     "PACKAGE_HEIGHT_MAX": "DESIGN_UNITS",
                     "PACKAGE_HEIGHT_MIN": "DESIGN_UNITS",
@@ -79,10 +74,7 @@ class BoardComponentTests(unittest.TestCase):
             smc_extents = smc_design.require("extents")
             self.assertEqual((smc.units.name, smc.units.accuracy), ("mil", 1))
             self.assertEqual(
-                tuple(
-                    smc_extents.require(field)
-                    for field in ("min_x", "min_y", "max_x", "max_y")
-                ),
+                tuple(smc_extents.require(field) for field in ("min_x", "min_y", "max_x", "max_y")),
                 (-637, -637, 979, 979),
             )
             self.assertEqual(smc_design.get("source"), "")
@@ -108,9 +100,7 @@ class BoardComponentTests(unittest.TestCase):
                 components.validate_definition(
                     board, replace(board.footprints[1], footprint=changed)
                 )
-            self.assertEqual(
-                caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT")
 
     def test_package_property_dictionaries_must_not_conflict_across_packages(self):
         with temporary_directory() as root:
@@ -234,7 +224,7 @@ class BoardComponentTests(unittest.TestCase):
             self.assertLess(component_creation, local_binding)
             self.assertIn(
                 '(unless (and (equal pedaLocalPin->name "BOARD_LOCAL_PAD") '
-                'pedaLocalPin->isExploded)',
+                "pedaLocalPin->isExploded)",
                 code,
             )
 
@@ -268,10 +258,10 @@ class BoardComponentTests(unittest.TestCase):
             self.assertIn('(axlReplacePadstack pedaLocalPin "BOARD_CIRCULAR_PAD")', code)
             self.assertIn(
                 '(unless (and (equal pedaLocalPin->name "BOARD_CIRCULAR_PAD") '
-                'pedaLocalPin->isExploded)',
+                "pedaLocalPin->isExploded)",
                 code,
             )
-            self.assertEqual(code.count('(axlReplacePadstack pedaLocalPin'), 1)
+            self.assertEqual(code.count("(axlReplacePadstack pedaLocalPin"), 1)
 
             unsupported = replace(
                 recipe,
@@ -313,9 +303,7 @@ class BoardComponentTests(unittest.TestCase):
             xy=(D(30), D(25)),
         )
         component = native("component", "component", name="R1", symbol=Foreign("symbol"))
-        second_component = native(
-            "component-2", "component", name="R2", symbol=Foreign("symbol-2")
-        )
+        second_component = native("component-2", "component", name="R2", symbol=Foreign("symbol-2"))
         root = native(
             "root",
             "design",
@@ -323,9 +311,7 @@ class BoardComponentTests(unittest.TestCase):
             symdefs=(Foreign("package"),),
         )
         inherited = native("pin-inherited", "pin", isExploded=None, name="R0402_PAD")
-        circular = native(
-            "pin-circular", "pin", isExploded=True, name="BOARD_CIRCULAR_PAD"
-        )
+        circular = native("pin-circular", "pin", isExploded=True, name="BOARD_CIRCULAR_PAD")
         observed = Observation(
             "root",
             ("LAYOUT", "BOARD"),
@@ -403,9 +389,7 @@ class BoardComponentTests(unittest.TestCase):
             )
             with self.assertRaises(PlainEDAError) as caught:
                 replace(board, placement=m.BoardPlacement((first,)))
-            self.assertEqual(
-                caught.exception.diagnostic.code, "BOARD_DANGLING_PADSTACK_REFERENCE"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_DANGLING_PADSTACK_REFERENCE")
             self.assertEqual(
                 caught.exception.diagnostic.location,
                 "placement.components[R1].pin_overrides[2].padstack",
@@ -542,9 +526,7 @@ class BoardComponentTests(unittest.TestCase):
                         replace(
                             first,
                             pin_overrides=(
-                                m.PinOverride(
-                                    "1", properties=(m.Property("BOARD_PIN_COUNT", 4),)
-                                ),
+                                m.PinOverride("1", properties=(m.Property("BOARD_PIN_COUNT", 4),)),
                                 m.PinOverride(
                                     "2", properties=(m.Property("BOARD_PIN_NOTE", "terminal"),)
                                 ),
@@ -563,8 +545,7 @@ class BoardComponentTests(unittest.TestCase):
             self.assertLess(lookup, pin_one)
             self.assertLess(pin_one, pin_two)
             self.assertIn(
-                '(axlDBAddProp (list (pedaBoardPin "R1" "1")) '
-                '(list (list "BOARD_PIN_COUNT" 4)))',
+                '(axlDBAddProp (list (pedaBoardPin "R1" "1")) (list (list "BOARD_PIN_COUNT" 4)))',
                 code,
             )
             self.assertIn(
@@ -651,8 +632,6 @@ class BoardComponentTests(unittest.TestCase):
             board = component_board(root)
             for override in (
                 m.PinOverride("1", properties=(m.Property("USER_NOTE", "pin"),)),
-                m.PinOverride("1", no_connect=True),
-                m.PinOverride("1", no_connect=False),
                 m.PinOverride("1"),
             ):
                 changed = replace(

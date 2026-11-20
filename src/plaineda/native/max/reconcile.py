@@ -100,9 +100,7 @@ def reconcile(request: Table) -> Artwork:
                 kind,
                 text(metadata.require("layer")),
                 geometry_from_data(table(_quantize(row.require("current"), units))),
-                strokes[0]
-                if strokes
-                else number(metadata.require("width")),
+                strokes[0] if strokes else number(metadata.require("width")),
                 filled,
                 text(metadata.require("net")),
                 keys[parent].value if parent else "",

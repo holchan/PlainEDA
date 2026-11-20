@@ -682,9 +682,7 @@ class ArtworkLayerKeyTests(unittest.TestCase):
         regenerated = deepcopy(value)
         for row in regenerated["design"]["comps"]:
             if row.get("class") == "PIN":
-                row["color"] = [
-                    {"r": pin_rgb[0], "g": pin_rgb[1], "b": pin_rgb[2], "a": 255}
-                ]
+                row["color"] = [{"r": pin_rgb[0], "g": pin_rgb[1], "b": pin_rgb[2], "a": 255}]
         self.assertTrue(accepts(regenerated, pin_outline_layers=("PIN/TOP",)))
         self.assertFalse(accepts(regenerated))
         self.assertTrue(
@@ -841,13 +839,9 @@ class QuickViewJsonBoundsTests(unittest.TestCase):
                 artworks=(),
                 texts=(),
             )
-            return foreign_attachments._pin_preview_rows(
-                observed, Decoded(decoded_sources, (), ())
-            )
+            return foreign_attachments._pin_preview_rows(observed, Decoded(decoded_sources, (), ()))
 
-        square_rows = derive(
-            usage="SMD", shape="SQUARE", width=Decimal(".6"), height=Decimal(".6")
-        )
+        square_rows = derive(usage="SMD", shape="SQUARE", width=Decimal(".6"), height=Decimal(".6"))
         self.assertIsNotNone(square_rows)
         assert square_rows is not None
         self.assertEqual(len(square_rows), 2)
@@ -857,9 +851,7 @@ class QuickViewJsonBoundsTests(unittest.TestCase):
         expected_outline = table(
             freeze({"r": outline_rgb[0], "g": outline_rgb[1], "b": outline_rgb[2], "a": 255})
         )
-        expected_fill = table(
-            freeze({"r": pin_rgb[0], "g": pin_rgb[1], "b": pin_rgb[2], "a": 127})
-        )
+        expected_fill = table(freeze({"r": pin_rgb[0], "g": pin_rgb[1], "b": pin_rgb[2], "a": 127}))
         self.assertEqual(
             square_rows[0].get("color"),
             (expected_outline,),
@@ -869,9 +861,7 @@ class QuickViewJsonBoundsTests(unittest.TestCase):
             (expected_fill,),
         )
 
-        circle_rows = derive(
-            usage="SMD", shape="CIRCLE", width=Decimal(".6"), height=Decimal(".6")
-        )
+        circle_rows = derive(usage="SMD", shape="CIRCLE", width=Decimal(".6"), height=Decimal(".6"))
         self.assertIsNotNone(circle_rows)
         assert circle_rows is not None
         self.assertEqual(circle_rows[0].get("type"), 3)
@@ -1075,7 +1065,7 @@ class QuickViewJsonBoundsTests(unittest.TestCase):
         depth = foreign_attachments._MAX_QUICKVIEW_JSON_DEPTH
         nested = b"[" * depth + b"0" + b"]" * depth
         self.assertIsNotNone(foreign_attachments._quickview_json(nested))
-        strings = json.dumps({"preview": "[{]}\\\"" * 100}).encode("utf-8")
+        strings = json.dumps({"preview": '[{]}\\"' * 100}).encode("utf-8")
         self.assertIsNotNone(foreign_attachments._quickview_json(strings))
 
     def test_json_parser_rejects_payload_above_observation_transport_limit(self):

@@ -74,9 +74,7 @@ class LayerDisplayPersistenceTests(unittest.TestCase):
             ),
             requested,
         )
-        recovered = extract(
-            first.output, root / "sources", root / "state", runtime, mode="debug"
-        )
+        recovered = extract(first.output, root / "sources", root / "state", runtime, mode="debug")
         self.assertEqual(Settings.read(recovered.section("parameters")).display, requested.display)
         self.assertEqual(content_digest(first.output), before)
         # The public extraction performs a source-isolated build, relocation,

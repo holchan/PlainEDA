@@ -85,9 +85,7 @@ class BoardShapePolicyTests(unittest.TestCase):
         self.assertIn("[technology.shape_static]", serialized)
         with self.assertRaises(PlainEDAError) as caught:
             convert_board_units(board, Units("mil", 3))
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_AREA_SUPPRESS_UNREPRESENTABLE"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_AREA_SUPPRESS_UNREPRESENTABLE")
 
     def test_reader_elides_native_default_and_decodes_nondefault_area(self):
         baseline = observed(D("0.635"))

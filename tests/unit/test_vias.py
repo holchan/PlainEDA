@@ -138,8 +138,10 @@ class ViaSourcesTests(unittest.TestCase):
         source_path = pins_section.path
         assert source_path is not None
         document = pins_section.document
-        legacy_row = self.via.document().with_field("id", self.via.id.value).with_field(
-            "index", self.via.index
+        legacy_row = (
+            self.via.document()
+            .with_field("id", self.via.id.value)
+            .with_field("index", self.via.index)
         )
         source_path.write_text(dumps(document.with_field("vias", (legacy_row,))), encoding="utf-8")
         legacy = read(package.root)

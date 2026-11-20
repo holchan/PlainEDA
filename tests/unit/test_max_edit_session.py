@@ -120,9 +120,7 @@ class GeometryEditSessionTests(unittest.TestCase):
         result = save(self.transport, candidate, self.state)
         self.assertEqual(self.source.read_bytes(), before)
         self.assertTrue(result.source.is_relative_to(owner.root))
-        self.assertEqual(
-            semantic_data(read(owner.root).artworks[0][1]), semantic_data(candidate)
-        )
+        self.assertEqual(semantic_data(read(owner.root).artworks[0][1]), semantic_data(candidate))
         self.assertIsNotNone(load(result.source).get("compose"))
 
     def test_graph_ownership_controls_edit_routing_regardless_of_directory(self):
@@ -261,9 +259,7 @@ class GeometryEditSessionTests(unittest.TestCase):
         changed = replace(self.artwork, entities=(self.circle,))
         result = save(self.transport, changed, self.state)
         self.assertEqual(content_digest(base.root), original)
-        self.assertEqual(
-            semantic_data(read(variant.root).artworks[0][1]), semantic_data(changed)
-        )
+        self.assertEqual(semantic_data(read(variant.root).artworks[0][1]), semantic_data(changed))
         self.assertEqual(result.baseline, changed)
 
     def test_plain_save_keeps_deterministic_defaults_out_of_authored_geometry(self):
@@ -402,9 +398,7 @@ class GeometryEditSessionTests(unittest.TestCase):
         self.source.write_text(dumps(authored), encoding="utf-8")
         with self.assertRaises(PlainEDAError) as failure:
             self.open()
-        self.assertEqual(
-            failure.exception.diagnostic.code, "COMPOSITION_SELECTOR_UNSUPPORTED"
-        )
+        self.assertEqual(failure.exception.diagnostic.code, "COMPOSITION_SELECTOR_UNSUPPORTED")
         self.assertEqual(load(self.source), authored)
 
     def test_selected_ref_retains_expected_parent_schema_identity_and_section(self):

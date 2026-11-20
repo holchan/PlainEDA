@@ -137,9 +137,7 @@ class BoardUnitConversionTests(unittest.TestCase):
     def test_accuracy_increase_preserves_representable_dimensions_and_coordinates(self) -> None:
         source = replace(
             self.board(width="1.234"),
-            design=BoardDesign(
-                origin=Point(Decimal("-2.345"), Decimal("0"))
-            ),
+            design=BoardDesign(origin=Point(Decimal("-2.345"), Decimal("0"))),
         )
 
         converted = convert_board_units(source, Units("mil", 4))
@@ -169,11 +167,7 @@ class BoardUnitConversionTests(unittest.TestCase):
             converted.board.design.reference,
             Point(Decimal("0"), Decimal("-1.12")),
         )
-        rows = {
-            row.field: row
-            for row in converted.report
-            if row.owner == "design"
-        }
+        rows = {row.field: row for row in converted.report if row.owner == "design"}
         self.assertEqual(set(rows), {"origin.x", "origin.y", "reference.x", "reference.y"})
         for field, observed, emitted in (
             ("origin.x", Decimal("-1.115"), Decimal("-1.12")),
@@ -185,9 +179,7 @@ class BoardUnitConversionTests(unittest.TestCase):
                 row = rows[field]
                 self.assertEqual(row.observed, observed)
                 self.assertEqual(row.emitted, emitted)
-                expected_difference = (
-                    Decimal("0.000127") if observed != emitted else Decimal("0")
-                )
+                expected_difference = Decimal("0.000127") if observed != emitted else Decimal("0")
                 self.assertEqual(row.difference_mm, expected_difference)
                 self.assertEqual(row.quantized, observed != emitted)
 
@@ -223,9 +215,7 @@ class BoardUnitConversionTests(unittest.TestCase):
             self.board(width="0.2"),
             technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
             logical=m.BoardLogical(nets=(m.Net("ACCURACY_TRACE"),)),
-            copper=m.BoardCopper(
-                shapes=(m.CopperShape("ACCURACY_TRACE", "TOP", boundary),)
-            ),
+            copper=m.BoardCopper(shapes=(m.CopperShape("ACCURACY_TRACE", "TOP", boundary),)),
             routing=m.BoardRouting(routes=(route,)),
         )
 
@@ -240,24 +230,22 @@ class BoardUnitConversionTests(unittest.TestCase):
         self.assertEqual(original.routing.routes[0].segments[0].geometry, Line(first, second))
 
         owner = "routing.routes[index=0,net=ACCURACY_TRACE]"
-        rows = {
-            row.field: row
-            for row in converted.report
-            if row.owner == owner
-        }
+        rows = {row.field: row for row in converted.report if row.owner == owner}
         expected_rows = {
             "segments[0].geometry.start.x": (
-                Decimal("1.115"), Decimal("0.0283"), Decimal("0.000021"), True
+                Decimal("1.115"),
+                Decimal("0.0283"),
+                Decimal("0.000021"),
+                True,
             ),
             "segments[0].geometry.start.y": (
-                Decimal("1.125"), Decimal("0.0286"), Decimal("0.000025"), True
+                Decimal("1.125"),
+                Decimal("0.0286"),
+                Decimal("0.000025"),
+                True,
             ),
-            "segments[0].geometry.end.x": (
-                Decimal("3"), Decimal("0.0762"), Decimal("0"), False
-            ),
-            "segments[0].geometry.end.y": (
-                Decimal("4"), Decimal("0.1016"), Decimal("0"), False
-            ),
+            "segments[0].geometry.end.x": (Decimal("3"), Decimal("0.0762"), Decimal("0"), False),
+            "segments[0].geometry.end.y": (Decimal("4"), Decimal("0.1016"), Decimal("0"), False),
             "width": (Decimal("0.2"), Decimal("0.0051"), Decimal("0.00002"), True),
         }
         self.assertEqual(set(rows), set(expected_rows))
@@ -339,14 +327,12 @@ class BoardUnitConversionTests(unittest.TestCase):
         )
         for segment in target.segments:
             self.assertIsInstance(segment, Arc)
-            start_radius_squared = (
-                (segment.start.x - segment.center.x) ** 2
-                + (segment.start.y - segment.center.y) ** 2
-            )
-            end_radius_squared = (
-                (segment.end.x - segment.center.x) ** 2
-                + (segment.end.y - segment.center.y) ** 2
-            )
+            start_radius_squared = (segment.start.x - segment.center.x) ** 2 + (
+                segment.start.y - segment.center.y
+            ) ** 2
+            end_radius_squared = (segment.end.x - segment.center.x) ** 2 + (
+                segment.end.y - segment.center.y
+            ) ** 2
             self.assertEqual(start_radius_squared, end_radius_squared)
         self.assertEqual(converted.board.units, Units("mm", 4))
         self.assertEqual(authored.copper.shapes[0].boundary, boundary)
@@ -373,9 +359,7 @@ class BoardUnitConversionTests(unittest.TestCase):
             self.board(width="0.2"),
             technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
             logical=m.BoardLogical(nets=(m.Net("ACCURACY_TRACE"),)),
-            copper=m.BoardCopper(
-                shapes=(m.CopperShape("ACCURACY_TRACE", "TOP", boundary),)
-            ),
+            copper=m.BoardCopper(shapes=(m.CopperShape("ACCURACY_TRACE", "TOP", boundary),)),
             routing=m.BoardRouting(routes=(route,)),
         )
 
@@ -393,17 +377,24 @@ class BoardUnitConversionTests(unittest.TestCase):
         rows = {row.field: row for row in converted.report if row.owner == owner}
         expected_rows = {
             "segments[0].geometry.start.x": (
-                Decimal("-1.115"), Decimal("-1.12"), Decimal("0.000127"), True
+                Decimal("-1.115"),
+                Decimal("-1.12"),
+                Decimal("0.000127"),
+                True,
             ),
             "segments[0].geometry.start.y": (
-                Decimal("-1.125"), Decimal("-1.12"), Decimal("0.000127"), True
+                Decimal("-1.125"),
+                Decimal("-1.12"),
+                Decimal("0.000127"),
+                True,
             ),
             "segments[0].geometry.end.x": (
-                Decimal("-3.375"), Decimal("-3.38"), Decimal("0.000127"), True
+                Decimal("-3.375"),
+                Decimal("-3.38"),
+                Decimal("0.000127"),
+                True,
             ),
-            "segments[0].geometry.end.y": (
-                Decimal("-4.25"), Decimal("-4.25"), Decimal("0"), False
-            ),
+            "segments[0].geometry.end.y": (Decimal("-4.25"), Decimal("-4.25"), Decimal("0"), False),
             "width": (Decimal("0.2"), Decimal("0.2"), Decimal("0"), False),
         }
         self.assertEqual(set(rows), set(expected_rows))
@@ -439,9 +430,7 @@ class BoardUnitConversionTests(unittest.TestCase):
             self.board(width="0.2"),
             technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
             logical=m.BoardLogical(nets=(m.Net("ACCURACY_TRACE"),)),
-            copper=m.BoardCopper(
-                shapes=(m.CopperShape("ACCURACY_TRACE", "TOP", boundary),)
-            ),
+            copper=m.BoardCopper(shapes=(m.CopperShape("ACCURACY_TRACE", "TOP", boundary),)),
             routing=m.BoardRouting(routes=(route,)),
         )
 
@@ -592,9 +581,7 @@ class BoardUnitConversionTests(unittest.TestCase):
                 properties=m.BoardProperties(
                     definitions=(definition,),
                     values=(authored,),
-                    assignments=(
-                        m.PropertyAssignment(m.Target(net=net.name), (authored,)),
-                    ),
+                    assignments=(m.PropertyAssignment(m.Target(net=net.name), (authored,)),),
                 ),
                 logical=replace(
                     via_source.logical,
@@ -674,9 +661,7 @@ class BoardUnitConversionTests(unittest.TestCase):
                 )
 
         report = converted.report_document(source_units, target_units)
-        serialized_rows = tuple(
-            table(item) for item in sequence(report.require("conversions"))
-        )
+        serialized_rows = tuple(table(item) for item in sequence(report.require("conversions")))
         self.assertEqual(len(serialized_rows), 3)
         self.assertTrue(all(item.require("count") == 1 for item in serialized_rows))
 
@@ -791,9 +776,7 @@ class BoardUnitConversionTests(unittest.TestCase):
             row = converted.report[0]
             self.assertEqual(row.owner, "constraints.cset[physical:PHYSICAL_LAYER]")
             self.assertEqual(row.field, "layers[0].width_min")
-            self.assertEqual(
-                (row.observed, row.observed_units), (Decimal("0.205"), source_units)
-            )
+            self.assertEqual((row.observed, row.observed_units), (Decimal("0.205"), source_units))
             self.assertEqual((row.emitted, row.emitted_units), (Decimal("0.20"), target_units))
             self.assertEqual(row.difference_mm, Decimal("0.000127"))
             self.assertEqual(row.count, 1)
@@ -917,12 +900,8 @@ class BoardUnitConversionTests(unittest.TestCase):
             self.assertEqual(
                 actual_csets,
                 {
-                    ("spacing", "SPACING_LAYER"): {
-                        ("line_line", "TOP"): Decimal("0.20")
-                    },
-                    ("same_net", "SAMENET_LAYER"): {
-                        ("shape_shape", "TOP"): Decimal("0.20")
-                    },
+                    ("spacing", "SPACING_LAYER"): {("line_line", "TOP"): Decimal("0.20")},
+                    ("same_net", "SAMENET_LAYER"): {("shape_shape", "TOP"): Decimal("0.20")},
                 },
             )
             self.assertEqual(
@@ -1047,9 +1026,7 @@ class BoardUnitConversionTests(unittest.TestCase):
                     ("physical", physical_name): {
                         (field, "TOP"): Decimal("0.20") for field in physical_fields
                     },
-                    ("spacing", spacing_name): {
-                        ("shape_shape", "TOP"): Decimal("0.20")
-                    },
+                    ("spacing", spacing_name): {("shape_shape", "TOP"): Decimal("0.20")},
                 },
             )
             self.assertEqual(
@@ -1084,9 +1061,7 @@ class BoardUnitConversionTests(unittest.TestCase):
         via = next(item for item in board.routing.vias if item.net == "SIG_B")
         top = next(item for item in board.technology.layers if item.name == "TOP")
         pad = next(
-            item
-            for item in recipe.pads
-            if item.selector == "TOP" and item.category == "REGULAR"
+            item for item in recipe.pads if item.selector == "TOP" and item.category == "REGULAR"
         )
 
         self.assertEqual(recipe.drill.width, Decimal(".20"))
@@ -1125,9 +1100,7 @@ class BoardUnitConversionTests(unittest.TestCase):
             ),
             ("technology.layers[TOP]", "thickness"): (Decimal(".205"), Decimal(".20")),
         }
-        rows = {
-            (row.owner, row.field): row for row in converted.report if row.quantized
-        }
+        rows = {(row.owner, row.field): row for row in converted.report if row.quantized}
         self.assertEqual(set(rows), set(owner_fields))
         for key, expected in owner_fields.items():
             with self.subTest(owner=key[0], field=key[1]):
@@ -1289,12 +1262,9 @@ class BoardUnitConversionTests(unittest.TestCase):
             ),
             Units("mm", 4),
         )
+
         def shared_rows(rows):
-            return tuple(
-                row
-                for row in rows
-                if row.owner.startswith(("technology.", "padstacks."))
-            )
+            return tuple(row for row in rows if row.owner.startswith(("technology.", "padstacks.")))
 
         self.assertEqual(shared_rows(converted.report), shared_rows(baseline.report))
 

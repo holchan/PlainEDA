@@ -185,8 +185,7 @@ class Catalog:
                 entity.net
                 or entity.properties.entries
                 or any(
-                    item.target == entity.id.value
-                    for item in (*property_rows, *state.assignments)
+                    item.target == entity.id.value for item in (*property_rows, *state.assignments)
                 )
                 or curves.requires_carrier(entity, footprint.units, curve_tolerance)
             )

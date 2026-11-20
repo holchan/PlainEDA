@@ -305,9 +305,7 @@ class NativeBoardClassClassTests(unittest.TestCase):
         self._assert_scoped_generation_two(include_global=False)
 
     def test_regional_spacing_reversed_source_orientation_survives_generation_two(self):
-        self._assert_scoped_generation_two(
-            include_global=False, reverse_authored_orientation=True
-        )
+        self._assert_scoped_generation_two(include_global=False, reverse_authored_orientation=True)
 
     def test_global_and_regional_spacing_class_pairs_coexist_through_generation_two(self):
         self._assert_scoped_generation_two(include_global=True)

@@ -180,12 +180,8 @@ class TechfileNoopTests(unittest.TestCase):
             board_port,
         )
         brd_second_guard = content_digest(brd_second)
-        brd_one_tcf = export_techfile(
-            self, runtime, brd_first, root / "export-brd-1", "same.brd"
-        )
-        brd_two_tcf = export_techfile(
-            self, runtime, brd_second, root / "export-brd-2", "same.brd"
-        )
+        brd_one_tcf = export_techfile(self, runtime, brd_first, root / "export-brd-1", "same.brd")
+        brd_two_tcf = export_techfile(self, runtime, brd_second, root / "export-brd-2", "same.brd")
         brd_diff = structural_diff(brd_one_tcf.read_bytes(), brd_two_tcf.read_bytes())
         self.assertEqual(brd_diff, ())
         self.assertEqual(content_digest(brd_first), brd_first_guard)

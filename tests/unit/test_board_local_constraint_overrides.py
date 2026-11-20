@@ -37,9 +37,7 @@ def override_board(value: D = D("0.2")) -> m.Board:
                     (ConstraintRule("width_min", D("0.2")),),
                 ),
             ),
-            net_classes=(
-                m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
-            ),
+            net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
             overrides=(
                 m.ConstraintOverride(
                     m.Target(net="NET_A"),
@@ -214,9 +212,7 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
 
     def test_unsupported_family_or_rule_fails_before_native_materialization(self):
         board = override_board()
-        wrong_family = replace(
-            board.constraints.overrides[0], family=m.ConstraintFamily.SPACING
-        )
+        wrong_family = replace(board.constraints.overrides[0], family=m.ConstraintFamily.SPACING)
         rejected = replace(
             board,
             constraints=replace(board.constraints, overrides=(wrong_family,)),
@@ -355,8 +351,10 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
                 overrides=(board.constraints.overrides[0], board.constraints.overrides[0]),
             ),
         )
-        for operation in (lambda: plan(duplicate, include_setup=False),
-                          lambda: connections.net_overrides_plan(duplicate)):
+        for operation in (
+            lambda: plan(duplicate, include_setup=False),
+            lambda: connections.net_overrides_plan(duplicate),
+        ):
             with self.subTest(operation=operation):
                 with self.assertRaises(PlainEDAError) as caught:
                     operation()
@@ -454,7 +452,7 @@ class BoardLocalConstraintOverrideTests(unittest.TestCase):
         observed_nets = tuple(
             NativeObject(
                 f"net:{name}",
-                Fields(( ("name", name), ("objType", "net") )),
+                Fields((("name", name), ("objType", "net"))),
                 (("MIN_LINE_WIDTH", f"{value} MM"),),
             )
             for name, value in names_and_values

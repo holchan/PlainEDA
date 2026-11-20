@@ -83,9 +83,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, "AMBIGUOUS_TEXT_QUANTIZATION_OWNER"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "AMBIGUOUS_TEXT_QUANTIZATION_OWNER")
         self.assertEqual(caught.exception.diagnostic.location, "text[index=9].position.x")
 
     def test_artwork_conversion_is_exact_or_requires_owner_scoped_quantization(self):
@@ -178,9 +176,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
             f"artwork[{layer}].entities[place-bound].properties[PACKAGE_HEIGHT_MAX]",
         )
 
-        policy = QuantizationPolicy(
-            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
-        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
         converted = convert_sources_units(
             source,
             Units("mm", 3),
@@ -348,9 +344,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
         cset = CSet(
             "POWER",
             "physical",
-            layers=(
-                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.254")),)),
-            ),
+            layers=(CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.254")),)),),
         )
         sources = replace(
             sources,
@@ -401,9 +395,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
             Sources.empty(EntityId("footprint:cset-unit-loss"), "CSet unit loss", source_units),
             constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
         )
-        policy = QuantizationPolicy(
-            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
-        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
         policies = {
             ("cset[physical:PHYSICAL_UNIT]", "rules.width_min"): policy,
             ("cset[spacing:SPACING_UNIT]", "rules.line_line"): policy,
@@ -413,8 +405,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
         converted = convert_sources_units(authored, target_units, policies=policies)
 
         authored_values = {
-            (item.family, item.name): item.rules[0].value
-            for item in authored.constraints.csets
+            (item.family, item.name): item.rules[0].value for item in authored.constraints.csets
         }
         self.assertEqual(
             authored_values,
@@ -467,9 +458,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
             converted_package = converted.sources.write(
                 temporary / "converted-sources", temporary / "state"
             )
-            canonical = load(
-                converted_package.root / "footprint.sources" / "constraints.toml"
-            )
+            canonical = load(converted_package.root / "footprint.sources" / "constraints.toml")
             design = load(converted_package.root / "footprint.sources" / "design.toml")
         self.assertEqual(canonical.require("schema"), CONSTRAINTS_SCHEMA)
         self.assertEqual(
@@ -490,9 +479,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
         cset = CSet(
             "PHYSICAL_LAYER",
             "physical",
-            layers=(
-                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.205")),)),
-            ),
+            layers=(CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.205")),)),),
         )
         authored = replace(
             Sources.empty(
@@ -500,16 +487,12 @@ class FootprintUnitConversionTests(unittest.TestCase):
             ),
             constraints=Constraints(csets=(cset,), source_schema=CONSTRAINTS_SCHEMA),
         )
-        policy = QuantizationPolicy(
-            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
-        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
         owner = "cset[physical:PHYSICAL_LAYER]"
         field = "layers[0].width_min"
 
         with temporary_directory() as temporary:
-            authored_package = authored.write(
-                temporary / "authored", temporary / "authored-state"
-            )
+            authored_package = authored.write(temporary / "authored", temporary / "authored-state")
             authored_digest = content_digest(authored_package.root)
             converted = convert_sources_units(
                 authored,
@@ -569,16 +552,12 @@ class FootprintUnitConversionTests(unittest.TestCase):
             CSet(
                 "SPACING_LAYER",
                 "spacing",
-                layers=(
-                    CSetLayerGroup(("TOP",), (ConstraintRule("line_line", D("0.205")),)),
-                ),
+                layers=(CSetLayerGroup(("TOP",), (ConstraintRule("line_line", D("0.205")),)),),
             ),
             CSet(
                 "SAMENET_LAYER",
                 "same_net",
-                layers=(
-                    CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
-                ),
+                layers=(CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),),
             ),
         )
         authored = replace(
@@ -589,9 +568,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
             ),
             constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
         )
-        policy = QuantizationPolicy(
-            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
-        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
         expected = {
             "cset[spacing:SPACING_LAYER]": ("layers[0].line_line", "line_line"),
             "cset[same_net:SAMENET_LAYER]": (
@@ -601,17 +578,12 @@ class FootprintUnitConversionTests(unittest.TestCase):
         }
 
         with temporary_directory() as temporary:
-            authored_package = authored.write(
-                temporary / "authored", temporary / "authored-state"
-            )
+            authored_package = authored.write(temporary / "authored", temporary / "authored-state")
             authored_digest = content_digest(authored_package.root)
             converted = convert_sources_units(
                 authored,
                 target_units,
-                policies={
-                    (owner, field): policy
-                    for owner, (field, _) in expected.items()
-                },
+                policies={(owner, field): policy for owner, (field, _) in expected.items()},
             )
             cset_rows = [row for row in converted.report if row.owner.startswith("cset[")]
             self.assertEqual(len(cset_rows), 2)
@@ -657,16 +629,12 @@ class FootprintUnitConversionTests(unittest.TestCase):
             converted_package = converted.sources.write(
                 temporary / "converted", temporary / "converted-state"
             )
-            canonical = load(
-                converted_package.root / "footprint.sources" / "constraints.toml"
-            )
+            canonical = load(converted_package.root / "footprint.sources" / "constraints.toml")
             canonical_values = {}
             for source_cset in sequence(canonical.require("csets")):
                 cset = table(source_cset)
                 layer = table(sequence(cset.require("layers"))[0])
-                rule_name = expected[
-                    f"cset[{cset.require('family')}:{cset.require('name')}]"
-                ][1]
+                rule_name = expected[f"cset[{cset.require('family')}:{cset.require('name')}]"][1]
                 self.assertEqual(layer.require("names"), ("TOP",))
                 canonical_values[(cset.require("family"), cset.require("name"), rule_name)] = (
                     layer.require(rule_name)
@@ -694,9 +662,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
         )
         physical_owner = "cset[physical:PHYSICAL_LAYER_REMAINING]"
         spacing_owner = "cset[spacing:SPACING_LAYER_REMAINING]"
-        expected_fields = {
-            (physical_owner, f"layers[0].{name}"): name for name in physical_rules
-        }
+        expected_fields = {(physical_owner, f"layers[0].{name}"): name for name in physical_rules}
         expected_fields[(spacing_owner, "layers[0].shape_shape")] = "shape_shape"
         csets = (
             CSet(
@@ -712,9 +678,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
             CSet(
                 "SPACING_LAYER_REMAINING",
                 "spacing",
-                layers=(
-                    CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
-                ),
+                layers=(CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),),
             ),
         )
         authored = replace(
@@ -725,27 +689,19 @@ class FootprintUnitConversionTests(unittest.TestCase):
             ),
             constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
         )
-        policy = QuantizationPolicy(
-            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
-        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
 
         with temporary_directory() as temporary:
-            authored_package = authored.write(
-                temporary / "authored", temporary / "authored-state"
-            )
+            authored_package = authored.write(temporary / "authored", temporary / "authored-state")
             authored_digest = content_digest(authored_package.root)
             converted = convert_sources_units(
                 authored,
                 target_units,
-                policies={
-                    key: policy for key in expected_fields
-                },
+                policies={key: policy for key in expected_fields},
             )
             cset_rows = [row for row in converted.report if row.owner.startswith("cset[")]
             self.assertEqual(len(cset_rows), 6)
-            self.assertEqual(
-                {(row.owner, row.field) for row in cset_rows}, set(expected_fields)
-            )
+            self.assertEqual({(row.owner, row.field) for row in cset_rows}, set(expected_fields))
             self.assertEqual(content_digest(authored_package.root), authored_digest)
 
             for row in cset_rows:
@@ -764,9 +720,7 @@ class FootprintUnitConversionTests(unittest.TestCase):
             converted_package = converted.sources.write(
                 temporary / "converted", temporary / "converted-state"
             )
-            canonical = load(
-                converted_package.root / "footprint.sources" / "constraints.toml"
-            )
+            canonical = load(converted_package.root / "footprint.sources" / "constraints.toml")
             canonical_csets = {
                 (table(item).require("family"), table(item).require("name")): table(item)
                 for item in sequence(canonical.require("csets"))

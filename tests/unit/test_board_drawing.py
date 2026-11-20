@@ -8,7 +8,7 @@ from plaineda.board import source
 from plaineda.board.capabilities import Feature, Status
 from plaineda.board.comparison import compare
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Arc, Line, Path, Point
+from plaineda.core.geometry import Line, Path, Point
 from plaineda.core.values import EntityId, Units
 from plaineda.native.allegro.board.drawing import LAYER, plan, read
 from plaineda.native.allegro.board.port import PROFILE, preflight
@@ -157,28 +157,10 @@ class BoardDrawingTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             plan(board(drawing(loop)), allow_multisegment=True)
 
-    def test_drawing_profile_refuses_other_owners_shapes_and_multiplicity(self):
-        closed = Path(
-            (
-                Line(P("0", "0"), P("1", "0")),
-                Line(P("1", "0"), P("0", "1")),
-                Line(P("0", "1"), P("0", "0")),
-            ),
-            closed=True,
-        )
-        curved = Path((Arc(P("1", "0"), P("0", "1"), P("0", "0")),))
-        text = m.Text("note", P("1", "1"), "TOP", D("0.5"))
+    def test_drawing_profile_refuses_unrecognized_layers_fixed_state_and_zero_width(self):
         cases = (
-            (board(drawing(), drawing()), "one Board-owned drawing path"),
-            (board(texts=(text,)), "one Board-owned drawing path"),
             (board(drawing(layer="BOARD GEOMETRY/CONTOUR")), "exact native layer"),
-            (
-                board(drawing(role=m.MechanicalRole.DESIGN_OUTLINE, geometry=closed)),
-                "exact native layer",
-            ),
             (board(drawing(fixed=True)), "Fixed state"),
-            (board(drawing(geometry=closed)), "open straight Line drawing path"),
-            (board(drawing(geometry=curved)), "only straight Line segments"),
             (board(drawing(width=D("0"))), "positive drawing width"),
         )
         for value, message in cases:
@@ -192,9 +174,7 @@ class BoardDrawingTests(unittest.TestCase):
 
     def test_geometry_and_width_mutations_change_plan_and_semantics(self):
         original = board(drawing())
-        moved = board(
-            drawing(geometry=Path((Line(P("10", "10"), P("14", "13")),)))
-        )
+        moved = board(drawing(geometry=Path((Line(P("10", "10"), P("14", "13")),))))
         widened = board(drawing(width=D("0.3")))
         self.assertNotEqual(plan(original), plan(moved))
         self.assertNotEqual(plan(original), plan(widened))
@@ -242,13 +222,6 @@ class BoardDrawingTests(unittest.TestCase):
                 )
             ),
             native_observation(points=points, widths=(D("0.2"), D("0.3"))),
-            native_observation(points=points, segment_kinds=("line", "arc")),
-            native_observation(
-                points=(
-                    ((D("10"), D("10")), (D("12"), D("10"))),
-                    ((D("12"), D("10")), (D("10"), D("10"))),
-                )
-            ),
             native_observation(points=points, layer="BOARD GEOMETRY/CONTOUR"),
             native_observation(points=points, selected=False),
         )

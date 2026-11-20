@@ -113,8 +113,7 @@ def route_artwork(properties: Properties, artworks: tuple[Artwork, ...]) -> Sour
             rows = assignments[identity]
             names = {name.casefold() for name, _ in rows}
             if any(
-                name.casefold() not in names
-                and (identity, name.casefold()) not in classified
+                name.casefold() not in names and (identity, name.casefold()) not in classified
                 for name, _ in entity.properties.entries
             ):
                 raise PlainEDAError(

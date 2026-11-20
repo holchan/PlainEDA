@@ -673,8 +673,7 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
         if isinstance(instance.definition, str)
         and (
             any(
-                _needs_exact_native_property(str(value))
-                for _, value in instance.properties.entries
+                _needs_exact_native_property(str(value)) for _, value in instance.properties.entries
             )
             or any(
                 pin.number is not None
@@ -733,8 +732,7 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
             for override in instance.pins
             if override.number is not None
             or any(
-                _needs_exact_native_property(content)
-                for _, content in override.properties.entries
+                _needs_exact_native_property(content) for _, content in override.properties.entries
             )
         )
         if selected_pin_fields:
@@ -1145,7 +1143,7 @@ def _artwork(view: View, directory: Path) -> list[str]:
                     f"if {{![dict exists $symbol_vectors {quoted(group_key)}]}} "
                     "{error SYMBOL_GROUP_MISSING}",
                     f"set group_list [dict get $symbol_vectors {quoted(group_key)}]",
-                    'if {[llength $group_list] == 0} {error SYMBOL_GROUP_MISSING}',
+                    "if {[llength $group_list] == 0} {error SYMBOL_GROUP_MISSING}",
                     "set sv [lindex $group_list 0]",
                     f"dict set symbol_vectors {quoted(group_key)} [lrange $group_list 1 end]",
                 )

@@ -904,11 +904,7 @@ def convert_contact_units(
 
     converted_pins: list[Pin] = []
     for pin in pins:
-        owner = (
-            f"pin[number={pin.number}]"
-            if pin.kind == "NUMBERED"
-            else pin_source_reference(pin)
-        )
+        owner = f"pin[number={pin.number}]" if pin.kind == "NUMBERED" else pin_source_reference(pin)
         converted_pins.append(
             replace(
                 pin,

@@ -156,12 +156,18 @@ class CorpusStateTests(unittest.TestCase):
         directory.mkdir()
         (directory / "input.dra").write_bytes(b"source")
         error = state.commit(
-            case, directory.name,
+            case,
+            directory.name,
             {
-                "file": "error.dra", "sha256": state.sha256(directory / "input.dra"),
-                "cache_key": "bound", "stage": "closed", "status": "error",
-                "code": "NATIVE_TIMEOUT", "original_unchanged": True,
-                "copy_unchanged": True, "copied_source": "input.dra",
+                "file": "error.dra",
+                "sha256": state.sha256(directory / "input.dra"),
+                "cache_key": "bound",
+                "stage": "closed",
+                "status": "error",
+                "code": "NATIVE_TIMEOUT",
+                "original_unchanged": True,
+                "copy_unchanged": True,
+                "copied_source": "input.dra",
             },
         )
         self.assertIsNone(state.cached(case, "error.dra", error["sha256"], "bound", "closed"))

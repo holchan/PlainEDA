@@ -511,8 +511,7 @@ class PublicationTests(unittest.TestCase):
             state = root / ".plaineda"
             destinations = (root / "first", root / "second")
             publications = tuple(
-                Publication(destination, state, replace=True)
-                for destination in destinations
+                Publication(destination, state, replace=True) for destination in destinations
             )
             originals: list[str] = []
             for destination in destinations:
@@ -601,17 +600,13 @@ class PublicationTests(unittest.TestCase):
         with (
             patch("plaineda.core.transactions.shutil.rmtree", fail_cleanup),
             self.assertRaises(PlainEDAError) as caught,
-            Publication(
-                self.target, self.state, replace=True, keep_previous=False
-            ) as transaction,
+            Publication(self.target, self.state, replace=True, keep_previous=False) as transaction,
         ):
             self.candidate(transaction)
             expected = content_digest(transaction.staged)
             transaction.commit(lambda _: None)
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, "POST_COMMIT_PREVIOUS_CLEANUP_FAILED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "POST_COMMIT_PREVIOUS_CLEANUP_FAILED")
         self.assertEqual(content_digest(self.target), expected)
         self.assertEqual(content_digest(transaction.backup), before)
         self.assertEqual(transaction.phase, "committed")

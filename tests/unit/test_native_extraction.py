@@ -53,9 +53,7 @@ class NativeExtractionTests(unittest.TestCase):
             patch("plaineda.native.allegro.extraction.observe", return_value=observed),
             patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
             patch("plaineda.native.allegro.extraction.capture", return_value=()),
-            patch(
-                "plaineda.native.allegro.extraction.preservation.audit", return_value=Audit()
-            ),
+            patch("plaineda.native.allegro.extraction.preservation.audit", return_value=Audit()),
             patch("plaineda.native.allegro.extraction._require_certified_target"),
         ):
             return extract(
@@ -77,9 +75,7 @@ class NativeExtractionTests(unittest.TestCase):
             previous.write(published, state)
             previous_digest = content_digest(published)
 
-            result = self._run_fake_normal_extraction(
-                original, published, state, sources()
-            )
+            result = self._run_fake_normal_extraction(original, published, state, sources())
 
             self.assertEqual(result.id, previous.id)
             self.assertEqual(read_footprint(published).name, sources().name)
@@ -87,9 +83,7 @@ class NativeExtractionTests(unittest.TestCase):
             committed = [
                 transaction
                 for transaction in (state / "transactions").iterdir()
-                if json.loads((transaction / "journal.json").read_text(encoding="utf-8"))[
-                    "phase"
-                ]
+                if json.loads((transaction / "journal.json").read_text(encoding="utf-8"))["phase"]
                 == "committed"
             ]
             self.assertTrue(committed)
@@ -118,9 +112,11 @@ class NativeExtractionTests(unittest.TestCase):
             replacements = [
                 transaction
                 for transaction in (state / "transactions").iterdir()
-                if (journal := json.loads(
-                    (transaction / "journal.json").read_text(encoding="utf-8")
-                ))["phase"]
+                if (
+                    journal := json.loads(
+                        (transaction / "journal.json").read_text(encoding="utf-8")
+                    )
+                )["phase"]
                 == "committed"
                 and journal["destination"] == str(published.absolute())
                 and journal["initial_digest"] == previous_digest
@@ -358,9 +354,7 @@ class NativeExtractionTests(unittest.TestCase):
                 Drill("CIRCLE_DRILL", 0.3, 0.3, "PLATED", Point(0, 0)),
                 (),
             )
-            via = Via(
-                EntityId("via:authored"), 7, recipe.id, Point(3, 4), 37, net=""
-            )
+            via = Via(EntityId("via:authored"), 7, recipe.id, Point(3, 4), 37, net="")
             authored = dataclass_replace(sources(), padstacks=(recipe,), vias=(via,))
             decoded = Decoded(authored, ((via.id, "source-via"),), ())
             observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
@@ -390,9 +384,7 @@ class NativeExtractionTests(unittest.TestCase):
             ):
                 extract(original, published, state, runtime, mode="normal")
 
-            self.assertEqual(
-                caught.exception.diagnostic.code, "NATIVE_VIA_GEOMETRY_MISMATCH"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_VIA_GEOMETRY_MISMATCH")
             self.assertFalse(published.exists())
             self.assertEqual(original.read_bytes(), b"bounded fake native input")
             audit.assert_not_called()
@@ -460,8 +452,7 @@ class NativeExtractionTests(unittest.TestCase):
             report = load(report_path)
             self.assertEqual(report.require("operation_status"), "SUCCEEDED")
             stages = {
-                row.require("name"): row.require("status")
-                for row in report.require("stages")
+                row.require("name"): row.require("status") for row in report.require("stages")
             }
             self.assertEqual(stages["generation_1_comparison"], "COMPLETED")
             self.assertEqual(stages["generation_2_comparison"], "COMPLETED")
@@ -469,9 +460,11 @@ class NativeExtractionTests(unittest.TestCase):
             committed = [
                 transaction
                 for transaction in (state / "transactions").iterdir()
-                if (journal := json.loads(
-                    (transaction / "journal.json").read_text(encoding="utf-8")
-                ))["phase"]
+                if (
+                    journal := json.loads(
+                        (transaction / "journal.json").read_text(encoding="utf-8")
+                    )
+                )["phase"]
                 == "committed"
                 and journal["destination"] == str(published.absolute())
                 and journal["initial_digest"] == previous_digest
@@ -565,10 +558,7 @@ class NativeExtractionTests(unittest.TestCase):
                     **kwargs,
                 ):
                     selected = Path(destination)
-                    if (
-                        selected_failure == "source_relocation"
-                        and "relocated" in selected.parts
-                    ):
+                    if selected_failure == "source_relocation" and "relocated" in selected.parts:
                         raise PlainEDAError("RELOCATION_FAILED", "Relocation failed.")
                     if selected_failure == "publication" and selected == selected_published:
                         raise PlainEDAError("PUBLICATION_FAILED", "Publication failed.")
@@ -643,17 +633,12 @@ class NativeExtractionTests(unittest.TestCase):
                 self.assertFalse(published.exists())
                 self.assertFalse(report.require("canonical_source_published"))
                 stages = {
-                    row.require("name"): row.require("status")
-                    for row in report.require("stages")
+                    row.require("name"): row.require("status") for row in report.require("stages")
                 }
                 expected_stage_status = (
-                    "BLOCKED"
-                    if expected_status in {"INCONCLUSIVE", "INTERRUPTED"}
-                    else "FAILED"
+                    "BLOCKED" if expected_status in {"INCONCLUSIVE", "INTERRUPTED"} else "FAILED"
                 )
-                self.assertEqual(
-                    stages[expected_stage], expected_stage_status
-                )
+                self.assertEqual(stages[expected_stage], expected_stage_status)
                 if failure_point == "first_comparison":
                     run = next((state / "extractions").iterdir())
                     self.assertFalse((run / "first-source-comparison.toml").exists())
@@ -784,6 +769,7 @@ class NativeExtractionTests(unittest.TestCase):
             self.assertTrue(report.require("source_accuracy_preserved"))
             self.assertFalse(report.require("quantization_applied"))
             self.assertFalse(report.require("canonical_source_published"))
+
     def test_unrelated_native_failure_remains_refused_after_dictionary_gap(self):
         with temporary_directory() as root:
             original = root / "original.dra"

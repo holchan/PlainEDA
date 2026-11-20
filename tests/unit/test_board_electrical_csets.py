@@ -33,8 +33,7 @@ class BoardElectricalCSetTests(unittest.TestCase):
             plan,
         )
         self.assertIn(
-            '(unless (axlCNSCsetLock \'electrical "TIMING" t) '
-            '(error "CONSTRAINT_LOCK_FAILED"))',
+            '(unless (axlCNSCsetLock \'electrical "TIMING" t) (error "CONSTRAINT_LOCK_FAILED"))',
             plan,
         )
         self.assertEqual(

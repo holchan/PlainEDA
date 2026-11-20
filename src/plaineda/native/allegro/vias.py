@@ -106,9 +106,10 @@ def match_owners(
     result: list[tuple[EntityId, str]] = []
     for key, source_group in expected_groups.items():
         observed_group = actual_groups[key]
-        if len(source_group) > 1 and len(
-            {facts.get(value.id.value, "") for value in source_group}
-        ) > 1:
+        if (
+            len(source_group) > 1
+            and len({facts.get(value.id.value, "") for value in source_group}) > 1
+        ):
             raise PlainEDAError(
                 "NATIVE_VIA_MATCH_AMBIGUOUS",
                 "Equivalent vias have different external assignments.",

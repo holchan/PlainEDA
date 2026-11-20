@@ -107,8 +107,10 @@ class FootprintParameterUnitTests(unittest.TestCase):
                 Units("mm", 3),
                 Units("in", 4),
                 policies={
-                    ("parameters", "settings.smoothing.minimum_pad_entry_length"):
-                        QuantizationPolicy("ROUND_HALF_EVEN", "native-evidence:stale-route")
+                    (
+                        "parameters",
+                        "settings.smoothing.minimum_pad_entry_length",
+                    ): QuantizationPolicy("ROUND_HALF_EVEN", "native-evidence:stale-route")
                 },
             )
         self.assertEqual(caught.exception.diagnostic.code, "UNUSED_QUANTIZATION_POLICY")

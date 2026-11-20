@@ -252,8 +252,11 @@ def apply(
             matches = [
                 index for index, row in enumerate(entities) if table(row).get("id") == identity
             ]
-            if not matches and name == "entities" and entities and all(
-                table(row).get("id") is None for row in entities
+            if (
+                not matches
+                and name == "entities"
+                and entities
+                and all(table(row).get("id") is None for row in entities)
             ):
                 raise PlainEDAError(
                     "COMPOSITION_SELECTOR_UNSUPPORTED",

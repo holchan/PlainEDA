@@ -118,7 +118,7 @@ class ExtractionRetentionTests(unittest.TestCase):
             or path.startswith("proof-state/")
             or Path(path).name
             in {
-                    "extraction-status.toml",
+                "extraction-status.toml",
                 "preservation.toml",
                 "first-source-comparison.toml",
                 "second-source-comparison.toml",
@@ -263,9 +263,7 @@ class ExtractionRetentionTests(unittest.TestCase):
         for mode in traces:
             for tier in TIERS:
                 with temporary_directory() as root:
-                    stages, report_path, _ = self._extract_with_tier(
-                        root, mode=mode, tier=tier
-                    )
+                    stages, report_path, _ = self._extract_with_tier(root, mode=mode, tier=tier)
                     traces[mode][tier] = stages
                     report = load(report_path)
                     self.assertEqual(report.require("artifact_tier"), tier)

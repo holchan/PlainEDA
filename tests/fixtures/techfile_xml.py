@@ -49,9 +49,7 @@ def _snapshot(xml: str | bytes) -> dict[str, tuple[object, ...]]:
         if _local_name(parent.tag) != "object":
             continue
         positions = [
-            index
-            for index, child in enumerate(parent)
-            if _local_name(child.tag) == "attribute"
+            index for index, child in enumerate(parent) if _local_name(child.tag) == "attribute"
         ]
         attributes = [parent[index] for index in positions]
         names = [node.attrib.get("Name") for node in attributes]
@@ -88,9 +86,7 @@ def _snapshot(xml: str | bytes) -> dict[str, tuple[object, ...]]:
             node.text,
             node.tail,
         )
-        counts = Counter(
-            (_local_name(child.tag), child.attrib.get("Name", "")) for child in node
-        )
+        counts = Counter((_local_name(child.tag), child.attrib.get("Name", "")) for child in node)
         for index, child in enumerate(node):
             segment = _path_segment(child, index, counts)
             visit(child, f"{path}/{segment}")
@@ -103,9 +99,7 @@ def structural_diff(left: str | bytes, right: str | bytes) -> tuple[str, ...]:
     """Return exact XML paths whose element, attributes, or text differ."""
     first, second = _snapshot(left), _snapshot(right)
     return tuple(
-        path
-        for path in sorted(first.keys() | second.keys())
-        if first.get(path) != second.get(path)
+        path for path in sorted(first.keys() | second.keys()) if first.get(path) != second.get(path)
     )
 
 

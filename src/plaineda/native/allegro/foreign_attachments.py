@@ -107,12 +107,7 @@ def _quickview_json(payload: bytes) -> Value | None:
                 if any(not isinstance(key, str) for key in fields):
                     raise ValueError("JSON object keys must be text")
                 text_fields = cast(dict[str, object], fields)
-                return Table(
-                    tuple(
-                        (key, admit(item))
-                        for key, item in sorted(text_fields.items())
-                    )
-                )
+                return Table(tuple((key, admit(item)) for key, item in sorted(text_fields.items())))
             if isinstance(value, list):
                 return tuple(admit(item) for item in cast(list[object], value))
             return freeze(value)
@@ -163,16 +158,10 @@ def _layer_rgb(
     colors = palette.colors
     fields = styles.get(layer)
     color = fields.get("color") if fields is not None else None
-    if (
-        type(color) is not int
-        or not 1 <= color <= len(colors)
-    ):
+    if type(color) is not int or not 1 <= color <= len(colors):
         return None
     rgb = colors[color - 1]
-    if (
-        len(rgb) != 3
-        or any(type(channel) is not int or not 0 <= channel <= 255 for channel in rgb)
-    ):
+    if len(rgb) != 3 or any(type(channel) is not int or not 0 <= channel <= 255 for channel in rgb):
         return None
     return rgb
 
@@ -224,11 +213,7 @@ def _pin_preview_rows(
             for pad in recipe.pads
             if pad.selector.casefold() == "top" and pad.category == "REGULAR"
         ]
-        if (
-            len(top) != 1
-            or not isinstance(top[0].detail, PlainFigure)
-            or top[0].flash is not None
-        ):
+        if len(top) != 1 or not isinstance(top[0].detail, PlainFigure) or top[0].flash is not None:
             return None
         pad = top[0]
         if recipe.usage == "THROUGH":
@@ -244,9 +229,7 @@ def _pin_preview_rows(
                 return None
             width = height = drill.width
         elif recipe.usage == "SMD":
-            if any(
-                item.category == "REGULAR" and item is not pad for item in recipe.pads
-            ):
+            if any(item.category == "REGULAR" and item is not pad for item in recipe.pads):
                 return None
             if pad.shape not in {"RECTANGLE", "SQUARE", "CIRCLE"}:
                 return None
@@ -265,9 +248,7 @@ def _pin_preview_rows(
         center_y = pin.position.y + pad.offset.y
         with localcontext() as context:
             context.prec = 160
-            circular_glyph = (
-                recipe.usage in {"THROUGH", "SMD"} and pad.shape == "CIRCLE"
-            )
+            circular_glyph = recipe.usage in {"THROUGH", "SMD"} and pad.shape == "CIRCLE"
             if circular_glyph:
                 radius = width / 2
                 coordinates = tuple(
@@ -322,8 +303,7 @@ def _text_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] |
     preview_texts = tuple(
         item
         for item in decoded.sources.texts
-        if item.layer == "REF DES/ASSEMBLY_TOP"
-        or item.layer.startswith("PACKAGE GEOMETRY/")
+        if item.layer == "REF DES/ASSEMBLY_TOP" or item.layer.startswith("PACKAGE GEOMETRY/")
     )
     if not preview_texts:
         return []
@@ -346,9 +326,7 @@ def _text_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] |
             or item.mirrored
             or (
                 item.justify != "LEFT"
-                and not (
-                    item.justify == "CENTER" and item.layer == "REF DES/ASSEMBLY_TOP"
-                )
+                and not (item.justify == "CENTER" and item.layer == "REF DES/ASSEMBLY_TOP")
             )
         ):
             return None
@@ -363,8 +341,7 @@ def _text_preview_rows(observed: Observation, decoded: Decoded) -> list[Table] |
             else:
                 matches = [block for block in blocks if block.id == item.block]
                 if len(matches) != 1 or (
-                    item.block_number is not None
-                    and item.block_number != matches[0].index + 1
+                    item.block_number is not None and item.block_number != matches[0].index + 1
                 ):
                     return None
         color = _layer_rgb(palette, styles, item.layer)
@@ -411,9 +388,7 @@ def _rectangle_preview_points(
     ys = {point.y for point in vertices}
     if len(xs) != 2 or len(ys) != 2 or len(set(vertices)) != 4:
         return None
-    if {(point.x, point.y) for point in vertices} != {
-        (x, y) for x in xs for y in ys
-    }:
+    if {(point.x, point.y) for point in vertices} != {(x, y) for x in xs for y in ys}:
         return None
     with localcontext() as context:
         context.prec = 160
@@ -485,9 +460,7 @@ def _geometry_preview(
     observed: Observation,
     decoded: Decoded,
     *,
-    pin_outline_layers: tuple[PreviewPinOutline, ...] = (
-        "PACKAGE GEOMETRY/PLACE_BOUND_TOP",
-    ),
+    pin_outline_layers: tuple[PreviewPinOutline, ...] = ("PACKAGE GEOMETRY/PLACE_BOUND_TOP",),
 ) -> bool:
     """Match supported artwork, pin and text owners to the generated preview."""
     if not isinstance(value, tuple) or not value or value[-1] != Table():
@@ -583,9 +556,7 @@ def _geometry_preview(
                                     "orientation": orientation,
                                     "radius": 0,
                                     "width": 0,
-                                    "color": [
-                                        {"r": red, "g": green, "b": blue, "a": 255}
-                                    ],
+                                    "color": [{"r": red, "g": green, "b": blue, "a": 255}],
                                     "class": class_name,
                                     "subclass": subclass,
                                 }
@@ -679,9 +650,7 @@ def _geometry_preview(
                                 # Preview width is characterized as zero; native stroke width
                                 # is independently checked by the artwork observation.
                                 "width": 0,
-                                "color": [
-                                    {"r": red, "g": green, "b": blue, "a": 255}
-                                ],
+                                "color": [{"r": red, "g": green, "b": blue, "a": 255}],
                                 "class": class_name,
                                 "subclass": subclass,
                             }
@@ -689,9 +658,13 @@ def _geometry_preview(
                     )
                 )
     texts = _text_preview_rows(observed, decoded)
-    if texts is None or not pin_outline_layers or any(
-        layer not in {"PACKAGE GEOMETRY/PLACE_BOUND_TOP", "PIN/TOP"}
-        for layer in pin_outline_layers
+    if (
+        texts is None
+        or not pin_outline_layers
+        or any(
+            layer not in {"PACKAGE GEOMETRY/PLACE_BOUND_TOP", "PIN/TOP"}
+            for layer in pin_outline_layers
+        )
     ):
         return False
     expected.extend(texts)
@@ -706,9 +679,7 @@ def _geometry_preview(
             ):
                 return "!unsupported-json-null!"
             if row.get("bgcolor") is _JSON_NULL:
-                row = Table(
-                    tuple((name, item) for name, item in row.entries if name != "bgcolor")
-                )
+                row = Table(tuple((name, item) for name, item in row.entries if name != "bgcolor"))
         if isinstance(row, Table) and row.get("type") == "text":
             if {name for name, _ in row.entries} != {
                 "points",
@@ -768,9 +739,7 @@ def generated_preview(
     decoded: Decoded,
     *,
     design_name: str = "plaineda_build",
-    pin_outline_layers: tuple[PreviewPinOutline, ...] = (
-        "PACKAGE GEOMETRY/PLACE_BOUND_TOP",
-    ),
+    pin_outline_layers: tuple[PreviewPinOutline, ...] = ("PACKAGE GEOMETRY/PLACE_BOUND_TOP",),
 ) -> bool:
     """Verify the complete generated preview summary against independently read semantics."""
     design = dict(observed.parameters).get("paramDesign")

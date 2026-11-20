@@ -93,14 +93,14 @@ class CSetSourceTests(unittest.TestCase):
             locked=True,
         )
         self.assertIs(authored.document().get("locked"), True)
-        document = source('''
+        document = source("""
 [[csets]]
 name = "POWER"
 family = "physical"
 locked = true
 [csets.rules]
 width_min = 0.25
-''')
+""")
         state = Constraints.read(document)
         self.assertEqual(state.csets, (authored,))
         self.assertEqual(Constraints.read(state.document()), state)
@@ -108,17 +108,15 @@ width_min = 0.25
 
         (normalized,) = normalize_csets(document, CATALOG)
         self.assertIs(normalized.source.locked, True)
-        converted, _ = convert_cset_lengths(
-            (authored,), CATALOG, Units("mm", 4), Units("mm", 3)
-        )
+        converted, _ = convert_cset_lengths((authored,), CATALOG, Units("mm", 4), Units("mm", 3))
         self.assertIs(converted[0].locked, True)
 
-        invalid = source('''
+        invalid = source("""
 [[csets]]
 name = "POWER"
 family = "physical"
 locked = "true"
-''')
+""")
         with self.assertRaises(PlainEDAError):
             Constraints.read(invalid)
         with self.assertRaises(PlainEDAError) as caught:
@@ -301,18 +299,14 @@ necklength_max = 0
 
         program = native_plan(state, units=Units("mm", 4))
         zero_setters = tuple(
-            line
-            for line in program
-            if "axlCNSSetPhysical" in line and '"NO_LIMIT"' in line
+            line for line in program if "axlCNSSetPhysical" in line and '"NO_LIMIT"' in line
         )
         self.assertEqual(len(zero_setters), 8)
         for layer in ("TOP", "BOTTOM"):
             for name in names:
                 with self.subTest(layer=layer, rule=name):
                     matching = tuple(
-                        line
-                        for line in zero_setters
-                        if f'"NO_LIMIT" "{layer}" \'{name} ' in line
+                        line for line in zero_setters if f'"NO_LIMIT" "{layer}" \'{name} ' in line
                     )
                     self.assertEqual(len(matching), 1)
                     value = matching[0].split(f"'{name} ", 1)[1].split(" (error", 1)[0]
@@ -353,7 +347,7 @@ bbvia_gap = 0.2
             if "axlCNSSetSpacing" in line
         ]
         self.assertEqual(len(setters), 1)
-        self.assertIn("\"SIGNAL\" \"TOP\" 'bbvia_gap 0.2", setters[0])
+        self.assertIn('"SIGNAL" "TOP" \'bbvia_gap 0.2', setters[0])
 
         top_layer_rule = source(
             """
@@ -401,9 +395,7 @@ line_line = 0.2
         self.assertEqual(normalized.global_rules, ())
         self.assertEqual(normalized.common_rules, (ConstraintRule("line_line", D("0.2")),))
         self.assertEqual(normalized.values_for("TOP"), (ConstraintRule("line_line", D("0.2")),))
-        self.assertEqual(
-            normalized.values_for("BOTTOM"), (ConstraintRule("line_line", D("0.2")),)
-        )
+        self.assertEqual(normalized.values_for("BOTTOM"), (ConstraintRule("line_line", D("0.2")),))
         common_constraints = Constraints(
             csets=csets_from_document(common_source, CATALOG),
             source_schema=CONSTRAINTS_SCHEMA,
@@ -521,15 +513,11 @@ line_line = 0.2
                 populated = Constraints(csets=(cset,), source_schema=CONSTRAINTS_SCHEMA)
                 with self.assertRaises(PlainEDAError) as caught:
                     native_plan(populated)
-                self.assertEqual(
-                    caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE"
-                )
+                self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
 
     def test_rule_from_another_family_fails_before_native_planning(self):
         wrong_family = Constraints(
-            csets=(
-                CSet("SIGNAL", "spacing", (ConstraintRule("width_min", D("0.20")),)),
-            ),
+            csets=(CSet("SIGNAL", "spacing", (ConstraintRule("width_min", D("0.20")),)),),
             source_schema=CONSTRAINTS_SCHEMA,
         )
         with self.assertRaises(PlainEDAError) as caught:
@@ -628,7 +616,7 @@ width_min = 0.25
         self.assertEqual(expanded.values_for("BOTTOM"), (ConstraintRule("width_min", D("0.20")),))
 
         invalid_documents = (
-            ("allow_ts = \"true\"", "INVALID_RULE_TYPE"),
+            ('allow_ts = "true"', "INVALID_RULE_TYPE"),
             ('padconnect = "UNPROFILED"', "INVALID_RULE_TYPE"),
             ('vias = ["", "VIA_A"]', "INVALID_RULE_TYPE"),
             ("width_min = true", "INVALID_RULE_TYPE"),
@@ -747,13 +735,13 @@ neckwidth_min = 0.12
 
     def test_common_per_layer_rule_applies_to_every_current_eligible_layer(self):
         document = source(
-            '''
+            """
 [[csets]]
 name = "POWER"
 family = "physical"
 [csets.rules]
 width_min = 0.20
-'''
+"""
         )
         layers = ("TOP", "INNER1", "BOTTOM")
         (normalized,) = normalize_csets(

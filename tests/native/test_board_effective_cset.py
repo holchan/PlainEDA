@@ -32,7 +32,7 @@ PROFILE = "Allegro Enterprise PCB Designer Allegro 25.1-2025 S010"
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeEffectiveCSetTests(unittest.TestCase):
     def _probe(self, runtime: Runtime, board: Path, root: Path, label: str) -> tuple[object, ...]:
-        code = r'''(defun pedaPathsForNet (netName)
+        code = r"""(defun pedaPathsForNet (netName)
   (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
     (unless net (error "REL1_NET_MISSING"))
     (foreach branch net->branches
@@ -77,7 +77,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                                  pedaInitial pedaAfterDirect pedaAfterClass))
 (close pedaOut)
 (unless (axlSaveDesign ?design "edited.brd" ?noMru t ?noConfirm t)
-  (error "REL1_SAVE_FAILED"))'''
+  (error "REL1_SAVE_FAILED"))"""
         run = runtime.run(
             root / label,
             code,
@@ -94,15 +94,13 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                 "axlGetMaxSpacingCNS",
             ),
         )
-        result = parse(
-            (run.directory / "effective-rule-facts.sexp").read_text(encoding="utf-8")
-        )
+        result = parse((run.directory / "effective-rule-facts.sexp").read_text(encoding="utf-8"))
         self.assertIsInstance(result, tuple)
         self.assertEqual(result[0], "domain-profile-effective-rule/1")
         return result
 
     def _recalculate(self, runtime: Runtime, board: Path, root: Path, label: str) -> tuple:
-        code = r'''(defun pedaPathsForNet (netName)
+        code = r"""(defun pedaPathsForNet (netName)
   (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
     (unless net (error "REL1_NET_MISSING"))
     (foreach branch net->branches
@@ -128,7 +126,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                                 (pedaPathDrcCount "SIG_B")
                                 (axlGetMaxSpacingCNS (car pathsA) (car pathsB))
                                 (axlGetMaxSpacingCNS (car pathsB) (car pathsA))))
-  (close out))'''
+  (close out))"""
         run = runtime.run(
             root / label,
             code,
@@ -158,9 +156,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             copper=m.BoardCopper(
                 (
                     m.CopperShape("SIG_A", "TOP", Circle(Point(D("10"), D("10")), D("0.10"))),
-                    m.CopperShape(
-                        "SIG_B", "TOP", Circle(Point(D("10"), D("10.30")), D("0.10"))
-                    ),
+                    m.CopperShape("SIG_B", "TOP", Circle(Point(D("10"), D("10.30")), D("0.10"))),
                 )
             ),
             logical=m.BoardLogical(
@@ -329,9 +325,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             copper=m.BoardCopper(
                 (
                     m.CopperShape("SIG_A", "TOP", Circle(Point(D("10"), D("10")), D("0.10"))),
-                    m.CopperShape(
-                        "SIG_B", "TOP", Circle(Point(D("10"), D("10.30")), D("0.10"))
-                    ),
+                    m.CopperShape("SIG_B", "TOP", Circle(Point(D("10"), D("10.30")), D("0.10"))),
                 )
             ),
             logical=m.BoardLogical(
@@ -381,7 +375,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         self.assertEqual(before.unknowns, ())
         self.assertEqual(compare(authored, before.board), ())
 
-        edit = r'''(defun pedaPathsForNet (netName)
+        edit = r"""(defun pedaPathsForNet (netName)
   (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
     (unless net (error "REL1_NET_MISSING"))
     (foreach branch net->branches
@@ -418,7 +412,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
 (fprintf pedaOut "%L\n" (list "domain-profile-direct-removal/1" pedaBefore pedaAfterRemoval))
 (close pedaOut)
 (unless (axlSaveDesign ?design "class-fallback.brd" ?noMru t ?noConfirm t)
-  (error "REL1_SAVE_FAILED"))'''
+  (error "REL1_SAVE_FAILED"))"""
         run = runtime.run(
             root / "remove-direct-assignment",
             edit,
@@ -433,9 +427,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                 "axlGetMaxSpacingCNS",
             ),
         )
-        facts = parse(
-            (run.directory / "direct-removal-facts.sexp").read_text(encoding="utf-8")
-        )
+        facts = parse((run.directory / "direct-removal-facts.sexp").read_text(encoding="utf-8"))
         self.assertIsInstance(facts, tuple)
         self.assertEqual(facts[0], "domain-profile-direct-removal/1")
         self.assertEqual(len(facts), 3)
@@ -476,7 +468,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         )
         self.assertEqual(reopened.board.logical.nets[0].csets.spacing, "")
 
-        reopened_code = r'''(defun pedaPathsForNet (netName)
+        reopened_code = r"""(defun pedaPathsForNet (netName)
   (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
     (unless net (error "REL1_NET_MISSING"))
     (foreach branch net->branches
@@ -503,7 +495,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                                 (if itemsA (length itemsA) 0)
                                 (if itemsB (length itemsB) 0)
                                 effective reverseEffective))
-  (close out))'''
+  (close out))"""
         reopened_run = runtime.run(
             root / "query-independent-reopen",
             reopened_code,
@@ -518,9 +510,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             ),
         )
         reopened_facts = parse(
-            (reopened_run.directory / "reopened-class-fallback.sexp").read_text(
-                encoding="utf-8"
-            )
+            (reopened_run.directory / "reopened-class-fallback.sexp").read_text(encoding="utf-8")
         )
         self.assertIsInstance(reopened_facts, tuple)
         self.assertEqual(reopened_facts[0], "domain-profile-direct-removal-reopen/1")
@@ -555,9 +545,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
             copper=m.BoardCopper(
                 (
                     m.CopperShape("SIG_A", "TOP", Circle(Point(D("10"), D("10")), D("0.10"))),
-                    m.CopperShape(
-                        "SIG_B", "TOP", Circle(Point(D("10"), D("10.30")), D("0.10"))
-                    ),
+                    m.CopperShape("SIG_B", "TOP", Circle(Point(D("10"), D("10.30")), D("0.10"))),
                 )
             ),
             logical=m.BoardLogical(
@@ -609,7 +597,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         self.assertEqual(before.board.logical.nets[0].csets.spacing, "DIRECT_SPACING")
         self.assertEqual(before.board.logical.nets[0].classes.spacing, "SIGNALS")
 
-        edit = r'''(defun pedaPathsForNet (netName)
+        edit = r"""(defun pedaPathsForNet (netName)
   (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
     (unless net (error "REL1_NET_MISSING"))
     (foreach branch net->branches
@@ -648,7 +636,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                                  pedaBefore pedaAfterRemoval))
 (close pedaOut)
 (unless (axlSaveDesign ?design "class-fallback-equal.brd" ?noMru t ?noConfirm t)
-  (error "REL1_SAVE_FAILED"))'''
+  (error "REL1_SAVE_FAILED"))"""
         run = runtime.run(
             root / "remove-equal-direct-assignment",
             edit,
@@ -698,7 +686,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         self.assertEqual(reopened.board.logical.nets[0].csets.spacing, "")
         self.assertEqual(reopened.board.logical.nets[0].classes.spacing, "SIGNALS")
 
-        reopened_code = r'''(defun pedaPathsForNet (netName)
+        reopened_code = r"""(defun pedaPathsForNet (netName)
   (let ((net (axlDBFindByName 'net netName)) (paths nil) (branch nil) (child nil))
     (unless net (error "REL1_NET_MISSING"))
     (foreach branch net->branches
@@ -726,7 +714,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
                               count (if itemsA (length itemsA) 0)
                               (if itemsB (length itemsB) 0)
                               effective reverseEffective))
-  (close out))'''
+  (close out))"""
         reopened_run = runtime.run(
             root / "query-equal-independent-reopen",
             reopened_code,
@@ -749,6 +737,7 @@ class NativeEffectiveCSetTests(unittest.TestCase):
         self.assertEqual(reopened_facts[4], reopened_facts[5])
         self.assertEqual(reopened_facts[4][0], D("0.3"))
         self.assertEqual(reopened_facts[4][2], "CLASS_SPACING")
+
         def sha256(path: Path) -> str:
             return hashlib.sha256(path.read_bytes()).hexdigest()
 

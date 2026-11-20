@@ -105,9 +105,7 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn("built-in Net property", caught.exception.diagnostic.message)
         with self.assertRaises(PlainEDAError) as caught:
             property_dictionary.plan(redeclared.properties.definitions)
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_PROPERTY_DEFINITION_UNSUPPORTED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_PROPERTY_DEFINITION_UNSUPPORTED")
 
     def test_builtin_maximum_via_count_native_assignment_reads_only_on_nets(self):
         decoded = property_dictionary.read_assignments(
@@ -119,9 +117,7 @@ class BoardNativeAuditTests(unittest.TestCase):
             property_dictionary.read_assignments(
                 (("MAX_VIA_COUNT", "1"),), (), Units("mm", 4), "pins", "pins[R1.1]"
             )
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_PROPERTIES_UNCLASSIFIED")
         with self.assertRaises(PlainEDAError) as caught:
             property_dictionary.read_assignments(
                 (("MAX_VIA_COUNT", "1.5"),), (), Units("mm", 4), "nets", "logical.nets[SIG_A]"
@@ -140,9 +136,7 @@ class BoardNativeAuditTests(unittest.TestCase):
 
         missing = replace(
             value,
-            inventory=tuple(
-                (key, data) for key, data in value.inventory if key != "property_user"
-            ),
+            inventory=tuple((key, data) for key, data in value.inventory if key != "property_user"),
         )
         with self.assertRaises(PlainEDAError) as caught:
             property_dictionary.read(missing, from_data(blank()))
@@ -194,7 +188,7 @@ class BoardNativeAuditTests(unittest.TestCase):
                 )
                 for name in names[1:-1]:
                     self.assertIn(f'?name "{name}" ?layerType "CONDUCTOR"', program)
-                self.assertIn("?layerType \"DIELECTRIC\" ?material \"FR-4\"", program)
+                self.assertIn('?layerType "DIELECTRIC" ?material "FR-4"', program)
 
     def test_primary_six_conductor_stackup_preserves_signal_and_plane_kinds(self):
         names = ("TOP", "GND", "INNER1", "INNER2", "POWER", "BOTTOM")
@@ -287,9 +281,7 @@ class BoardNativeAuditTests(unittest.TestCase):
                 stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
             ),
             constraints=m.BoardConstraints(
-                csets=(
-                    CSet("POWER", "physical", (ConstraintRule("width_min", D("0.30")),)),
-                )
+                csets=(CSet("POWER", "physical", (ConstraintRule("width_min", D("0.30")),)),)
             ),
         )
         port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
@@ -358,9 +350,7 @@ class BoardNativeAuditTests(unittest.TestCase):
             ),
         ):
             acquired = technology.layers(observation())
-        self.assertEqual(
-            tuple(layer.name for layer in acquired.layers), names
-        )
+        self.assertEqual(tuple(layer.name for layer in acquired.layers), names)
         self.assertEqual(acquired.layers[1], m.Layer("GND", function=m.LayerFunction.PLANE))
         self.assertEqual(acquired.layers[2], m.Layer("INNER1"))
         self.assertEqual(acquired.layers[4], m.Layer("POWER", function=m.LayerFunction.PLANE))
@@ -372,15 +362,10 @@ class BoardNativeAuditTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError) as caught:
             technology.plan(authored, geometry=False)
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED")
 
     def test_zone_accepts_simple_line_polygons_and_rejects_invalid_boundary_geometry(self):
-        a, b, c = (
-            GeometryPoint(D(x), D(y))
-            for x, y in ((0, 0), (10, 0), (5, 8))
-        )
+        a, b, c = (GeometryPoint(D(x), D(y)) for x, y in ((0, 0), (10, 0), (5, 8)))
         triangle = GeometryPath(
             (GeometryLine(a, b), GeometryLine(b, c), GeometryLine(c, a)), closed=True
         )
@@ -390,10 +375,7 @@ class BoardNativeAuditTests(unittest.TestCase):
         program = "\n".join(stackups.plan(technology, Units("mm", 4)))
         self.assertIn('axlZoneCreate "FLEX_TAIL" pedaZoneOutline', program)
 
-        d, e, f, g = (
-            GeometryPoint(D(x), D(y))
-            for x, y in ((0, 0), (10, 8), (0, 8), (6, 0))
-        )
+        d, e, f, g = (GeometryPoint(D(x), D(y)) for x, y in ((0, 0), (10, 8), (0, 8), (6, 0)))
         bowtie = GeometryPath(
             (
                 GeometryLine(d, e),
@@ -405,10 +387,7 @@ class BoardNativeAuditTests(unittest.TestCase):
         )
         self.assertFalse(stackups.simple_polygon(bowtie))
 
-        h, i, j = (
-            GeometryPoint(D(x), D(y))
-            for x, y in ((0, 0), (10, 0), (5, 8))
-        )
+        h, i, j = (GeometryPoint(D(x), D(y)) for x, y in ((0, 0), (10, 0), (5, 8)))
         curved = GeometryPath(
             (GeometryArc(h, i, GeometryPoint(D(5), D(0))), GeometryLine(i, j), GeometryLine(j, h)),
             closed=True,
@@ -609,14 +588,10 @@ class BoardNativeAuditTests(unittest.TestCase):
         )
 
     def test_fractional_conductivity_is_refused_before_native_mutation(self):
-        authored = m.BoardTechnology(
-            layers=(m.Layer("TOP", conductivity=D("580000.5")),)
-        )
+        authored = m.BoardTechnology(layers=(m.Layer("TOP", conductivity=D("580000.5")),))
         with self.assertRaises(PlainEDAError) as caught:
             technology.plan(authored, geometry=False)
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_NATIVE_CONDUCTIVITY_PRECISION"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_CONDUCTIVITY_PRECISION")
 
     def test_etch_factor_requires_a_native_integer_in_one_of_the_supported_ranges(self):
         for value in (D("44"), D("136"), D("224"), D("316"), D("90.5")):
@@ -742,9 +717,7 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_UNITS")
         with self.assertRaises(PlainEDAError) as caught_mil_five:
             bootstrap(Units("mil", 5))
-        self.assertEqual(
-            caught_mil_five.exception.diagnostic.code, "BOARD_ACCURACY_NOT_CERTIFIED"
-        )
+        self.assertEqual(caught_mil_five.exception.diagnostic.code, "BOARD_ACCURACY_NOT_CERTIFIED")
         self.assertIn("mil/5", caught_mil_five.exception.diagnostic.message)
         self.assertIn("not certified", caught_mil_five.exception.diagnostic.message)
         program = bootstrap(Units("mm", 4), ("BOARD_GEOMETRY_SENTINEL",))
@@ -764,9 +737,7 @@ class BoardNativeAuditTests(unittest.TestCase):
         authored = replace(
             base,
             constraints=m.BoardConstraints(
-                csets=(
-                    CSet("POWER", "physical", (ConstraintRule("width_min", D("0.25")),)),
-                )
+                csets=(CSet("POWER", "physical", (ConstraintRule("width_min", D("0.25")),)),)
             ),
         )
         self.assertIn(Feature.CONSTRAINT_CSETS, required_features(authored))
@@ -885,10 +856,7 @@ class BoardNativeAuditTests(unittest.TestCase):
                 mode_groups.setdefault(family, []).append((name, value))
             modes = tuple((family, tuple(rows)) for family, rows in mode_groups.items())
             if reverse_rule_rows:
-                modes = tuple(
-                    (family, tuple(reversed(rows)))
-                    for family, rows in reversed(modes)
-                )
+                modes = tuple((family, tuple(reversed(rows))) for family, rows in reversed(modes))
             base_observation = observation()
             inventory = dict(base_observation.inventory)
             inventory["generic_constraints"] = generic
@@ -915,14 +883,10 @@ class BoardNativeAuditTests(unittest.TestCase):
         )
 
         first_source = dumps(
-            board_source.data(
-                replace(board, constraints=m.BoardConstraints(csets=first_csets))
-            )
+            board_source.data(replace(board, constraints=m.BoardConstraints(csets=first_csets)))
         )
         shuffled_source = dumps(
-            board_source.data(
-                replace(board, constraints=m.BoardConstraints(csets=shuffled_csets))
-            )
+            board_source.data(replace(board, constraints=m.BoardConstraints(csets=shuffled_csets)))
         )
         self.assertEqual(first_source, shuffled_source)
         reopened = board_source.from_data(loads(first_source))
@@ -1012,7 +976,8 @@ class BoardNativeAuditTests(unittest.TestCase):
             (
                 name,
                 "batch"
-                if name in {
+                if name
+                in {
                     "Impedance",
                     "Maximum_Via_Count",
                     "Relative_Propagation_Delay",
@@ -1058,9 +1023,7 @@ class BoardNativeAuditTests(unittest.TestCase):
             root,
             attributes=Fields(tuple(sorted((*root.attributes.entries, ("ecsets", None))))),
         )
-        net = NativeObject(
-            "net:NET_A", Fields((("name", "NET_A"), ("objType", "net"))), None
-        )
+        net = NativeObject("net:NET_A", Fields((("name", "NET_A"), ("objType", "net"))), None)
         net_class = NativeObject(
             "group:POWER_RAILS",
             Fields(
@@ -1295,8 +1258,9 @@ class BoardNativeAuditTests(unittest.TestCase):
                     result.write_bytes(b"fixture")
 
                 port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
-                with temporary_directory() as staging, patch.object(
-                    Runtime, "run", side_effect=run
+                with (
+                    temporary_directory() as staging,
+                    patch.object(Runtime, "run", side_effect=run),
                 ):
                     port.materialize(
                         BoardBuildPlan(authored, "source-digest", required_features(authored)),
@@ -1353,9 +1317,7 @@ class BoardNativeAuditTests(unittest.TestCase):
             "POWER",
             "physical",
             layers=(
-                CSetLayerGroup(
-                    ("TOP", "INNER1"), (ConstraintRule("width_min", D("0.30")),)
-                ),
+                CSetLayerGroup(("TOP", "INNER1"), (ConstraintRule("width_min", D("0.30")),)),
                 CSetLayerGroup(("BOTTOM",), (ConstraintRule("width_min", D("0.25")),)),
             ),
         )
@@ -1363,25 +1325,19 @@ class BoardNativeAuditTests(unittest.TestCase):
             base,
             technology=m.BoardTechnology(
                 layers=(m.Layer("INNER1"), m.Layer("INNER2")),
-                stackups=(
-                    m.Stackup("PRIMARY", ("TOP", "INNER1", "INNER2", "BOTTOM")),
-                ),
+                stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "INNER2", "BOTTOM")),),
             ),
             constraints=m.BoardConstraints(csets=(cset,)),
         )
         preflight(second)
         plan = "\n".join(board_constraints.plan(second))
         for layer, value in (("TOP", "0.3"), ("INNER1", "0.3"), ("BOTTOM", "0.25")):
-            self.assertIn(
-                f'(axlCNSSetPhysical "POWER" "{layer}" \'width_min {value})', plan
-            )
+            self.assertIn(f'(axlCNSSetPhysical "POWER" "{layer}" \'width_min {value})', plan)
         inner2_default = board_constraints.native.default_values(
             "Physical", "INNER2", Units("mm", 4)
         )["width_min"]
         self.assertNotEqual(inner2_default, D("0.30"))
-        self.assertNotIn(
-            '(axlCNSSetPhysical "POWER" "INNER2" \'width_min', plan
-        )
+        self.assertNotIn('(axlCNSSetPhysical "POWER" "INNER2" \'width_min', plan)
 
     def test_net_owned_cset_assignments_are_limited_to_supported_families(self):
         base = from_data(blank(unit="mm", accuracy=4))
@@ -1401,15 +1357,13 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertIn(Feature.CONSTRAINT_CSETS, required_features(authored))
         self.assertIn(Feature.CONSTRAINT_ASSIGNMENTS, required_features(authored))
         program = "\n".join((*board_constraints.plan(authored), *plan(authored)))
-        self.assertIn('(defun pedaBoardNet (name)', program)
+        self.assertIn("(defun pedaBoardNet (name)", program)
         self.assertIn('"PHYSICAL_CONSTRAINT_SET" "POWER"', program)
 
         electrical = replace(
             base,
             logical=m.BoardLogical(
-                nets=(
-                    m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),
-                )
+                nets=(m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),)
             ),
             constraints=m.BoardConstraints(
                 csets=(
@@ -1423,9 +1377,7 @@ class BoardNativeAuditTests(unittest.TestCase):
             ),
         )
         preflight(electrical)
-        electrical_program = "\n".join(
-            (*board_constraints.plan(electrical), *plan(electrical))
-        )
+        electrical_program = "\n".join((*board_constraints.plan(electrical), *plan(electrical)))
         self.assertIn('(axlCNSEcsetCreate "PAIR_TIMING")', electrical_program)
         self.assertIn(
             '(axlCNSEcsetValueSet "PAIR_TIMING" \'Maximum_Via_Count 2)', electrical_program

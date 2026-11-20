@@ -86,9 +86,7 @@ class PresentationReaderTests(unittest.TestCase):
             rotation=D(270),
             presentation=replace(authored.presentation, rotation=D(90)),
         )
-        native = presentation_reader.Presentation(
-            (observed,), (), (), ((observed.id, "dbid:pin"),)
-        )
+        native = presentation_reader.Presentation((observed,), (), (), ((observed.id, "dbid:pin"),))
 
         self.assertEqual(
             presentation_reader.match_pin_owners((authored,), native),
@@ -167,12 +165,8 @@ class PresentationReaderTests(unittest.TestCase):
             text("text:authored-b", 1, "B", 0, source_block.id, 1),
         )
         observed = (
-            replace(
-                text("text:native-b", 0, "B", 0, native_block.id, 1), block_number=21
-            ),
-            replace(
-                text("text:native-a", 1, "A", 270, native_block.id, 0), block_number=21
-            ),
+            replace(text("text:native-b", 0, "B", 0, native_block.id, 1), block_number=21),
+            replace(text("text:native-a", 1, "A", 270, native_block.id, 0), block_number=21),
         )
         native = presentation_reader.Presentation(
             (),
@@ -206,9 +200,10 @@ class PresentationReaderTests(unittest.TestCase):
             },
         )
         self.assertTrue(all(pin.index is None for pin in live.pins))
-        recipe_names = {recipe.name for recipe in contact_reader.read(
-            observation, self.units, self.artifact
-        ).padstacks}
+        recipe_names = {
+            recipe.name
+            for recipe in contact_reader.read(observation, self.units, self.artifact).padstacks
+        }
         self.assertTrue(all(pin.padstack.value in recipe_names for pin in live.pins))
         self.assertFalse(any(pin.padstack.value.startswith("padstack:") for pin in live.pins))
         first_numbered = next(pin for pin in live.pins if pin.number == "1")
@@ -347,9 +342,7 @@ class PresentationReaderTests(unittest.TestCase):
         )
         fields = dict(native_text.attributes.entries)
         fields["text"] = "first line\nsecond line"
-        changed = replace(
-            native_text, attributes=Fields(tuple(sorted(fields.items())))
-        )
+        changed = replace(native_text, attributes=Fields(tuple(sorted(fields.items()))))
         observation = replace(
             observation,
             objects=tuple(
@@ -359,9 +352,7 @@ class PresentationReaderTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError) as failure:
             self.decode(observation)
-        self.assertEqual(
-            failure.exception.diagnostic.code, "NATIVE_TEXT_LINE_UNAVAILABLE"
-        )
+        self.assertEqual(failure.exception.diagnostic.code, "NATIVE_TEXT_LINE_UNAVAILABLE")
 
     def test_missing_private_block_catalog_uses_stable_native_number_keys(self):
         observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
@@ -448,8 +439,7 @@ class PresentationReaderTests(unittest.TestCase):
                 tuple(
                     sorted(
                         (
-                            dict(first.attributes.entries)
-                            | {"parent": Foreign(observation.root)}
+                            dict(first.attributes.entries) | {"parent": Foreign(observation.root)}
                         ).items()
                     )
                 )

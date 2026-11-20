@@ -57,12 +57,8 @@ def component_pin_position(
         sine, cosine = _sin_cos_degrees(component.rotation)
         with localcontext() as context:
             context.prec = 160
-            native_x = _native_grid(
-                component.at.x + x * cosine - y * sine, board.units.quantum
-            )
-            native_y = _native_grid(
-                component.at.y + x * sine + y * cosine, board.units.quantum
-            )
+            native_x = _native_grid(component.at.x + x * cosine - y * sine, board.units.quantum)
+            native_y = _native_grid(component.at.y + x * sine + y * cosine, board.units.quantum)
             if native_x is None or native_y is None:
                 return None
             return Point(native_x, native_y)

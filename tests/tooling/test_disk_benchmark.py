@@ -52,9 +52,7 @@ class DiskBenchmarkTests(unittest.TestCase):
                 (source_one,),
                 (second, first),
             )
-            report_two = disk_benchmark.measure_run(
-                "run-two", run_two, (source_two,), ()
-            )
+            report_two = disk_benchmark.measure_run("run-two", run_two, (source_two,), ())
 
             self.assertEqual(report_one["schema"], disk_benchmark.SCHEMA)
             self.assertEqual(report_one["metric"], "logical_regular_file_bytes")
@@ -140,9 +138,7 @@ class DiskBenchmarkTests(unittest.TestCase):
                     journal[field] = value
                     journal_path.write_text(json.dumps(journal), encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, "journal"):
-                        disk_benchmark.measure_run(
-                            "run", run, (source,), (transaction,)
-                        )
+                        disk_benchmark.measure_run("run", run, (source,), (transaction,))
                     journal_path.write_bytes(original)
 
     def test_rejects_source_overlap_and_transaction_path_traversal(self):
@@ -194,9 +190,12 @@ class DiskBenchmarkTests(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 status = disk_benchmark.main(
                     [
-                        "--run-id", "fixture-run",
-                        "--run-root", str(run),
-                        "--source", str(source),
+                        "--run-id",
+                        "fixture-run",
+                        "--run-root",
+                        str(run),
+                        "--source",
+                        str(source),
                     ]
                 )
 

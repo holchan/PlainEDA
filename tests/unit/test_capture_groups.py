@@ -48,9 +48,7 @@ class CaptureGroupTests(unittest.TestCase):
         self.assertEqual(self.state(restored), self.state(self.view))
 
     def test_grouped_bezier_uses_the_symbol_graphic_reader_and_writer(self):
-        member = Graphic(
-            GeometryPath((Cubic(Point(0, 0), Point(2, 4), Point(6, 4), Point(8, 0)),))
-        )
+        member = Graphic(GeometryPath((Cubic(Point(0, 0), Point(2, 4), Point(6, 4), Point(8, 0)),)))
         group = replace(self.group, graphics=(member,))
         view = replace(self.view, groups=(group,))
         root = ET.Element("LibPart")
@@ -82,9 +80,7 @@ class CaptureGroupTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             write_view(root, view)
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, "CAPTURE_BEZIER_FILL_UNSUPPORTED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_BEZIER_FILL_UNSUPPORTED")
 
     def test_native_semantics_ignore_selectors_but_protect_name_frame_and_contents(self):
         renamed = group_from_data(group_data(self.group).with_field("id", "legacy-selector"))

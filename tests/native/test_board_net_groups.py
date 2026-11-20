@@ -26,9 +26,7 @@ def member_names(observed, group: NativeObject) -> tuple[str, ...]:
     raw = group.attributes.get("groupMembers")
     if not isinstance(raw, tuple) or any(not isinstance(item, Foreign) for item in raw):
         raise AssertionError("NetGroup members were not independently acquired.")
-    names = tuple(
-        observed.object(item.representation).attributes.get("name") for item in raw
-    )
+    names = tuple(observed.object(item.representation).attributes.get("name") for item in raw)
     if any(not isinstance(name, str) for name in names):
         raise AssertionError("A NetGroup member is not a named native net.")
     return tuple(sorted(names, key=str.casefold))
@@ -75,9 +73,7 @@ class NativeBoardNetGroupTests(unittest.TestCase):
         self.assertEqual(initial_group.attributes.get("type"), "NET_GROUP")
         self.assertEqual(member_names(initial, initial_group), ("NET_A", "NET_B"))
         self.assertFalse(initial_group.properties)
-        self.assertEqual(
-            read_net_groups(initial), (m.NetGroup("NG_SIGNAL", ("NET_A", "NET_B")),)
-        )
+        self.assertEqual(read_net_groups(initial), (m.NetGroup("NG_SIGNAL", ("NET_A", "NET_B")),))
         self.assertEqual(
             compare(
                 authored,
@@ -102,9 +98,9 @@ class NativeBoardNetGroupTests(unittest.TestCase):
                     '(unless (and targetGroup removeNet addNet) (error "NETGROUP_OWNER_MISSING"))',
                     '(unless (axlDBGroupRename targetGroup "NG_SIGNAL_RENAMED") '
                     '(error "NETGROUP_RENAME_FAILED"))',
-                    '(unless (axlDBRemoveGroupObjects targetGroup (list removeNet)) '
+                    "(unless (axlDBRemoveGroupObjects targetGroup (list removeNet)) "
                     '(error "NETGROUP_REMOVE_FAILED"))',
-                    '(unless (axlDBAddGroupObjects targetGroup (list addNet)) '
+                    "(unless (axlDBAddGroupObjects targetGroup (list addNet)) "
                     '(error "NETGROUP_ADD_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
                     '(error "NETGROUP_SAVE_FAILED"))',

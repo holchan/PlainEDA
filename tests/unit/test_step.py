@@ -68,4 +68,3 @@ class StepTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             convert_step_units(Step((model,)), Units("mil", 3), Units("mm", 4))
         self.assertEqual(caught.exception.diagnostic.code, "UNCHARACTERIZED_QUANTIZATION")
-

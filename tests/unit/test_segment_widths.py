@@ -55,9 +55,7 @@ class SegmentWidthTests(unittest.TestCase):
         with temporary_directory() as directory:
             path = FilePath(directory) / "strokes.toml"
             write(path, self.document)
-            self.assertEqual(
-                source_data(read(path)), source_data(self.document)
-            )
+            self.assertEqual(source_data(read(path)), source_data(self.document))
         native = "\n".join(plan(((FilePath("strokes.toml"), self.document),), self.document.units))
         self.assertIn("axlPathLine pedaPath 0.2", native)
         self.assertIn("axlPathLine pedaPath 0.0", native)

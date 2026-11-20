@@ -130,9 +130,7 @@ def _errors(value: Value, schema: Value, path: str) -> list[Diagnostic]:
                 fail(f"Required field {name!r} is missing.", f"{path}.{name}".strip("."))
         for name, item in value.entries:
             names = rules.get("propertyNames", True)
-            errors.extend(
-                _errors(name, names if names is not None else True, f"{path}[{name!r}]")
-            )
+            errors.extend(_errors(name, names if names is not None else True, f"{path}[{name!r}]"))
             child = properties.get(name, rules.get("additionalProperties", True))
             errors.extend(
                 _errors(item, child if child is not None else True, f"{path}.{name}".strip("."))

@@ -11,6 +11,8 @@ from uuid import uuid4
 ROOT = FilePath(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.native.allegro.identities import entity_identity
+
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
 from plaineda.core.values import EntityId, Units
@@ -26,7 +28,6 @@ from plaineda.footprint.properties import (
 )
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.build import build
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.metadata import read as read_metadata
 from plaineda.native.allegro.observation import observe
 from plaineda.native.allegro.runtime import Runtime
@@ -113,9 +114,7 @@ class NativeNamedNetTests(unittest.TestCase):
             masters=(),
             padstacks=(recipe,),
             pins=(pin,),
-            artworks=(
-                Artwork("ETCH/TOP", sources().units, (shape, path), "ETCH/TOP"),
-            ),
+            artworks=(Artwork("ETCH/TOP", sources().units, (shape, path), "ETCH/TOP"),),
             electrical=state,
             constraints=constraints,
         )
@@ -265,9 +264,7 @@ class NativeNamedNetTests(unittest.TestCase):
             root / "state",
             runtime,
         )
-        second_observation = observe(
-            second.output, root / "generation-two/independent", runtime
-        )
+        second_observation = observe(second.output, root / "generation-two/independent", runtime)
         assert_marker_free(second_observation)
         first_shape_dbids, second_shape_dbids = (
             shape_dbids(first_observation),
@@ -279,9 +276,7 @@ class NativeNamedNetTests(unittest.TestCase):
         self.assertTrue(all(item.startswith("dbid:") for item in second_shape_dbids))
         self.assertTrue(first_shape_dbids.isdisjoint(second_shape_dbids))
         assert_no_synthetic_occurrence_ids(second_package)
-        second_sources = read(
-            second_observation, authored.id, authored.name
-        ).sources
+        second_sources = read(second_observation, authored.id, authored.name).sources
         self.assertEqual(verify(first_sources, second_sources), ())
         second_artwork = next(item for item in second_sources.artworks if item.layer == "ETCH/TOP")
         second_owner_nets = {
@@ -289,4 +284,3 @@ class NativeNamedNetTests(unittest.TestCase):
             for entity in second_artwork.entities
         }
         self.assertEqual(second_owner_nets, {"A": "NET_A", "B": "NET_B"})
-

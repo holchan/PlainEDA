@@ -28,11 +28,7 @@ class BoardCapabilityCompositionTests(unittest.TestCase):
                 authored.logical.diff_pairs,
                 (m.DiffPair("DP_AB", "NET_A", "NET_B"),),
             )
-            arc_shapes = tuple(
-                shape
-                for shape in authored.copper.shapes
-                if shape.layer == "INNER1"
-            )
+            arc_shapes = tuple(shape for shape in authored.copper.shapes if shape.layer == "INNER1")
             self.assertEqual(len(arc_shapes), 1)
             self.assertEqual(arc_shapes[0].net, "NET_A")
             self.assertEqual(len(arc_shapes[0].voids), 1)

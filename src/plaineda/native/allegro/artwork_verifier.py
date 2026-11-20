@@ -67,9 +67,7 @@ def verify(
     expected_by_layer = {artwork.layer: artwork for artwork in expected_artworks}
     actual_by_layer = {artwork.layer: artwork for artwork in actual_artworks}
     if set(expected_by_layer) != set(actual_by_layer):
-        raise PlainEDAError(
-            "NATIVE_SOURCE_MISMATCH", "Artwork layer membership differs."
-        )
+        raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork layer membership differs.")
     for layer, source in expected_by_layer.items():
         mismatch = _simple_state_mismatch(source, actual_by_layer[layer])
         if mismatch is not None:
@@ -77,7 +75,5 @@ def verify(
         # This independent multiset/ownership comparison covers every
         # occurrence directly; it has no auxiliary per-occurrence identity path.
         records = source_comparator.artwork(source, actual_by_layer[layer])
-        normalizations.extend(
-            records
-        )
+        normalizations.extend(records)
     return tuple(normalizations)

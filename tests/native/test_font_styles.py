@@ -37,9 +37,7 @@ class NativeFontStyleTests(unittest.TestCase):
             Path(configured_root)
             if configured_root
             else (
-                Path(tempfile.gettempdir())
-                / "domain-profile-font-style-precedence"
-                / str(uuid4())
+                Path(tempfile.gettempdir()) / "domain-profile-font-style-precedence" / str(uuid4())
             )
         )
         root.mkdir(parents=True, exist_ok=False)
@@ -60,9 +58,7 @@ class NativeFontStyleTests(unittest.TestCase):
                 )
             ),
         )
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2")
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2"))
         style = FontStyle(
             "PLAINEDA_TASK179_TX1_003_STYLE",
             "Arial",
@@ -124,15 +120,12 @@ class NativeFontStyleTests(unittest.TestCase):
         source_only_package = read_package(extracted_root)
         source_only = Sources.resolved(source_only_package)
         (text_row,) = tuple(
-            table(item)
-            for item in sequence(source_only_package.section("text").require("texts"))
+            table(item) for item in sequence(source_only_package.section("text").require("texts"))
         )
         self.assertEqual(text_row.get("font_style"), style.name)
         self.assertIsNone(text_row.get("text_block"))
         self.assertEqual(
-            next(
-                (item for item in source_only.text_blocks if item.index == block.index), None
-            ),
+            next((item for item in source_only.text_blocks if item.index == block.index), None),
             block,
         )
         parameter_blocks = tuple(
@@ -164,9 +157,7 @@ class NativeFontStyleTests(unittest.TestCase):
             second_root / "fresh-state",
             runtime,
         )
-        second_observation = observe(
-            second.output, second_root / "independent-reopen", runtime
-        )
+        second_observation = observe(second.output, second_root / "independent-reopen", runtime)
         rebuilt = read_native(second_observation, authored.id, authored.name).sources
         verify_sources(source_only, rebuilt)
         self.assertEqual(len(rebuilt.texts), 1)
@@ -199,9 +190,7 @@ class NativeFontStyleTests(unittest.TestCase):
                 )
             ),
         )
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2")
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2"))
         styles = (
             FontStyle(
                 "PLAINEDA_TASK132_BOLD_UNDERLINE",
@@ -279,14 +268,14 @@ class NativeFontStyleTests(unittest.TestCase):
         self.assertEqual(observed_texts["ITALIC"].font_style, styles[1].name)
         self.assertEqual(observed_texts["BLOCK_ONLY"].block_number, 1)
 
-        duplicate_name = r'''
+        duplicate_name = r"""
 (setq duplicateAttempt
  (errset
   (axlDBCreateTextStyle "PLAINEDA_TASK132_BOLD_UNDERLINE" "Arial"
    1.25 1.75 83 '(bold underline))
   nil))
 (when (and duplicateAttempt (car duplicateAttempt)) (error "DUPLICATE_STYLE_NAME_ACCEPTED"))
-'''
+"""
         runtime.run(
             root / "duplicate-name-refusal",
             duplicate_name,
@@ -297,7 +286,7 @@ class NativeFontStyleTests(unittest.TestCase):
 
         # This isolated API call is the causal both-selectors case. The output
         # is saved separately, so the product-built generation stays intact.
-        both_refs = r'''
+        both_refs = r"""
 (setq orientation (make_axlTextOrientation ?textBlock "1"
  ?textStyle "PLAINEDA_TASK132_BOLD_UNDERLINE" ?rotation 0.0 ?mirrored nil ?justify "left"))
 (setq result (axlDBCreateText "BOTH_STYLE_AND_BLOCK" (list 1 2) orientation
@@ -305,7 +294,7 @@ class NativeFontStyleTests(unittest.TestCase):
 (unless (and result (car result)) (error "BOTH_REFERENCE_TEXT_CREATION_FAILED"))
 (unless (axlSaveDesign ?design "both_refs.dra" ?noMru t ?noConfirm t)
  (error "BOTH_REFERENCE_SAVE_FAILED"))
-'''
+"""
         runtime.run(
             root / "both-reference-mutation",
             both_refs,

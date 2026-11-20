@@ -420,9 +420,7 @@ class BoardEngineTests(unittest.TestCase):
         self.assertFalse((destination / "board.toml").exists())
         recorded = load_document(report)
         self.assertEqual(recorded.require("operation_status"), expected_status)
-        self.assertEqual(
-            recorded.require("publication_status"), "PREVIOUS_GENERATION_PRESERVED"
-        )
+        self.assertEqual(recorded.require("publication_status"), "PREVIOUS_GENERATION_PRESERVED")
         self.assertFalse(recorded.require("canonical_source_published"))
         self.assertEqual(recorded.require("input_unchanged"), input_unchanged)
         stages = {
@@ -626,18 +624,14 @@ class BoardEngineTests(unittest.TestCase):
                         first,
                         shapes=(
                             first.shapes[0],
-                            m.RegionShape(
-                                first.layers[0], rectangle(Decimal("-300"))
-                            ),
+                            m.RegionShape(first.layers[0], rectangle(Decimal("-300"))),
                         ),
                     ),
                     replace(
                         second,
                         shapes=(
                             second.shapes[0],
-                            m.RegionShape(
-                                second.layers[0], rectangle(Decimal("600"))
-                            ),
+                            m.RegionShape(second.layers[0], rectangle(Decimal("600"))),
                         ),
                     ),
                 ),
