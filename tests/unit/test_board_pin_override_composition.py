@@ -18,7 +18,7 @@ from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
 from plaineda.core.values import EntityId
-from plaineda.native.allegro.board.port import PROFILE
+from plaineda.native.allegro.board.port import PROFILE, preflight
 from plaineda.native.allegro.board.routing import plan as routing_plan
 from tests.fixtures.board_component import component_sources
 from tests.fixtures.board_real_components import real_component_region_board
@@ -210,11 +210,13 @@ class BoardTask179CompositionTests(unittest.TestCase):
                     components=(*two_local_pins.placement.components, third_existing_component),
                 ),
             )
-            with self.assertRaises(PlainEDAError) as caught:
-                self._require_scope(three_overrides_two_recipes)
-            self.assertIn(
-                "pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile",
-                caught.exception.diagnostic.location,
+            self._require_scope(three_overrides_two_recipes)
+            self.assertEqual(
+                sum(
+                    "(axlReplacePadstack pedaLocalPin" in line
+                    for line in routing_plan(three_overrides_two_recipes)
+                ),
+                3,
             )
 
             third_recipe = replace(
@@ -240,11 +242,13 @@ class BoardTask179CompositionTests(unittest.TestCase):
                     components=(component, second, third_component),
                 ),
             )
-            with self.assertRaises(PlainEDAError) as caught:
-                self._require_scope(three_recipes)
-            self.assertIn(
-                "pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile",
-                caught.exception.diagnostic.location,
+            self._require_scope(three_recipes)
+            self.assertEqual(
+                sum(
+                    "(axlReplacePadstack pedaLocalPin" in line
+                    for line in routing_plan(three_recipes)
+                ),
+                3,
             )
 
             fourth = replace(
@@ -264,11 +268,13 @@ class BoardTask179CompositionTests(unittest.TestCase):
                     ),
                 ),
             )
-            with self.assertRaises(PlainEDAError) as caught:
-                self._require_scope(four_occurrence_overrides)
-            self.assertIn(
-                "pin_overrides=outside_bounded_one_per_occurrence_TOP_SMD_profile",
-                caught.exception.diagnostic.location,
+            self._require_scope(four_occurrence_overrides)
+            self.assertEqual(
+                sum(
+                    "(axlReplacePadstack pedaLocalPin" in line
+                    for line in routing_plan(four_occurrence_overrides)
+                ),
+                4,
             )
 
             two_pins_on_one_occurrence = replace(
@@ -467,25 +473,20 @@ class BoardTask179CompositionTests(unittest.TestCase):
             caught.exception.diagnostic.location,
         )
 
-        # Spacing CSet with multiple rules
+        # Spacing CSet with multiple rules is admitted
         multi_rule_cset = CSet(
             "REGION_SPACING",
             "spacing",
             (ConstraintRule("shape_shape", D("0.2")), ConstraintRule("line_line", D("0.2"))),
         )
-        with self.assertRaises(PlainEDAError) as caught:
-            self._require_scope(
-                replace(
-                    base,
-                    constraints=replace(
-                        base.constraints, csets=(multi_rule_cset, base.constraints.csets[1])
-                    ),
-                )
-            )
-        self.assertIn(
-            "cset=REGION_SPACING:outside_characterized_cset_profile",
-            caught.exception.diagnostic.location,
+        multi_rule_board = replace(
+            base,
+            constraints=replace(
+                base.constraints, csets=(multi_rule_cset, base.constraints.csets[1])
+            ),
         )
+        self._require_scope(multi_rule_board)
+        preflight(multi_rule_board)
 
         # Spacing CSet with zero value
         zero_val_cset = CSet(
