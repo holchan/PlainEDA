@@ -221,7 +221,7 @@ locked = "true"
         self.assertEqual(electrical_max_via_count.query_api, "axlCNSEcsetValueGet")
         self.assertEqual(electrical_max_via_count.setter_api, "axlCNSEcsetValueSet")
         self.assertEqual(electrical_max_via_count.verified_contexts, ("board_brd_25.1_s010",))
-        self.assertEqual(len(CATALOG.rules), 12)
+        self.assertEqual(len(CATALOG.rules), 207)
 
     def test_physical_zero_means_unused_rules_are_catalogued_and_written_explicitly(self):
         names = ("dp_neck_gap", "dp_primary_gap", "necklength_max", "width_max")
