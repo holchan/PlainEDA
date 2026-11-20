@@ -188,9 +188,7 @@ class _Conversion:
         )
 
 
-def _area_root_on_grid(
-    area: Fraction, units: Units, location: str, *, grid_role: str
-) -> Fraction:
+def _area_root_on_grid(area: Fraction, units: Units, location: str, *, grid_role: str) -> Fraction:
     """Return the exact native length root for a square-unit area, without rounding."""
     if area < 0:
         raise PlainEDAError(
@@ -240,14 +238,12 @@ def _require_circular_arcs(geometry: Geometry, owner: str, *, converted: bool) -
     for index, segment in enumerate(geometry.segments):
         if not isinstance(segment, Arc):
             continue
-        start_radius_squared = (
-            (Fraction(segment.start.x) - Fraction(segment.center.x)) ** 2
-            + (Fraction(segment.start.y) - Fraction(segment.center.y)) ** 2
-        )
-        end_radius_squared = (
-            (Fraction(segment.end.x) - Fraction(segment.center.x)) ** 2
-            + (Fraction(segment.end.y) - Fraction(segment.center.y)) ** 2
-        )
+        start_radius_squared = (Fraction(segment.start.x) - Fraction(segment.center.x)) ** 2 + (
+            Fraction(segment.start.y) - Fraction(segment.center.y)
+        ) ** 2
+        end_radius_squared = (Fraction(segment.end.x) - Fraction(segment.center.x)) ** 2 + (
+            Fraction(segment.end.y) - Fraction(segment.center.y)
+        ) ** 2
         if start_radius_squared == end_radius_squared:
             continue
         if converted:
@@ -674,9 +670,7 @@ def _convert_placement(conversion: _Conversion, placement: m.BoardPlacement) -> 
         )
         for occurrence in placement.via_structures
     )
-    return replace(
-        placement, components=components, modules=modules, via_structures=via_structures
-    )
+    return replace(placement, components=components, modules=modules, via_structures=via_structures)
 
 
 def _convert_route(conversion: _Conversion, route: m.Route, route_index: int) -> m.Route:

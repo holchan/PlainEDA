@@ -313,7 +313,6 @@ class WorkspaceTests(unittest.TestCase):
         (site / "index.html").write_text("<h1>PlainEDA</h1>", encoding="utf-8")
         self.assertEqual(manual_path(checkout), site)
 
-
     def test_concurrent_cli_initialization_creates_one_valid_workspace(self):
         barrier = threading.Barrier(2)
         local = threading.local()

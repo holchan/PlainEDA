@@ -64,9 +64,7 @@ def multilayer_arc_copper_board():
             stackups=(m.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
         ),
         logical=m.BoardLogical((m.Net("INNER_NET"),)),
-        copper=m.BoardCopper(
-            (m.CopperShape("INNER_NET", "INNER1", outer, voids=(void,)),)
-        ),
+        copper=m.BoardCopper((m.CopperShape("INNER_NET", "INNER1", outer, voids=(void,)),)),
         routing=m.BoardRouting(
             (
                 m.Route(

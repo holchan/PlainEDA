@@ -150,9 +150,7 @@ class WireRulesTests(unittest.TestCase):
             with self.subTest(connection_role=connection_role):
                 symbol = Symbol("special", "Special", (unit,), symbol_role)
                 connection = Connection(connection_role, "MARK", symbol.id, at)
-                page = Page(
-                    "p", "Page", wires=(horizontal, vertical), connections=(connection,)
-                )
+                page = Page("p", "Page", wires=(horizontal, vertical), connections=(connection,))
                 self.assertCountEqual(split_wires(page, (symbol,)), (horizontal, vertical))
 
         port = Symbol("port", "Port", (unit,), Role.PORT)
@@ -260,9 +258,7 @@ class NativeBusComparisonTests(unittest.TestCase):
         member_names = tuple(net.names[0] for net in nets if not net.bus_members and net.names)
 
         self.assertEqual(len(buses), 2)
-        self.assertEqual(
-            {net.wires[0][0] for net in buses}, {"first", "second"}
-        )
+        self.assertEqual({net.wires[0][0] for net in buses}, {"first", "second"})
         self.assertEqual(len(nets), 6)
         self.assertCountEqual(member_names, ("D1", "D0", "D1", "D0"))
 

@@ -92,9 +92,7 @@ class NativeUnitConversionTests(unittest.TestCase):
             Circle(Point(D("0.254"), D(0)), D("0.0254")),
             parent=body.id.value,
         )
-        base = Sources.empty(
-            EntityId("footprint:unit-conversion"), "Unit conversion", source_units
-        )
+        base = Sources.empty(EntityId("footprint:unit-conversion"), "Unit conversion", source_units)
         authored = replace(
             base,
             design=base.design.with_field(
@@ -139,11 +137,7 @@ class NativeUnitConversionTests(unittest.TestCase):
             ),
             logical=board_model.BoardLogical(nets=(board_model.Net("SIG_A"),)),
             copper=board_model.BoardCopper(
-                shapes=(
-                    board_model.CopperShape(
-                        "SIG_A", "TOP", BoardCircle(start, D("2.54"))
-                    ),
-                )
+                shapes=(board_model.CopperShape("SIG_A", "TOP", BoardCircle(start, D("2.54"))),)
             ),
             routing=board_model.BoardRouting(
                 routes=(
@@ -225,9 +219,7 @@ class NativeUnitConversionTests(unittest.TestCase):
         result = json.loads(stdout.getvalue())
         self.assertEqual(result["target_units"], target_units.name)
         self.assertEqual(result["target_accuracy"], target_units.accuracy)
-        self.assertEqual(
-            result["method"], "native-allegro-unit-change-independent-reopen"
-        )
+        self.assertEqual(result["method"], "native-allegro-unit-change-independent-reopen")
         self.assertTrue(converted.is_file())
         self.assertEqual(content_digest(original), original_digest)
         report = load(Path(result["report"]))
@@ -315,9 +307,7 @@ class NativeUnitConversionTests(unittest.TestCase):
         result = json.loads(stdout.getvalue())
         self.assertEqual(result["target_units"], target_units.name)
         self.assertEqual(result["target_accuracy"], target_units.accuracy)
-        self.assertEqual(
-            result["method"], "native-allegro-unit-change-independent-reopen"
-        )
+        self.assertEqual(result["method"], "native-allegro-unit-change-independent-reopen")
         self.assertTrue(converted.is_file())
         self.assertNotEqual(converted.resolve(), original.resolve())
         self.assertEqual(content_digest(original), original_digest)
@@ -330,9 +320,7 @@ class NativeUnitConversionTests(unittest.TestCase):
         self.assertEqual(conversion.require("target_accuracy"), target_units.accuracy)
         self.assertEqual(conversion.require("quantized_fields"), 0)
         rows = tuple(table(row) for row in sequence(conversion.require("conversions")))
-        by_location = {
-            (str(row.require("owner")), str(row.require("field"))): row for row in rows
-        }
+        by_location = {(str(row.require("owner")), str(row.require("field"))): row for row in rows}
         expected_dimensions = {
             ("parameters", "settings.shapes.dynamic.hatch.border_width"): D("0.1000"),
             ("parameters", "settings.shapes.dynamic.hatch.line_width_1"): D("0.0100"),
@@ -350,10 +338,12 @@ class NativeUnitConversionTests(unittest.TestCase):
                 expected,
                 strict=True,
             ):
-                expected_dimensions[(
-                    "parameters",
-                    f"text_blocks[index={index}].{field}",
-                )] = D(emitted)
+                expected_dimensions[
+                    (
+                        "parameters",
+                        f"text_blocks[index={index}].{field}",
+                    )
+                ] = D(emitted)
         for location, emitted in expected_dimensions.items():
             row = by_location[location]
             self.assertEqual(row.require("emitted"), emitted)
@@ -434,9 +424,7 @@ class NativeUnitConversionTests(unittest.TestCase):
         self.assertEqual(content_digest(original), original_digest)
         self.assertFalse(destination.exists())
         report_directory = workspace.root / workspace.paths.analysis / "unit-conversions"
-        self.assertFalse(
-            list(report_directory.glob("*.toml")) if report_directory.exists() else []
-        )
+        self.assertFalse(list(report_directory.glob("*.toml")) if report_directory.exists() else [])
 
     def test_footprint_public_in_place_conversion_reopens_before_replacement(self):
         root = ROOT / ".plaineda/native-tests" / f"unit-conversion-footprint-in-place-{uuid4()}"

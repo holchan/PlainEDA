@@ -101,12 +101,8 @@ class NativeDirectFontTests(unittest.TestCase):
         )
         fields = {marker: dict(matching[marker][0].attributes.entries) for marker in matching}
         selector_fields = ("textBlock", "textStyle", "font", "fontName", "fontFamily")
-        default_selectors = {
-            key: fields["NO_SELECTOR_CONTROL"].get(key) for key in selector_fields
-        }
-        font_name_selectors = {
-            key: fields["DIRECT_FONT"].get(key) for key in selector_fields
-        }
+        default_selectors = {key: fields["NO_SELECTOR_CONTROL"].get(key) for key in selector_fields}
+        font_name_selectors = {key: fields["DIRECT_FONT"].get(key) for key in selector_fields}
         result: dict[str, object] = {
             "font_family_argument": "Arial",
             "native_style_owner_named_Arial_before_attempt": False,

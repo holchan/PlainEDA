@@ -13,7 +13,9 @@ from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src'))
+sys.path.insert(0, str(ROOT / "src"))
+
+from plaineda.native.allegro.identities import entity_identity
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
@@ -23,7 +25,6 @@ from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.contacts import related
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.observation import observe
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.skill import byte_string
@@ -45,15 +46,9 @@ class NativeTextMultilineTests(unittest.TestCase):
         base = Sources.resolved(read_package(ROOT / "docs/examples/footprint/contacts-basics"))
         design = base.design.with_field(
             "extents",
-            table(
-                freeze(
-                    {"min_x": D(-50), "min_y": D(-50), "max_x": D(50), "max_y": D(50)}
-                )
-            ),
+            table(freeze({"min_x": D(-50), "min_y": D(-50), "max_x": D(50), "max_y": D(50)})),
         )
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2")
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2"))
         authored = replace(
             base,
             design=design,
@@ -86,9 +81,7 @@ class NativeTextMultilineTests(unittest.TestCase):
             source=seed.output,
             required=("make_axlTextOrientation", "axlDBCreateText", "axlSaveDesign"),
         )
-        self.assertEqual(
-            hashlib.sha256(seed.output.read_bytes()).hexdigest(), seed_hash
-        )
+        self.assertEqual(hashlib.sha256(seed.output.read_bytes()).hexdigest(), seed_hash)
 
         multiline_dra = root / "native-multiline-create" / "multiline.dra"
         reopened = observe(multiline_dra, root / "independent-reopen-g1", runtime)
@@ -133,9 +126,7 @@ class NativeTextMultilineTests(unittest.TestCase):
             second_state,
             runtime,
         )
-        reopened_two = observe(
-            second.output, generation_two_root / "independent-reopen", runtime
-        )
+        reopened_two = observe(second.output, generation_two_root / "independent-reopen", runtime)
         rebuilt = read_native(reopened_two, extracted.id, extracted.name).sources
         verify_sources(extracted, rebuilt)
         second_texts = related(
@@ -155,6 +146,3 @@ class NativeTextMultilineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-

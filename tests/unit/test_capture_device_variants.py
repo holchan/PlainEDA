@@ -59,9 +59,7 @@ class CaptureDeviceVariantTests(unittest.TestCase):
         self.assertEqual(device_for(restored, "main", "B"), "B")
 
         for designator, expected in (("A", ("1", "2")), ("B", ("3", "4"))):
-            instance = Instance(
-                "U1", restored.id, "main", Point(D(0), D(0)), device=designator
-            )
+            instance = Instance("U1", restored.id, "main", Point(D(0), D(0)), device=designator)
             self.schematic(instance)
             resolved = resolve_pins(self.page, instance, restored)
             self.assertEqual(tuple(pin.number for pin in resolved), expected)
@@ -121,9 +119,7 @@ class CaptureDeviceVariantTests(unittest.TestCase):
 
         unmapped = replace(symbol, mappings=())
         self.assertEqual(unit_for_device(unmapped, "native-default"), unmapped.units[0])
-        unbound = Instance(
-            "U1", unmapped.id, "main", Point(D(0), D(0)), device="native-default"
-        )
+        unbound = Instance("U1", unmapped.id, "main", Point(D(0), D(0)), device="native-default")
         Schematic(
             "schematic", "Schematic", (replace(self.page, instances=(unbound,)),), (unmapped,)
         )

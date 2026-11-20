@@ -169,9 +169,7 @@ class Artwork:
         identities = [entity.id.value for entity in self.entities if entity.id is not None]
         if len(identities) != len(set(identities)):
             raise PlainEDAError("DUPLICATE_ID", "Legacy Artwork source IDs are duplicated.")
-        by_id = {
-            entity.id.value: entity for entity in self.entities if entity.id is not None
-        }
+        by_id = {entity.id.value: entity for entity in self.entities if entity.id is not None}
         normalized: list[Entity] = []
         for entity in self.entities:
             if entity.parent:
@@ -216,8 +214,7 @@ class Artwork:
     def with_entities(self, entities: tuple[Entity, ...]) -> Artwork:
         """Replace members while preserving in-memory owner edges by object reference."""
         replacements = {
-            id(source): target
-            for source, target in zip(self.entities, entities, strict=True)
+            id(source): target for source, target in zip(self.entities, entities, strict=True)
         }
         rewired = tuple(
             replace(entity, owner=replacements[id(source.owner)])
@@ -305,15 +302,12 @@ def convert_artwork_units(
             for index, width in enumerate(entity.segment_widths)
         )
         if converted_segment_widths and converted_width != converted_segment_widths[0]:
-            entity_key = (
-                entity.id.value if entity.id is not None else f"entities[{occurrence}]"
-            )
+            entity_key = entity.id.value if entity.id is not None else f"entities[{occurrence}]"
             raise PlainEDAError(
                 "CONFLICTING_WIDTH_QUANTIZATION",
                 "Quantization produced different values for the path width and its first "
                 "segment width; these source fields must remain equal.",
-                f"artwork[{artwork.id}].entities[{entity_key}].width / "
-                f"segment_widths[0]",
+                f"artwork[{artwork.id}].entities[{entity_key}].width / segment_widths[0]",
             )
         converted_entities.append(
             replace(
@@ -410,9 +404,7 @@ def artwork_data(artwork: Artwork) -> Table:
         if entity.owner is not None:
             continue
         row = entity_data(entity)
-        voids = tuple(
-            entity_data(child) for child in artwork.entities if child.owner is entity
-        )
+        voids = tuple(entity_data(child) for child in artwork.entities if child.owner is entity)
         if voids:
             row = row.with_field("voids", voids)
         rows.append(row)
@@ -434,8 +426,10 @@ def semantic_data(artwork: Artwork) -> Table:
     roots = tuple(entity for entity in artwork.entities if entity.owner is None)
 
     def semantic_occurrence(entity: Entity) -> Table:
-        return entity_data(entity).without("id", "parent").with_field(
-            "geometry", geometry_witness_data(entity.geometry)
+        return (
+            entity_data(entity)
+            .without("id", "parent")
+            .with_field("geometry", geometry_witness_data(entity.geometry))
         )
 
     rows: list[Table] = []
@@ -443,11 +437,7 @@ def semantic_data(artwork: Artwork) -> Table:
         row = semantic_occurrence(entity)
         voids = tuple(
             sorted(
-                (
-                    semantic_occurrence(child)
-                    for child in artwork.entities
-                    if child.owner is entity
-                ),
+                (semantic_occurrence(child) for child in artwork.entities if child.owner is entity),
                 key=canonical_json,
             )
         )

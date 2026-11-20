@@ -76,9 +76,8 @@ class NativeCaptureScenesTests(unittest.TestCase):
         )
         evidence = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(
-                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
-            )
+                "PLAINEDA_NATIVE_TEST_ROOT",
+                str(Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"),
             )
         )
         directory = evidence / f"crossing-{uuid4().hex[:8]}"
@@ -117,9 +116,8 @@ class NativeCaptureScenesTests(unittest.TestCase):
         )
         evidence = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(
-                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
-            )
+                "PLAINEDA_NATIVE_TEST_ROOT",
+                str(Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"),
             )
         )
         directory = evidence / str(uuid4())[:8]
@@ -301,9 +299,8 @@ class NativeCaptureScenesTests(unittest.TestCase):
         )
         evidence = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(
-                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
-            )
+                "PLAINEDA_NATIVE_TEST_ROOT",
+                str(Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"),
             )
         )
         directory = evidence / str(uuid4())[:8]
@@ -348,9 +345,8 @@ class NativeCaptureScenesTests(unittest.TestCase):
     def two_generations(self, value):
         evidence = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(
-                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
-            )
+                "PLAINEDA_NATIVE_TEST_ROOT",
+                str(Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"),
             )
         )
         directory = evidence / str(uuid4())[:8]

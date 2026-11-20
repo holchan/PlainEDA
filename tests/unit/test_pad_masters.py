@@ -45,9 +45,7 @@ class PadMasterTests(unittest.TestCase):
         entity = replace(
             master.artwork.entities[0], properties=table(freeze({"REVIEW": "visible"}))
         )
-        keyed_master = replace(
-            master, artwork=replace(master.artwork, entities=(entity,))
-        )
+        keyed_master = replace(master, artwork=replace(master.artwork, entities=(entity,)))
 
         program = master_plan(footprint, keyed_master)
 
@@ -67,14 +65,8 @@ class PadMasterTests(unittest.TestCase):
             source = sources()
             package = source.write(root / "sources", root / "state")
             self.assertEqual(
-                tuple(
-                    artwork_io.source_data(master.artwork)
-                    for master in package.masters
-                ),
-                tuple(
-                    artwork_io.source_data(master.artwork)
-                    for master in source.masters
-                ),
+                tuple(artwork_io.source_data(master.artwork) for master in package.masters),
+                tuple(artwork_io.source_data(master.artwork) for master in source.masters),
             )
             self.assertEqual(package.artworks, ())
             recipe = Padstack.read(package.padstacks[0].document)
@@ -112,9 +104,7 @@ class PadMasterTests(unittest.TestCase):
             recipe_path = package.root / "footprint.sources" / "padstacks" / "PDM_PAD.toml"
             recipe_text = recipe_path.read_text(encoding="utf-8")
             recipe = tomllib.loads(recipe_text)
-            self.assertEqual(
-                {pad["master"] for pad in recipe["pads"]}, {"PDM_SHAPE", "PDM_FLASH"}
-            )
+            self.assertEqual({pad["master"] for pad in recipe["pads"]}, {"PDM_SHAPE", "PDM_FLASH"})
             self.assertNotIn("master:", recipe_text)
             self.assertTrue(all("id" not in pad and "index" not in pad for pad in recipe["pads"]))
 
@@ -124,8 +114,7 @@ class PadMasterTests(unittest.TestCase):
             shape, flash = authored.masters
             common_name = "PDM_COMMON"
             pads = tuple(
-                replace(pad, detail=NamedFigure(common_name))
-                for pad in authored.padstacks[0].pads
+                replace(pad, detail=NamedFigure(common_name)) for pad in authored.padstacks[0].pads
             )
             same_name_by_role = replace(
                 authored,
@@ -191,13 +180,9 @@ class PadMasterTests(unittest.TestCase):
             )
             self.assertTrue(all("id" not in row for row in canonical_index["documents"]))
             canonical_recipe = tomllib.loads(
-                (
-                    root
-                    / "migrated"
-                    / "footprint.sources"
-                    / "padstacks"
-                    / "PDM_PAD.toml"
-                ).read_text(encoding="utf-8")
+                (root / "migrated" / "footprint.sources" / "padstacks" / "PDM_PAD.toml").read_text(
+                    encoding="utf-8"
+                )
             )
             self.assertEqual(
                 {row["master"] for row in canonical_recipe["pads"]},

@@ -270,9 +270,7 @@ class RecipeReaderTests(unittest.TestCase):
         self.assertEqual(decoded.flash, "TR30_20")
         recipe = self.decode().padstacks[0]
         self.assertEqual(
-            Padstack.read(
-                replace(recipe, pads=(decoded,)).document()
-            ).pads[0].flash,
+            Padstack.read(replace(recipe, pads=(decoded,)).document()).pads[0].flash,
             "TR30_20",
         )
 

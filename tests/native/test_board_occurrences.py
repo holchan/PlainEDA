@@ -76,9 +76,7 @@ class NativeBoardOccurrenceTests(unittest.TestCase):
                 "SYMBOL_EDITED": True,
             },
         )
-        self.assertEqual(
-            dict(occurrences["J3"].properties or ()).get("FIXED"), True
-        )
+        self.assertEqual(dict(occurrences["J3"].properties or ()).get("FIXED"), True)
 
         pins = connections.pins(initial)
         self.assertEqual(
@@ -88,9 +86,7 @@ class NativeBoardOccurrenceTests(unittest.TestCase):
         local_pin = pins["R1.2"]
         self.assertEqual(local_pin.attributes.get("name"), "LOCAL_R1_PAD")
         self.assertIs(local_pin.attributes.get("isExploded"), True)
-        self.assertEqual(
-            dict(local_pin.properties or ()).get("BOARD_PIN_NOTE"), "source-pin"
-        )
+        self.assertEqual(dict(local_pin.properties or ()).get("BOARD_PIN_NOTE"), "source-pin")
         package_r0402 = next(item for item in packages if item.attributes.get("name") == "R0402")
         package_pin_two = next(
             pin
@@ -116,9 +112,7 @@ class NativeBoardOccurrenceTests(unittest.TestCase):
         self.assertIsInstance(geometry, Contour)
         pin_origin = native_point(terminal.attributes.get("xy"), read_units(initial))
         route_vertices = {
-            point
-            for segment in geometry.segments
-            for point in (segment.start, segment.end)
+            point for segment in geometry.segments for point in (segment.start, segment.end)
         }
         self.assertIn(pin_origin, route_vertices)
 
@@ -132,7 +126,7 @@ class NativeBoardOccurrenceTests(unittest.TestCase):
                     '(unless selected (error "COMPONENT_MISSING"))',
                     '(unless (axlDBDeleteProp selected->symbol "BOARD_OCC_NOTE") '
                     '(error "PROPERTY_DELETE_FAILED"))',
-                    '(unless (axlDBAddProp (list selected->symbol) '
+                    "(unless (axlDBAddProp (list selected->symbol) "
                     '(list (list "BOARD_OCC_NOTE" "native-closure-edit"))) '
                     '(error "PROPERTY_EDIT_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
@@ -153,9 +147,7 @@ class NativeBoardOccurrenceTests(unittest.TestCase):
             ),
             *authored.placement.components[1:],
         )
-        expected = replace(
-            authored, placement=m.BoardPlacement(expected_components)
-        )
+        expected = replace(authored, placement=m.BoardPlacement(expected_components))
         extracted = engine.extract(edited, root / "extracted", root / "state", port)
         self.assertEqual(compare(expected, load(extracted).value), ())
         self.assertEqual(content_digest(source.parent), source_guard)
@@ -225,12 +217,8 @@ class NativeBoardOccurrenceTests(unittest.TestCase):
             retire(root, path, name)
 
         extracted_guard = content_digest(extracted.parent)
-        second_native = engine.build(
-            extracted, root / "second.brd", root / "second-state", port
-        )
-        reopened = engine.extract(
-            second_native, root / "reopened", root / "second-state", port
-        )
+        second_native = engine.build(extracted, root / "second.brd", root / "second-state", port)
+        reopened = engine.extract(second_native, root / "reopened", root / "second-state", port)
         self.assertEqual(compare(authored, load(reopened).value), ())
         self.assertEqual(content_digest(extracted.parent), extracted_guard)
 

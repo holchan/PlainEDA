@@ -207,9 +207,7 @@ class NativeBoardCopperPropertyTests(unittest.TestCase):
         )
         self.assertIsNotNone(recording_port.reopened)
         reopened_high_precision = next(
-            item
-            for item in recording_port.reopened.board.copper.shapes
-            if item.net == "BOTTOM_NET"
+            item for item in recording_port.reopened.board.copper.shapes if item.net == "BOTTOM_NET"
         )
         self.assertEqual(
             reopened_high_precision.properties,

@@ -52,7 +52,7 @@ def plan(styles: tuple[FontStyle, ...], units: Units) -> list[str]:
         expression = "(axlDBCreateTextStyle " + " ".join(arguments) + ")"
         lines.extend(
             [
-                f"(unless {expression} (error \"FONT_STYLE_CREATION_FAILED\"))",
+                f'(unless {expression} (error "FONT_STYLE_CREATION_FAILED"))',
             ]
         )
     return lines

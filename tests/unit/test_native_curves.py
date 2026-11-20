@@ -184,10 +184,7 @@ class NativeCurveTests(unittest.TestCase):
                     )
                 )
 
-        native_lines = [
-            [line for line in plan if "axlPathLine" in line]
-            for plan in plans
-        ]
+        native_lines = [[line for line in plan if "axlPathLine" in line] for plan in plans]
         self.assertEqual(native_lines[0], native_lines[1])
         self.assertEqual(native_lines[0], native_lines[2])
         native_lines = native_lines[0]

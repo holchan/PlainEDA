@@ -48,7 +48,10 @@ def source_data(artwork: Artwork, *, scoped: bool = True, preserve_id: bool = Fa
         if layer:
             row = row.without("layer")
         for field, default in (
-            ("width", 0), ("filled", False), ("net", ""), ("properties", Table())
+            ("width", 0),
+            ("filled", False),
+            ("net", ""),
+            ("properties", Table()),
         ):
             if row.get(field) == default:
                 row = row.without(field)

@@ -7,22 +7,22 @@ from tests.fixtures.techfile_xml import TechfileXmlError, stable_snapshot, struc
 
 class TechfileXmlTests(unittest.TestCase):
     def test_named_object_attributes_ignore_order_but_keep_exact_values(self):
-        first = '''<cft:root xmlns:cft="urn:cadence">
+        first = """<cft:root xmlns:cft="urn:cadence">
           <cft:dir-objects><cft:xml-objects><cft:root>
             <cft:object Name="U1">
               <cft:attribute Name="WIDTH"><cft:value Value="0.25"/></cft:attribute>
               <cft:attribute Name="HEIGHT"><cft:value Value="0.50"/></cft:attribute>
             </cft:object>
           </cft:root></cft:xml-objects></cft:dir-objects>
-        </cft:root>'''
-        reordered = '''<cft:root xmlns:cft="urn:cadence">
+        </cft:root>"""
+        reordered = """<cft:root xmlns:cft="urn:cadence">
           <cft:dir-objects><cft:xml-objects><cft:root>
             <cft:object Name="U1">
               <cft:attribute Name="HEIGHT"><cft:value Value="0.50"/></cft:attribute>
               <cft:attribute Name="WIDTH"><cft:value Value="0.25"/></cft:attribute>
             </cft:object>
           </cft:root></cft:xml-objects></cft:dir-objects>
-        </cft:root>'''
+        </cft:root>"""
         changed = reordered.replace('Value="0.25"', 'Value="0.26"')
 
         self.assertEqual(structural_diff(first, reordered), ())
@@ -38,7 +38,7 @@ class TechfileXmlTests(unittest.TestCase):
 
         differences = structural_diff(first, renamed)
 
-        self.assertTrue(any('object[@Name=' in path for path in differences))
+        self.assertTrue(any("object[@Name=" in path for path in differences))
 
     def test_namespace_changes_are_not_suppressed(self):
         first = '<cft:root xmlns:cft="urn:cadence:one"><cft:value Value="1"/></cft:root>'

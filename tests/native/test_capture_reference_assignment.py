@@ -53,9 +53,8 @@ class NativeCaptureReferenceAssignmentTests(unittest.TestCase):
         )
         evidence = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(
-                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
-            )
+                "PLAINEDA_NATIVE_TEST_ROOT",
+                str(Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"),
             )
         )
         directory = evidence / str(uuid4())[:8]

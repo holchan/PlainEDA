@@ -108,9 +108,7 @@ class BoardSourceTests(unittest.TestCase):
 
     def test_layer_conductivity_roundtrips_as_an_exact_board_owned_value(self):
         authored = board(
-            technology=m.BoardTechnology(
-                layers=(m.Layer("TOP", conductivity=D("580000.5")),)
-            )
+            technology=m.BoardTechnology(layers=(m.Layer("TOP", conductivity=D("580000.5")),))
         )
         document = source.data(authored)
         technology_section = table(document.require("technology"))
@@ -122,9 +120,7 @@ class BoardSourceTests(unittest.TestCase):
 
     def test_layer_etch_factor_roundtrips_as_a_unitless_board_owned_value(self):
         authored = board(
-            technology=m.BoardTechnology(
-                layers=(m.Layer("TOP", etch_factor=D("120")),)
-            )
+            technology=m.BoardTechnology(layers=(m.Layer("TOP", etch_factor=D("120")),))
         )
         document = source.data(authored)
         technology_section = table(document.require("technology"))
@@ -164,8 +160,7 @@ class BoardSourceTests(unittest.TestCase):
             self.assertEqual(compare(authored, loaded), ())
             self.assertEqual(
                 tuple(
-                    (item.name, item.value)
-                    for item in loaded.placement.components[0].properties
+                    (item.name, item.value) for item in loaded.placement.components[0].properties
                 ),
                 (("BOARD_COUNT", 12), ("BOARD_NOTE", "assembly")),
             )
@@ -337,9 +332,7 @@ class BoardSourceTests(unittest.TestCase):
                 )
             )
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_DUPLICATE_CONSTRAINT_MODE"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_DUPLICATE_CONSTRAINT_MODE")
 
     def test_board_cset_comparison_expands_layer_groups_and_drops_native_default(self):
         base = board(technology=technology())
@@ -408,9 +401,7 @@ class BoardSourceTests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code, "CONSTRAINT_LAYER_CONFLICT")
 
     def test_typed_board_constraint_assignment_and_set_roundtrip(self):
-        authored = m.ConstraintSet(
-            "POWER", m.ConstraintFamily.PHYSICAL, minimum_width=D("0.20")
-        )
+        authored = m.ConstraintSet("POWER", m.ConstraintFamily.PHYSICAL, minimum_width=D("0.20"))
         value = board(
             technology=technology(),
             logical=m.BoardLogical(nets=(m.Net("VCORE"),)),
@@ -444,9 +435,7 @@ class BoardSourceTests(unittest.TestCase):
         )
         raw_logical = table(source.data(implicit).require("logical"))
         (raw_net,) = sequence(raw_logical.require("nets"))
-        self.assertEqual(
-            table(table(raw_net).require("csets")).require("physical"), "POWER"
-        )
+        self.assertEqual(table(table(raw_net).require("csets")).require("physical"), "POWER")
         reopened = source.from_data(source.data(implicit))
         self.assertEqual(reopened.logical, implicit.logical)
         self.assertEqual(compare(implicit, reopened), ())
@@ -468,9 +457,7 @@ class BoardSourceTests(unittest.TestCase):
         authored = board(
             technology=technology(),
             logical=m.BoardLogical(
-                nets=(
-                    m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),
-                )
+                nets=(m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),)
             ),
             constraints=m.BoardConstraints(csets=(electrical,)),
         )
@@ -494,9 +481,7 @@ class BoardSourceTests(unittest.TestCase):
         raw_constraints = table(raw.require("constraints"))
         (raw_cset,) = sequence(raw_constraints.require("csets"))
         raw_cset = table(raw_cset)
-        invalid_rules = table(raw_cset.require("rules")).with_field(
-            "Maximum_Via_Count", D("2.0")
-        )
+        invalid_rules = table(raw_cset.require("rules")).with_field("Maximum_Via_Count", D("2.0"))
         invalid_cset = raw_cset.with_field("rules", invalid_rules)
         invalid_source = raw.with_field(
             "constraints", raw_constraints.with_field("csets", (invalid_cset,))
@@ -573,9 +558,7 @@ class BoardSourceTests(unittest.TestCase):
                 ),
                 constraints=m.BoardConstraints(csets=(physical,)),
             )
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_DANGLING_CONSTRAINT_REFERENCE"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_DANGLING_CONSTRAINT_REFERENCE")
 
     def test_generic_cset_assignment_cannot_use_the_generic_constraint_target_record(self):
         with self.assertRaises(PlainEDAError) as caught:
@@ -614,9 +597,7 @@ class BoardSourceTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             source.from_data(stale_reference)
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, "BOARD_DANGLING_CONSTRAINT_REFERENCE"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_DANGLING_CONSTRAINT_REFERENCE")
 
     def test_cset_rename_updates_owner_local_net_reference(self):
         authored = board(
@@ -636,9 +617,7 @@ class BoardSourceTests(unittest.TestCase):
         )
         with temporary_directory() as root:
             path = source.write_source(authored, root / "board.toml")
-            plan, validate = prepare(
-                path, "board-cset-physical", "POWER", "SUPPLY", EMPTY_RESOLVER
-            )
+            plan, validate = prepare(path, "board-cset-physical", "POWER", "SUPPLY", EMPTY_RESOLVER)
             plan.apply(root / "state", validate)
             changed = source.load(path).value
             self.assertEqual(changed.constraints.csets[0].name, "SUPPLY")
@@ -650,9 +629,7 @@ class BoardSourceTests(unittest.TestCase):
             logical=m.BoardLogical(
                 nets=(m.Net("VCORE", csets=m.NetCSetAssignments(electrical="PAIR_TIMING")),)
             ),
-            constraints=m.BoardConstraints(
-                csets=(CSet("PAIR_TIMING", "electrical", locked=True),)
-            ),
+            constraints=m.BoardConstraints(csets=(CSet("PAIR_TIMING", "electrical", locked=True),)),
         )
         with temporary_directory() as root:
             path = source.write_source(authored, root / "board.toml")
@@ -676,9 +653,7 @@ class BoardSourceTests(unittest.TestCase):
                 )
             ),
             constraints=m.BoardConstraints(
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL),
-                )
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL),)
             ),
         )
         with temporary_directory() as root:
@@ -704,9 +679,7 @@ class BoardSourceTests(unittest.TestCase):
         )
         with temporary_directory() as root:
             path = source.write_source(authored, root / "board.toml")
-            plan, validate = prepare(
-                path, "board-net-class", "HIGH_VOLTAGE", "HV", EMPTY_RESOLVER
-            )
+            plan, validate = prepare(path, "board-net-class", "HIGH_VOLTAGE", "HV", EMPTY_RESOLVER)
             plan.apply(root / "rename-class", validate)
             changed = source.load(path).value
             self.assertEqual(changed.constraints.class_pairs[0].classes, ("HV", "SIGNALS"))
@@ -1033,7 +1006,7 @@ class BoardSourceTests(unittest.TestCase):
                 csets=(CSet("CLEARANCE", "spacing"),),
                 net_classes=(m.NetClass("A", m.NetClassDomain.SPACING),),
                 class_pairs=(m.ClassPair(("A", "A"), "CLEARANCE"),),
-            )
+            ),
         )
         with temporary_directory() as root:
             manifest = source.write_source(authored, root / "board" / "board.toml")
@@ -1143,7 +1116,7 @@ class BoardSourceTests(unittest.TestCase):
                     m.NetClass("B", m.NetClassDomain.SPACING),
                 ),
                 class_pairs=(m.ClassPair(("A", "B"), "CLEARANCE"),),
-            )
+            ),
         )
         before = source.data(authored)
         self.assertIn(Feature.CLASS_CLASS_SPACING, source.required_features(authored))
@@ -1165,7 +1138,7 @@ class BoardSourceTests(unittest.TestCase):
                     m.NetClass("B", m.NetClassDomain.PHYSICAL),
                 ),
                 class_pairs=(m.ClassPair(("A", "B"), "CLEARANCE"),),
-            )
+            ),
         )
         with temporary_directory() as root:
             manifest = source.write_source(authored, root / "source" / "board.toml")

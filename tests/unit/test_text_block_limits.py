@@ -43,9 +43,7 @@ class TextBlockLimitTests(unittest.TestCase):
         source = Sources.empty(
             EntityId("footprint:text-block-relations"), "Text block relations", Units("mm", 4)
         )
-        block = TextBlock(
-            EntityId("text-block:65"), 64, D(1), D(2), D("0.1"), D(0), D(2)
-        )
+        block = TextBlock(EntityId("text-block:65"), 64, D(1), D(2), D("0.1"), D(0), D(2))
         text = Text(
             EntityId("text:block-65"),
             0,
@@ -95,14 +93,25 @@ class TextBlockLimitTests(unittest.TestCase):
             TextBlock.read_all(Settings().document((replace(block, index=128),)))
 
     def test_legacy_text_block_ids_and_indices_remain_readable(self):
-        legacy = table(freeze({
-            "schema": "plaineda/footprint-parameters/1",
-            "display": {},
-            "text_blocks": [{
-                "id": "block:legacy", "index": 63, "width": D(1), "height": D(2),
-                "line_width": D("0.1"), "character_spacing": D(0), "line_spacing": D(2),
-            }],
-        }))
+        legacy = table(
+            freeze(
+                {
+                    "schema": "plaineda/footprint-parameters/1",
+                    "display": {},
+                    "text_blocks": [
+                        {
+                            "id": "block:legacy",
+                            "index": 63,
+                            "width": D(1),
+                            "height": D(2),
+                            "line_width": D("0.1"),
+                            "character_spacing": D(0),
+                            "line_spacing": D(2),
+                        }
+                    ],
+                }
+            )
+        )
         block = TextBlock.read_all(legacy)[0]
         self.assertEqual((block.id, block.index), (EntityId("block:legacy"), 63))
         self.assertEqual(block.document().get("number"), 64)
@@ -110,11 +119,19 @@ class TextBlockLimitTests(unittest.TestCase):
     def test_numeric_text_reference_roundtrips_without_an_entity_id(self):
         text = {
             "schema": "plaineda/footprint-text/1",
-            "texts": [{
-                "id": "text:one", "index": 0, "value": "REF*", "x": D(0), "y": D(0),
-                "rotation": D(0), "mirrored": False,
-                "layer": "REF DES/ASSEMBLY_TOP", "text_block": 128,
-            }],
+            "texts": [
+                {
+                    "id": "text:one",
+                    "index": 0,
+                    "value": "REF*",
+                    "x": D(0),
+                    "y": D(0),
+                    "rotation": D(0),
+                    "mirrored": False,
+                    "layer": "REF DES/ASSEMBLY_TOP",
+                    "text_block": 128,
+                }
+            ],
         }
         from plaineda.footprint.text import Text
 
@@ -128,14 +145,24 @@ class TextBlockLimitTests(unittest.TestCase):
 
     def test_canonical_text_without_identity_has_stable_internal_occurrences(self):
         row = {
-            "value": "REF*", "x": D(0), "y": D(0), "rotation": D(0), "mirrored": False,
-            "layer": "REF DES/ASSEMBLY_TOP", "text_block": 1,
+            "value": "REF*",
+            "x": D(0),
+            "y": D(0),
+            "rotation": D(0),
+            "mirrored": False,
+            "layer": "REF DES/ASSEMBLY_TOP",
+            "text_block": 1,
         }
         from plaineda.footprint.text import Text
 
-        document = table(freeze({
-            "schema": "plaineda/footprint-text/1", "texts": [row, row],
-        }))
+        document = table(
+            freeze(
+                {
+                    "schema": "plaineda/footprint-text/1",
+                    "texts": [row, row],
+                }
+            )
+        )
         first, second = Text.read_all(document)
         self.assertNotEqual(first.id, second.id)
         self.assertEqual((first.index, second.index), (0, 1))
@@ -144,25 +171,46 @@ class TextBlockLimitTests(unittest.TestCase):
     def test_direct_font_source_field_is_refused_at_schema_boundary(self):
         from plaineda.footprint.text import Text
 
-        document = table(freeze({
-            "schema": "plaineda/footprint-text/1",
-            "texts": [{
-                "value": "DIRECT_FONT", "x": D(0), "y": D(0), "rotation": D(0),
-                "mirrored": False, "layer": "PACKAGE GEOMETRY/SILKSCREEN_TOP",
-                "font": "Arial",
-            }],
-        }))
+        document = table(
+            freeze(
+                {
+                    "schema": "plaineda/footprint-text/1",
+                    "texts": [
+                        {
+                            "value": "DIRECT_FONT",
+                            "x": D(0),
+                            "y": D(0),
+                            "rotation": D(0),
+                            "mirrored": False,
+                            "layer": "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                            "font": "Arial",
+                        }
+                    ],
+                }
+            )
+        )
         with self.assertRaises(PlainEDAError) as failure:
             Text.read_all(document)
         self.assertEqual(failure.exception.diagnostic.code, "SCHEMA_VIOLATION")
         self.assertEqual(failure.exception.diagnostic.location, "texts[0].font")
 
     def test_pin_presentation_accepts_128_and_rejects_129(self):
-        row = table(freeze({
-            "id": "pin:1", "index": 0, "kind": "NUMBERED", "number": "1",
-            "padstack": "PAD", "x": 0, "y": 0, "rotation": 0, "mirrored": False,
-            "presentation": {"text_block": 128},
-        }))
+        row = table(
+            freeze(
+                {
+                    "id": "pin:1",
+                    "index": 0,
+                    "kind": "NUMBERED",
+                    "number": "1",
+                    "padstack": "PAD",
+                    "x": 0,
+                    "y": 0,
+                    "rotation": 0,
+                    "mirrored": False,
+                    "presentation": {"text_block": 128},
+                }
+            )
+        )
         document = table(freeze({"schema": "plaineda/footprint-pins/1", "pins": [row]}))
         self.assertEqual(Pin.read_all(document)[0].presentation.block, 128)
         presentation = table(row.require("presentation")).with_field("text_block", 129)
@@ -172,8 +220,15 @@ class TextBlockLimitTests(unittest.TestCase):
             )
 
     def test_legacy_catalog_reads_128_and_rejects_129(self):
-        catalog = Catalog(EntityId("footprint:example"), "Example", (), (), (), (),
-                          ((127, EntityId("block:last")),))
+        catalog = Catalog(
+            EntityId("footprint:example"),
+            "Example",
+            (),
+            (),
+            (),
+            (),
+            ((127, EntityId("block:last")),),
+        )
         self.assertEqual(Catalog.read(catalog.document()), catalog)
         invalid = replace(catalog, text_blocks=((128, EntityId("block:outside")),))
         with self.assertRaises(PlainEDAError):

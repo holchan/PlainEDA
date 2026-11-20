@@ -84,7 +84,7 @@ class CaptureCorpusTests(unittest.TestCase):
     def test_old_log_locations_cannot_replace_required_independent_observations(self):
         for kind in ("olb", "dsn"):
             for operation in ("s0", "b1", "s1", "b2", "s2"):
-                for channel in (("runtime", "topology", "flat") if kind == "dsn" else ("runtime",)):
+                for channel in ("runtime", "topology", "flat") if kind == "dsn" else ("runtime",):
                     with (
                         self.subTest(kind=kind, operation=operation, channel=channel),
                         temporary_directory() as output,
@@ -96,8 +96,11 @@ class CaptureCorpusTests(unittest.TestCase):
                             row, directory, runtime, operation=operation, channel=channel
                         ):
                             proof = self.successful_native_fixture(row, directory, runtime)
-                            view = directory / operation / "transactions/fixture" / (
-                                "materialize" if operation.startswith("b") else "observe"
+                            view = (
+                                directory
+                                / operation
+                                / "transactions/fixture"
+                                / ("materialize" if operation.startswith("b") else "observe")
                             )
                             observation = view / (
                                 "observer" if operation.startswith("b") else "observation"

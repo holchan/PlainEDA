@@ -317,11 +317,13 @@ class BoardConnectionTests(unittest.TestCase):
             (
                 NativeObject(
                     "root",
-                    Fields((
-                        ("groups", (Foreign("pair"),)),
-                        ("nets", (Foreign("a"), Foreign("b"))),
-                        ("objType", "design"),
-                    )),
+                    Fields(
+                        (
+                            ("groups", (Foreign("pair"),)),
+                            ("nets", (Foreign("a"), Foreign("b"))),
+                            ("objType", "design"),
+                        )
+                    ),
                     None,
                 ),
                 pair,
@@ -780,7 +782,7 @@ class BoardConnectionTests(unittest.TestCase):
                 run.assert_not_called()
                 self.assertEqual(caught.exception.diagnostic.code, code)
 
-    def test_xnet_source_order_is_retained_but_native_materialization_stays_refused(self):
+    def test_xnet_source_order_is_retained_and_plans_native_xnet_group(self):
         with temporary_directory() as root:
             base = routed_component_board(root)
             authored = replace(
@@ -792,16 +794,9 @@ class BoardConnectionTests(unittest.TestCase):
             )
             source = write_source(authored, root / "board.toml")
             self.assertEqual(load(source).value.logical.xnets, authored.logical.xnets)
-            port = AllegroBoardPort(Runtime(Path("cadence"), "Allegro_Test"))
-            with (
-                patch.object(Runtime, "run") as run,
-                self.assertRaises(PlainEDAError) as caught,
-            ):
-                port.materialize(
-                    BoardBuildPlan(authored, "digest", required_features(authored)), root / "build"
-                )
-            run.assert_not_called()
-            self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_SLICE")
+            program = "\n".join(connections.xnets_plan(authored))
+            self.assertIn('(axlDBCreateGroup "XNET_AB" "xnet"', program)
+            self.assertIn('(list "SIGNAL_MODEL" "XNET_AB")', program)
 
     def test_schedule_readback_retains_order_and_refuses_derived_or_partial_sequences(self):
         root = NativeObject(
@@ -887,9 +882,7 @@ class BoardConnectionTests(unittest.TestCase):
                 ),
             )
             program = "\n".join(plan(authored))
-            self.assertIn(
-                '(axlScheduleNet (pedaBoardNet "NET_A") "R1.2 R1.1")', program
-            )
+            self.assertIn('(axlScheduleNet (pedaBoardNet "NET_A") "R1.2 R1.1")', program)
             partial = replace(
                 authored,
                 logical=replace(
@@ -899,6 +892,4 @@ class BoardConnectionTests(unittest.TestCase):
             )
             with self.assertRaises(PlainEDAError) as caught:
                 plan(partial)
-            self.assertEqual(
-                caught.exception.diagnostic.code, "BOARD_SCHEDULE_PARTIAL_UNSUPPORTED"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_SCHEDULE_PARTIAL_UNSUPPORTED")

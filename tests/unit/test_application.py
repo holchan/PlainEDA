@@ -571,9 +571,7 @@ class ApplicationTests(unittest.TestCase):
             ):
                 footprint_application.extract(request, Context(EMPTY_RESOLVER))
 
-            self.assertEqual(
-                caught.exception.diagnostic.code, "EXTRACTION_REPLACE_UNSUPPORTED"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "EXTRACTION_REPLACE_UNSUPPORTED")
             discover.assert_not_called()
 
     def test_read_only_library_mount_guards_build_and_extract_destinations_before_dispatch(self):
@@ -600,8 +598,13 @@ class ApplicationTests(unittest.TestCase):
             selected = Registry(
                 (
                     Descriptor(
-                        "test", "test", (SourceType("test/1"),), fake_load,
-                        build=build, extract=extract, native_inputs=(".dra",),
+                        "test",
+                        "test",
+                        (SourceType("test/1"),),
+                        fake_load,
+                        build=build,
+                        extract=extract,
+                        native_inputs=(".dra",),
                         native_outputs=(".dra",),
                     ),
                 )
@@ -680,8 +683,7 @@ class ApplicationTests(unittest.TestCase):
             self.assertEqual(
                 tuple(
                     sorted(
-                        path.relative_to(destination).as_posix()
-                        for path in destination.rglob("*")
+                        path.relative_to(destination).as_posix() for path in destination.rglob("*")
                     )
                 ),
                 before_members,
@@ -964,10 +966,7 @@ class ApplicationTests(unittest.TestCase):
             workspace = initialize_workspace(root / "workspace", "Xeon workspace")[0]
             project_path = root / "project.toml"
             project_path.write_text(
-                'schema = "plaineda/project/1"\n'
-                'name = "Xeon Board"\n'
-                'units = "mm"\n'
-                "accuracy = 4\n",
+                'schema = "plaineda/project/1"\nname = "Xeon Board"\nunits = "mm"\naccuracy = 4\n',
                 encoding="utf-8",
             )
             calls = []
@@ -1079,9 +1078,7 @@ class ApplicationTests(unittest.TestCase):
     def test_project_is_rejected_for_commands_that_do_not_use_project_preferences(self):
         with temporary_directory() as root:
             project = root / "project.toml"
-            project.write_text(
-                'schema = "plaineda/project/1"\nname = "Xeon"\n', encoding="utf-8"
-            )
+            project.write_text('schema = "plaineda/project/1"\nname = "Xeon"\n', encoding="utf-8")
             source = ROOT / "docs/examples/footprint/blank/footprint.toml"
             status, output = invoke(["validate", str(source), "--project", str(project)])
 
@@ -1091,9 +1088,7 @@ class ApplicationTests(unittest.TestCase):
     def test_project_is_rejected_for_symbol_and_schematic_extraction(self):
         with temporary_directory() as root:
             project = root / "project.toml"
-            project.write_text(
-                'schema = "plaineda/project/1"\nname = "Xeon"\n', encoding="utf-8"
-            )
+            project.write_text('schema = "plaineda/project/1"\nname = "Xeon"\n', encoding="utf-8")
             for domain, native in (("symbol", "input.olb"), ("schematic", "input.dsn")):
                 with (
                     self.subTest(domain=domain),
@@ -1184,9 +1179,7 @@ class ApplicationTests(unittest.TestCase):
     def test_generic_capture_extraction_rejects_explicit_project(self):
         with temporary_directory() as root:
             project = root / "project.toml"
-            project.write_text(
-                'schema = "plaineda/project/1"\nname = "Xeon"\n', encoding="utf-8"
-            )
+            project.write_text('schema = "plaineda/project/1"\nname = "Xeon"\n', encoding="utf-8")
             for native in ("input.olb", "input.dsn"):
                 with (
                     self.subTest(native=native),
@@ -1271,9 +1264,7 @@ class ApplicationTests(unittest.TestCase):
                         "Inspect the retained operation diagnostics.",
                     )
 
-            with patch(
-                "plaineda.native.allegro.board.port.connect", return_value=TimeoutPort()
-            ):
+            with patch("plaineda.native.allegro.board.port.connect", return_value=TimeoutPort()):
                 status, result = invoke(
                     ["board", "build", str(source), "--output", str(output_path)]
                 )
@@ -1297,9 +1288,7 @@ class ApplicationTests(unittest.TestCase):
         )
         for failure_generation, failure_stage, failure_code, human_output in cases:
             with (
-                self.subTest(
-                    generation=failure_generation, stage=failure_stage, code=failure_code
-                ),
+                self.subTest(generation=failure_generation, stage=failure_stage, code=failure_code),
                 temporary_directory() as root,
             ):
                 workspace_root = root / "workspace"
@@ -1405,9 +1394,7 @@ class ApplicationTests(unittest.TestCase):
                     str(workspace_root),
                 ]
                 port = TimeoutPort()
-                with patch(
-                    "plaineda.native.allegro.board.port.connect", return_value=port
-                ):
+                with patch("plaineda.native.allegro.board.port.connect", return_value=port):
                     if human_output:
                         stderr = io.StringIO()
                         with redirect_stderr(stderr):
@@ -1499,9 +1486,7 @@ class ApplicationTests(unittest.TestCase):
                         ),
                     )
 
-                    def __init__(
-                        self, observed_board=observed, converted_board=converted
-                    ) -> None:
+                    def __init__(self, observed_board=observed, converted_board=converted) -> None:
                         self.observed_board = observed_board
                         self.converted_board = converted_board
 
@@ -1604,9 +1589,7 @@ class ApplicationTests(unittest.TestCase):
 
                     with (
                         discover,
-                        patch(
-                            "plaineda.native.allegro.extraction.observe", side_effect=failure
-                        ),
+                        patch("plaineda.native.allegro.extraction.observe", side_effect=failure),
                     ):
                         if machine_output:
                             status, result = invoke(command)

@@ -1045,9 +1045,7 @@ def extract(
     keep_previous: bool = False,
 ) -> Footprint:
     selected_tier = resolve_artifact_tier(mode, artifact_tier)
-    selected_report = report_output or (
-        state.resolve() / "extraction-reports" / f"{uuid4()}.toml"
-    )
+    selected_report = report_output or (state.resolve() / "extraction-reports" / f"{uuid4()}.toml")
     selected_report = selected_report.absolute()
     reporter = _ExtractionReport(selected_report, source, destination, mode, selected_tier)
     reporter.write()

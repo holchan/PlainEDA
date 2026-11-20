@@ -119,13 +119,9 @@ def verify(
     pins = Pin.read_all(footprint.section("pins"))
     texts = Text.read_all(footprint.section("text"))
     artwork_handles = {
-        artwork_handle(entity)
-        for _, artwork in footprint.artworks
-        for entity in artwork.entities
+        artwork_handle(entity) for _, artwork in footprint.artworks for entity in artwork.entities
     } | {
-        artwork_handle(entity)
-        for master in footprint.masters
-        for entity in master.artwork.entities
+        artwork_handle(entity) for master in footprint.masters for entity in master.artwork.entities
     }
     # Artwork-local values are checked on the semantic occurrence multiset.
     # The remaining property owners still use their established locator path.
@@ -170,9 +166,7 @@ def verify(
     master_key_ids = occurrence_ids(
         master_entities,
         footprint.units,
-        targets=frozenset(
-            item.target for item in (*property_rows, *constraints_state.assignments)
-        ),
+        targets=frozenset(item.target for item in (*property_rows, *constraints_state.assignments)),
         curve_tolerance=curve_tolerance,
     )
     actual_masters = master_reader.read(
@@ -234,29 +228,22 @@ def verify(
             # validate it against the selected PACKAGE owner before removing
             # the container-only fields from the presentation comparison.
             package_owner = Foreign(package.locator)
-            package_pins = objects_related(
-                view.object(view.root).attributes.get("pins"), view
-            )
+            package_pins = objects_related(view.object(view.root).attributes.get("pins"), view)
             if any(item.attributes.get("parent") != package_owner for item in package_pins):
                 raise PlainEDAError(
                     "NATIVE_COMPILED_PIN_OWNER_MISMATCH",
                     "A loaded library pin is not owned by the selected PACKAGE.",
                 )
-            package_texts = objects_related(
-                view.object(view.root).attributes.get("text"), view
-            )
+            package_texts = objects_related(view.object(view.root).attributes.get("text"), view)
             if any(item.attributes.get("parent") != package_owner for item in package_texts):
                 raise PlainEDAError(
                     "NATIVE_COMPILED_TEXT_OWNER_MISMATCH",
                     "A loaded library text is not owned by the selected PACKAGE.",
                 )
             contextual_by_locator = {
-                item.locator: {"parent", "fixedByTestPoint", "use"}
-                for item in package_pins
+                item.locator: {"parent", "fixedByTestPoint", "use"} for item in package_pins
             }
-            contextual_by_locator.update(
-                {item.locator: {"parent"} for item in package_texts}
-            )
+            contextual_by_locator.update({item.locator: {"parent"} for item in package_texts})
             normalized_objects: list[NativeObject] = []
             for item in view.objects:
                 contextual_fields = contextual_by_locator.get(item.locator)

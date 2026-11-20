@@ -128,9 +128,7 @@ class NativePathStrokeTests(unittest.TestCase):
             observed_entity.segment_widths,
             expected_projection.entities[0].segment_widths,
         )
-        self.assertGreater(
-            len(observed_entity.geometry.segments), len(path.segments)
-        )
+        self.assertGreater(len(observed_entity.geometry.segments), len(path.segments))
 
         second_package = actual.write(root / "generation-2/source", root / "generation-2/state")
         second = build(

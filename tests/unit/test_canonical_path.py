@@ -66,5 +66,6 @@ class CanonicalPathTests(unittest.TestCase):
             with self.subTest(length=len(value)), self.assertRaises(PlainEDAError):
                 CanonicalPath(value)
 
+
 if __name__ == "__main__":
     unittest.main()

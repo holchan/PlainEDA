@@ -269,9 +269,7 @@ def _transaction_argument(value: str) -> CommittedTransaction:
         or not transaction_directory
     ):
         raise ValueError("Expected transaction as ID=DESTINATION|TRANSACTION_DIRECTORY.")
-    return CommittedTransaction(
-        identity, "committed", relative_destination, transaction_directory
-    )
+    return CommittedTransaction(identity, "committed", relative_destination, transaction_directory)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

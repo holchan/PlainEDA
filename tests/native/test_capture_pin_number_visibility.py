@@ -92,9 +92,7 @@ class NativeCapturePinNumberVisibilityTests(unittest.TestCase):
             observed = load(source).value
             self.assertEqual(schematic_state(observed, expected=value), expected)
             observed_view = observed.definitions[0].units[0].views[0]
-            self.assertEqual(
-                tuple(pin.number_visible for pin in observed_view.pins), (False, True)
-            )
+            self.assertEqual(tuple(pin.number_visible for pin in observed_view.pins), (False, True))
             self.assertTrue(observed_view.numbers_visible)
             native.rename(directory / f"unavailable-{generation}.dsn")
             self.assertNotEqual(previous_source.parent, source.parent)

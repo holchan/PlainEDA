@@ -326,9 +326,7 @@ class ArtworkTests(unittest.TestCase):
         ownerless_row = entity_data(orphan).without("parent")
         with self.assertRaises(PlainEDAError) as source_failure:
             artwork_from_data(
-                artwork_data(authored).with_field(
-                    "entities", (rows[0], rows[1], ownerless_row)
-                )
+                artwork_data(authored).with_field("entities", (rows[0], rows[1], ownerless_row))
             )
         self.assertEqual(source_failure.exception.diagnostic.code, "INVALID_VOID_PARENT")
 

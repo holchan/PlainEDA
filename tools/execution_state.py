@@ -88,12 +88,8 @@ ACCEPTANCE_APPROVAL_IDS_BY_SCOPE = {
     frozenset(INT1_005_ACCEPTANCE_DECISION_IDS): INT1_005_APPROVAL_EVIDENCE_ID,
     frozenset(INT1_004_ACCEPTANCE_DECISION_IDS): INT1_004_APPROVAL_EVIDENCE_ID,
 }
-APPLICABILITY_REVALIDATION_EVIDENCE_ID = (
-    "EVID-USER-AUTH-APPLICABILITY-REVALIDATION-2026-11-02"
-)
-TASK155_APPLICABILITY_EVIDENCE_ID = (
-    "EVID-USER-AUTH-TASK155-APPLICABILITY-2026-11-04"
-)
+APPLICABILITY_REVALIDATION_EVIDENCE_ID = "EVID-USER-AUTH-APPLICABILITY-REVALIDATION-2026-11-02"
+TASK155_APPLICABILITY_EVIDENCE_ID = "EVID-USER-AUTH-TASK155-APPLICABILITY-2026-11-04"
 TASK155_APPLICABILITY_CRITERIA = frozenset(
     {
         "TX1-001",
@@ -109,9 +105,7 @@ TASK155_APPLICABILITY_CRITERIA = frozenset(
         "INT1-005",
     }
 )
-TASK168_APPLICABILITY_EVIDENCE_ID = (
-    "EVID-USER-AUTH-TASK168-WP5-APPLICABILITY-2026-11-08"
-)
+TASK168_APPLICABILITY_EVIDENCE_ID = "EVID-USER-AUTH-TASK168-WP5-APPLICABILITY-2026-11-08"
 TASK168_APPLICABILITY_CRITERIA = frozenset(
     {
         "TX1-001",
@@ -748,11 +742,7 @@ def _product_diff_snapshot(
             )
         changed_paths.append((status, path))
     blob_hashes = _product_blob_sha256_many(
-        (
-            (commit, path)
-            for _, path in changed_paths
-            for commit in (base_head, review_head)
-        ),
+        ((commit, path) for _, path in changed_paths for commit in (base_head, review_head)),
         root,
     )
     changed = [
@@ -849,9 +839,7 @@ def _product_blob_sha256_many(
         ):
             raise ValueError("Git returned a truncated Product object batch response.")
         object_bytes = output[offset:object_end]
-        results[pair] = (
-            hashlib.sha256(object_bytes).hexdigest() if object_type == b"blob" else None
-        )
+        results[pair] = hashlib.sha256(object_bytes).hexdigest() if object_type == b"blob" else None
         offset = object_end + 1
     if offset != len(output):
         raise ValueError("Git returned trailing data in a Product object batch response.")
@@ -965,9 +953,7 @@ def _validate_applicability_authorization(
     authorization_evidence_id: str = APPLICABILITY_REVALIDATION_EVIDENCE_ID,
 ) -> tuple[dict[str, Any], Path]:
     evidence = state.get("evidence", {})
-    authorization_scope = APPLICABILITY_REVALIDATION_AUTHORIZATIONS.get(
-        authorization_evidence_id
-    )
+    authorization_scope = APPLICABILITY_REVALIDATION_AUTHORIZATIONS.get(authorization_evidence_id)
     record = evidence.get(authorization_evidence_id) if isinstance(evidence, dict) else None
     if not isinstance(record, dict):
         raise ValueError("The approved applicability authorization is not registered in OPS.")
@@ -1152,12 +1138,9 @@ def acceptance_applies_to_product_revision(
             return False
         path = item.get("path")
         digest = item.get("sha256")
-        if (
-            not isinstance(path, str)
-            or (
-                digest is not None
-                and (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest))
-            )
+        if not isinstance(path, str) or (
+            digest is not None
+            and (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest))
         ):
             return False
         if not _safe_product_relative_path(path):
@@ -1185,9 +1168,7 @@ def acceptance_qualified_count(
         1
         for event in decisions
         if event.get("verdict") == "PASS"
-        and acceptance_applies_to_product_revision(
-            event, target_head, root, applicability_reviews
-        )
+        and acceptance_applies_to_product_revision(event, target_head, root, applicability_reviews)
     )
 
 
@@ -1320,9 +1301,7 @@ def _load_normative_amendments(
             if not isinstance(criterion_id, str) or not isinstance(override, dict):
                 raise ValueError(f"Normative amendment override is malformed: {amendment_id}.")
             indexed_rows = [
-                row
-                for row in index.get("product_acceptance", [])
-                if row.get("id") == criterion_id
+                row for row in index.get("product_acceptance", []) if row.get("id") == criterion_id
             ]
             if (
                 len(indexed_rows) != 1
@@ -1352,9 +1331,7 @@ def _load_normative_amendments(
                     for key in ("acceptance", "oracle")
                 )
             ):
-                raise ValueError(
-                    f"Normative amendment does not narrowly match {criterion_id}."
-                )
+                raise ValueError(f"Normative amendment does not narrowly match {criterion_id}.")
         loaded.append((amendment, expected_hash))
     return loaded
 
@@ -1430,8 +1407,7 @@ def _parse_approved_ids(text: str) -> set[str]:
         authorized_section = authorized_section.split("## AUTORIZAÇÃO B —", 1)[0]
         required_phrases = (
             "Autorizo a avaliação formal individual de `REL1-013`",
-            "esta mensagem constitui minha autorização explícita para registrar PASS "
-            "de `REL1-013`",
+            "esta mensagem constitui minha autorização explícita para registrar PASS de `REL1-013`",
         )
         if any(phrase not in authorized_section for phrase in required_phrases):
             raise ValueError("The REL1-013 approval does not explicitly authorize its PASS.")
@@ -1498,9 +1474,7 @@ def _parse_approved_ids(text: str) -> set[str]:
         authorization_sections = approved_document.split("### 2. Autorização normativa", 1)
         if len(authorization_sections) != 2:
             raise ValueError("The INT1-005 approval does not authorize its exact bounded scope.")
-        authorization_section = authorization_sections[1].split(
-            "### 3. Proteção do Control", 1
-        )[0]
+        authorization_section = authorization_sections[1].split("### 3. Proteção do Control", 1)[0]
         extension_phrase = (
             "Se o adjudicador não reconhecer o ID, autorizo propor e implementar somente a "
             "extensão delimitada necessária para reconhecer `INT1-005`, preservando a exigência "
@@ -1922,9 +1896,7 @@ def _validate_acceptance_decisions(
             errors.append(f"User authorization evidence is missing or changed for {criterion_id}.")
         else:
             try:
-                approval_text = _decode_approval_text(
-                    Path(str(approval["path"])).read_bytes()
-                )
+                approval_text = _decode_approval_text(Path(str(approval["path"])).read_bytes())
                 authorized_ids = _parse_approved_ids(approval_text)
                 if (
                     authorized_ids != set(approval.get("authorized_criteria", []))
@@ -1997,9 +1969,7 @@ def _validate_acceptance_decisions(
             r"[0-9a-f]{64}", str(event.get("state_sha256_before", ""))
         ):
             errors.append(f"Prior state fingerprint is missing for {criterion_id}.")
-    errors.extend(
-        _validate_acceptance_applicability_reviews(state, current_head=current_head)
-    )
+    errors.extend(_validate_acceptance_applicability_reviews(state, current_head=current_head))
     snapshot = state.get("acceptance_snapshot")
     if not isinstance(snapshot, dict):
         errors.append("Acceptance summary snapshot is missing or malformed.")
@@ -2029,11 +1999,7 @@ def _validate_acceptance_applicability_reviews(
     if not isinstance(raw_reviews, list):
         return ["Acceptance applicability reviews must be an append-only list."]
     decisions = state.get("acceptance_decisions", [])
-    by_id = {
-        str(item.get("decision_id", "")): item
-        for item in decisions
-        if isinstance(item, dict)
-    }
+    by_id = {str(item.get("decision_id", "")): item for item in decisions if isinstance(item, dict)}
     evidence_registry = state.get("evidence", {})
     seen_review_ids: set[str] = set()
     seen_pairs: set[tuple[str, str]] = set()
@@ -2046,9 +2012,11 @@ def _validate_acceptance_applicability_reviews(
         review_id = str(event.get("review_id", ""))
         decision_id = str(event.get("decision_id", ""))
         decision = by_id.get(decision_id)
-        review_head = str(event.get("product_revision", {}).get("head", "")) if isinstance(
-            event.get("product_revision"), dict
-        ) else ""
+        review_head = (
+            str(event.get("product_revision", {}).get("head", ""))
+            if isinstance(event.get("product_revision"), dict)
+            else ""
+        )
         if (
             not review_id
             or review_id in seen_review_ids
@@ -2064,14 +2032,9 @@ def _validate_acceptance_applicability_reviews(
                 f"Conflicting applicability reviews exist for {decision_id} at {review_head}."
             )
         seen_pairs.add(pair)
-        if (
-            event.get("sequence") != sequence
-            or event.get("previous_review_sha256") != prior_digest
-        ):
+        if event.get("sequence") != sequence or event.get("previous_review_sha256") != prior_digest:
             errors.append(f"Applicability review chain is invalid at sequence {sequence}.")
-        event_without_hash = {
-            key: value for key, value in event.items() if key != "review_sha256"
-        }
+        event_without_hash = {key: value for key, value in event.items() if key != "review_sha256"}
         expected_hash = _digest_json(event_without_hash)
         if event.get("review_sha256") != expected_hash:
             errors.append(f"Applicability review integrity hash mismatch: {review_id}.")
@@ -2183,9 +2146,10 @@ def _validate_acceptance_applicability_reviews(
             allowed_for_result = {"ORACLE_EQUIVALENT", "OUTSIDE_ORACLE"}
             classifications: set[str] = set()
             for derived, reviewed in zip(actual_changes, changed, strict=True):
-                if any(reviewed.get(key) != derived.get(key) for key in (
-                    "path", "change_type", "base_sha256", "review_sha256"
-                )):
+                if any(
+                    reviewed.get(key) != derived.get(key)
+                    for key in ("path", "change_type", "base_sha256", "review_sha256")
+                ):
                     errors.append(f"Applicability review path hashes differ from Git: {review_id}.")
                 classification = reviewed.get("assessment")
                 classifications.add(str(classification))
@@ -2211,11 +2175,11 @@ def _validate_acceptance_applicability_reviews(
                     f"An unresolved or changed oracle cannot be marked applicable: {review_id}."
                 )
             if event.get("result") == "NOT_APPLICABLE" and not classifications & {
-                "ORACLE_CHANGED", "UNRESOLVED"
+                "ORACLE_CHANGED",
+                "UNRESOLVED",
             }:
                 errors.append(
-                    "A not-applicable result requires a changed or unresolved oracle: "
-                    f"{review_id}."
+                    f"A not-applicable result requires a changed or unresolved oracle: {review_id}."
                 )
 
         review_event = cast(dict[str, Any], event)
@@ -2251,9 +2215,7 @@ def _validate_acceptance_applicability_reviews(
                         dependency_path
                     ):
                         path = dependency_record["path"]
-                        dependency_hash_pairs.extend(
-                            ((base_head, path), (review_head, path))
-                        )
+                        dependency_hash_pairs.extend(((base_head, path), (review_head, path)))
         dependency_hashes = _product_blob_sha256_many(dependency_hash_pairs, ROOT)
         dependency_paths: set[str] = set()
         for dependency in dependency_rows:
@@ -2311,8 +2273,7 @@ def _validate_acceptance_applicability_reviews(
             errors.append(f"Applicability review future-watch policy is invalid: {exc}")
             expected_watch = {}
         expected_watch_rows = [
-            {"path": path, "sha256": digest}
-            for path, digest in sorted(expected_watch.items())
+            {"path": path, "sha256": digest} for path, digest in sorted(expected_watch.items())
         ]
         if event.get("watch_paths") != expected_watch_rows:
             errors.append(f"Applicability review future-watch set is incomplete: {review_id}.")
@@ -2359,8 +2320,7 @@ def _validate_acceptance_applicability_reviews(
             or event.get("dependency_analysis")
             != str(review_input.get("dependency_analysis", "")).strip()
             or event.get("reviewer") != str(review_input.get("reviewer", "Codex Task137"))
-            or review_input.get("authorization_evidence_id")
-            != authorization_evidence_id
+            or review_input.get("authorization_evidence_id") != authorization_evidence_id
         ):
             errors.append(
                 "Applicability review summary or authorization differs from its source: "
@@ -2407,12 +2367,16 @@ def _validate_acceptance_applicability_reviews(
                 for item in review_input.get("evidence", [])
                 if isinstance(item, dict)
             }
-            expected_ids = original_ids | current_ids | {
-                str(diff.get("evidence_id", "")),
-                str(review_record.get("evidence_id", ""))
-                if isinstance(review_record, dict)
-                else "",
-            }
+            expected_ids = (
+                original_ids
+                | current_ids
+                | {
+                    str(diff.get("evidence_id", "")),
+                    str(review_record.get("evidence_id", ""))
+                    if isinstance(review_record, dict)
+                    else "",
+                }
+            )
             if evidence_ids != expected_ids:
                 errors.append(
                     f"Applicability review evidence set differs from its source: {review_id}."
@@ -2443,8 +2407,7 @@ def _validate_acceptance_applicability_reviews(
         ]
         if event.get("reused_evidence") != expected_reused:
             errors.append(
-                "Applicability review altered or omitted reused historical evidence: "
-                f"{review_id}."
+                f"Applicability review altered or omitted reused historical evidence: {review_id}."
             )
         if event.get("reviewed_changes") and isinstance(review_input.get("reviewed_changes"), list):
             submitted_by_path = {
@@ -2468,8 +2431,7 @@ def _validate_acceptance_applicability_reviews(
                 )
             if event.get("reviewed_changes") != expected_reviewed_changes:
                 errors.append(
-                    "Applicability changed-path review differs from its source input: "
-                    f"{review_id}."
+                    f"Applicability changed-path review differs from its source input: {review_id}."
                 )
         if isinstance(review_input.get("dependencies"), list):
             submitted_dependencies = {
@@ -2496,8 +2458,7 @@ def _validate_acceptance_applicability_reviews(
                 )
             if event.get("dependencies") != expected_dependencies:
                 errors.append(
-                    "Applicability dependency review differs from its source input: "
-                    f"{review_id}."
+                    f"Applicability dependency review differs from its source input: {review_id}."
                 )
 
     return errors
@@ -2547,9 +2508,7 @@ def _make_applicability_review_event(
             "The authorization does not permit applicability review of this criterion."
         )
     authorization_evidence_id = str(payload.get("authorization_evidence_id", ""))
-    authorization_scope = APPLICABILITY_REVALIDATION_AUTHORIZATIONS.get(
-        authorization_evidence_id
-    )
+    authorization_scope = APPLICABILITY_REVALIDATION_AUTHORIZATIONS.get(authorization_evidence_id)
     if not isinstance(authorization_scope, dict):
         raise ValueError("Review input does not cite an explicitly registered authorization.")
     authorization, _ = _validate_applicability_authorization(
@@ -2687,9 +2646,7 @@ def _make_applicability_review_event(
     diff_path = _control_vault_blob_path(state_path, hashlib.sha256(diff_bytes).hexdigest())
     diff_hash = hashlib.sha256(diff_bytes).hexdigest()
     review_hash = hashlib.sha256(review_file_bytes).hexdigest()
-    diff_evidence_id = (
-        f"EVID-OPS-APP-DIFF-{criterion_id}-{current_head[:12]}-{diff_hash[:12]}"
-    )
+    diff_evidence_id = f"EVID-OPS-APP-DIFF-{criterion_id}-{current_head[:12]}-{diff_hash[:12]}"
     review_evidence_id = (
         f"EVID-OPS-APP-REVIEW-{criterion_id}-{current_head[:12]}-{review_hash[:12]}"
     )
@@ -2761,8 +2718,7 @@ def _make_applicability_review_event(
         watch_policy,
     )
     watch_paths = [
-        {"path": path, "sha256": digest}
-        for path, digest in sorted(changes_for_watch.items())
+        {"path": path, "sha256": digest} for path, digest in sorted(changes_for_watch.items())
     ]
     latest = next(
         (
@@ -2829,10 +2785,15 @@ def _make_applicability_review_event(
         "reviewed_at": datetime.now(UTC).isoformat(),
     }
     event["review_id"] = _applicability_review_identity(event)
-    return event, diff_bytes, review_file_bytes, {
-        diff_evidence_id: diff_record,
-        review_evidence_id: review_record,
-    }
+    return (
+        event,
+        diff_bytes,
+        review_file_bytes,
+        {
+            diff_evidence_id: diff_record,
+            review_evidence_id: review_record,
+        },
+    )
 
 
 def revalidate_acceptance_applicability(

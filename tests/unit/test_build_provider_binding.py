@@ -74,14 +74,12 @@ class FakeCapturePort:
 
 def same_content_provider(root: Path) -> tuple[Path, Path, object]:
     libraries = (root / "library-a", root / "library-b")
-    unit = Path(
-        "docs/examples/symbol/dual-amplifier/symbol.sources/units/A.toml"
-    ).read_bytes()
+    unit = Path("docs/examples/symbol/dual-amplifier/symbol.sources/units/A.toml").read_bytes()
     symbol = (
         b'schema = "plaineda/symbol/1"\n'
         b'id = "provider-symbol"\n'
         b'name = "ProviderSymbol"\n\n'
-        b'[[units]]\n'
+        b"[[units]]\n"
         b'id = "A"\n'
         b'ref = "symbol@parts:unit-a"\n'
         b'schema = "plaineda/symbol-unit/1"\n'
@@ -192,9 +190,7 @@ class BuildProviderBindingTests(unittest.TestCase):
         with temporary_directory() as root:
             provider, alternate, graph = same_content_provider(root)
             source = root / "schematic.toml"
-            authored = load_document(
-                Path("docs/examples/schematic/blank/schematic.toml").resolve()
-            )
+            authored = load_document(Path("docs/examples/schematic/blank/schematic.toml").resolve())
             symbol = Table(
                 (
                     ("ref", "symbol@parts:part"),

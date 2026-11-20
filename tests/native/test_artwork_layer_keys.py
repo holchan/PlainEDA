@@ -11,6 +11,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.native.allegro.identities import entity_identity
+
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, load, sequence, table
 from plaineda.core.values import EntityId, Units
@@ -27,7 +29,6 @@ from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.extraction import extract
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.metadata import read as read_metadata
 from plaineda.native.allegro.observation import observe
 from plaineda.native.allegro.runtime import Runtime
@@ -173,8 +174,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
             item
             for item in observed.objects
             if dict(item.attributes.entries).get("layer") in {circle.layer, body.layer}
-            and dict(item.attributes.entries).get("objType")
-            in {"circle", "shape", "polygon"}
+            and dict(item.attributes.entries).get("objType") in {"circle", "shape", "polygon"}
         )
         self.assertTrue(native_artwork)
         self.assertTrue(all(not entity_identity(item) for item in native_artwork))
@@ -232,9 +232,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
             ),
         )
         authored = source.write(root / "authored", root / "state")
-        self.assertEqual(
-            {art.id for _, art in authored.artworks}, set(layers) | {"ETCH/TOP"}
-        )
+        self.assertEqual({art.id for _, art in authored.artworks}, set(layers) | {"ETCH/TOP"})
         for path, _ in authored.artworks:
             self.assertIsNone(load(path).get("id"))
         first = build(authored, root / "first.dra", root / "state", runtime)
@@ -256,7 +254,8 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         native_artwork = tuple(
             item
             for item in independent.objects
-            if dict(item.attributes.entries).get("layer") in (
+            if dict(item.attributes.entries).get("layer")
+            in (
                 *layers[:2],
                 "ETCH/TOP",
             )
@@ -334,9 +333,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         )
         self.assertEqual(len(recovered_shapes), 1)
         self.assertEqual(len(recovered_voids), 2)
-        self.assertTrue(
-            all(void.owner is recovered_shapes[0] for void in recovered_voids)
-        )
+        self.assertTrue(all(void.owner is recovered_shapes[0] for void in recovered_voids))
         self.assertEqual(
             {art.layer for _, art in recovered.artworks},
             set(layers[:2]) | {"ETCH/TOP"},
@@ -380,9 +377,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
     def test_artwork_void_ownership_without_private_identity(self):
         configured_root = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
         evidence_root = (
-            Path(configured_root)
-            if configured_root
-            else ROOT / ".plaineda/native-tests"
+            Path(configured_root) if configured_root else ROOT / ".plaineda/native-tests"
         )
         root = evidence_root / "artwork-void-owners" / str(uuid4())
         root.mkdir(parents=True)
@@ -446,9 +441,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
 
         assert_private_identity_absent(first_observation)
         first_observation = observe(first.output, root / "first-independent-reopen", runtime)
-        first_sources = read_native_sources(
-            first_observation, authored.id, authored.name
-        ).sources
+        first_sources = read_native_sources(first_observation, authored.id, authored.name).sources
         first_source_package = first_sources.write(
             root / "first-source-only", root / "first-source-only-state"
         )
@@ -482,9 +475,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
                 replace(
                     entity,
                     owner=shapes_by_center[
-                        Decimal(5)
-                        if entity.owner.geometry.center.x == Decimal(-5)
-                        else Decimal(-5)
+                        Decimal(5) if entity.owner.geometry.center.x == Decimal(-5) else Decimal(-5)
                     ],
                 )
                 if entity.kind is Kind.VOID
@@ -524,9 +515,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         )
         second_observation = observe(second.output, root / "second-independent", runtime)
         assert_private_identity_absent(second_observation)
-        second_sources = read_native_sources(
-            second_observation, authored.id, authored.name
-        ).sources
+        second_sources = read_native_sources(second_observation, authored.id, authored.name).sources
         second_art = next(art for art in second_sources.artworks if art.layer == layer)
         self.assertEqual(compare_artwork(recovered_art, second_art), ())
         self.assertEqual(verify(first_sources, second_sources), ())
@@ -542,6 +531,4 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
                 if path.is_file()
             }
 
-        self.assertEqual(
-            package_bytes(first_source_package), package_bytes(second_source_package)
-        )
+        self.assertEqual(package_bytes(first_source_package), package_bytes(second_source_package))

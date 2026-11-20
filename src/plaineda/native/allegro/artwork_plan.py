@@ -94,8 +94,7 @@ def plan(
     curve_tolerance: Decimal | None = None,
 ) -> list[str]:
     native_artworks = tuple(
-        (path, curves.lower_artwork(artwork, units, curve_tolerance))
-        for path, artwork in artworks
+        (path, curves.lower_artwork(artwork, units, curve_tolerance)) for path, artwork in artworks
     )
     entities = tuple(entity for _, art in native_artworks for entity in art.entities)
     for (_, artwork), (_, native_artwork) in zip(artworks, native_artworks, strict=True):
@@ -108,8 +107,10 @@ def plan(
                     "Exact path semantics have no lossless writer in this Allegro profile.",
                     occurrence_description(source),
                 )
-            if has_cubic and isinstance(entity.geometry, Path) and any(
-                isinstance(segment, Cubic) for segment in entity.geometry.segments
+            if (
+                has_cubic
+                and isinstance(entity.geometry, Path)
+                and any(isinstance(segment, Cubic) for segment in entity.geometry.segments)
             ):
                 raise unsupported(
                     "A freeform curve did not compile to native primitives.",

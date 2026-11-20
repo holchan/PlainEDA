@@ -54,9 +54,7 @@ class Task179MultiNetOverrideTests(unittest.TestCase):
                         (ConstraintRule("width_min", Decimal("0.2")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
-                ),
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
                 overrides=tuple(
                     m.ConstraintOverride(
                         m.Target(net=name),

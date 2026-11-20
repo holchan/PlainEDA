@@ -126,9 +126,7 @@ class SourceSetTests(unittest.TestCase):
         )
 
     def test_multiline_native_occurrences_remain_separate_source_lines(self):
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1))
         lines = tuple(
             Text(
                 EntityId(f"legacy-text:{index}"),
@@ -200,14 +198,11 @@ class SourceSetTests(unittest.TestCase):
                 original = self.sources.write_extracted(destination, state)
                 original_digest = content_digest(destination)
                 updated_sources = replace(self.sources, name=self.sources.name + " revised")
-                updated = updated_sources.write_extracted(
-                    destination, state, keep_previous=keep
-                )
+                updated = updated_sources.write_extracted(destination, state, keep_previous=keep)
                 self.assertEqual(updated.name, self.sources.name + " revised")
                 self.assertNotEqual(content_digest(destination), original_digest)
                 journals = [
-                    Journal.load(state, path.name)
-                    for path in (state / "transactions").iterdir()
+                    Journal.load(state, path.name) for path in (state / "transactions").iterdir()
                 ]
                 replacement = next(
                     journal
@@ -228,16 +223,19 @@ class SourceSetTests(unittest.TestCase):
                     self.assertEqual(content_digest(replacement.previous), "absent")
 
     def test_text_identity_is_omitted_and_relationship_uses_complete_native_facts(self):
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1))
         item = Text(
-            EntityId("text:reference"), 0, "REF*", Point(D(0), D(0)), D(0), False,
-            "REF DES/ASSEMBLY_TOP", block.id, block_number=1,
+            EntityId("text:reference"),
+            0,
+            "REF*",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "REF DES/ASSEMBLY_TOP",
+            block.id,
+            block_number=1,
         )
-        synthetic = replace(
-            item, id=EntityId("text:550e8400-e29b-41d4-a716-446655440000")
-        )
+        synthetic = replace(item, id=EntityId("text:550e8400-e29b-41d4-a716-446655440000"))
         value = replace(self.sources, texts=(synthetic,), text_blocks=(block,))
         unreferenced = value.write(self.root / "without-text-key", self.root / "state")
         row = unreferenced.section("text").require("texts")[0]
@@ -284,13 +282,18 @@ class SourceSetTests(unittest.TestCase):
         self.assertEqual(legacy.semantic_state, referenced.semantic_state)
 
     def test_identical_text_occurrences_share_a_relation_without_persistent_ids(self):
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1))
         texts = tuple(
             Text(
-                EntityId(f"legacy-text-{index}"), index, "SAME", Point(D(0), D(0)), D(0),
-                False, "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+                EntityId(f"legacy-text-{index}"),
+                index,
+                "SAME",
+                Point(D(0), D(0)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                block.id,
+                block_number=1,
             )
             for index in range(2)
         )
@@ -311,20 +314,23 @@ class SourceSetTests(unittest.TestCase):
         self.assertEqual(len(result.section("properties").require("assignments")), 1)
         selected = Assignment.read_all(result.section("properties"))[0]
         self.assertEqual(
-            len(
-                TextReference.from_key(selected.target).facts.entries
-            ),
+            len(TextReference.from_key(selected.target).facts.entries),
             8,
         )
 
     def test_indistinguishable_texts_with_different_relations_fail_closed(self):
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1))
         texts = tuple(
             Text(
-                EntityId(f"legacy-text-{index}"), index, "SAME", Point(D(0), D(0)), D(0),
-                False, "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+                EntityId(f"legacy-text-{index}"),
+                index,
+                "SAME",
+                Point(D(0), D(0)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                block.id,
+                block_number=1,
             )
             for index in range(2)
         )
@@ -339,9 +345,7 @@ class SourceSetTests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code, "AMBIGUOUS_TEXT_OWNER_REFERENCE")
 
     def test_native_build_writes_text_property_by_transient_owner_handle(self):
-        block = TextBlock(
-            EntityId("block:local-property"), 0, D("0.5"), D(1), D("0.1"), D(0), D(1)
-        )
+        block = TextBlock(EntityId("block:local-property"), 0, D("0.5"), D(1), D("0.1"), D(0), D(1))
         text_owner = Text(
             EntityId("text:local-property"),
             0,
@@ -391,17 +395,29 @@ class SourceSetTests(unittest.TestCase):
         )
 
     def test_same_text_content_with_different_presentation_has_distinct_targets(self):
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1))
         texts = (
             Text(
-                EntityId("text-a"), 0, "SAME", Point(D(0), D(0)), D(0), False,
-                "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+                EntityId("text-a"),
+                0,
+                "SAME",
+                Point(D(0), D(0)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                block.id,
+                block_number=1,
             ),
             Text(
-                EntityId("text-b"), 1, "SAME", Point(D(1), D(0)), D(0), False,
-                "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+                EntityId("text-b"),
+                1,
+                "SAME",
+                Point(D(1), D(0)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                block.id,
+                block_number=1,
             ),
         )
         source = replace(
@@ -419,12 +435,17 @@ class SourceSetTests(unittest.TestCase):
         self.assertNotEqual(assignments[0].target, assignments[1].target)
 
     def test_dangling_text_selector_is_rejected(self):
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1)
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D(1), D(1), D("0.1"), D(0), D(1))
         text = Text(
-            EntityId("text-one"), 0, "ONE", Point(D(0), D(0)), D(0), False,
-            "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+            EntityId("text-one"),
+            0,
+            "ONE",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            block.id,
+            block_number=1,
         )
         selector = TextReference.for_text(text, {block.id: 1}).key
         source = replace(
@@ -444,8 +465,15 @@ class SourceSetTests(unittest.TestCase):
             self.sources,
             texts=(
                 Text(
-                    EntityId("text:runtime:0"), 0, "KNOWN", Point(D(0), D(0)), D(0), False,
-                    "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+                    EntityId("text:runtime:0"),
+                    0,
+                    "KNOWN",
+                    Point(D(0), D(0)),
+                    D(0),
+                    False,
+                    "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                    block.id,
+                    block_number=1,
                 ),
             ),
             text_blocks=(block,),
@@ -458,9 +486,7 @@ class SourceSetTests(unittest.TestCase):
     def test_artwork_properties_obey_their_declared_type_and_range(self):
         artwork = self.sources.artworks[0]
         entity = artwork.entities[0]
-        definition = Definition(
-            "TRACE_COUNT", "INTEGER", ("lines",), False, "", D(0), D(5)
-        )
+        definition = Definition("TRACE_COUNT", "INTEGER", ("lines",), False, "", D(0), D(5))
         valid_entity = replace(
             entity,
             properties=entity.properties.with_field("TRACE_COUNT", 4),
@@ -471,9 +497,7 @@ class SourceSetTests(unittest.TestCase):
             definitions=(definition,),
         )
         persisted = valid.write(self.root / "artwork-property-valid", self.root / "state")
-        self.assertEqual(
-            persisted.artworks[0][1].entities[0].properties.get("TRACE_COUNT"), 4
-        )
+        self.assertEqual(persisted.artworks[0][1].entities[0].properties.get("TRACE_COUNT"), 4)
 
         for value, expected in (("4", "PROPERTY_TYPE_MISMATCH"), (6, "PROPERTY_RANGE_MISMATCH")):
             with self.subTest(value=value):
@@ -577,9 +601,7 @@ class SourceSetTests(unittest.TestCase):
                 )
                 destination = self.root / f"owner-class-invalid-{index}"
                 with self.assertRaises(PlainEDAError) as failure:
-                    invalid.write(
-                        destination, self.root / f"owner-class-invalid-state-{index}"
-                    )
+                    invalid.write(destination, self.root / f"owner-class-invalid-state-{index}")
                 self.assertEqual(
                     failure.exception.diagnostic.code, "PROPERTY_TARGET_CLASS_MISMATCH"
                 )
@@ -611,9 +633,7 @@ class SourceSetTests(unittest.TestCase):
     def test_package_height_property_requires_a_package_keepout_or_place_bound_owner(self):
         authored = Sources.resolved(read(ROOT / "docs/examples/footprint/artwork-basics"))
         artwork = next(
-            item
-            for item in authored.artworks
-            if item.layer == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+            item for item in authored.artworks if item.layer == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
         )
         rectangle = artwork.entities[0]
         legal_layers = (
@@ -653,9 +673,7 @@ class SourceSetTests(unittest.TestCase):
                     rectangle,
                     properties=rectangle.properties.with_field(property_name, D("1.2")),
                 )
-                assembly_outline = replace(
-                    height_value, layer="PACKAGE GEOMETRY/ASSEMBLY_TOP"
-                )
+                assembly_outline = replace(height_value, layer="PACKAGE GEOMETRY/ASSEMBLY_TOP")
                 invalid_layer = replace(
                     authored,
                     artworks=(
@@ -848,15 +866,11 @@ class SourceSetTests(unittest.TestCase):
     def test_native_source_comparison_accepts_only_material_case_canonicalization(self):
         expected_stackup = (
             PhysicalLayer(EntityId("surface:top"), 0, "SURFACE", "", "Air", D(0)),
-            PhysicalLayer(
-                EntityId("layer:top"), 1, "CONDUCTOR", "TOP", "Copper", D(".001")
-            ),
+            PhysicalLayer(EntityId("layer:top"), 1, "CONDUCTOR", "TOP", "Copper", D(".001")),
             PhysicalLayer(
                 EntityId("layer:dielectric"), 2, "DIELECTRIC", "", "G-10 Epoxy", D(".01")
             ),
-            PhysicalLayer(
-                EntityId("layer:bottom"), 3, "CONDUCTOR", "BOTTOM", "Copper", D(".001")
-            ),
+            PhysicalLayer(EntityId("layer:bottom"), 3, "CONDUCTOR", "BOTTOM", "Copper", D(".001")),
             PhysicalLayer(EntityId("surface:bottom"), 4, "SURFACE", "", "Air", D(0)),
         )
         expected_technology = Technology((), expected_stackup)
@@ -896,12 +910,17 @@ class SourceSetTests(unittest.TestCase):
         self.assertEqual(failure.exception.diagnostic.code, "NATIVE_SOURCE_MISMATCH")
 
     def test_text_comparison_ignores_ephemeral_handles_and_order_but_keeps_multiplicity(self):
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D("0.6"), D(1), D("0.15"), D(0), D("1.2")
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D("0.6"), D(1), D("0.15"), D(0), D("1.2"))
         first = Text(
-            EntityId("text:first"), 0, "DUP", Point(D(0), D(0)), D(0), False,
-            "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+            EntityId("text:first"),
+            0,
+            "DUP",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            block.id,
+            block_number=1,
         )
         second = replace(first, id=EntityId("text:second"), index=1)
         expected = replace(
@@ -1001,9 +1020,7 @@ class SourceSetTests(unittest.TestCase):
         from plaineda.footprint.properties import Assignment as PropertyAssignment
 
         recipe = self.sources.padstacks[0]
-        via = Via(
-            EntityId("via:runtime:dbid:source"), None, recipe.id, Point(D(1), D(2))
-        )
+        via = Via(EntityId("via:runtime:dbid:source"), None, recipe.id, Point(D(1), D(2)))
         definition = Definition("ASSEMBLY_NOTE", "STRING", ("via",), False, "", None, None)
         authored = replace(
             self.sources,
@@ -1023,17 +1040,20 @@ class SourceSetTests(unittest.TestCase):
         ambiguous = replace(reopened, vias=(reopened_via, duplicate))
         with self.assertRaises(PlainEDAError) as failure:
             verify_sources(authored, ambiguous)
-        self.assertEqual(
-            failure.exception.diagnostic.code, "AMBIGUOUS_CONTACT_OWNER_REFERENCE"
-        )
+        self.assertEqual(failure.exception.diagnostic.code, "AMBIGUOUS_CONTACT_OWNER_REFERENCE")
 
     def test_text_presentation_with_mismatched_block_number_is_rejected_early(self):
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D("0.6"), D(1), D("0.15"), D(0), D("1.2")
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D("0.6"), D(1), D("0.15"), D(0), D("1.2"))
         item = Text(
-            EntityId("text:source"), 0, "LABEL", Point(D(0), D(0)), D(0), False,
-            "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id, block_number=1,
+            EntityId("text:source"),
+            0,
+            "LABEL",
+            Point(D(0), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            block.id,
+            block_number=1,
         )
         expected = replace(
             self.sources,

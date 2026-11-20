@@ -42,9 +42,7 @@ def local_minimum_width_rows(item: NativeObject) -> tuple[tuple[object, ...], ..
     return tuple(
         row
         for row in raw
-        if isinstance(row, tuple)
-        and len(row) == 2
-        and row[0] == "MIN_LINE_WIDTH"
+        if isinstance(row, tuple) and len(row) == 2 and row[0] == "MIN_LINE_WIDTH"
     )
 
 
@@ -74,9 +72,7 @@ class NativeBoardEqualMinimumOverrideExtractTests(unittest.TestCase):
                         (ConstraintRule("width_min", Decimal("0.2")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),
-                ),
+                net_classes=(m.NetClass("POWER_RAILS", m.NetClassDomain.PHYSICAL, "CLASS_POWER"),),
             ),
         )
         expected = replace(
@@ -114,7 +110,7 @@ class NativeBoardEqualMinimumOverrideExtractTests(unittest.TestCase):
                     "(foreach net (axlDBGetDesign)->nets "
                     '(when (equal net->name "NET_A") (setq selected net)))',
                     '(unless selected (error "NET_A_MISSING"))',
-                    '(unless (axlDBAddProp (list selected) '
+                    "(unless (axlDBAddProp (list selected) "
                     '(list (list "MIN_LINE_WIDTH" 0.2))) '
                     '(error "MIN_LINE_WIDTH_ADD_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
@@ -128,9 +124,7 @@ class NativeBoardEqualMinimumOverrideExtractTests(unittest.TestCase):
         reopened = observe(edited_board, root / "independent-reopen", runtime)
         self.assertEqual(len(local_minimum_width_rows(named_net(reopened, "NET_A"))), 1)
 
-        extracted = engine.extract(
-            edited_board, root / "extracted", root / "extract-state", port
-        )
+        extracted = engine.extract(edited_board, root / "extracted", root / "extract-state", port)
         actual = load(extracted).value
         self.assertEqual(actual.constraints.overrides, expected.constraints.overrides)
         self.assertEqual(compare(expected, actual), ())

@@ -36,9 +36,7 @@ def read(
     resolved = paths(value)
     result: list[OccurrenceOverride] = []
 
-    def properties(
-        reader: Reader, path: tuple[str, ...]
-    ) -> tuple[Table, str | None, str | None]:
+    def properties(reader: Reader, path: tuple[str, ...]) -> tuple[Table, str | None, str | None]:
         instance = resolved.get(path)
         rows: list[tuple[str, str]] = []
         selected_reference: str | None = None

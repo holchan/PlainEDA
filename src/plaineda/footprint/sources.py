@@ -198,6 +198,7 @@ class Sources:
             if assignment.target in artwork_ids:
                 owners.setdefault(assignment.target, []).append(assignment)
         if owners:
+
             def bind(artwork: Artwork) -> Artwork:
                 entities: list[Entity] = []
                 for entity in artwork.entities:
@@ -340,8 +341,7 @@ class Sources:
             for item in self.texts
         )
         references = {
-            item.id.value: TextReference.for_text(item, block_numbers)
-            for item in normalized_texts
+            item.id.value: TextReference.for_text(item, block_numbers) for item in normalized_texts
         }
         text_groups: dict[str, list[str]] = {}
         for identity, reference in references.items():
@@ -352,16 +352,12 @@ class Sources:
                 return matching_text_ids(target, normalized_texts, block_numbers)
             return (target,) if target in references else ()
 
-        relation_profiles: dict[str, set[str]] = {
-            identity: set() for identity in references
-        }
+        relation_profiles: dict[str, set[str]] = {identity: set() for identity in references}
         for assignment in self.assignments:
             relation = canonical_json((assignment.property.casefold(), assignment.value))
             for identity in relation_texts(assignment.target):
                 relation_profiles[identity].add("property:" + relation)
-        constraint_definitions = {
-            item.id: item for item in self.constraints.definitions
-        }
+        constraint_definitions = {item.id: item for item in self.constraints.definitions}
         for assignment in self.constraints.assignments:
             definition = constraint_definitions.get(assignment.definition)
             if definition is None:
@@ -403,9 +399,10 @@ class Sources:
                 target = source_target(item.target)
                 key = (target, item.property.casefold())
                 previous = by_owner.get(key)
-                if previous is not None and (
-                    previous.property.casefold(), previous.value
-                ) != (item.property.casefold(), item.value):
+                if previous is not None and (previous.property.casefold(), previous.value) != (
+                    item.property.casefold(),
+                    item.value,
+                ):
                     raise PlainEDAError(
                         "AMBIGUOUS_TEXT_OWNER_REFERENCE",
                         "One source Text selector would receive conflicting native assignments.",
@@ -455,8 +452,7 @@ class Sources:
             .with_field(
                 "pins",
                 tuple(
-                    item.source_document()
-                    for item in sorted(self.pins, key=pin_source_reference)
+                    item.source_document() for item in sorted(self.pins, key=pin_source_reference)
                 ),
             )
         )
@@ -470,11 +466,7 @@ class Sources:
                     )
                 ),
             )
-        text_document = (
-            blank("text")
-            .without("source")
-            .with_field("texts", text_rows)
-        )
+        text_document = blank("text").without("source").with_field("texts", text_rows)
         if self.font_styles:
             text_document = text_document.with_field(
                 "font_styles", tuple(item.document() for item in self.font_styles)
@@ -491,7 +483,7 @@ class Sources:
                 self.technology.targets(
                     updated(
                         self.constraints,
-                            assignments=constraint_assignments,
+                        assignments=constraint_assignments,
                     ).document()
                 ),
             ),
@@ -519,9 +511,7 @@ class Sources:
                     .with_field("definitions", tuple(item.document() for item in self.definitions))
                     .with_field(
                         "assignments",
-                        tuple(
-                            item.document() for item in property_assignments
-                        ),
+                        tuple(item.document() for item in property_assignments),
                     )
                 ),
             ),
@@ -530,6 +520,7 @@ class Sources:
             (name, padstack_targets(padstack_references(document, self.padstacks), self.padstacks))
             for name, document in documents
         )
+
     def write(
         self,
         destination: Path,
@@ -591,7 +582,10 @@ class Sources:
                 )
             guarded[asset.path] = fingerprint
         with Publication(
-            destination, state, replace=replace, inputs=tuple(guarded.items()),
+            destination,
+            state,
+            replace=replace,
+            inputs=tuple(guarded.items()),
             keep_previous=keep_previous,
         ) as publication:
             if extraction_identity and publication.initial != "absent":

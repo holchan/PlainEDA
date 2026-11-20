@@ -26,16 +26,25 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
         self.observed = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
         self.block = TextBlock(EntityId("block:notes"), 20, D(1), D(2), D("0.1"), D("0.2"), D(3))
         self.first = Text(
-            EntityId("source:first"), 0, 'Value "A"', Point(D(-4), D(0)), D(0), False,
-            "PACKAGE GEOMETRY/ASSEMBLY_TOP", self.block.id, "LEFT",
+            EntityId("source:first"),
+            0,
+            'Value "A"',
+            Point(D(-4), D(0)),
+            D(0),
+            False,
+            "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+            self.block.id,
+            "LEFT",
         )
         self.expected = (self.first, replace(self.first, id=EntityId("source:second"), index=1))
 
     def observation(self, count, *, changed=None, repeated=False):
         root = self.observed.object(self.observed.root)
         first = self.observed.object("native:text-0")
-        items = [replace(first, locator=f"reopened:text-{index}", properties=None)
-                 for index in range(count)]
+        items = [
+            replace(first, locator=f"reopened:text-{index}", properties=None)
+            for index in range(count)
+        ]
         if changed is not None and items:
             fields = dict(items[-1].attributes.entries)
             fields.update(changed)
@@ -57,8 +66,7 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
 
     def test_ten_identical_texts_are_not_nine(self):
         expected = tuple(
-            replace(self.first, id=EntityId(f"source:{index}"), index=index)
-            for index in range(10)
+            replace(self.first, id=EntityId(f"source:{index}"), index=index) for index in range(10)
         )
         verify(expected, (self.block,), self.units, self.observation(10))
         with self.assertRaises(PlainEDAError) as failure:
@@ -72,9 +80,14 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
 
     def test_changed_content_block_transform_and_layer_fail(self):
         for changed in (
-            {"text": "Different"}, {"textBlock": "20"}, {"rotation": D(90)},
-            {"xy": (D(0), D(0))}, {"layer": "ETCH/TOP"}, {"justify": "RIGHT"},
-            {"isMirrored": True}, {"mirrorType": "GEOMETRY"},
+            {"text": "Different"},
+            {"textBlock": "20"},
+            {"rotation": D(90)},
+            {"xy": (D(0), D(0))},
+            {"layer": "ETCH/TOP"},
+            {"justify": "RIGHT"},
+            {"isMirrored": True},
+            {"mirrorType": "GEOMETRY"},
         ):
             with self.subTest(changed=changed), self.assertRaises(PlainEDAError):
                 verify(
@@ -116,23 +129,41 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
         second_native = observed.object("reopened:text-1")
 
         verify(expected, (self.block,), self.units, observed)
-        verify(expected, (self.block,), self.units, observed, {
-            self.first.id.value: first_native, second.id.value: second_native,
-        })
+        verify(
+            expected,
+            (self.block,),
+            self.units,
+            observed,
+            {
+                self.first.id.value: first_native,
+                second.id.value: second_native,
+            },
+        )
         with self.assertRaises(PlainEDAError):
-            verify(expected, (self.block,), self.units, observed, {
-                self.first.id.value: second_native, second.id.value: first_native,
-            })
+            verify(
+                expected,
+                (self.block,),
+                self.units,
+                observed,
+                {
+                    self.first.id.value: second_native,
+                    second.id.value: first_native,
+                },
+            )
 
     def test_non_utf8_text_compares_exact_octets(self):
         expected = replace(self.first, value=r"Label\xAD", encoding="escaped-bytes")
         verify(
-            (expected,), (self.block,), self.units,
+            (expected,),
+            (self.block,),
+            self.units,
             self.observation(1, changed={"text": ByteString(b"Label\xad")}),
         )
         with self.assertRaises(PlainEDAError):
             verify(
-                (expected,), (self.block,), self.units,
+                (expected,),
+                (self.block,),
+                self.units,
                 self.observation(1, changed={"text": ByteString(b"Label\xae")}),
             )
 

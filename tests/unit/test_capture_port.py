@@ -134,9 +134,7 @@ class CapturePortTests(unittest.TestCase):
             native = root / "source.olb"
             native.write_bytes(b"original OLB")
             original = native.read_bytes()
-            result = symbol.extract(
-                native, root / "sources", root / "state", port, mode="debug"
-            )
+            result = symbol.extract(native, root / "sources", root / "state", port, mode="debug")
             self.assertTrue(result.is_file())
             self.assertEqual(native.read_bytes(), original)
             reports = tuple((root / "state" / "extraction-reports").glob("*.toml"))
@@ -165,9 +163,7 @@ class CapturePortTests(unittest.TestCase):
             native = root / "source.dsn"
             native.write_bytes(b"original DSN")
             original = native.read_bytes()
-            result = schematic.extract(
-                native, root / "sources", root / "state", port, mode="debug"
-            )
+            result = schematic.extract(native, root / "sources", root / "state", port, mode="debug")
             self.assertTrue(result.is_file())
             self.assertEqual(native.read_bytes(), original)
             report = tomllib.loads(
@@ -228,9 +224,7 @@ class CapturePortTests(unittest.TestCase):
             self.assertEqual(report["operation_status"], "BLOCKED")
             self.assertEqual(report["publication_status"], "PREVIOUS_GENERATION_PRESERVED")
             self.assertTrue(report["input_unchanged"])
-            self.assertEqual(
-                report["flags"], {"keep_previous": True, "replace": True}
-            )
+            self.assertEqual(report["flags"], {"keep_previous": True, "replace": True})
             self.assertEqual(stages["capture_runtime_resolution"]["status"], "BLOCKED")
             self.assertEqual(stages["native_input_validation"]["status"], "NOT_RUN")
             self.assertEqual(

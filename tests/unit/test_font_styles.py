@@ -151,9 +151,7 @@ class FontStyleSourceTests(unittest.TestCase):
         self.assertEqual(duplicate.exception.diagnostic.code, "DUPLICATE_FONT_STYLE_NAME")
 
     def test_duplicate_natural_names_are_rejected(self):
-        document = blank("text").with_field(
-            "font_styles", (style_document(), style_document())
-        )
+        document = blank("text").with_field("font_styles", (style_document(), style_document()))
 
         with self.assertRaises(PlainEDAError) as caught:
             FontStyle.read_all(document)
@@ -224,9 +222,7 @@ class FontStyleSourceTests(unittest.TestCase):
         self.assertIsNone(canonical_text.get("text_block"))
         self.assertEqual(resolved.text_blocks, (block,))
         validate_font_style_references(resolved.texts, resolved.font_styles)
-        program = "\n".join(
-            text_plan((combined,), (block,), Units("mm", 4), styles=(style,))
-        )
+        program = "\n".join(text_plan((combined,), (block,), Units("mm", 4), styles=(style,)))
         self.assertIn('?textStyle "LABEL"', program)
         self.assertNotIn("?textBlock", program)
 
@@ -297,11 +293,7 @@ class FontStyleSourceTests(unittest.TestCase):
         empty = Sources.empty(EntityId("footprint:empty"), "Empty", Units("mm", 4))
         design = empty.design.with_field(
             "extents",
-            table(
-                freeze(
-                    {"min_x": D(0), "min_y": D(0), "max_x": D("25.4"), "max_y": D("25.4")}
-                )
-            ),
+            table(freeze({"min_x": D(0), "min_y": D(0), "max_x": D("25.4"), "max_y": D("25.4")})),
         )
         sources = replace(
             empty,

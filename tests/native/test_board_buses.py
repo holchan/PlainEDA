@@ -26,9 +26,7 @@ def member_names(observed, group: NativeObject) -> tuple[str, ...]:
     raw = group.attributes.get("groupMembers")
     if not isinstance(raw, tuple) or any(not isinstance(item, Foreign) for item in raw):
         raise AssertionError("Bus members were not independently acquired.")
-    names = tuple(
-        observed.object(item.representation).attributes.get("name") for item in raw
-    )
+    names = tuple(observed.object(item.representation).attributes.get("name") for item in raw)
     if any(not isinstance(name, str) for name in names):
         raise AssertionError("A Bus member is not a named native net.")
     return names
@@ -88,9 +86,13 @@ class NativeBoardBusTests(unittest.TestCase):
                 m.Bus("DATA[3:0]", ("DATA[3]", "DATA[2]", "DATA[1]", "DATA[0]")),
             ),
         )
-        self.assertEqual(compare(authored, load(engine.extract(
-            first, root / "initial-extracted", root / "state", port
-        )).value), ())
+        self.assertEqual(
+            compare(
+                authored,
+                load(engine.extract(first, root / "initial-extracted", root / "state", port)).value,
+            ),
+            (),
+        )
         native_guard = content_digest(first)
 
         runtime.run(
@@ -108,9 +110,9 @@ class NativeBoardBusTests(unittest.TestCase):
                     '(unless (and targetGroup removeNet addNet) (error "BUS_OWNER_MISSING"))',
                     '(unless (axlDBGroupRename targetGroup "BUS_ORDER_RENAMED") '
                     '(error "BUS_RENAME_FAILED"))',
-                    '(unless (axlDBRemoveGroupObjects targetGroup (list removeNet)) '
+                    "(unless (axlDBRemoveGroupObjects targetGroup (list removeNet)) "
                     '(error "BUS_REMOVE_FAILED"))',
-                    '(unless (axlDBAddGroupObjects targetGroup (list addNet)) '
+                    "(unless (axlDBAddGroupObjects targetGroup (list addNet)) "
                     '(error "BUS_ADD_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
                     '(error "BUS_SAVE_FAILED"))',

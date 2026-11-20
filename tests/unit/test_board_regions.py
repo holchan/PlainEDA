@@ -644,9 +644,7 @@ class BoardRegionTests(unittest.TestCase):
         region = replace(
             authored.constraints.regions[0],
             shapes=(
-                m.RegionShape(
-                    LAYER, SimpleNamespace(closed=True, segments=polygon().segments)
-                ),
+                m.RegionShape(LAYER, SimpleNamespace(closed=True, segments=polygon().segments)),
             ),
         )
         candidate = replace(
@@ -654,11 +652,14 @@ class BoardRegionTests(unittest.TestCase):
             constraints=replace(authored.constraints, regions=(region,)),
         )
 
-        with patch(
-            "plaineda.native.allegro.board.connections.board_constraints."
-            "characterized_region_general_geometry",
-            return_value=True,
-        ), self.assertRaises(PlainEDAError) as unsupported:
+        with (
+            patch(
+                "plaineda.native.allegro.board.connections.board_constraints."
+                "characterized_region_general_geometry",
+                return_value=True,
+            ),
+            self.assertRaises(PlainEDAError) as unsupported,
+        ):
             regions_plan(candidate)
 
         self.assertEqual(
@@ -889,9 +890,7 @@ class BoardRegionTests(unittest.TestCase):
         self.assertEqual(plan.count("axlRegionCreate"), 1)
         self.assertEqual(plan.count("axlCnsClassTableCreate"), 1)
 
-        observed = read_regions(
-            region_collection_observation(authored), authored.units, authored
-        )
+        observed = read_regions(region_collection_observation(authored), authored.units, authored)
         self.assertEqual(observed, (region,))
         fewer_shapes = replace(
             authored,
@@ -1026,9 +1025,7 @@ class BoardRegionTests(unittest.TestCase):
         )
         self.assertIn("REGION_A,REGION_B", caught.exception.diagnostic.location)
         with self.assertRaises(PlainEDAError) as reader_overlap:
-            read_regions(
-                region_collection_observation(overlapping), overlapping.units, overlapping
-            )
+            read_regions(region_collection_observation(overlapping), overlapping.units, overlapping)
         self.assertEqual(
             reader_overlap.exception.diagnostic.code,
             "BOARD_REGION_NATIVE_SLICE_UNSUPPORTED",
@@ -1169,9 +1166,7 @@ class BoardRegionTests(unittest.TestCase):
         )
         multiple = replace(
             two,
-            constraints=replace(
-                two.constraints, regions=(first, second)
-            ),
+            constraints=replace(two.constraints, regions=(first, second)),
         )
         preflight(multiple)
 
@@ -1242,9 +1237,7 @@ class BoardRegionTests(unittest.TestCase):
 
         observation = region_collection_observation(three_shapes)
         group = next(
-            item
-            for item in observation.objects
-            if item.attributes.get("objType") == "group"
+            item for item in observation.objects if item.attributes.get("objType") == "group"
         )
         members = group.attributes.get("groupMembers")
         self.assertIsInstance(members, tuple)

@@ -36,13 +36,9 @@ class NativeConstraintsTests(unittest.TestCase):
         print(f"Quantized CSet unit conversion evidence: {root}", flush=True)
         authored_units = Units("mil", 3)
         target_units = Units("mil", 2)
-        state = Constraints(
-            csets=cset_conversion_loss_fixture(), source_schema=CONSTRAINTS_SCHEMA
-        )
+        state = Constraints(csets=cset_conversion_loss_fixture(), source_schema=CONSTRAINTS_SCHEMA)
         authored = replace(sources(authored_units), padstacks=(), masters=(), constraints=state)
-        policy = QuantizationPolicy(
-            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
-        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
         converted = convert_sources_units(
             authored,
             target_units,
@@ -116,9 +112,7 @@ class NativeConstraintsTests(unittest.TestCase):
         cset = CSet(
             "PHYSICAL_LAYER",
             "physical",
-            layers=(
-                CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.205")),)),
-            ),
+            layers=(CSetLayerGroup(("TOP",), (ConstraintRule("width_min", D("0.205")),)),),
         )
         authored = replace(
             sources(authored_units),
@@ -126,9 +120,7 @@ class NativeConstraintsTests(unittest.TestCase):
             masters=(),
             constraints=Constraints(csets=(cset,), source_schema=CONSTRAINTS_SCHEMA),
         )
-        policy = QuantizationPolicy(
-            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
-        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
         owner = "cset[physical:PHYSICAL_LAYER]"
         field = "layers[0].width_min"
         authored_package = authored.write(root / "authored/sources", root / "authored-state")
@@ -199,16 +191,12 @@ class NativeConstraintsTests(unittest.TestCase):
             CSet(
                 "SPACING_LAYER",
                 "spacing",
-                layers=(
-                    CSetLayerGroup(("TOP",), (ConstraintRule("line_line", D("0.205")),)),
-                ),
+                layers=(CSetLayerGroup(("TOP",), (ConstraintRule("line_line", D("0.205")),)),),
             ),
             CSet(
                 "SAMENET_LAYER",
                 "same_net",
-                layers=(
-                    CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
-                ),
+                layers=(CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),),
             ),
         )
         authored = replace(
@@ -217,9 +205,7 @@ class NativeConstraintsTests(unittest.TestCase):
             masters=(),
             constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
         )
-        policy = QuantizationPolicy(
-            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
-        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
         expected = {
             ("spacing", "SPACING_LAYER"): (
                 "cset[spacing:SPACING_LAYER]",
@@ -237,10 +223,7 @@ class NativeConstraintsTests(unittest.TestCase):
         converted = convert_sources_units(
             authored,
             target_units,
-            policies={
-                (owner, field): policy
-                for owner, field, _ in expected.values()
-            },
+            policies={(owner, field): policy for owner, field, _ in expected.values()},
         )
         cset_rows = [row for row in converted.report if row.owner.startswith("cset[")]
         self.assertEqual(len(cset_rows), 2)
@@ -302,8 +285,7 @@ class NativeConstraintsTests(unittest.TestCase):
         )
         decoded = native_constraints.read(observed, target_units)
         native_csets = {
-            (item.family.casefold(), item.name): item
-            for item in decoded.state.definitions
+            (item.family.casefold(), item.name): item for item in decoded.state.definitions
         }
         for family_name, (_, _, rule_name) in expected.items():
             with self.subTest(native_owner=family_name):
@@ -332,9 +314,7 @@ class NativeConstraintsTests(unittest.TestCase):
         )
         physical_owner = "cset[physical:PHYSICAL_LAYER_REMAINING]"
         spacing_owner = "cset[spacing:SPACING_LAYER_REMAINING]"
-        expected_fields = {
-            (physical_owner, f"layers[0].{name}"): name for name in physical_rules
-        }
+        expected_fields = {(physical_owner, f"layers[0].{name}"): name for name in physical_rules}
         expected_fields[(spacing_owner, "layers[0].shape_shape")] = "shape_shape"
         csets = (
             CSet(
@@ -350,9 +330,7 @@ class NativeConstraintsTests(unittest.TestCase):
             CSet(
                 "SPACING_LAYER_REMAINING",
                 "spacing",
-                layers=(
-                    CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),
-                ),
+                layers=(CSetLayerGroup(("TOP",), (ConstraintRule("shape_shape", D("0.205")),)),),
             ),
         )
         authored = replace(
@@ -361,9 +339,7 @@ class NativeConstraintsTests(unittest.TestCase):
             masters=(),
             constraints=Constraints(csets=csets, source_schema=CONSTRAINTS_SCHEMA),
         )
-        policy = QuantizationPolicy(
-            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
-        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
         authored_package = authored.write(root / "authored/sources", root / "authored-state")
         authored_digest = content_digest(authored_package.root)
         converted = convert_sources_units(
@@ -380,9 +356,7 @@ class NativeConstraintsTests(unittest.TestCase):
         )
         cset_rows = [row for row in converted.report if row.owner.startswith("cset[")]
         self.assertEqual(len(cset_rows), 6)
-        self.assertEqual(
-            {(row.owner, row.field) for row in cset_rows}, set(expected_fields)
-        )
+        self.assertEqual({(row.owner, row.field) for row in cset_rows}, set(expected_fields))
         for row in cset_rows:
             with self.subTest(owner=row.owner, field=row.field):
                 self.assertEqual((row.observed, row.observed_units), (D("0.205"), authored_units))
@@ -410,16 +384,13 @@ class NativeConstraintsTests(unittest.TestCase):
         )
         decoded = native_constraints.read(observed, target_units)
         native_csets = {
-            (item.family.casefold(), item.name): item
-            for item in decoded.state.definitions
+            (item.family.casefold(), item.name): item for item in decoded.state.definitions
         }
         expected_native = {
             ("physical", "PHYSICAL_LAYER_REMAINING"): {
                 (rule, "TOP"): D("0.20") for rule in physical_rules
             },
-            ("spacing", "SPACING_LAYER_REMAINING"): {
-                ("shape_shape", "TOP"): D("0.20")
-            },
+            ("spacing", "SPACING_LAYER_REMAINING"): {("shape_shape", "TOP"): D("0.20")},
         }
         for key, expected_values in expected_native.items():
             with self.subTest(native_owner=key):
@@ -758,9 +729,7 @@ class NativeConstraintsTests(unittest.TestCase):
         assert_empty_electrical(first.output, "first-independent")
 
         second_package = authored.write(root / "relocated/sources", root / "state")
-        self.assertEqual(
-            second_package.section("constraints").get("schema"), CONSTRAINTS_SCHEMA
-        )
+        self.assertEqual(second_package.section("constraints").get("schema"), CONSTRAINTS_SCHEMA)
         second = build(second_package, root / "second.dra", root / "state", runtime)
         assert_empty_electrical(second.output, "second-independent")
 

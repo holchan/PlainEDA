@@ -145,8 +145,10 @@ def read(
 def verify(
     settings: Settings, observed: Observation, units: Units, padstacks: tuple[Padstack, ...] = ()
 ) -> None:
-    if "layer_palette" in dict(observed.inventory) or settings.display.layers or (
-        settings.display.palette is not None
+    if (
+        "layer_palette" in dict(observed.inventory)
+        or settings.display.layers
+        or (settings.display.palette is not None)
     ):
         layer_state.verify(settings.display, observed)
     if settings == Settings():

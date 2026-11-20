@@ -53,8 +53,10 @@ def artwork(
         same_scope = source.layer == observed.layer
     else:
         same_scope = source.id == observed.id
-    if not same_scope or source.units != observed.units or len(source.entities) != len(
-        observed.entities
+    if (
+        not same_scope
+        or source.units != observed.units
+        or len(source.entities) != len(observed.entities)
     ):
         raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork document state differs.")
 
@@ -170,9 +172,7 @@ def artwork(
                 entity_signature(entity),
                 tuple(
                     sorted(
-                        entity_signature(child)
-                        for child in value.entities
-                        if child.owner is entity
+                        entity_signature(child) for child in value.entities if child.owner is entity
                     )
                 ),
             )
@@ -278,9 +278,7 @@ def artwork(
         normalized = list(owner_result)
         for signature in sorted({entity_owner_signature(child) for child in expected_children}):
             expected_group = tuple(
-                child
-                for child in expected_children
-                if entity_owner_signature(child) == signature
+                child for child in expected_children if entity_owner_signature(child) == signature
             )
             actual_group = tuple(child_groups.get(signature, ()))
             child_match = perfect_matching(expected_group, actual_group, geometry_normalizations)
@@ -289,11 +287,7 @@ def artwork(
             if len(expected_group) == 1 and len(actual_group) == 1:
                 left, right, _ = child_match[0]
                 owner_pairs.append((expected_group[left], actual_group[right]))
-            normalized.extend(
-                item
-                for _, _, records in child_match
-                for item in records
-            )
+            normalized.extend(item for _, _, records in child_match for item in records)
         if owner_sink is not None:
             # This function is called with a sink only for a unique bundle.
             # Equivalent duplicate child occurrences remain a multiset and
@@ -319,11 +313,14 @@ def artwork(
             raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner or geometry differs.")
         if matched_owners is not None and len(expected_groups[signature]) == 1:
             left, right, _ = matched[0]
-            if compare_bundle(
-                expected_groups[signature][left],
-                actual_groups[signature][right],
-                matched_owners,
-            ) is None:
+            if (
+                compare_bundle(
+                    expected_groups[signature][left],
+                    actual_groups[signature][right],
+                    matched_owners,
+                )
+                is None
+            ):
                 raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner mapping differs.")
         normalized.extend(record for _, _, records in matched for record in records)
     return tuple(normalized)
@@ -336,6 +333,7 @@ def masters(
 ) -> tuple[Normalization, ...]:
     if len(expected) != len(actual):
         raise PlainEDAError("NATIVE_MASTER_SET_MISMATCH", "Pad master membership differs.")
+
     def key(master: PadMaster) -> tuple[str, str]:
         return master.kind, master.name.casefold()
 
@@ -410,10 +408,7 @@ def verify(
         # retaining every tuple entry preserves occurrence cardinality.
         texts = tuple(
             sorted(
-                (
-                    replace(item, id=EntityId("text:comparison"), index=0)
-                    for item in value.texts
-                ),
+                (replace(item, id=EntityId("text:comparison"), index=0) for item in value.texts),
                 key=lambda item: canonical_json(item.source_document()),
             )
         )
@@ -441,9 +436,9 @@ def verify(
                 replace(layer, material=layer.material.casefold()) for layer in stackup.stackup
             ),
         )
-        referenced_contacts = {
-            item.target for item in value.assignments
-        } | {item.target for item in constraint_state.assignments}
+        referenced_contacts = {item.target for item in value.assignments} | {
+            item.target for item in constraint_state.assignments
+        }
         for target in referenced_contacts:
             reference = contact_targets.get(target, target)
             if contact_reference_counts.get(reference, 0) > 1:

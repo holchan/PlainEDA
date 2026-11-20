@@ -345,8 +345,7 @@ def migrate_footprint_generic_readback_to_cset_v1(
                 family,
                 tuple(common_rules),
                 tuple(
-                    CSetLayerGroup((layer,), tuple(rules))
-                    for layer, rules in layer_rules.items()
+                    CSetLayerGroup((layer,), tuple(rules)) for layer, rules in layer_rules.items()
                 ),
                 definition.locked,
             )
@@ -371,7 +370,7 @@ def clear_via_list_plan(cset_name: str, spec: ConstraintRuleSpec) -> tuple[str, 
         f"(unless ({spec.member_delete_api} {cset} pedaViaName) "
         '(error "CONSTRAINT_VIA_DELETE_FAILED")))',
         f"(unless (equal ({spec.query_api} {cset} "
-        f"{string(spec.api_layer)} '{spec.native_name}) \"\") "
+        f'{string(spec.api_layer)} \'{spec.native_name}) "") '
         '(error "CONSTRAINT_VIA_CLEAR_FAILED"))',
     )
 
@@ -409,14 +408,12 @@ def _generic_cset_plan(
             spec = catalog.find(normalized_cset.source.family, rule.name)
             value = _native_rule_value(rule.name, rule.value)
             if spec.empty_list_strategy == "delete_members_then_verify" and value == "":
-                result.extend(
-                    clear_via_list_plan(normalized_cset.source.name, spec)
-                )
+                result.extend(clear_via_list_plan(normalized_cset.source.name, spec))
             else:
                 result.append(
                     f"(unless ({spec.setter_api} {cset_name} "
-                    f"\"{spec.api_layer}\" '{spec.native_name} "
-                    f"{literal(value)}) (error \"CONSTRAINT_VALUE_FAILED\"))"
+                    f'"{spec.api_layer}" \'{spec.native_name} '
+                    f'{literal(value)}) (error "CONSTRAINT_VALUE_FAILED"))'
                 )
         for layer in layers:
             for rule in normalized_cset.values_for(layer):
@@ -512,9 +509,7 @@ def plan(
                 '(unless pedaConstraint (error "CONSTRAINT_CREATE_FAILED"))',
             )
         )
-        result.append(
-            f"(setarray pedaEntities {string(definition.id.value)} pedaConstraint)"
-        )
+        result.append(f"(setarray pedaEntities {string(definition.id.value)} pedaConstraint)")
         for value in definition.values:
             result.append(
                 f"(unless (axlCNSEcsetValueSet pedaConstraint {string(value.name)} "
@@ -898,7 +893,7 @@ def read(
                 and item.locator in owners
                 and owners[item.locator].value != "design"
             )
-            if (not (is_design_owner or is_typed_net_owner) or not isinstance(row[1], str)):
+            if not (is_design_owner or is_typed_net_owner) or not isinstance(row[1], str):
                 raise PlainEDAError(
                     "NATIVE_CONSTRAINT_ASSIGNMENT_UNCLASSIFIED",
                     "A CSet assignment needs a design owner or a typed logical net owner.",
@@ -1034,9 +1029,7 @@ def verify(
 ) -> tuple[tuple[EntityId, str], ...]:
     actual = read(observed, units, locators)
     if state.source_schema == CONSTRAINTS_SCHEMA:
-        electrical = tuple(
-            item for item in actual.state.definitions if item.family == "Electrical"
-        )
+        electrical = tuple(item for item in actual.state.definitions if item.family == "Electrical")
         expected_electrical = tuple(
             sorted(cset.name for cset in state.csets if cset.family == "electrical")
         )
@@ -1085,9 +1078,7 @@ def verify(
                 )
             ),
             tuple(
-                sorted(
-                    (item.target, definitions[item.definition]) for item in value.assignments
-                )
+                sorted((item.target, definitions[item.definition]) for item in value.assignments)
             ),
             tuple(sorted((item.family, item.name, item.value) for item in value.modes)),
         )

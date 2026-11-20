@@ -54,10 +54,7 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         native_digest = content_digest(native)
         project_path = root / "xeon-project.toml"
         project_path.write_text(
-            'schema = "plaineda/project/1"\n'
-            'name = "Xeon Board"\n'
-            'units = "mm"\n'
-            "accuracy = 4\n",
+            'schema = "plaineda/project/1"\nname = "Xeon Board"\nunits = "mm"\naccuracy = 4\n',
             encoding="utf-8",
         )
 
@@ -89,9 +86,7 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         native_digest = content_digest(native)
         project_path = root / "xeon-project.toml"
         project_path.write_text(
-            'schema = "plaineda/project/1"\n'
-            'name = "Xeon Board"\n'
-            'units = "mm"\n',
+            'schema = "plaineda/project/1"\nname = "Xeon Board"\nunits = "mm"\n',
             encoding="utf-8",
         )
         project = load_project(project_path)
@@ -147,13 +142,14 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
             report = tomllib.load(stream)
         self.assertEqual((report["source_units"], report["target_units"]), ("mm", "mil"))
         extent_rows = [
-            row for row in report["conversions"]
-            if row["owner"] == "footprints[id=R0402].design"
-            and row["field"].startswith("extents.")
+            row
+            for row in report["conversions"]
+            if row["owner"] == "footprints[id=R0402].design" and row["field"].startswith("extents.")
         ]
-        self.assertEqual({row["field"] for row in extent_rows}, {
-            "extents.min_x", "extents.min_y", "extents.max_x", "extents.max_y"
-        })
+        self.assertEqual(
+            {row["field"] for row in extent_rows},
+            {"extents.min_x", "extents.min_y", "extents.max_x", "extents.max_y"},
+        )
 
     def test_no_flags_preserve_native_mil2_units_on_board_extraction(self):
         root = ROOT / ".plaineda/native-tests" / f"default-board-units-{uuid4()}"
@@ -333,14 +329,16 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         }
         expected_rows = {
             "segments[0].geometry.start.x": (
-                Decimal("1.115"), Decimal("1.12"), Decimal("0.000127")
+                Decimal("1.115"),
+                Decimal("1.12"),
+                Decimal("0.000127"),
             ),
             "segments[0].geometry.start.y": (
-                Decimal("2.125"), Decimal("2.12"), Decimal("0.000127")
+                Decimal("2.125"),
+                Decimal("2.12"),
+                Decimal("0.000127"),
             ),
-            "segments[0].geometry.end.x": (
-                Decimal("3.375"), Decimal("3.38"), Decimal("0.000127")
-            ),
+            "segments[0].geometry.end.x": (Decimal("3.375"), Decimal("3.38"), Decimal("0.000127")),
             "segments[0].geometry.end.y": (Decimal("4.25"), Decimal("4.25"), Decimal("0")),
             "width": (Decimal("0.2"), Decimal("0.2"), Decimal("0")),
         }
@@ -450,24 +448,22 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
             ("mil", 3, "mm", 4),
         )
         owner = "routing.routes[index=0,net=ACCURACY_TRACE]"
-        rows = {
-            row["field"]: row
-            for row in report["conversions"]
-            if row["owner"] == owner
-        }
+        rows = {row["field"]: row for row in report["conversions"] if row["owner"] == owner}
         expected_rows = {
             "segments[0].geometry.start.x": (
-                Decimal("1.115"), Decimal("0.0283"), Decimal("0.000021"), True
+                Decimal("1.115"),
+                Decimal("0.0283"),
+                Decimal("0.000021"),
+                True,
             ),
             "segments[0].geometry.start.y": (
-                Decimal("1.125"), Decimal("0.0286"), Decimal("0.000025"), True
+                Decimal("1.125"),
+                Decimal("0.0286"),
+                Decimal("0.000025"),
+                True,
             ),
-            "segments[0].geometry.end.x": (
-                Decimal("3"), Decimal("0.0762"), Decimal("0"), False
-            ),
-            "segments[0].geometry.end.y": (
-                Decimal("4"), Decimal("0.1016"), Decimal("0"), False
-            ),
+            "segments[0].geometry.end.x": (Decimal("3"), Decimal("0.0762"), Decimal("0"), False),
+            "segments[0].geometry.end.y": (Decimal("4"), Decimal("0.1016"), Decimal("0"), False),
             "width": (Decimal("0.2"), Decimal("0.0051"), Decimal("0.00002"), True),
         }
         self.assertEqual(set(rows), set(expected_rows))
@@ -486,9 +482,7 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         for generation in (1, 2):
             with self.subTest(generation=generation):
                 reopen = proof / f"generation-{generation}" / "reopen" / "independent"
-                execution = json.loads(
-                    (reopen / "execution.json").read_text(encoding="utf-8")
-                )
+                execution = json.loads((reopen / "execution.json").read_text(encoding="utf-8"))
                 self.assertEqual(execution.get("returncode"), 0)
                 self.assertEqual(execution.get("errors"), [])
                 reopened = read_board(read_observation(reopen / "observation.sexp"))
@@ -668,9 +662,7 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
             (board_model.RouteSegment(Line(first, second)),),
         )
         authored = replace(
-            from_data(
-                blank("Route width tie", "board:route-width-tie", "mil", 3)
-            ),
+            from_data(blank("Route width tie", "board:route-width-tie", "mil", 3)),
             technology=BoardTechnology(layers=(Layer("TOP"), Layer("BOTTOM"))),
             logical=board_model.BoardLogical(nets=(board_model.Net("ACCURACY_TRACE"),)),
             copper=board_model.BoardCopper(
@@ -917,9 +909,7 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
             ("technology.layers[TOP]", "thickness"): (Decimal(".205"), Decimal(".20")),
         }
         rows = {
-            (row["owner"], row["field"]): row
-            for row in report["conversions"]
-            if row["quantized"]
+            (row["owner"], row["field"]): row for row in report["conversions"] if row["quantized"]
         }
         self.assertEqual(set(rows), set(owner_fields))
         self.assertEqual(report["quantized_fields"], 7)
@@ -1059,11 +1049,7 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
 
     def test_mil3_to_mil2_top_layer_decimal_tie_reopens_without_float(self):
         configured_root = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
-        test_root = (
-            Path(configured_root)
-            if configured_root
-            else ROOT / ".plaineda/native-tests"
-        )
+        test_root = Path(configured_root) if configured_root else ROOT / ".plaineda/native-tests"
         root = test_root / f"decimal-tie-units-{uuid4()}"
         root.mkdir(parents=True)
         print(f"Board exact decimal tie evidence: {root}", flush=True)
@@ -1072,9 +1058,7 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         technology = replace(
             original_model.technology,
             layers=tuple(
-                replace(layer, thickness=Decimal(".215"))
-                if layer.name == "TOP"
-                else layer
+                replace(layer, thickness=Decimal(".215")) if layer.name == "TOP" else layer
                 for layer in original_model.technology.layers
             ),
         )
@@ -1085,12 +1069,8 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         original = engine.build(original_source, root / "mil3.brd", root / "state", port)
         original_digest = content_digest(original)
 
-        source_native = port.inspect_native(
-            original, root / "source-native-observation"
-        ).board
-        source_top = next(
-            layer for layer in source_native.technology.layers if layer.name == "TOP"
-        )
+        source_native = port.inspect_native(original, root / "source-native-observation").board
+        source_top = next(layer for layer in source_native.technology.layers if layer.name == "TOP")
         self.assertEqual(source_native.units, Units("mil", 3))
         self.assertEqual(source_top.thickness, Decimal(".215"))
 
@@ -1104,9 +1084,7 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
             report_output=report_path,
         )
         converted = load(extracted).value
-        converted_top = next(
-            layer for layer in converted.technology.layers if layer.name == "TOP"
-        )
+        converted_top = next(layer for layer in converted.technology.layers if layer.name == "TOP")
         self.assertEqual(converted.units, Units("mil", 2))
         self.assertEqual(converted_top.thickness, Decimal(".22"))
 
@@ -1130,16 +1108,8 @@ class NativeBoardUnitExtractionTests(unittest.TestCase):
         tx_root = proof_dirs[0].parents[1]
         for generation in (1, 2):
             with self.subTest(generation=generation):
-                reopen = (
-                    tx_root
-                    / "proof"
-                    / f"generation-{generation}"
-                    / "reopen"
-                    / "independent"
-                )
-                execution = json.loads(
-                    (reopen / "execution.json").read_text(encoding="utf-8")
-                )
+                reopen = tx_root / "proof" / f"generation-{generation}" / "reopen" / "independent"
+                execution = json.loads((reopen / "execution.json").read_text(encoding="utf-8"))
                 self.assertEqual(execution.get("returncode"), 0)
                 self.assertEqual(execution.get("errors"), [])
                 observation = read_observation(reopen / "observation.sexp")

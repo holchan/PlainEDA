@@ -46,9 +46,7 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
             "extents",
             table(freeze({"min_x": D(-50), "min_y": D(-50), "max_x": D(50), "max_y": D(50)})),
         )
-        block = TextBlock(
-            EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2")
-        )
+        block = TextBlock(EntityId("text-block:1"), 0, D("0.6"), D("1"), D("0.15"), D(0), D("1.2"))
         authored_text = Text(
             EntityId("text:property-note"),
             0,
@@ -103,12 +101,8 @@ class NativeTextPropertyOwnershipTests(unittest.TestCase):
         )
         self.assertTrue(extracted_assignment.target.startswith("text-selector:"))
         self.assertEqual(extracted_assignment.value, "kept")
-        self.assertEqual(
-            tuple(item.value for item in extracted.texts), (authored_text.value,)
-        )
-        self.assertEqual(
-            tuple(item.id.value for item in extracted.texts), ("text:runtime:0",)
-        )
+        self.assertEqual(tuple(item.value for item in extracted.texts), (authored_text.value,))
+        self.assertEqual(tuple(item.id.value for item in extracted.texts), ("text:runtime:0",))
 
         extracted_package_root = root / "extracted-source"
         extracted_package = extracted.write(extracted_package_root, root / "extracted-state")

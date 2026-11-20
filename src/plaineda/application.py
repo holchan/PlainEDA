@@ -670,3 +670,190 @@ def create_source(
         candidate, destination, context.state(destination), resolver, loader, registration=update
     )
     return Result(destination, table(freeze({"path": str(destination.resolve()), "created": True})))
+
+
+def _schematic_footprint(instance: object, symbol: object) -> str:
+    from plaineda.schematic.model import Instance
+    from plaineda.symbol.model import Symbol
+
+    assert isinstance(instance, Instance) and isinstance(symbol, Symbol)
+    for key in ("PCB Footprint", "footprint"):
+        raw = instance.properties.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return symbol.footprint.strip()
+
+
+def validate_project(project_path: Path, context: Context, *, portable: bool = False) -> Table:
+    """Load Schematic and Board from a Project TOML and verify cross-domain consistency."""
+    from plaineda.board import source as board_source
+    from plaineda.core.project import load_project
+    from plaineda.footprint.contacts import Pin as FootprintPin
+    from plaineda.schematic import connectivity, hierarchy
+    from plaineda.schematic import engine as schematic_engine
+    from plaineda.schematic.model import primitive_for, symbol_for
+
+    project = load_project(project_path)
+    if project.schematic is None or project.board is None:
+        raise PlainEDAError(
+            "PROJECT_CROSS_DOMAIN_INCOMPLETE",
+            "Project must declare both 'schematic' and 'board' paths for cross-domain validation.",
+            str(project.path),
+        )
+    if portable and (Path(project.schematic).is_absolute() or Path(project.board).is_absolute()):
+        raise PlainEDAError(
+            "PROJECT_PATH_NOT_PORTABLE",
+            "Portable validation requires relative schematic and board paths.",
+            str(project.path),
+        )
+    graph = context.resolver.source_graph(portable=portable)
+    schematic_path = project.resolve_path(project.schematic)
+    board_path = project.resolve_path(project.board)
+    schematic = schematic_engine.load(schematic_path, graph).value
+    board = board_source.load(board_path, graph).value
+
+    occurrences = hierarchy.occurrence_paths(schematic)
+    overrides = {override.path: override for override in schematic.occurrence_overrides}
+    sch_footprints: dict[str, str] = {}
+    sch_pins: dict[str, set[str]] = {}
+    occ_refdes_map: dict[tuple[str, ...], str] = {}
+    for occ_path, instance in occurrences.items():
+        if instance is None or not primitive_for(instance, schematic):
+            continue
+        occ_override = overrides.get(occ_path)
+        refdes = (
+            occ_override.reference
+            if occ_override is not None and occ_override.reference is not None
+            else instance.reference
+        )
+        occ_refdes_map[occ_path] = refdes
+        symbol = symbol_for(instance, schematic.definitions)
+        fp = _schematic_footprint(instance, symbol)
+        prev_fp = sch_footprints.get(refdes, "")
+        if fp and prev_fp and fp != prev_fp:
+            raise PlainEDAError(
+                "PROJECT_FOOTPRINT_MISMATCH",
+                f"Component {refdes} has conflicting footprints across schematic units: "
+                f"{prev_fp!r} vs {fp!r}.",
+                refdes,
+            )
+        if fp:
+            sch_footprints[refdes] = fp
+        else:
+            sch_footprints.setdefault(refdes, "")
+        view = next(
+            v
+            for u in symbol.units
+            if u.id == instance.unit
+            for v in u.views
+            if v.name == instance.view
+        )
+        empty_mapping: dict[int, str] = {}
+        mapping_numbers = next(
+            (dict(mapping.numbers) for mapping in symbol.mappings if mapping.unit == instance.unit),
+            empty_mapping,
+        )
+        inst_pin_ov = {p.pin: p for p in instance.pins}
+        occ_pin_ov = {p.pin: p for p in occ_override.pins} if occ_override else {}
+        pins = sch_pins.setdefault(refdes, set())
+        for pin in view.pins:
+            occ_ov = occ_pin_ov.get(pin.id)
+            inst_ov = inst_pin_ov.get(pin.id)
+            if occ_ov is not None and occ_ov.number is not None:
+                pins.add(occ_ov.number)
+            elif inst_ov is not None and inst_ov.number is not None:
+                pins.add(inst_ov.number)
+            else:
+                pins.add(mapping_numbers.get(pin.position, pin.id))
+
+    brd_components = {comp.refdes: comp for comp in board.placement.components}
+    missing_on_board = sorted(set(sch_pins) - set(brd_components))
+    if missing_on_board:
+        raise PlainEDAError(
+            "PROJECT_COMPONENT_MISMATCH",
+            f"Components in Schematic missing from Board: {', '.join(missing_on_board)}.",
+            str(project.path),
+        )
+    missing_in_sch = sorted(set(brd_components) - set(sch_pins))
+    if missing_in_sch:
+        raise PlainEDAError(
+            "PROJECT_COMPONENT_MISMATCH",
+            f"Components in Board missing from Schematic: {', '.join(missing_in_sch)}.",
+            str(project.path),
+        )
+
+    definitions = {defn.id.value: defn for defn in board.footprints}
+    for refdes in sorted(sch_pins):
+        brd_comp = brd_components[refdes]
+        sch_fp = sch_footprints[refdes]
+        if sch_fp and sch_fp != brd_comp.footprint:
+            raise PlainEDAError(
+                "PROJECT_FOOTPRINT_MISMATCH",
+                f"Component {refdes} footprint mismatch: schematic={sch_fp!r}, "
+                f"board={brd_comp.footprint!r}.",
+                refdes,
+            )
+        defn = definitions[brd_comp.footprint]
+        brd_pin_set = {
+            pin.number
+            for pin in FootprintPin.read_all(defn.footprint.section("pins"))
+            if pin.kind == "NUMBERED"
+        }
+        if sch_pins[refdes] != brd_pin_set:
+            raise PlainEDAError(
+                "PROJECT_PIN_MISMATCH",
+                f"Component {refdes} pin mismatch: schematic={sorted(sch_pins[refdes])}, "
+                f"board={sorted(brd_pin_set)}.",
+                refdes,
+            )
+
+    flat = hierarchy.resolve(schematic, connectivity.compile(schematic))
+    sch_nets: dict[str, set[str]] = {}
+    for flat_net in flat.nets:
+        net_name = (
+            flat_net.names[0]
+            if flat_net.names
+            else (flat_net.global_names[0] if flat_net.global_names else flat_net.id)
+        )
+        connected: set[str] = set()
+        for pin in flat_net.pins:
+            if not pin.physical or pin.no_connect:
+                continue
+            ref = occ_refdes_map.get(pin.occurrence, pin.instance)
+            connected.add(f"{ref}.{pin.number}")
+        if connected:
+            sch_nets.setdefault(net_name, set()).update(connected)
+
+    brd_nets = {net.name: set(net.pins) for net in board.logical.nets if net.pins}
+    if sch_nets != brd_nets:
+        sch_only_nets = sorted(set(sch_nets) - set(brd_nets))
+        brd_only_nets = sorted(set(brd_nets) - set(sch_nets))
+        if sch_only_nets or brd_only_nets:
+            raise PlainEDAError(
+                "PROJECT_CONNECTIVITY_MISMATCH",
+                f"Net mismatch between Schematic and Board: "
+                f"schematic_only={sch_only_nets}, board_only={brd_only_nets}.",
+                str(project.path),
+            )
+        for net_name in sorted(sch_nets):
+            if sch_nets[net_name] != brd_nets[net_name]:
+                raise PlainEDAError(
+                    "PROJECT_CONNECTIVITY_MISMATCH",
+                    f"Net {net_name!r} pin mismatch: schematic={sorted(sch_nets[net_name])}, "
+                    f"board={sorted(brd_nets[net_name])}.",
+                    net_name,
+                )
+
+    return table(
+        freeze(
+            {
+                "domain": "project",
+                "project": project.name,
+                "schematic": str(schematic_path),
+                "board": str(board_path),
+                "components": len(brd_components),
+                "nets": len(brd_nets),
+                "valid": True,
+            }
+        )
+    )

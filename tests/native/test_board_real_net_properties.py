@@ -34,8 +34,7 @@ def _net(observed, name: str) -> NativeObject:
     matches = [
         item
         for item in observed.objects
-        if item.attributes.get("objType") == "net"
-        and item.attributes.get("name") == name
+        if item.attributes.get("objType") == "net" and item.attributes.get("name") == name
     ]
     if len(matches) != 1:
         raise AssertionError(f"Expected one native Net {name}, found {len(matches)}.")
@@ -72,9 +71,7 @@ class NativeBoardRealNetPropertyProbeTests(unittest.TestCase):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Board REAL Net property probe: {root}", flush=True)
         root.mkdir(parents=True)
-        authored = from_data(
-            blank("REAL Net property probe", "real-net-property-probe")
-        )
+        authored = from_data(blank("REAL Net property probe", "real-net-property-probe"))
         authored = replace(
             authored,
             logical=m.BoardLogical((m.Net("NET_A"),)),
@@ -89,14 +86,14 @@ class NativeBoardRealNetPropertyProbeTests(unittest.TestCase):
             root / "assign",
             "\n".join(
                 (
-                    '(setq target nil)',
+                    "(setq target nil)",
                     "(foreach net (axlDBGetDesign)->nets "
                     '(when (equal net->name "NET_A") (setq target net)))',
                     '(unless target (error "TARGET_NET_MISSING"))',
                     f'(unless (or (axlDBGetPropDictEntry "{PROPERTY}") '
                     f'(axlDBCreatePropDictEntry "{PROPERTY}" "REAL" '
-                    "'(\"nets\") nil \"\" nil)) (error \"PROPERTY_DICTIONARY_CREATE_FAILED\"))",
-                    f'(unless (axlDBAddProp (list target) '
+                    '\'("nets") nil "" nil)) (error "PROPERTY_DICTIONARY_CREATE_FAILED"))',
+                    f"(unless (axlDBAddProp (list target) "
                     f'(list (list "{PROPERTY}" 1.25))) (error "PROPERTY_ASSIGNMENT_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
                     '(error "SAVE_FAILED"))',
@@ -125,13 +122,13 @@ class NativeBoardRealNetPropertyProbeTests(unittest.TestCase):
             root / "edit",
             "\n".join(
                 (
-                    '(setq target nil)',
+                    "(setq target nil)",
                     "(foreach net (axlDBGetDesign)->nets "
                     '(when (equal net->name "NET_A") (setq target net)))',
                     '(unless target (error "TARGET_NET_MISSING"))',
                     f'(unless (axlDBDeleteProp target "{PROPERTY}") '
                     '(error "PROPERTY_DELETE_FAILED"))',
-                    f'(unless (axlDBAddProp (list target) '
+                    f"(unless (axlDBAddProp (list target) "
                     f'(list (list "{PROPERTY}" 2.5))) (error "PROPERTY_EDIT_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
                     '(error "SAVE_FAILED"))',

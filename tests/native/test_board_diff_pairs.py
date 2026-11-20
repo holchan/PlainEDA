@@ -45,8 +45,7 @@ def native_pair(observed):
     pairs = [
         item
         for item in observed.objects
-        if item.attributes.get("objType") == "group"
-        and item.attributes.get("type") == "DIFF_PAIR"
+        if item.attributes.get("objType") == "group" and item.attributes.get("type") == "DIFF_PAIR"
     ]
     if len(pairs) != 1:
         raise AssertionError(f"Expected one native DiffPair, got {len(pairs)}.")
@@ -94,9 +93,15 @@ class NativeBoardDiffPairTests(unittest.TestCase):
 
         second = engine.build(extracted, root / "second.brd", root / "second-state", port)
         reopened = observe(second, root / "second-independent", runtime)
-        self.assertEqual(compare(authored, load(engine.extract(
-            second, root / "second-extracted", root / "second-state", port
-        )).value), ())
+        self.assertEqual(
+            compare(
+                authored,
+                load(
+                    engine.extract(second, root / "second-extracted", root / "second-state", port)
+                ).value,
+            ),
+            (),
+        )
         self.assertEqual(content_digest(extracted.parent), source_guard)
         self.assertEqual(pair_members(reopened, native_pair(reopened)), ("NET_A", "NET_B"))
 
@@ -180,17 +185,21 @@ class NativeBoardDiffPairTests(unittest.TestCase):
         self.assertIs(pairs[0].attributes.get("userDefined"), True)
         self.assertEqual(pair_members(initial, pairs[0]), ("NET_A", "NET_B"))
         self.assertEqual(read_diff_pairs(initial), (m.DiffPair("DP_AB", "NET_A", "NET_B"),))
-        self.assertEqual(compare(authored, load(engine.extract(
-            first, root / "initial-extracted", root / "state", port
-        )).value), ())
+        self.assertEqual(
+            compare(
+                authored,
+                load(engine.extract(first, root / "initial-extracted", root / "state", port)).value,
+            ),
+            (),
+        )
         native_guard = content_digest(first)
 
         runtime.run(
             root / "polarity-edit",
             "\n".join(
                 (
-                    '(setq targetPair nil)',
-                    '(foreach pair (axlDBGetDesign)->diffpair '
+                    "(setq targetPair nil)",
+                    "(foreach pair (axlDBGetDesign)->diffpair "
                     '(when (equal pair->name "DP_AB") (setq targetPair pair)))',
                     '(unless targetPair (error "PAIR_MISSING"))',
                     '(unless (axlDiffPair targetPair "NET_B" "NET_A") '

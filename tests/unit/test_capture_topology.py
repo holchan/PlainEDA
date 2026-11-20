@@ -156,9 +156,7 @@ class NativeTopologyTests(unittest.TestCase):
         joined = compile(same_scene)
         separate = compile(distinct_scenes)
         self.assertEqual(len(joined.nets), 2)
-        self.assertEqual(
-            sorted(len(net.wires) for net in joined.nets), [1, 2]
-        )
+        self.assertEqual(sorted(len(net.wires) for net in joined.nets), [1, 2])
         self.assertEqual(len(separate.nets), 2)
         self.assertEqual({net.names for net in separate.nets}, {("LOCAL_SIGNAL",)})
 
