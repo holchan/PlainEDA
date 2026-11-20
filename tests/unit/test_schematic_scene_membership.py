@@ -279,6 +279,69 @@ class SchematicSceneMembershipTests(unittest.TestCase):
         reopened = read_occurrences(occ_root, sch, {}, {("main", "42"): ("p1", 0)})
         self.assertEqual(reopened, (ov,))
 
+    def test_global_pin_joins_matching_global_connection_across_pages(self):
+        from plaineda.core.geometry import Point
+        from plaineda.schematic.connectivity import compile as compile_connectivity
+        from plaineda.schematic.model import Connection, ConnectionRole, Instance
+        from plaineda.symbol.model import ElectricalType, Pin, Role, Symbol, Unit, View
+
+        gnd_sym = Symbol(
+            "gnd",
+            "GND",
+            units=(
+                Unit("u1", (View("normal", pins=(Pin("p", "1", 0, Point(0, 0), Point(0, 0)),)),)),
+            ),
+            role=Role.GLOBAL,
+        )
+        ic_sym = Symbol(
+            "ic",
+            "IC",
+            units=(
+                Unit(
+                    "u1",
+                    (
+                        View(
+                            "normal",
+                            pins=(
+                                Pin(
+                                    "gnd",
+                                    "GND",
+                                    0,
+                                    Point(0, 0),
+                                    Point(0, 0),
+                                    ElectricalType.POWER,
+                                    visible=True,
+                                    global_=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        sch = Schematic(
+            "design",
+            "Design",
+            (
+                Page(
+                    "p1",
+                    "Page1",
+                    connections=(Connection(ConnectionRole.GLOBAL, "GND", "gnd", Point(10, 10)),),
+                ),
+                Page(
+                    "p2",
+                    "Page2",
+                    instances=(Instance("U1", "ic", "u1", Point(20, 20), view="normal"),),
+                ),
+            ),
+            symbols=(gnd_sym, ic_sym),
+        )
+        compiled = compile_connectivity(sch)
+        self.assertEqual(compiled.dangling, ())
+        self.assertEqual(len(compiled.nets), 1)
+        self.assertEqual(compiled.nets[0].global_names, ("GND",))
+        self.assertEqual(len(compiled.nets[0].pins), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -401,7 +401,11 @@ def compile(schematic: Schematic) -> Connectivity:
             )
         )
         if not physically_connected:
-            named_join(node, pin.name, page_groups[pin.page])
+            scene = page_groups[pin.page]
+            named_join(node, pin.name, scene)
+            global_key = (scene, ConnectionRole.GLOBAL, pin.name.casefold())
+            if global_key in typed_connections:
+                union.join(node, typed_connections[global_key])
             global_names.setdefault(node, set()).add(pin.name)
 
     # Bus containers are distinct from their scalar members. Name sources on one
