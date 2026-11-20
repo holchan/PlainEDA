@@ -48,15 +48,24 @@ class PropertyReaderTests(unittest.TestCase):
 
     def test_standalone_text_property_uses_its_ephemeral_semantic_owner(self):
         dictionary = (
-            "objType", "PropDict",
-            "name", "TEXT_LOCAL_TAG",
-            "dataType", "STRING",
-            "objects", ("texts",),
-            "range", (None, None),
-            "units", None,
-            "useCount", 1,
-            "readOnly", None,
-            "write", True,
+            "objType",
+            "PropDict",
+            "name",
+            "TEXT_LOCAL_TAG",
+            "dataType",
+            "STRING",
+            "objects",
+            ("texts",),
+            "range",
+            (None, None),
+            "units",
+            None,
+            "useCount",
+            1,
+            "readOnly",
+            None,
+            "write",
+            True,
         )
         original_definitions = dict(self.observation.inventory)["property_definitions"]
         text = NativeObject(
@@ -281,15 +290,24 @@ class PropertyReaderTests(unittest.TestCase):
             "PEDA_STRING_RANGE", "STRING", ("designs",), True, "", D("-2.5"), D("8.75")
         )
         record = (
-            "write", True,
-            "useCount", 0,
-            "units", None,
-            "range", None,
-            "objType", "PropDict",
-            "objects", ("designs", "layouts"),
-            "name", "PEDA_STRING_RANGE",
-            "dataType", "STRING",
-            "readOnly", True,
+            "write",
+            True,
+            "useCount",
+            0,
+            "units",
+            None,
+            "range",
+            None,
+            "objType",
+            "PropDict",
+            "objects",
+            ("designs", "layouts"),
+            "name",
+            "PEDA_STRING_RANGE",
+            "dataType",
+            "STRING",
+            "readOnly",
+            True,
         )
         observed = self.inventory(
             "property_definitions",
@@ -297,9 +315,7 @@ class PropertyReaderTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError) as caught:
             native_properties.verify((definition,), (), self.units, observed, {})
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_PROPERTY_DEFINITION_MISMATCH"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_PROPERTY_DEFINITION_MISMATCH")
         self.assertEqual(caught.exception.diagnostic.location, "PEDA_STRING_RANGE")
 
     def test_unit_reading_is_explicit_and_never_discards_unknown_suffixes(self):

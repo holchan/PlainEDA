@@ -390,9 +390,7 @@ class RefactorTests(unittest.TestCase):
                 PinText(1, ZERO, Decimal(0), False, "CENTER"),
             )
             net = Net(EntityId("net:sense"), "SENSE")
-            relation = Relation(
-                EntityId("relation:sense"), "NET_MEMBERS", (numbered.id,), net.id
-            )
+            relation = Relation(EntityId("relation:sense"), "NET_MEMBERS", (numbered.id,), net.id)
             constraint = ConstraintDefinition(EntityId("constraint:sense"), "Physical", "SENSE")
             authored = replace(
                 base,
@@ -505,9 +503,7 @@ class RefactorTests(unittest.TestCase):
                 PinText(1, ZERO, Decimal(0), False, "CENTER"),
             )
             net = Net(EntityId("net:sense"), "SENSE")
-            relation = Relation(
-                EntityId("relation:sense"), "NET_MEMBERS", (pin.id,), net.id
-            )
+            relation = Relation(EntityId("relation:sense"), "NET_MEMBERS", (pin.id,), net.id)
             cset = ConstraintDefinition(EntityId("constraint:sense"), "Physical", "SENSE")
             authored = replace(
                 base,
@@ -541,9 +537,7 @@ class RefactorTests(unittest.TestCase):
                     ),
                 ),
             )
-            self.assertEqual(
-                changed.electrical.relations[0].members, (EntityId("pin:number:A1"),)
-            )
+            self.assertEqual(changed.electrical.relations[0].members, (EntityId("pin:number:A1"),))
             self.assertEqual(changed.assignments[0].target, "relation:signal")
             self.assertEqual(changed.constraints.assignments[0].target, "relation:signal")
 

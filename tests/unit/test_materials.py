@@ -56,12 +56,8 @@ class MaterialTests(unittest.TestCase):
             self.assertEqual(Library.read(load(file)), state)
 
     def test_declared_material_thickness_units_convert_without_touching_model_data(self):
-        state = Library(
-            (Material("Copper", (), (Model("metal", ((D(1), D(2)),)),), D(1), "mil"),)
-        )
-        converted, report = convert_material_units(
-            state, Units("mm", 4), source_accuracy=3
-        )
+        state = Library((Material("Copper", (), (Model("metal", ((D(1), D(2)),)),), D(1), "mil"),))
+        converted, report = convert_material_units(state, Units("mm", 4), source_accuracy=3)
         material = converted.materials[0]
         self.assertEqual(material.thickness, D("0.0254"))
         self.assertEqual(material.thickness_unit, "mm")

@@ -150,8 +150,11 @@ class NativeBoardConstraintViaListTests(unittest.TestCase):
         edit = runtime.run(
             root / "clear",
             "\n".join(
-                (*clear, '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
-                 '(error "VIA_CLEAR_SAVE_FAILED"))')
+                (
+                    *clear,
+                    '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
+                    '(error "VIA_CLEAR_SAVE_FAILED"))',
+                )
             ),
             source=second,
             required=(*BASE_FUNCTIONS, "axlCnsGetViaList", "axlCnsDeleteVia", "axlCNSGetPhysical"),

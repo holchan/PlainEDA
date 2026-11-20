@@ -83,8 +83,7 @@ class PreservationProfileTests(unittest.TestCase):
             ):
                 result = preservation.audit(observed, decoded, observed, (attachment,), ())
         classified = next(
-            row for row in result.surfaces
-            if row.name == "attachment.ALLEGRO_DESIGN_WAS_LAST_SAVED"
+            row for row in result.surfaces if row.name == "attachment.ALLEGRO_DESIGN_WAS_LAST_SAVED"
         )
         self.assertIs(classified.classification, preservation.Classification.EPHEMERAL)
         self.assertEqual(classified.reason, "Native last-save release/date provenance.")
@@ -115,9 +114,7 @@ class PreservationProfileTests(unittest.TestCase):
                 "plaineda.native.allegro.automatic_keepouts.verify",
                 return_value=SimpleNamespace(members=()),
             ):
-                unproven = preservation.audit(
-                    observed, decoded, observed, (attachment,), ()
-                )
+                unproven = preservation.audit(observed, decoded, observed, (attachment,), ())
                 proven = preservation.audit(
                     observed,
                     decoded,
@@ -132,9 +129,7 @@ class PreservationProfileTests(unittest.TestCase):
         proven_graph = next(
             row for row in proven.surfaces if row.name == "attachment._QuickViewGraph"
         )
-        self.assertIs(
-            unproven_graph.classification, preservation.Classification.UNSUPPORTED
-        )
+        self.assertIs(unproven_graph.classification, preservation.Classification.UNSUPPORTED)
         self.assertIs(proven_graph.classification, preservation.Classification.DERIVED)
 
     def observation(self):

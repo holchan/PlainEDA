@@ -140,15 +140,8 @@ def classified(
                 if fields.get("isEtch") is True and group in PHYSICAL_VIEWS
                 else False
             )
-            or (
-                group != "ETCH"
-                and name in owned
-                and body == _drawing_body(owned[name])
-            )
-            or (
-                expected is not None
-                and body == _body(expected, etch=group == "ETCH")
-            )
+            or (group != "ETCH" and name in owned and body == _drawing_body(owned[name]))
+            or (expected is not None and body == _body(expected, etch=group == "ETCH"))
             or (
                 group in {"PIN", "VIA CLASS"}
                 and name.partition("/")[2] in masks

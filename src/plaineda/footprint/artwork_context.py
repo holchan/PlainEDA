@@ -71,17 +71,17 @@ def context(
             artwork = master.artwork
             artifact = package.id.value
             return Context(
-                    master.source_key,
-                    master.name,
-                    master.kind,
-                    master.name,
-                    ("ETCH/TOP",),
-                    (),
-                    (Kind.SHAPE, Kind.RECTANGLE, Kind.VOID)
-                    if master.kind == "FLASH"
-                    else (Kind.SHAPE, Kind.RECTANGLE),
-                    artifact,
-                )
+                master.source_key,
+                master.name,
+                master.kind,
+                master.name,
+                ("ETCH/TOP",),
+                (),
+                (Kind.SHAPE, Kind.RECTANGLE, Kind.VOID)
+                if master.kind == "FLASH"
+                else (Kind.SHAPE, Kind.RECTANGLE),
+                artifact,
+            )
         elif artwork.id in owners and owners[artwork.id].resolve() == location:
             artifact = package.id.value
             technology = Technology.read(package.section("technology"))

@@ -22,9 +22,8 @@ class NativeCaptureSymbolTextColorXmlTests(unittest.TestCase):
     def test_direct_xmatic_import_omits_symbol_text_after_color_input(self):
         base = Path(
             os.environ.get(
-                "PLAINEDA_NATIVE_TEST_ROOT", str(
-                Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"
-            )
+                "PLAINEDA_NATIVE_TEST_ROOT",
+                str(Path(__file__).resolve().parents[2] / ".plaineda/capture-tests"),
             )
         )
         evidence = base / f"symbol-text-color-xml-{uuid4().hex[:8]}"

@@ -36,7 +36,8 @@ def supported(boundary: object) -> bool:
         and boundary.closed
         and all(
             isinstance(segment, Line)
-            or isinstance(segment, Arc) and _arc_radius_squared(segment) is not None
+            or isinstance(segment, Arc)
+            and _arc_radius_squared(segment) is not None
             for segment in boundary.segments
         )
     )
@@ -297,11 +298,7 @@ def _point_on_line(point: Point, line: Line) -> bool:
     bx, by = _fraction(line.end.x), _fraction(line.end.y)
     px, py = _fraction(point.x), _fraction(point.y)
     cross = (bx - ax) * (py - ay) - (px - ax) * (by - ay)
-    return (
-        cross == 0
-        and min(ax, bx) <= px <= max(ax, bx)
-        and min(ay, by) <= py <= max(ay, by)
-    )
+    return cross == 0 and min(ax, bx) <= px <= max(ax, bx) and min(ay, by) <= py <= max(ay, by)
 
 
 def _point_on_arc(point: Point, arc: Arc) -> bool:
@@ -381,9 +378,7 @@ def contains(point: Point, boundary: Circle | Path) -> bool:
             )
             candidate: _Vector = ((Fraction(0), radial_x[1], radial_x[2]), dy)
             if (
-                _radical_sign(
-                    (_fraction(segment.center.x) - px, radial_x[1], discriminant)
-                ) <= 0
+                _radical_sign((_fraction(segment.center.x) - px, radial_x[1], discriminant)) <= 0
                 or not _arc_contains_vector(segment, candidate)
                 or _same_arc_point(segment, radial_x, dy, segment.start)
                 or _same_arc_point(segment, radial_x, dy, segment.end)

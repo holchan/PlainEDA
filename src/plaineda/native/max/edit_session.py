@@ -281,9 +281,7 @@ def _helpers(package: Footprint, artwork: Artwork) -> tuple[Table, ...]:
                     geometry=geometry,
                     width=package.units.convert(entity.width, artwork.units),
                 )
-                entity_key = (
-                    entity.id.value if entity.id is not None else artwork_handle(entity)
-                )
+                entity_key = entity.id.value if entity.id is not None else artwork_handle(entity)
                 helpers.append(
                     table(
                         freeze(
@@ -676,8 +674,7 @@ def _local_inherited_save(
             table(row)
             for row in sequence(section.document.require("documents"))
             if (
-                table(row).get("role") == role
-                and table(row).get("name") == name
+                table(row).get("role") == role and table(row).get("name") == name
                 if master_edit
                 else table(row).get("id", table(row).get("layer")) == session.baseline.id
             )
@@ -695,9 +692,7 @@ def _local_inherited_save(
     for raw_row in sequence(section.document.require("documents")):
         row = table(raw_row)
         key = (
-            text(row.get("id", row.get("layer")))
-            if not master_edit
-            else text(row.require("name"))
+            text(row.get("id", row.get("layer"))) if not master_edit else text(row.require("name"))
         )
         if (master_edit and row.get("role") == role and key == name) or (
             not master_edit and key == session.baseline.id

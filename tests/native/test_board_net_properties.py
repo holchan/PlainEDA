@@ -100,9 +100,13 @@ class NativeBoardNetPropertyTests(unittest.TestCase):
         self.assertEqual(dictionary_row.get("dataType"), "STRING")
         self.assertEqual(dictionary_row.get("useCount"), 1)
         assert_branch(self, initial, "NET_C", ["path", "via", "shape"])
-        self.assertEqual(compare(authored, load(engine.extract(
-            first, root / "initial-extracted", root / "state", port
-        )).value), ())
+        self.assertEqual(
+            compare(
+                authored,
+                load(engine.extract(first, root / "initial-extracted", root / "state", port)).value,
+            ),
+            (),
+        )
         native_guard = content_digest(first)
 
         runtime.run(
@@ -116,7 +120,7 @@ class NativeBoardNetPropertyTests(unittest.TestCase):
                     '(unless target (error "TARGET_NET_MISSING"))',
                     "(foreach component (axlDBGetDesign)->components "
                     '(when (equal component->name "R1") '
-                    '(foreach pin component->pins '
+                    "(foreach pin component->pins "
                     '(when (equal pin->number "1") (setq selected pin)))))',
                     '(unless selected (error "PIN_MISSING"))',
                     '(unless (axlDBAssignNet selected target) (error "PIN_NET_EDIT_FAILED"))',
@@ -125,7 +129,7 @@ class NativeBoardNetPropertyTests(unittest.TestCase):
                     '(unless selected (error "NET_MISSING"))',
                     '(unless (axlDBDeleteProp selected "BOARD_NET_NOTE") '
                     '(error "NET_PROPERTY_DELETE_FAILED"))',
-                    '(unless (axlDBAddProp (list selected) '
+                    "(unless (axlDBAddProp (list selected) "
                     '(list (list "BOARD_NET_NOTE" "beta"))) '
                     '(error "NET_PROPERTY_EDIT_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '

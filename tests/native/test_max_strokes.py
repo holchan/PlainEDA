@@ -38,9 +38,7 @@ class MaxStrokeTests(unittest.TestCase):
             D("0.2"),
             segment_widths=(D("0.2"), D(0)),
         )
-        original = Artwork(
-            entity.layer, Units("mm", 4), (entity,), layer=entity.layer
-        )
+        original = Artwork(entity.layer, Units("mm", 4), (entity,), layer=entity.layer)
         write(root / "original.toml", original)
         installation = install(
             root / "extension", root / "state", ROOT, startup=root / "startup/PlainEDA.ms"

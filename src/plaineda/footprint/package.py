@@ -295,9 +295,7 @@ class Footprint:
                 key=canonical_json,
             )
         )
-        font_styles = tuple(
-            style.document() for style in FontStyle.read_all(self.section("text"))
-        )
+        font_styles = tuple(style.document() for style in FontStyle.read_all(self.section("text")))
         fields.append(
             (
                 "text",
@@ -371,8 +369,7 @@ class Footprint:
         contact_pins = Pin.read_all(self.section("pins"))
         contact_vias = Via.read_all(self.section("pins"))
         block_numbers = {
-            item.id: item.index + 1
-            for item in TextBlock.read_all(self.section("parameters"))
+            item.id: item.index + 1 for item in TextBlock.read_all(self.section("parameters"))
         }
         text_references = {
             item.id.value: TextReference.for_text(item, block_numbers)
@@ -412,9 +409,7 @@ class Footprint:
         properties = properties.with_field(
             "assignments",
             tuple(
-                table(raw).with_field(
-                    "target", semantic_target(table(raw).require("target"))
-                )
+                table(raw).with_field("target", semantic_target(table(raw).require("target")))
                 for raw in sequence(properties.get("assignments", ()))
             ),
         )
@@ -422,9 +417,7 @@ class Footprint:
         constraints = constraints.with_field(
             "assignments",
             tuple(
-                table(raw).with_field(
-                    "target", semantic_target(table(raw).require("target"))
-                )
+                table(raw).with_field("target", semantic_target(table(raw).require("target")))
                 for raw in sequence(constraints.get("assignments", ()))
             ),
         )
@@ -474,9 +467,7 @@ class Footprint:
         return digest(self.semantic_state)
 
 
-def _unique(
-    rows: tuple[Value, ...], label: str, *, check_names: bool = True
-) -> None:
+def _unique(rows: tuple[Value, ...], label: str, *, check_names: bool = True) -> None:
     for field in ("id", "index", "name"):
         if field == "name" and not check_names:
             continue
@@ -1064,14 +1055,17 @@ def _read(
                 tuple(
                     row.with_field("target", mapped)
                     if isinstance((target := row.require("target")), str)
-                    and (mapped := next(
-                        (
-                            master.source_key
-                            for master in masters
-                            if legacy_master_ids.get(target) == (master.name, master.kind)
-                        ),
-                        target,
-                    )) != target
+                    and (
+                        mapped := next(
+                            (
+                                master.source_key
+                                for master in masters
+                                if legacy_master_ids.get(target) == (master.name, master.kind)
+                            ),
+                            target,
+                        )
+                    )
+                    != target
                     else row
                     for raw in rows
                     for row in (table(raw),)

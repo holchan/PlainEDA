@@ -10,15 +10,25 @@ from uuid import uuid4
 
 def directory_junction(link: Path, target: Path) -> None:
     """Create a private Windows junction for real path-boundary regressions."""
+
     def quote(path: Path) -> str:
         return "'" + str(path).replace("'", "''") + "'"
 
     subprocess.run(
         [
-            "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-            "New-Item -ItemType Junction -Path " + quote(link)
-            + " -Target " + quote(target) + " -ErrorAction Stop | Out-Null",
-        ], capture_output=True, text=True, check=True,
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "New-Item -ItemType Junction -Path "
+            + quote(link)
+            + " -Target "
+            + quote(target)
+            + " -ErrorAction Stop | Out-Null",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     )
 
 

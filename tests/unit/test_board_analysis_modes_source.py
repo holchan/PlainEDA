@@ -21,9 +21,7 @@ class BoardAnalysisModeSourceTests(unittest.TestCase):
                 stackups=(m.Stackup("PRIMARY", ("TOP", "BOTTOM")),),
             ),
             constraints=m.BoardConstraints(
-                modes=(
-                    m.ConstraintMode("Electrical", "Relative_Propagation_Delay", "batch"),
-                )
+                modes=(m.ConstraintMode("Electrical", "Relative_Propagation_Delay", "batch"),)
             ),
         )
 

@@ -99,9 +99,7 @@ class BoardRealNetPropertyTests(unittest.TestCase):
                 property_dictionary.plan((definition,))
 
     def test_reader_enforces_real_declaration_and_exact_owner(self):
-        definitions = property_dictionary.read(
-            dictionary_observation(), from_data(blank())
-        )
+        definitions = property_dictionary.read(dictionary_observation(), from_data(blank()))
         self.assertEqual(definitions, (m.PropertyDefinition("BOARD_NET_RATIO", "REAL", ("nets",)),))
         assignment = property_dictionary.read_assignments(
             (("BOARD_NET_RATIO", "1.25"),), definitions, Units("mm", 4), "nets", "NET_A"
@@ -109,8 +107,9 @@ class BoardRealNetPropertyTests(unittest.TestCase):
         self.assertEqual(assignment, (m.Property("BOARD_NET_RATIO", D("1.25")),))
 
         for data_type, objects in (("BOOLEAN", ("nets",)),):
-            with self.subTest(data_type=data_type, objects=objects), self.assertRaises(
-                PlainEDAError
+            with (
+                self.subTest(data_type=data_type, objects=objects),
+                self.assertRaises(PlainEDAError),
             ):
                 property_dictionary.read(
                     dictionary_observation(data_type, objects), from_data(blank())

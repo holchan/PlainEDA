@@ -54,11 +54,10 @@ class NativeBoardScheduleTests(unittest.TestCase):
             "\n".join(
                 (
                     "(setq netA nil)",
-                    '(foreach net (axlDBGetDesign)->nets '
+                    "(foreach net (axlDBGetDesign)->nets "
                     '(when (equal net->name "NET_A") (setq netA net)))',
                     '(unless netA (error "SCHEDULE_NET_MISSING"))',
-                    '(unless (axlScheduleNet netA "R1.1 R1.2") '
-                    '(error "SCHEDULE_EDIT_FAILED"))',
+                    '(unless (axlScheduleNet netA "R1.1 R1.2") (error "SCHEDULE_EDIT_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
                     '(error "SCHEDULE_SAVE_FAILED"))',
                 )
@@ -75,9 +74,7 @@ class NativeBoardScheduleTests(unittest.TestCase):
                 schedules=(m.Schedule("NET_A", ("R1.2", "R1.1")),),
             ),
         )
-        self.assertEqual(
-            read_schedules(changed, expected.logical.nets), expected.logical.schedules
-        )
+        self.assertEqual(read_schedules(changed, expected.logical.nets), expected.logical.schedules)
         extracted = engine.extract(edited, root / "extracted", root / "state", port)
         self.assertEqual(compare(expected, load(extracted).value), ())
         self.assertEqual(content_digest(first), native_guard)

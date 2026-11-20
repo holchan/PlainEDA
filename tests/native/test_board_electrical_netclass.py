@@ -42,9 +42,7 @@ def _electrical_netclass_board() -> m.Board:
                     locked=True,
                 ),
             ),
-            net_classes=(
-                m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL, "SIGNAL_TIMING"),
-            ),
+            net_classes=(m.NetClass("SIGNALS", m.NetClassDomain.ELECTRICAL, "SIGNAL_TIMING"),),
         ),
     )
 
@@ -166,15 +164,9 @@ class NativeBoardElectricalNetClassTests(unittest.TestCase):
             m.NetClass("CLASS_C", m.NetClassDomain.ELECTRICAL, "LIMIT_C"),
         )
         expected_csets = (
-            CSet(
-                "LIMIT_A", "electrical", (ConstraintRule("Maximum_Via_Count", 4),), locked=True
-            ),
-            CSet(
-                "LIMIT_B", "electrical", (ConstraintRule("Maximum_Via_Count", 7),), locked=True
-            ),
-            CSet(
-                "LIMIT_C", "electrical", (ConstraintRule("Maximum_Via_Count", 11),), locked=True
-            ),
+            CSet("LIMIT_A", "electrical", (ConstraintRule("Maximum_Via_Count", 4),), locked=True),
+            CSet("LIMIT_B", "electrical", (ConstraintRule("Maximum_Via_Count", 7),), locked=True),
+            CSet("LIMIT_C", "electrical", (ConstraintRule("Maximum_Via_Count", 11),), locked=True),
         )
         expected_membership = {
             "NET_A": "CLASS_A",
@@ -344,26 +336,20 @@ class NativeBoardElectricalNetClassTests(unittest.TestCase):
                     ),
                 ),
             )
-            membership = {
-                net.name: net.classes.electrical for net in reopened.board.logical.nets
-            }
+            membership = {net.name: net.classes.electrical for net in reopened.board.logical.nets}
             self.assertEqual(membership, {"NET_A": "CLASS_A", "NET_B": "CLASS_B"})
             self.assertEqual(compare(authored, reopened.board), ())
 
         first = engine.build(source, root / "first.brd", root / "state", port)
         assert_native_state(first, "generation-one")
-        extracted = engine.extract(
-            first, root / "generation-one-source", root / "state", port
-        )
+        extracted = engine.extract(first, root / "generation-one-source", root / "state", port)
         self.assertEqual(compare(authored, load(extracted).value), ())
 
         retire(root, first, "retired-first.brd")
         retire(root, source.parent, "retired-authored")
         second = engine.build(extracted, root / "second.brd", root / "state", port)
         assert_native_state(second, "generation-two")
-        repeated = engine.extract(
-            second, root / "generation-two-source", root / "state", port
-        )
+        repeated = engine.extract(second, root / "generation-two-source", root / "state", port)
         self.assertEqual(compare(authored, load(repeated).value), ())
 
 

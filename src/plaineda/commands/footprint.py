@@ -136,9 +136,7 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     extract.add_argument(
         "--artifacts",
         choices=("minimal", "diagnostics", "full"),
-        help=(
-            "Select retained evidence (default: minimal for normal, diagnostics for debug)"
-        ),
+        help=("Select retained evidence (default: minimal for normal, diagnostics for debug)"),
     )
     extract.add_argument(
         "--keep",

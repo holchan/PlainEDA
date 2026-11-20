@@ -118,9 +118,8 @@ class IndexedPinPropertyPersistenceTests(unittest.TestCase):
                 for name, kind, value in fields
             )
             + (Definition("VIA_TAG", "STRING", ("vias",), False, "", None, None),),
-            assignments=tuple(
-                Assignment(pin.id.value, name, value) for name, kind, value in fields
-            ) + (Assignment(via.id.value, "VIA_TAG", "retained"),),
+            assignments=tuple(Assignment(pin.id.value, name, value) for name, kind, value in fields)
+            + (Assignment(via.id.value, "VIA_TAG", "retained"),),
         )
         runtime = Runtime.discover(timeout=120)
         package = authored.write(root / "sources", root / "state")
@@ -147,10 +146,7 @@ class IndexedPinPropertyPersistenceTests(unittest.TestCase):
         for item in first_observation.objects:
             properties = item.properties or ()
             self.assertFalse(
-                any(
-                    name in {"PLAINEDA_ENTITY_ID", "PLAINEDA_STATE_V1"}
-                    for name, _ in properties
-                )
+                any(name in {"PLAINEDA_ENTITY_ID", "PLAINEDA_STATE_V1"} for name, _ in properties)
             )
         attachments = dict(first_observation.inventory).get("attachments")
         self.assertIsInstance(attachments, tuple)
@@ -190,12 +186,8 @@ class IndexedPinPropertyPersistenceTests(unittest.TestCase):
                 )
                 if owners:
                     self.assertEqual(len(owners), 1)
-                    pin_owner = next(
-                        (pin for pin in sources.pins if pin.id == owners[0]), None
-                    )
-                    via_owner = next(
-                        (item for item in sources.vias if item.id == owners[0]), None
-                    )
+                    pin_owner = next((pin for pin in sources.pins if pin.id == owners[0]), None)
+                    via_owner = next((item for item in sources.vias if item.id == owners[0]), None)
                     if pin_owner is not None:
                         result.append(
                             ("pin", pin_owner.number, assignment.property, assignment.value)
@@ -215,10 +207,12 @@ class IndexedPinPropertyPersistenceTests(unittest.TestCase):
 
         self.assertEqual(pin_state(actual.pins), pin_state(authored.pins))
         self.assertEqual(via_state(actual), via_state(authored))
-        expected_property_state = tuple(sorted(
-            [("pin", "1", name, value) for name, _, value in fields]
-            + [("via", via_source_reference(via, authored.padstacks), "VIA_TAG", "retained")]
-        ))
+        expected_property_state = tuple(
+            sorted(
+                [("pin", "1", name, value) for name, _, value in fields]
+                + [("via", via_source_reference(via, authored.padstacks), "VIA_TAG", "retained")]
+            )
+        )
         self.assertEqual(owner_assignments(actual), expected_property_state)
         evolved = replace(
             actual,
@@ -241,17 +235,19 @@ class IndexedPinPropertyPersistenceTests(unittest.TestCase):
         ).sources
         self.assertEqual(pin_state(decoded.pins), pin_state(evolved.pins))
         self.assertEqual(via_state(decoded), via_state(evolved))
-        expected_renamed = tuple(sorted(
-            [("pin", "A1", name, value) for name, _, value in fields]
-            + [
-                (
-                    "via",
-                    via_source_reference(decoded.vias[0], decoded.padstacks),
-                    "VIA_TAG",
-                    "retained",
-                )
-            ]
-        ))
+        expected_renamed = tuple(
+            sorted(
+                [("pin", "A1", name, value) for name, _, value in fields]
+                + [
+                    (
+                        "via",
+                        via_source_reference(decoded.vias[0], decoded.padstacks),
+                        "VIA_TAG",
+                        "retained",
+                    )
+                ]
+            )
+        )
         self.assertEqual(owner_assignments(decoded), expected_renamed)
 
 

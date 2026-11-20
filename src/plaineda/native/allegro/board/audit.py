@@ -314,8 +314,8 @@ def records(observation: Observation) -> dict[str, Token]:
             property_definitions(value)
             if name == "property_definitions"
             else collection(
-            normalize_class_pair_inventory(value)
-            if name in {"board_class_pairs", "board_class_class_region_pairs"}
+                normalize_class_pair_inventory(value)
+                if name in {"board_class_pairs", "board_class_class_region_pairs"}
                 else value,
                 name in INVENTORY_MEMBERSHIPS,
             ),

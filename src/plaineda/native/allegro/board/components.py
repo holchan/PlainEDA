@@ -61,24 +61,21 @@ def validate(board: m.Board) -> None:
         raise refuse("Placed component refdes values must be unique in the Board scope.")
     if len(definition_ids) != len(set(definition_ids)):
         raise refuse("Local package master names must be unique in the Board scope.")
-    if (
-        board.logical
-        != m.BoardLogical(
-            nets=board.logical.nets,
-            diff_pairs=board.logical.diff_pairs,
-            net_groups=board.logical.net_groups,
-            pin_pairs=board.logical.pin_pairs,
-            match_groups=board.logical.match_groups,
-            schedules=board.logical.schedules,
-            buses=board.logical.buses,
-        )
-        or board.technology != m.BoardTechnology()
+    if board.logical != m.BoardLogical(
+        nets=board.logical.nets,
+        diff_pairs=board.logical.diff_pairs,
+        net_groups=board.logical.net_groups,
+        pin_pairs=board.logical.pin_pairs,
+        match_groups=board.logical.match_groups,
+        schedules=board.logical.schedules,
+        buses=board.logical.buses,
+        xnets=board.logical.xnets,
     ):
         raise refuse(
-            "Combining placement with nondefault Board technology or logical state outside named "
-            "nets, inherited-gap DiffPairs, non-overlapping NetGroups, ordered Buses, direct-net "
-            "PinPairs retained by membership-only MatchGroups and complete ordered physical-pin "
-            "schedules needs a separate gate."
+            "Combining placement with logical state outside named nets, inherited-gap DiffPairs, "
+            "non-overlapping NetGroups, ordered Buses, direct-net PinPairs retained by "
+            "membership-only MatchGroups, XNets and complete ordered physical-pin schedules "
+            "needs a separate gate."
         )
     for definition in board.footprints:
         validate_definition(board, definition)
@@ -90,13 +87,9 @@ def validate(board: m.Board) -> None:
         for definition in board.footprints
         for recipe in Sources.resolved(definition.footprint).padstacks
     )
-    property_definitions = {
-        item.name.casefold(): item for item in board.properties.definitions
-    }
+    property_definitions = {item.name.casefold(): item for item in board.properties.definitions}
 
-    def validate_assignments(
-        assignments: tuple[m.Property, ...], refdes: str, owner: str
-    ) -> None:
+    def validate_assignments(assignments: tuple[m.Property, ...], refdes: str, owner: str) -> None:
         seen: set[str] = set()
         for prop in assignments:
             location = f"placement.components[{refdes}].{owner}[{prop.name}]"
@@ -127,6 +120,8 @@ def validate(board: m.Board) -> None:
             if not property_dictionary.value_matches(definition.data_type, prop.value):
                 raise refuse("Occurrence property value differs from its declared type.", location)
 
+    net_pins = {selector for net in board.logical.nets for selector in net.pins}
+    bridge_pins = {selector for xnet in board.logical.xnets for selector in xnet.bridge_pins}
     for component in board.placement.components:
         validate_assignments(component.properties, component.refdes, "properties")
         if len({item.pin for item in component.pin_overrides}) != len(component.pin_overrides):
@@ -138,15 +133,19 @@ def validate(board: m.Board) -> None:
                 component.refdes,
                 f"pin_overrides[{override.pin}].properties",
             )
-            if override.no_connect is not None:
-                raise refuse(
-                    "Explicit NoConnect requires a characterized native electrical owner; "
-                    "an unconnected pin is not proof of NoConnect.",
-                    location,
-                )
+            if override.no_connect is True:
+                selector = f"{component.refdes}.{override.pin}"
+                if selector in net_pins:
+                    raise refuse("A no-connect pin cannot belong to an authored net.", location)
+                if selector in bridge_pins:
+                    raise refuse("A no-connect pin cannot be an XNet bridge pin.", location)
             if override.padstack is not None and override.padstack not in available_padstacks:
                 raise refuse("Pin replacement recipe is not declared by this Board.", location)
-            if not override.properties and override.padstack is None:
+            if (
+                not override.properties
+                and override.padstack is None
+                and override.no_connect is None
+            ):
                 raise refuse(
                     "Empty pin overrides have no characterized native materialization.", location
                 )
@@ -340,17 +339,14 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
         for entity in artwork.entities
         if entity.layer == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
     )
-    if (
-        not place_bounds
-        or any(
-            entity.kind != Kind.SHAPE
-            or not isinstance(entity.geometry, Contour)
-            or not entity.geometry.closed
-            or any(not isinstance(segment, Line) for segment in entity.geometry.segments)
-            or not entity.filled
-            or entity.net
-            for entity in place_bounds
-        )
+    if not place_bounds or any(
+        entity.kind != Kind.SHAPE
+        or not isinstance(entity.geometry, Contour)
+        or not entity.geometry.closed
+        or any(not isinstance(segment, Line) for segment in entity.geometry.segments)
+        or not entity.filled
+        or entity.net
+        for entity in place_bounds
     ):
         raise refuse(
             "Embedded packages require filled line-polygon placement boundaries.",
@@ -429,8 +425,7 @@ def plan(board: m.Board) -> tuple[str, ...]:
             )
         if component.properties:
             assignments = " ".join(
-                f"(list {string(prop.name)} {literal(prop.value)})"
-                for prop in component.properties
+                f"(list {string(prop.name)} {literal(prop.value)})" for prop in component.properties
             )
             lines.append(
                 f"(unless (axlDBAddProp (list pedaPlaced) (list {assignments})) "
@@ -440,22 +435,29 @@ def plan(board: m.Board) -> tuple[str, ...]:
 
 
 def pin_assignments_plan(board: m.Board) -> tuple[str, ...]:
-    """Assign each generic property to its numbered occurrence-owned physical pin."""
+    """Assign each generic property and no-connect state to its physical pin."""
     validate(board)
     lines: list[str] = []
     for component in sorted(board.placement.components, key=lambda item: item.refdes):
         for override in sorted(component.pin_overrides, key=lambda item: item.pin):
-            if not override.properties:
-                continue
-            assignments = " ".join(
-                f"(list {string(prop.name)} {literal(prop.value)})"
-                for prop in override.properties
-            )
-            lines.append(
-                f"(unless (axlDBAddProp (list (pedaBoardPin {string(component.refdes)} "
-                f"{string(override.pin)})) (list {assignments})) "
-                '(error "BOARD_PIN_PROPERTIES_FAILED"))'
-            )
+            pin_expr = f"(pedaBoardPin {string(component.refdes)} {string(override.pin)})"
+            if override.properties:
+                assignments = " ".join(
+                    f"(list {string(prop.name)} {literal(prop.value)})"
+                    for prop in override.properties
+                )
+                lines.append(
+                    f"(unless (axlDBAddProp (list {pin_expr}) (list {assignments})) "
+                    '(error "BOARD_PIN_PROPERTIES_FAILED"))'
+                )
+            if override.no_connect is True:
+                lines.append(
+                    f'(unless (axlDBAddProp (list {pin_expr}) (list (list "NO_DRC" t))) '
+                    '(error "BOARD_PIN_NO_CONNECT_FAILED"))'
+                )
+                lines.append(f"(axlDBAssignNet {pin_expr} nil)")
+            elif override.no_connect is False:
+                lines.append(f'(axlDBDeleteProp (list {pin_expr}) (list "NO_DRC"))')
     return tuple(lines)
 
 
@@ -476,7 +478,7 @@ def pin_padstack_plan(board: m.Board) -> tuple[str, ...]:
             (
                 f"(setq pedaLocalPin (pedaBoardPin {string(component.refdes)} "
                 f"{string(override.pin)}))",
-                f'(unless (axlReplacePadstack pedaLocalPin {recipe}) '
+                f"(unless (axlReplacePadstack pedaLocalPin {recipe}) "
                 '(error "BOARD_PIN_PADSTACK_FAILED"))',
                 f"(unless (and (equal pedaLocalPin->name {recipe}) pedaLocalPin->isExploded) "
                 '(error "BOARD_PIN_PADSTACK_NOT_LOCAL"))',
@@ -656,9 +658,17 @@ def read_placement(
                 local_recipe = None
             else:
                 raise refuse("Native pin exploded state is not boolean.", selector)
-            if properties or local_recipe is not None:
+            no_connect = read_no_connect(terminal)
+            if no_connect is True and terminal_fields.get("net") is not None:
+                raise refuse("A no-connect pin cannot belong to a native net.", selector)
+            if properties or local_recipe is not None or no_connect is not None:
                 overrides.append(
-                    m.PinOverride(number, properties=properties, padstack=local_recipe)
+                    m.PinOverride(
+                        number,
+                        properties=properties,
+                        no_connect=no_connect,
+                        padstack=local_recipe,
+                    )
                 )
         placed.append(
             m.Component(
@@ -720,7 +730,7 @@ def read_symbol_properties(
         name, value = row
         if not isinstance(name, str):
             raise refuse("Unclassified placed-symbol property name.")
-        if name.casefold() == "fixed":
+        if name.casefold() in {"fixed", "no_drc", "no_net", "nc"}:
             continue
         definition = definitions.get(name.casefold())
         if definition is None:
@@ -743,6 +753,21 @@ def read_symbol_properties(
             raise refuse("Uncharacterized placed-symbol dictionary type.", name)
         result.append(m.Property(name, decoded))
     return tuple(result)
+
+
+def read_no_connect(terminal: NativeObject) -> bool | None:
+    """Read explicit NO_DRC / NO_NET / NC / isNoConnect state from a native pin."""
+    if dict(terminal.attributes.entries).get("isNoConnect") is True:
+        return True
+    raw = terminal.properties
+    if not isinstance(raw, tuple):
+        return None
+    for row in raw:
+        if isinstance(row, tuple) and len(row) == 2 and isinstance(row[0], str):
+            key = row[0].casefold()
+            if key in {"no_drc", "no_net", "nc"} and row[1] in {True, "TRUE"}:
+                return True
+    return None
 
 
 def read_fixed(symbol: NativeObject) -> bool:

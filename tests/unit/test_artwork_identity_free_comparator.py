@@ -57,9 +57,7 @@ class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
             (circle("a", "0"),),
             layer,
         )
-        observed = Artwork(
-            "artwork:reopened-hash", Units("mm", 4), (circle("b", "0"),), layer
-        )
+        observed = Artwork("artwork:reopened-hash", Units("mm", 4), (circle("b", "0"),), layer)
 
         self.assertEqual(compare(source, observed), ())
 
@@ -67,12 +65,16 @@ class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
         source_layer = "ETCH/TOP"
         observed_layer = "ETCH/BOTTOM"
         source = Artwork(
-            "artwork:legacy", Units("mm", 4),
-            (replace(circle("a", "0"), layer=source_layer),), source_layer,
+            "artwork:legacy",
+            Units("mm", 4),
+            (replace(circle("a", "0"), layer=source_layer),),
+            source_layer,
         )
         observed = Artwork(
-            "artwork:legacy", Units("mm", 4),
-            (replace(circle("b", "0"), layer=observed_layer),), observed_layer,
+            "artwork:legacy",
+            Units("mm", 4),
+            (replace(circle("b", "0"), layer=observed_layer),),
+            observed_layer,
         )
 
         with self.assertRaises(PlainEDAError) as failure:
@@ -230,29 +232,45 @@ class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
 
     def test_equal_shapes_keep_void_attached_to_the_owner_properties(self):
         ground = replace(
-            circle("source:ground", "0", kind=Kind.SHAPE), layer="ETCH/TOP", filled=True,
-            net="GND", properties=Table((("OWNER", "A"),)),
+            circle("source:ground", "0", kind=Kind.SHAPE),
+            layer="ETCH/TOP",
+            filled=True,
+            net="GND",
+            properties=Table((("OWNER", "A"),)),
         )
         supply = replace(
-            circle("source:supply", "0", kind=Kind.SHAPE), layer="ETCH/TOP", filled=True,
-            net="GND", properties=Table((("OWNER", "B"),)),
+            circle("source:supply", "0", kind=Kind.SHAPE),
+            layer="ETCH/TOP",
+            filled=True,
+            net="GND",
+            properties=Table((("OWNER", "B"),)),
         )
         hole = Entity(
-            EntityId("source:hole"), Kind.VOID, "ETCH/TOP",
-            Circle(Point(D(0), D(0)), D("0.25")), net="GND", parent=ground.id.value,
+            EntityId("source:hole"),
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(D(0), D(0)), D("0.25")),
+            net="GND",
+            parent=ground.id.value,
         )
         source = drawing((ground, supply, hole))
         observed_ground = replace(ground, id=EntityId("observed:ground"))
         observed_supply = replace(supply, id=EntityId("observed:supply"))
         observed_hole = replace(hole, id=EntityId("observed:hole"))
-        correct = drawing((
-            observed_supply, observed_ground,
-            replace(observed_hole, parent=observed_ground.id.value),
-        ))
-        wrong_owner = drawing((
-            observed_ground, observed_supply,
-            replace(observed_hole, parent=observed_supply.id.value),
-        ))
+        correct = drawing(
+            (
+                observed_supply,
+                observed_ground,
+                replace(observed_hole, parent=observed_ground.id.value),
+            )
+        )
+        wrong_owner = drawing(
+            (
+                observed_ground,
+                observed_supply,
+                replace(observed_hole, parent=observed_supply.id.value),
+            )
+        )
 
         self.assertEqual(compare(source, correct), ())
         with self.assertRaises(PlainEDAError):
@@ -352,9 +370,7 @@ class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
         reopened_right_hole = replace(
             right_hole, id=EntityId("native:right-hole"), parent=reopened_right.id.value
         )
-        correct = drawing(
-            (reopened_right, reopened_left, reopened_right_hole, reopened_left_hole)
-        )
+        correct = drawing((reopened_right, reopened_left, reopened_right_hole, reopened_left_hole))
         swapped = drawing(
             (
                 replace(reopened_left, net="NET_B"),
@@ -369,33 +385,42 @@ class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
             compare(source, swapped)
 
     def test_ambiguous_normalization_matching_fails_closed_at_its_cost_limit(self):
-        source = drawing(tuple(
-            circle(f"source:{index}", "-149.74259842519686", radius="5.002598725121572")
-            for index in range(2)
-        ))
-        observed = drawing(tuple(
-            circle(f"observed:{index}", "-149.74259842519686", radius="5.00259872512159")
-            for index in range(2)
-        ))
+        source = drawing(
+            tuple(
+                circle(f"source:{index}", "-149.74259842519686", radius="5.002598725121572")
+                for index in range(2)
+            )
+        )
+        observed = drawing(
+            tuple(
+                circle(f"observed:{index}", "-149.74259842519686", radius="5.00259872512159")
+                for index in range(2)
+            )
+        )
 
-        with patch(
-            "plaineda.native.allegro.source_comparator.ARTWORK_MATCH_CANDIDATE_LIMIT", 3
-        ), self.assertRaises(PlainEDAError) as failure:
+        with (
+            patch("plaineda.native.allegro.source_comparator.ARTWORK_MATCH_CANDIDATE_LIMIT", 3),
+            self.assertRaises(PlainEDAError) as failure,
+        ):
             compare(source, observed)
         self.assertEqual(failure.exception.diagnostic.code, "NATIVE_MATCH_COMPLEXITY")
 
     def test_normalized_matching_reassigns_candidates_to_find_a_complete_match(self):
         center = "-149.74259842519686"
-        source = drawing(tuple(
-            circle(f"source:{index}", center, radius=radius)
-            for index, radius in enumerate(("5", "5.00000000000008", "5"))
-        ))
-        observed = drawing(tuple(
-            circle(f"observed:{index}", center, radius=radius)
-            for index, radius in enumerate((
-                "4.99999999999996", "5.00000000000004", "5.00000000000012"
-            ))
-        ))
+        source = drawing(
+            tuple(
+                circle(f"source:{index}", center, radius=radius)
+                for index, radius in enumerate(("5", "5.00000000000008", "5"))
+            )
+        )
+        observed = drawing(
+            tuple(
+                circle(f"observed:{index}", center, radius=radius)
+                for index, radius in enumerate(
+                    ("4.99999999999996", "5.00000000000004", "5.00000000000012")
+                )
+            )
+        )
 
         self.assertEqual(len(compare(source, observed)), 3)
 
@@ -407,18 +432,23 @@ class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
             self.assertEqual(compare(source, observed), ())
 
     def test_normalized_matching_also_bounds_graph_traversal(self):
-        source = drawing(tuple(
-            circle(f"source:{index}", "-149.74259842519686", radius="5.002598725121572")
-            for index in range(2)
-        ))
-        observed = drawing(tuple(
-            circle(f"observed:{index}", "-149.74259842519686", radius="5.00259872512159")
-            for index in range(2)
-        ))
+        source = drawing(
+            tuple(
+                circle(f"source:{index}", "-149.74259842519686", radius="5.002598725121572")
+                for index in range(2)
+            )
+        )
+        observed = drawing(
+            tuple(
+                circle(f"observed:{index}", "-149.74259842519686", radius="5.00259872512159")
+                for index in range(2)
+            )
+        )
 
-        with patch(
-            "plaineda.native.allegro.source_comparator.ARTWORK_MATCH_EDGE_VISIT_LIMIT", 1
-        ), self.assertRaises(PlainEDAError) as failure:
+        with (
+            patch("plaineda.native.allegro.source_comparator.ARTWORK_MATCH_EDGE_VISIT_LIMIT", 1),
+            self.assertRaises(PlainEDAError) as failure,
+        ):
             compare(source, observed)
         self.assertEqual(failure.exception.diagnostic.code, "NATIVE_MATCH_COMPLEXITY")
 
@@ -437,9 +467,7 @@ class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
         result = compare(drawing((source_circle,)), drawing((persisted_circle,)))
 
         self.assertEqual(len(result), 1)
-        self.assertEqual(
-            result[0].identity, "CIRCLE on PACKAGE GEOMETRY/SILKSCREEN_TOP"
-        )
+        self.assertEqual(result[0].identity, "CIRCLE on PACKAGE GEOMETRY/SILKSCREEN_TOP")
         self.assertEqual(result[0].source, D("5.002598725121572"))
         self.assertEqual(result[0].persisted, D("5.00259872512159"))
 

@@ -107,8 +107,7 @@ class ImplementationEvidenceTests(unittest.TestCase):
         native_revision = "native-product-head"
         test_run = records / "native-test.log"
         native_test_ids = [
-            row["proofs"][role][0]["test_id"]
-            for role in ("positive", "reopen", "regression")
+            row["proofs"][role][0]["test_id"] for role in ("positive", "reopen", "regression")
         ]
         test_run.write_text(
             "3 passed; unittest reported Ran 3 tests and OK.\n"
@@ -328,12 +327,10 @@ class ImplementationEvidenceTests(unittest.TestCase):
             native_record = control["evidence"]["EVID-NATIVE-TEST-RUN"]
             native_path = Path(native_record["path"])
             native_ids = [
-                row["proofs"][role][0]["test_id"]
-                for role in ("positive", "reopen", "regression")
+                row["proofs"][role][0]["test_id"] for role in ("positive", "reopen", "regression")
             ]
             native_path.write_text(
-                "pytest reported 3 passed; exit code 0.\n"
-                "Tests: " + "; ".join(native_ids) + "\n",
+                "pytest reported 3 passed; exit code 0.\nTests: " + "; ".join(native_ids) + "\n",
                 encoding="utf-8",
             )
             native_record["sha256"] = hashlib.sha256(native_path.read_bytes()).hexdigest()
@@ -343,8 +340,7 @@ class ImplementationEvidenceTests(unittest.TestCase):
             self.assertEqual(result.complete, ("board-demo",))
 
             native_path.write_text(
-                "pytest reported 3 passed; exit code 1.\n"
-                "Tests: " + "; ".join(native_ids) + "\n",
+                "pytest reported 3 passed; exit code 1.\nTests: " + "; ".join(native_ids) + "\n",
                 encoding="utf-8",
             )
             control["evidence"]["EVID-NATIVE-TEST-RUN"]["sha256"] = hashlib.sha256(
@@ -377,9 +373,7 @@ class ImplementationEvidenceTests(unittest.TestCase):
             native_record["sha256"] = hashlib.sha256(native_path.read_bytes()).hexdigest()
             control_state.write_text(json.dumps(control, sort_keys=True), encoding="utf-8")
             result = self._audit_with_control(row, root, control_state, product_head)
-            self.assertTrue(
-                any("test count does not match" in error for error in result.errors)
-            )
+            self.assertTrue(any("test count does not match" in error for error in result.errors))
             self.assertTrue(
                 any(
                     "does not list the referenced Product test ID" in error

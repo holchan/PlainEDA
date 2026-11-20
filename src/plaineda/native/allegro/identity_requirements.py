@@ -31,8 +31,7 @@ def constraint_state(footprint: Footprint) -> Constraints:
     )
     texts = Text.read_all(footprint.section("text"))
     block_numbers = {
-        block.id: block.index + 1
-        for block in TextBlock.read_all(footprint.section("parameters"))
+        block.id: block.index + 1 for block in TextBlock.read_all(footprint.section("parameters"))
     }
     assignments = tuple(
         replace(item, target=identity)

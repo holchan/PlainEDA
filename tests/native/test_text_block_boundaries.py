@@ -32,15 +32,11 @@ def text_facts(values, blocks):
     numbers = {block.id: block.index + 1 for block in blocks}
     facts = []
     for item in values:
-        document = item.document().without("id", "index").with_field(
-            "rotation", angle(item.rotation)
+        document = (
+            item.document().without("id", "index").with_field("rotation", angle(item.rotation))
         )
         if item.font_style is None:
-            number = (
-                item.block_number
-                if item.block_number is not None
-                else numbers.get(item.block)
-            )
+            number = item.block_number if item.block_number is not None else numbers.get(item.block)
             if number is None:
                 raise AssertionError("A numeric Text Block reference was not observed.")
             document = document.with_field("text_block", number)
@@ -58,31 +54,46 @@ class NativeTextBlockBoundaryTests(unittest.TestCase):
         selected = (1, 64, 65, 127, 128)
         blocks = tuple(
             TextBlock(
-                EntityId(f"block:{number}"), number - 1, D("0.5"), D(1), D("0.1"),
-                D(0), D(1), f"BLOCK_{number}" if number in selected else "",
+                EntityId(f"block:{number}"),
+                number - 1,
+                D("0.5"),
+                D(1),
+                D("0.1"),
+                D(0),
+                D(1),
+                f"BLOCK_{number}" if number in selected else "",
             )
             for number in range(1, 129)
         )
         texts = tuple(
             Text(
-                EntityId(f"text:{number}"), index, f"B{number}",
-                Point(D(-4), D(-4 + index * 2)), D(0), False,
-                "PACKAGE GEOMETRY/SILKSCREEN_TOP", blocks[number - 1].id,
+                EntityId(f"text:{number}"),
+                index,
+                f"B{number}",
+                Point(D(-4), D(-4 + index * 2)),
+                D(0),
+                False,
+                "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                blocks[number - 1].id,
             )
             for index, number in enumerate(selected)
         )
-        first_pin = replace(
-            base.pins[1], presentation=replace(base.pins[1].presentation, block=64)
-        )
+        first_pin = replace(base.pins[1], presentation=replace(base.pins[1].presentation, block=64))
         second_pin = replace(
             base.pins[2], presentation=replace(base.pins[2].presentation, block=65)
         )
         third_pin = replace(
-            base.pins[1], id=EntityId("pin:3"), index=3, number="3", position=Point(D(4), D(-4)),
+            base.pins[1],
+            id=EntityId("pin:3"),
+            index=3,
+            number="3",
+            position=Point(D(4), D(-4)),
             presentation=replace(base.pins[1].presentation, block=128),
         )
         source = replace(
-            base, text_blocks=blocks, texts=texts,
+            base,
+            text_blocks=blocks,
+            texts=texts,
             pins=(base.pins[0], first_pin, second_pin, third_pin),
         )
         first_package = source.write(root / "source-1", root / "state-1")
@@ -114,7 +125,7 @@ class NativeTextBlockBoundaryTests(unittest.TestCase):
             {"1": 64, "2": 65, "3": 128},
         )
 
-        limit_probe = '''
+        limit_probe = """
 (unless (equal (axlDBGetTextBlockCount) 128) (error "BLOCK_COUNT_MISMATCH"))
 (setq attempt (errset (axlDBTextBlockCreate 0 ?width 1.0 ?height 1.0
  ?lineSpace 1.0 ?charSpace 0.0 ?photoWidth 0.0) nil))
@@ -124,11 +135,15 @@ class NativeTextBlockBoundaryTests(unittest.TestCase):
 (setq textAttempt (errset (axlDBCreateText "B129" (list 0 0) orientation
  "PACKAGE GEOMETRY/SILKSCREEN_TOP" nil) nil))
 (when (and textAttempt (car textAttempt)) (error "BLOCK_129_TEXT_UNEXPECTEDLY_CREATED"))
-'''
+"""
         runtime.run(
-            root / "beyond-limit", limit_probe, source=first.output,
+            root / "beyond-limit",
+            limit_probe,
+            source=first.output,
             required=(
-                "axlDBGetTextBlockCount", "axlDBTextBlockCreate", "make_axlTextOrientation",
+                "axlDBGetTextBlockCount",
+                "axlDBTextBlockCreate",
+                "make_axlTextOrientation",
                 "axlDBCreateText",
             ),
         )

@@ -464,13 +464,9 @@ def verify(
         for item in property_assignments(footprint)
     )
     artwork_handles = {
-        artwork_handle(entity)
-        for art in footprint.artworks
-        for entity in art[1].entities
+        artwork_handle(entity) for art in footprint.artworks for entity in art[1].entities
     } | {
-        artwork_handle(entity)
-        for master in footprint.masters
-        for entity in master.artwork.entities
+        artwork_handle(entity) for master in footprint.masters for entity in master.artwork.entities
     }
     # Artwork-local property values are part of the typed occurrence itself.
     # The semantic artwork comparator verifies them without pairing identical
@@ -523,8 +519,11 @@ def verify(
                 )
             identified[identity] = observation.object(locator)
     native_recipes = None
-    if pins or texts or placed_vias or any(
-        item.attributes.get("objType") == "via" for item in observation.objects
+    if (
+        pins
+        or texts
+        or placed_vias
+        or any(item.attributes.get("objType") == "via" for item in observation.objects)
     ):
         native_recipes = contact_reader.read(
             observation, units, footprint.id, masters=observed_masters.values
@@ -557,9 +556,7 @@ def verify(
         native_presentation = presentation_reader.read(
             observation, units, footprint.id, native_recipes
         )
-        pin_target_signatures = {
-            pin.id.value: target_signature(pin.id.value) for pin in pins
-        }
+        pin_target_signatures = {pin.id.value: target_signature(pin.id.value) for pin in pins}
         for identity, locator in presentation_reader.match_pin_owners(
             pins, native_presentation, pin_target_signatures
         ):
@@ -602,8 +599,7 @@ def verify(
         matches = tuple(
             item
             for item in observation.objects
-            if item.attributes.get("objType") == "net"
-            and item.attributes.get("name") == net.name
+            if item.attributes.get("objType") == "net" and item.attributes.get("name") == net.name
         )
         if len(matches) != 1:
             raise PlainEDAError(
@@ -613,9 +609,7 @@ def verify(
             )
         identified[net.id.value] = matches[0]
     expected_master_owners = {
-        master.id.value
-        for master in footprint.masters
-        if master.id.value in keyed_targets
+        master.id.value for master in footprint.masters if master.id.value in keyed_targets
     }
     master_key_ids: frozenset[str] = frozenset()
     observed_masters_by_key = {
@@ -625,9 +619,7 @@ def verify(
     # table is indexed by serialized identity strings like ``identified``.
     # Normalize once here so matching observed owners does not depend on a
     # Python wrapper type or fall back to any source/native private ID.
-    master_locators = {
-        identity.value: locator for identity, locator in observed_masters.locators
-    }
+    master_locators = {identity.value: locator for identity, locator in observed_masters.locators}
     for source_master in footprint.masters:
         key = (source_master.kind, source_master.name.casefold())
         observed_master = observed_masters_by_key[key]
@@ -668,11 +660,7 @@ def verify(
         | {via.id.value for via in placed_vias}
         | keyed_text_ids
         | {layer.id.value for layer in technology.stackup}
-        | {
-            net.id.value
-            for net in electrical_state.nets
-            if net.id.value in keyed_targets
-        }
+        | {net.id.value for net in electrical_state.nets if net.id.value in keyed_targets}
     ):
         raise PlainEDAError(
             "NATIVE_ENTITY_SET_MISMATCH", "Reopened output changed the entity identities."
@@ -1141,9 +1129,7 @@ def build(
                 f'{point(high, footprint.units)})) (error "COMPILED_EXTENTS_FAILED"))\n'
             )
             technology = Technology.read(footprint.section("technology"))
-            load += (
-                '(setq pedaEntities (makeTable "plaineda_entities" nil))\n'
-            )
+            load += '(setq pedaEntities (makeTable "plaineda_entities" nil))\n'
             load += "\n".join(native_technology.plan(technology)) + "\n"
             load += (
                 "\n".join(

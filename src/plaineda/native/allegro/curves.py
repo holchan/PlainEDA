@@ -62,9 +62,7 @@ def lower(entity: Entity, units: Units, tolerance: Decimal | None = None) -> Ent
     )
 
 
-def lower_artwork(
-    artwork: Artwork, units: Units, tolerance: Decimal | None = None
-) -> Artwork:
+def lower_artwork(artwork: Artwork, units: Units, tolerance: Decimal | None = None) -> Artwork:
     """Project every entity while preserving its canonical source document."""
     entities = tuple(lower(entity, units, tolerance) for entity in artwork.entities)
     return artwork if entities == artwork.entities else artwork.with_entities(entities)

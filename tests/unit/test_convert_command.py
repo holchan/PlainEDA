@@ -255,10 +255,7 @@ class ConvertCommandTests(unittest.TestCase):
             self.project(workspace, units="mm", accuracy=2)
             explicit = root / "explicit-project.toml"
             explicit.write_text(
-                'schema = "plaineda/project/1"\n'
-                'name = "Explicit"\n'
-                'units = "in"\n'
-                "accuracy = 3\n",
+                'schema = "plaineda/project/1"\nname = "Explicit"\nunits = "in"\naccuracy = 3\n',
                 encoding="utf-8",
             )
             package = self.board(workspace, root)
@@ -437,9 +434,7 @@ class ConvertCommandTests(unittest.TestCase):
         with temporary_directory() as root:
             observed = SimpleNamespace(board=SimpleNamespace(units=units))
             with (
-                patch(
-                    "plaineda.native.allegro.runtime.Runtime.discover", return_value=object()
-                ),
+                patch("plaineda.native.allegro.runtime.Runtime.discover", return_value=object()),
                 patch("plaineda.native.allegro.board.port.AllegroBoardPort") as port_type,
                 patch("plaineda.board.engine.audit") as audit,
                 patch.object(convert_command, "convert_board_units") as convert_units,
@@ -469,9 +464,7 @@ class ConvertCommandTests(unittest.TestCase):
 
         with temporary_directory() as root:
             with (
-                patch(
-                    "plaineda.native.allegro.runtime.Runtime.discover", return_value=object()
-                ),
+                patch("plaineda.native.allegro.runtime.Runtime.discover", return_value=object()),
                 patch.object(observation, "observe", return_value=before),
                 patch.object(source_reader, "read_units", return_value=units) as read_units,
                 patch.object(source_reader, "read") as read_sources,
@@ -508,9 +501,7 @@ class ConvertCommandTests(unittest.TestCase):
                         "NOT_RUN",
                     )
 
-                    with patch.object(
-                        convert_command, prepare_name, return_value=prepared
-                    ):
+                    with patch.object(convert_command, prepare_name, return_value=prepared):
                         code, output = self.invoke(
                             [
                                 "convert",
@@ -545,9 +536,7 @@ class ConvertCommandTests(unittest.TestCase):
                 "PASSED",
             )
 
-            with patch.object(
-                convert_command, "_prepare_native_board", return_value=prepared
-            ):
+            with patch.object(convert_command, "_prepare_native_board", return_value=prepared):
                 code, output = self.invoke(
                     [
                         "convert",
@@ -642,13 +631,9 @@ class ConvertCommandTests(unittest.TestCase):
 
     def test_original_mil5_profile_is_preserved_and_refused_for_conversion(self):
         with self.assertRaises(PlainEDAError) as raised:
-            convert_command._require_native_source_profile(
-                Units("mil", 5), Units("mm", 4), ".dra"
-            )
+            convert_command._require_native_source_profile(Units("mil", 5), Units("mm", 4), ".dra")
 
-        self.assertEqual(
-            raised.exception.diagnostic.code, "NATIVE_SOURCE_ACCURACY_UNCERTIFIED"
-        )
+        self.assertEqual(raised.exception.diagnostic.code, "NATIVE_SOURCE_ACCURACY_UNCERTIFIED")
 
 
 if __name__ == "__main__":

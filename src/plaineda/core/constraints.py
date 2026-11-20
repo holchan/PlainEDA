@@ -208,9 +208,7 @@ class ConstraintRuleValue:
 ConstraintRule = ConstraintRuleValue
 
 
-def _require_unique_rule_names(
-    rules: tuple[ConstraintRuleValue, ...], location: str
-) -> None:
+def _require_unique_rule_names(rules: tuple[ConstraintRuleValue, ...], location: str) -> None:
     names = tuple(rule.name for rule in rules)
     if len(set(names)) != len(names):
         raise PlainEDAError(
@@ -372,8 +370,7 @@ def cset_from_document(row: Table, catalog: RuleCatalog | None = None) -> CSet:
         return ConstraintRuleValue(key, _source_value(value, location))
 
     rules = tuple(
-        decoded_rule(key, value, f"csets.{name}.rules.{key}")
-        for key, value in raw_rules.entries
+        decoded_rule(key, value, f"csets.{name}.rules.{key}") for key, value in raw_rules.entries
     )
     layers: list[CSetLayerGroup] = []
     for group_index, raw_group in enumerate(sequence(row.get("layers", ()))):

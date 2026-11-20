@@ -245,9 +245,7 @@ class LayerDisplayTests(unittest.TestCase):
             self.assertNotIn(self.group, actual)
         missing = replace(
             self.observed,
-            inventory=(
-                ("layers", (("BOARD GEOMETRY", ("ALPHA", "MISSING"), ("ALPHA",)),)),
-            ),
+            inventory=(("layers", (("BOARD GEOMETRY", ("ALPHA", "MISSING"), ("ALPHA",)),)),),
         )
         with self.assertRaises(PlainEDAError):
             layer_coverage.classified(missing, self.observed, self.technology, self.units)

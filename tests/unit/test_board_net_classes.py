@@ -49,9 +49,7 @@ class BoardNetClassTests(unittest.TestCase):
             replace(
                 base,
                 logical=m.BoardLogical(
-                    nets=(
-                        m.Net("VCORE", classes=m.NetClassMemberships(physical="Power_Rails")),
-                    )
+                    nets=(m.Net("VCORE", classes=m.NetClassMemberships(physical="Power_Rails")),)
                 ),
                 constraints=m.BoardConstraints(
                     net_classes=(m.NetClass("Power_Rails", m.NetClassDomain.PHYSICAL),)
@@ -170,9 +168,7 @@ class BoardNetClassTests(unittest.TestCase):
                         locked=True,
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),
-                ),
+                net_classes=(m.NetClass("CLASS_A", m.NetClassDomain.ELECTRICAL, "LIMIT_A"),),
             ),
         )
 
@@ -224,9 +220,7 @@ class BoardNetClassTests(unittest.TestCase):
                         (ConstraintRule("line_line", D("0.05")),),
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("SIGNALS", m.NetClassDomain.SPACING, "CLASS_SPACING"),
-                ),
+                net_classes=(m.NetClass("SIGNALS", m.NetClassDomain.SPACING, "CLASS_SPACING"),),
             ),
         )
         validate(authored)
@@ -306,9 +300,7 @@ class BoardNetClassTests(unittest.TestCase):
                 replace(
                     authored,
                     logical=replace(authored.logical, nets=missing_direct_nets),
-                    constraints=replace(
-                        authored.constraints, net_classes=missing_direct_classes
-                    ),
+                    constraints=replace(authored.constraints, net_classes=missing_direct_classes),
                 ),
             ),
             (),
@@ -379,14 +371,14 @@ class BoardNetClassTests(unittest.TestCase):
                         CSet(
                             "CLEARANCE",
                             "spacing",
-                                (ConstraintRule("shape_shape", D("0.30")),),
-                            ),
-                            CSet(
-                                "CLEARANCE",
-                                "same_net",
-                                (ConstraintRule("shape_shape", D("0.25")),),
-                            ),
+                            (ConstraintRule("shape_shape", D("0.30")),),
                         ),
+                        CSet(
+                            "CLEARANCE",
+                            "same_net",
+                            (ConstraintRule("shape_shape", D("0.25")),),
+                        ),
+                    ),
                     net_classes=(
                         m.NetClass("CLEARANCE_CLASS", m.NetClassDomain.SPACING, "CLEARANCE"),
                     ),
@@ -453,7 +445,7 @@ class BoardNetClassTests(unittest.TestCase):
         )
         with_cset_plan = "\n".join(net_classes_plan(with_cset))
         self.assertIn(
-            '(axlDBAddProp (list pedaNetClass0) '
+            "(axlDBAddProp (list pedaNetClass0) "
             '(list (list "ELECTRICAL_CONSTRAINT_SET" "TIMING")))',
             with_cset_plan,
         )
@@ -496,14 +488,14 @@ class BoardNetClassTests(unittest.TestCase):
         self.assertIn('(axlNetClassCreate "CLASS_A" \'electrical)', planned)
         self.assertIn('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_A"))', planned)
         self.assertIn(
-            '(axlDBAddProp (list pedaNetClass0) '
+            "(axlDBAddProp (list pedaNetClass0) "
             '(list (list "ELECTRICAL_CONSTRAINT_SET" "LIMIT_A")))',
             planned,
         )
         self.assertIn('(axlNetClassCreate "CLASS_B" \'electrical)', planned)
         self.assertIn('(axlNetClassAdd pedaNetClass1 (pedaBoardNet "NET_B"))', planned)
         self.assertIn(
-            '(axlDBAddProp (list pedaNetClass1) '
+            "(axlDBAddProp (list pedaNetClass1) "
             '(list (list "ELECTRICAL_CONSTRAINT_SET" "LIMIT_B")))',
             planned,
         )
@@ -541,12 +533,8 @@ class BoardNetClassTests(unittest.TestCase):
 
         planned = "\n".join(net_classes_plan(reopened_source))
         self.assertEqual(planned.count('(axlNetClassCreate "CLASS_A" \'electrical)'), 1)
-        self.assertEqual(
-            planned.count('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_A"))'), 1
-        )
-        self.assertEqual(
-            planned.count('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_B"))'), 1
-        )
+        self.assertEqual(planned.count('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_A"))'), 1)
+        self.assertEqual(planned.count('(axlNetClassAdd pedaNetClass0 (pedaBoardNet "NET_B"))'), 1)
         self.assertIn(
             "(axlDBAddProp (list pedaNetClass0) "
             '(list (list "ELECTRICAL_CONSTRAINT_SET" "LIMIT_A")))',
@@ -1648,9 +1636,7 @@ class BoardNetClassTests(unittest.TestCase):
             bypassed_board,
             "logical",
             m.BoardLogical(
-                nets=(
-                    m.Net("NET_A", classes=m.NetClassMemberships(electrical="SHARED_NAME")),
-                )
+                nets=(m.Net("NET_A", classes=m.NetClassMemberships(electrical="SHARED_NAME")),)
             ),
         )
         with self.assertRaises(PlainEDAError) as profile_error:
@@ -1673,9 +1659,7 @@ class BoardNetClassTests(unittest.TestCase):
             _ = replace(
                 base,
                 logical=m.BoardLogical(
-                    nets=(
-                        m.Net("NET_A", classes=m.NetClassMemberships(physical="ELEC_CLASS")),
-                    )
+                    nets=(m.Net("NET_A", classes=m.NetClassMemberships(physical="ELEC_CLASS")),)
                 ),
                 constraints=m.BoardConstraints(
                     csets=(
@@ -1686,9 +1670,7 @@ class BoardNetClassTests(unittest.TestCase):
                             locked=True,
                         ),
                     ),
-                    net_classes=(
-                        m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),
-                    ),
+                    net_classes=(m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),),
                 ),
             )
         self.assertEqual(caught_phys.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_MISMATCH")
@@ -1699,9 +1681,7 @@ class BoardNetClassTests(unittest.TestCase):
             _ = replace(
                 base,
                 logical=m.BoardLogical(
-                    nets=(
-                        m.Net("NET_A", classes=m.NetClassMemberships(spacing="ELEC_CLASS")),
-                    )
+                    nets=(m.Net("NET_A", classes=m.NetClassMemberships(spacing="ELEC_CLASS")),)
                 ),
                 constraints=m.BoardConstraints(
                     csets=(
@@ -1712,9 +1692,7 @@ class BoardNetClassTests(unittest.TestCase):
                             locked=True,
                         ),
                     ),
-                    net_classes=(
-                        m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),
-                    ),
+                    net_classes=(m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),),
                 ),
             )
         self.assertEqual(caught_space.exception.diagnostic.code, "BOARD_NET_CLASS_DOMAIN_MISMATCH")
@@ -1735,9 +1713,7 @@ class BoardNetClassTests(unittest.TestCase):
                         locked=True,
                     ),
                 ),
-                net_classes=(
-                    m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),
-                ),
+                net_classes=(m.NetClass("ELEC_CLASS", m.NetClassDomain.ELECTRICAL, "LIMIT_E"),),
             ),
         )
         object.__setattr__(

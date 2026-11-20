@@ -93,18 +93,17 @@ _ROUTE_DRC_SKILL_SAVE = (
 _TASK170_ROUTE_DRC = (
     _ROUTE_DRC_SKILL.replace(
         '(setq paths (pedaBoardPathFacts "NET_A"))',
-        '(setq paths (pedaBoardPathFacts "NET_A"))\n'
-        '(setq netBPaths (pedaBoardPathFacts "NET_B"))',
+        '(setq paths (pedaBoardPathFacts "NET_A"))\n(setq netBPaths (pedaBoardPathFacts "NET_B"))',
     )
     .replace(
         '(list "board-route-region-drc/1" mode globalWidth regionAWidth\n'
-        '                  regionBWidth drcCount paths)',
+        "                  regionBWidth drcCount paths)",
         '(list "board-route-region-drc/2" mode globalWidth regionAWidth\n'
-        '                  regionBWidth drcCount paths netBPaths)',
+        "                  regionBWidth drcCount paths netBPaths)",
     )
     .replace(
-        'board-route-region-facts.sexp',
-        'board-route-region-facts-v2.sexp',
+        "board-route-region-facts.sexp",
+        "board-route-region-facts-v2.sexp",
     )
 )
 _TASK171_ROUTE_DRC = (
@@ -119,9 +118,9 @@ _TASK171_ROUTE_DRC = (
     )
     .replace(
         '(list "board-route-region-drc/2" mode globalWidth regionAWidth\n'
-        '                  regionBWidth drcCount paths netBPaths)',
+        "                  regionBWidth drcCount paths netBPaths)",
         '(list "board-route-region-drc/3" mode globalWidth regionAWidth\n'
-        '                  regionBWidth drcCount paths netBPaths controlPaths)',
+        "                  regionBWidth drcCount paths netBPaths controlPaths)",
     )
     .replace("board-route-region-facts-v2.sexp", "board-route-region-facts-v3.sexp")
 )
@@ -342,12 +341,17 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self.assertEqual(len(g1_observation.board.constraints.regions), 2)
         self.assertEqual(
             {item.name: item.rules[0].value for item in g1_observation.board.constraints.csets},
-            {"GLOBAL_PHYSICAL": Decimal("0.20"), "REGION_PHYSICAL_A": Decimal("0.40"),
-             "REGION_PHYSICAL_B": Decimal("0.20")},
+            {
+                "GLOBAL_PHYSICAL": Decimal("0.20"),
+                "REGION_PHYSICAL_A": Decimal("0.40"),
+                "REGION_PHYSICAL_B": Decimal("0.20"),
+            },
         )
         self.assertEqual(
-            {item.refdes: tuple((prop.name, prop.value) for prop in item.properties)
-             for item in g1_observation.board.placement.components},
+            {
+                item.refdes: tuple((prop.name, prop.value) for prop in item.properties)
+                for item in g1_observation.board.placement.components
+            },
             {"R1": (), "C1": (("PLACEMENT_NOTE", "real source master"),)},
         )
 
@@ -743,9 +747,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self._save_evidence(
             {
                 "criterion": "INT1-004",
-                "profile": (
-                    "Allegro 25.1 S010; rectangular Region / Region-Class Physical slice"
-                ),
+                "profile": ("Allegro 25.1 S010; rectangular Region / Region-Class Physical slice"),
                 "native_input": str(native),
                 "native_input_sha256_before_after": [
                     original_native_sha256,
@@ -1107,8 +1109,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self.assertEqual(
             {
                 region.name: tuple(
-                    (rule.domain.value, rule.class_name, rule.cset)
-                    for rule in region.class_rules
+                    (rule.domain.value, rule.class_name, rule.cset) for rule in region.class_rules
                 )
                 for region in independent.board.constraints.regions
             },
@@ -1402,9 +1403,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         )
         self.assertEqual(drc_result.errors, ())
         drc_facts = parse(
-            (drc_result.directory / "board-route-region-facts-v3.sexp").read_text(
-                encoding="utf-8"
-            )
+            (drc_result.directory / "board-route-region-facts-v3.sexp").read_text(encoding="utf-8")
         )
         self.assertEqual(drc_facts[0], "board-route-region-drc/3")
         self.assertEqual(
@@ -1469,9 +1468,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self.assertEqual(normal_report["operation_status"], "COMPLETED")
         self.assertTrue(normal_report["canonical_source_published"])
         self.assertTrue(normal_report["input_unchanged"])
-        self.assertEqual(
-            normal_report["input_digest_before"], normal_report["input_digest_after"]
-        )
+        self.assertEqual(normal_report["input_digest_before"], normal_report["input_digest_after"])
         normal = board_source.load(normal_output / "board.toml").value
         self.assertEqual(compare_boards(authored, normal), ())
 
@@ -1503,9 +1500,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
         self.assertEqual(debug_report["mode"], "debug")
         self.assertTrue(debug_report["canonical_source_published"])
         self.assertTrue(debug_report["input_unchanged"])
-        self.assertEqual(
-            debug_report["input_digest_before"], debug_report["input_digest_after"]
-        )
+        self.assertEqual(debug_report["input_digest_before"], debug_report["input_digest_after"])
         debug_source = board_source.load(debug_output / "board.toml").value
         self.assertEqual(compare_boards(authored, debug_source), ())
         self.assertEqual(board_source.data(normal), board_source.data(debug_source))
@@ -1549,9 +1544,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                     normalized_paths.append(
                         (same_width, tuple(segments), item_count, normalized_markers)
                     )
-                net_rows.append(
-                    (net_name, route_count, tuple(sorted(normalized_paths, key=repr)))
-                )
+                net_rows.append((net_name, route_count, tuple(sorted(normalized_paths, key=repr))))
             return (
                 facts[0],
                 facts[1],
@@ -1580,9 +1573,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             )
             self.assertEqual(result.errors, ())
             facts = parse(
-                (result.directory / "board-route-region-facts-v3.sexp").read_text(
-                    encoding="utf-8"
-                )
+                (result.directory / "board-route-region-facts-v3.sexp").read_text(encoding="utf-8")
             )
             self.assertEqual(
                 canonical_drc_facts(facts),
@@ -1755,9 +1746,7 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
             )
             self.assertEqual(result.errors, (), run_name)
             facts = parse(
-                (result.directory / "board-route-region-facts.sexp").read_text(
-                    encoding="utf-8"
-                )
+                (result.directory / "board-route-region-facts.sexp").read_text(encoding="utf-8")
             )
             self.assertIsInstance(facts, tuple)
             self.assertEqual(facts[0], "board-route-region-drc/1")
@@ -1780,15 +1769,9 @@ class NativeBoardExtractionDebugTests(unittest.TestCase):
                     (Decimal(str(point[0])), Decimal(str(point[1]))) for point in (start, end)
                 )
                 keyed[points] = row
-            inside = frozenset(
-                {(Decimal("19.5"), Decimal("20")), (Decimal("18.5"), Decimal("20"))}
-            )
-            outside = frozenset(
-                {(Decimal("25"), Decimal("16")), (Decimal("29.5"), Decimal("25"))}
-            )
-            bridge = frozenset(
-                {(Decimal("18.5"), Decimal("20")), (Decimal("25"), Decimal("16"))}
-            )
+            inside = frozenset({(Decimal("19.5"), Decimal("20")), (Decimal("18.5"), Decimal("20"))})
+            outside = frozenset({(Decimal("25"), Decimal("16")), (Decimal("29.5"), Decimal("25"))})
+            bridge = frozenset({(Decimal("18.5"), Decimal("20")), (Decimal("25"), Decimal("16"))})
             self.assertEqual(set(keyed), {inside, outside, bridge})
             inside_markers = keyed[inside][3]
             outside_markers = keyed[outside][3]

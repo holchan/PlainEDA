@@ -91,9 +91,7 @@ def test_second_topology_comparison_detects_semantic_owner_pose_route_and_rule_c
         csets[index],
         rules=(replace(csets[index].rules[0], value=Decimal("0.39")),),
     )
-    wrong_rule = replace(
-        board, constraints=replace(board.constraints, csets=tuple(csets))
-    )
+    wrong_rule = replace(board, constraints=replace(board.constraints, csets=tuple(csets)))
 
     for changed in (wrong_refdes, wrong_pose, wrong_net_owner, wrong_route, wrong_rule):
         assert compare(board, changed)

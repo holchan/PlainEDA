@@ -66,9 +66,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
 
         value_rows = [row for row in rows if row["source field"].startswith("ConstraintValues.")]
         expected = {
-            (family, f"ConstraintValues.{field}")
-            for family in FAMILIES
-            for field in VALUE_FIELDS
+            (family, f"ConstraintValues.{field}") for family in FAMILIES for field in VALUE_FIELDS
         }
         actual = [(row["ConstraintFamily"], row["source field"]) for row in value_rows]
         self.assertEqual(set(actual), expected)
@@ -84,9 +82,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             if not row["source field"].startswith("ConstraintValues.")
         ]
         expected = {
-            f"{owner.__name__}.{field}"
-            for owner in STRUCTURES
-            for field in owner.__annotations__
+            f"{owner.__name__}.{field}" for owner in STRUCTURES for field in owner.__annotations__
         }
         self.assertEqual(set(actual), expected)
         self.assertEqual(len(actual), len(expected))
@@ -153,13 +149,15 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
                         "tests/native/test_board_regions.py"
                         if row["source field"].startswith("Region")
                         else "tests.native.test_board_electrical_netclass"
-                        if row["source field"] in {
+                        if row["source field"]
+                        in {
                             "NetClass.domain",
                             "NetClass.cset",
                             "NetClassMemberships.electrical",
                         }
                         else "tests/native/test_board_classclass.py"
-                        if row["source field"] in {
+                        if row["source field"]
+                        in {
                             "ClassPair.classes",
                             "ClassPair.cset",
                             "ClassPair.region",

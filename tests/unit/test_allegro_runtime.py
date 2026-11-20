@@ -75,7 +75,7 @@ class RuntimeIsolationTests(unittest.TestCase):
         ):
             native._run(  # pyright: ignore[reportPrivateUsage]
                 evidence,
-                '(setq pedaCsetFallbackReached t)',
+                "(setq pedaCsetFallbackReached t)",
                 required=required,
             )
 
@@ -220,9 +220,7 @@ class RuntimeIsolationTests(unittest.TestCase):
 
         for tier in ("minimal", "diagnostics"):
             with self.subTest(tier=tier):
-                native = runtime.Runtime(
-                    self.root / "cadence", "Allegro_Test", artifact_tier=tier
-                )
+                native = runtime.Runtime(self.root / "cadence", "Allegro_Test", artifact_tier=tier)
                 destination = self.root / f"{tier}-run"
                 with (
                     patch.object(runtime.tempfile, "gettempdir", return_value=str(self.root)),

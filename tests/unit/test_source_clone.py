@@ -207,9 +207,7 @@ class SourceCloneTests(unittest.TestCase):
                 else:
                     self.assertEqual(mutation_blocked, [])
                     self.assertEqual(status, 1)
-                    self.assertEqual(
-                        json.loads(stream.getvalue())["error"], "SYMLINK_NOT_ALLOWED"
-                    )
+                    self.assertEqual(json.loads(stream.getvalue())["error"], "SYMLINK_NOT_ALLOWED")
                     self.assertEqual(staged_link_created, [True])
             finally:
                 changed.set()

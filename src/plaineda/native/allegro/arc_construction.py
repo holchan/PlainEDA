@@ -97,9 +97,7 @@ def inputs(center: Point) -> tuple[Point, ...]:
         return Decimal(str(result)) if math.isfinite(result) else value
 
     return tuple(
-        dict.fromkeys(
-            Point(adjacent(center.x, x), adjacent(center.y, y)) for x, y in offsets
-        )
+        dict.fromkeys(Point(adjacent(center.x, x), adjacent(center.y, y)) for x, y in offsets)
     )
 
 

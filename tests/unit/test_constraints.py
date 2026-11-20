@@ -48,11 +48,7 @@ class ConstraintTests(unittest.TestCase):
                     "POWER",
                     "physical",
                     (ConstraintRule("width_min", common_value),),
-                    (
-                        CSetLayerGroup(
-                            ("TOP",), (ConstraintRule("width_min", native_default),)
-                        ),
-                    ),
+                    (CSetLayerGroup(("TOP",), (ConstraintRule("width_min", native_default),)),),
                 ),
             ),
             source_schema=CONSTRAINTS_SCHEMA,
@@ -171,7 +167,7 @@ class ConstraintTests(unittest.TestCase):
 
     def test_legacy_constraints_explicitly_migrate_to_cset_v1_without_loss(self):
         legacy_document = loads(
-            '''
+            """
 schema = "plaineda/footprint-constraints/1"
 assignments = []
 modes = []
@@ -190,7 +186,7 @@ value = 0.20
 name = "neckwidth_min"
 value = 0.25
 layer = "TOP"
-'''
+"""
         )
         legacy = Constraints.read(legacy_document)
         legacy_before = legacy.document()
@@ -294,9 +290,7 @@ layer = "TOP"
                     layers=("TOP", "BOTTOM"),
                     eligible_layers=("TOP", "BOTTOM"),
                 )
-            self.assertEqual(
-                caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED")
 
     def test_footprint_readback_migration_validates_units_and_duplicate_raw_values(self):
         off_grid = Constraints(
@@ -340,13 +334,11 @@ layer = "TOP"
                 layers=("TOP", "BOTTOM"),
                 eligible_layers=("TOP", "BOTTOM"),
             )
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED")
 
     def test_legacy_cset_migration_refuses_unrepresentable_state_and_owners(self):
         document = loads(
-            '''
+            """
 schema = "plaineda/footprint-constraints/1"
 assignments = []
 modes = []
@@ -358,7 +350,7 @@ name = "POWER"
 name = "width_min"
 value = 0.20
 layer = "TOP"
-'''
+"""
         )
         legacy = Constraints.read(document)
         legacy_before = legacy.document()
@@ -375,9 +367,7 @@ layer = "TOP"
         for state, location in cases:
             with self.subTest(location=location), self.assertRaises(PlainEDAError) as caught:
                 state.to_cset_v1(layers=("TOP", "BOTTOM"), eligible_layers=("TOP",))
-            self.assertEqual(
-                caught.exception.diagnostic.code, "LEGACY_CSET_MIGRATION_UNSUPPORTED"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "LEGACY_CSET_MIGRATION_UNSUPPORTED")
             self.assertEqual(caught.exception.diagnostic.location, location)
 
         ineligible = legacy.to_cset_v1
@@ -407,7 +397,7 @@ layer = "TOP"
         self.assertEqual(caught.exception.diagnostic.code, "UNKNOWN_CONSTRAINT_RULE")
 
         duplicate_owner = loads(
-            '''
+            """
 schema = "plaineda/footprint-constraints/1"
 assignments = []
 modes = []
@@ -419,7 +409,7 @@ name = "POWER"
 id = "constraint:legacy-power-b"
 family = "Physical"
 name = "POWER"
-'''
+"""
         )
         with self.assertRaises(PlainEDAError) as caught:
             Constraints.read(duplicate_owner)
@@ -436,9 +426,7 @@ name = "POWER"
 
     def test_repeated_via_list_is_refused_by_the_native_plan(self):
         distinct = Constraints(
-            csets=(
-                CSet("VIA_LIST", "physical", (ConstraintRule("vias", ("VIA_A", "VIA_B")),)),
-            ),
+            csets=(CSet("VIA_LIST", "physical", (ConstraintRule("vias", ("VIA_A", "VIA_B")),)),),
             source_schema=CONSTRAINTS_SCHEMA,
         )
         code = "\n".join(native_constraints.plan(distinct))
@@ -482,9 +470,7 @@ name = "POWER"
             ):
                 native_build(footprint, destination, directory / "build-state", runtime)
 
-            self.assertEqual(
-                caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE"
-            )
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
             self.assertEqual(caught.exception.diagnostic.location, "csets[0].locked")
             self.assertIn(
                 "Electrical CSet locks are not characterized",
@@ -530,9 +516,7 @@ name = "POWER"
             self.assertEqual(source_file.read_bytes(), original_source)
 
     def test_electrical_composite_value_is_refused_without_flattening(self):
-        root = NativeObject(
-            "root", Fields((("ecsets", (Foreign("ecset"),)),)), None
-        )
+        root = NativeObject("root", Fields((("ecsets", (Foreign("ecset"),)),)), None)
         cset = NativeObject("ecset", Fields((("name", "TIMING"),)), None)
         observed = Observation(
             "root",
@@ -558,9 +542,7 @@ name = "POWER"
         with self.assertRaises(PlainEDAError) as caught:
             native_constraints.read(observed, Units("mm", 4))
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CONSTRAINT_UNCLASSIFIED")
         self.assertEqual(caught.exception.diagnostic.location, "Array_Formula")
 
     def test_design_owned_generic_cset_assignments_decode_and_build_without_private_owners(self):
@@ -574,9 +556,7 @@ name = "POWER"
             Fields((("ecsets", None), ("objType", "design"))),
             assignments,
         )
-        observed = Observation(
-            "design-locator", ("SYMBOL", "PACKAGE"), (root,), (), ()
-        )
+        observed = Observation("design-locator", ("SYMBOL", "PACKAGE"), (root,), (), ())
 
         decoded = native_constraints.read(observed, Units("mm", 4))
 
@@ -608,15 +588,24 @@ name = "POWER"
 
         def dictionary(name, data_type, *, read_only=None, use_count=1):
             return (
-                "objType", "PropDict",
-                "readOnly", read_only,
-                "name", name,
-                "dataType", data_type,
-                "objects", ("designs", "layouts"),
-                "range", (None, None),
-                "units", None,
-                "useCount", use_count,
-                "write", None,
+                "objType",
+                "PropDict",
+                "readOnly",
+                read_only,
+                "name",
+                name,
+                "dataType",
+                data_type,
+                "objects",
+                ("designs", "layouts"),
+                "range",
+                (None, None),
+                "units",
+                None,
+                "useCount",
+                use_count,
+                "write",
+                None,
             )
 
         observed = Observation(
@@ -682,9 +671,7 @@ name = "POWER"
             csets=(CSet("TIMING", "electrical"),),
             source_schema=CONSTRAINTS_SCHEMA,
         )
-        root = NativeObject(
-            "root", Fields((("ecsets", (Foreign("ecset"),)),)), None
-        )
+        root = NativeObject("root", Fields((("ecsets", (Foreign("ecset"),)),)), None)
         cset = NativeObject("ecset", Fields((("name", "TIMING"),)), None)
         observed = Observation(
             "root",

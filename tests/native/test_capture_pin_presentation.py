@@ -57,9 +57,7 @@ class NativeCapturePinPresentationTests(unittest.TestCase):
             number="1",
             # PSpice values can contain significant surrounding whitespace and
             # literal quotes; XMATIC may alter these while importing DSN XML.
-            properties=Table(
-                (("USER_PIN_NOTE", '  "literal pin annotation"  '),)
-            ),
+            properties=Table((("USER_PIN_NOTE", '  "literal pin annotation"  '),)),
             displays=(
                 Display("Name", Point(D(5), D(6)), font=Font(italic=True)),
                 Display("Number", Point(D(3), D(4))),
@@ -118,10 +116,7 @@ class NativeCapturePinPresentationTests(unittest.TestCase):
             observed_instance_properties = dict(observed_instance.properties.entries)
             expected_instance_properties = dict(value.pages[0].instances[0].properties.entries)
             self.assertEqual(
-                {
-                    name: observed_instance_properties[name]
-                    for name in expected_instance_properties
-                },
+                {name: observed_instance_properties[name] for name in expected_instance_properties},
                 expected_instance_properties,
             )
             self.assertEqual(

@@ -40,9 +40,7 @@ class NativeBoardDrawingTests(unittest.TestCase):
         print(f"Board drawing evidence: {root}", flush=True)
 
         units = Units("mm", 4)
-        geometry = GeometryPath(
-            (Line(Point(D("10"), D("10")), Point(D("14"), D("12"))),)
-        )
+        geometry = GeometryPath((Line(Point(D("10"), D("10")), Point(D("14"), D("12"))),))
         drawing = m.Drawing(
             m.MechanicalRole.DRAWING,
             geometry,
@@ -134,9 +132,7 @@ class NativeBoardDrawingTests(unittest.TestCase):
         runtime = Runtime.discover(timeout=180)
         port = AllegroBoardPort(runtime)
         generation_one = engine.build(source, root / "generation-one.brd", root / "state", port)
-        first_reopened = port.observe_reopened(
-            generation_one, root / "generation-one-reopen"
-        )
+        first_reopened = port.observe_reopened(generation_one, root / "generation-one-reopen")
         self.assertEqual(first_reopened.unknowns, ())
         self.assertEqual(compare(authored, first_reopened.board), ())
         self.assertEqual(first_reopened.board.drawing, authored.drawing)

@@ -239,9 +239,7 @@ def validate_proof(record: dict, case: Path, kind: str) -> None:
         operation_root = journal.parent / (
             "materialize" if operation.startswith("b") else "observe"
         )
-        observation = operation_root / (
-            "observer" if operation.startswith("b") else "observation"
-        )
+        observation = operation_root / ("observer" if operation.startswith("b") else "observation")
         channels = (observation / "runtime",)
         if kind == "dsn":
             channels += (observation / "topology", operation_root / "flat")

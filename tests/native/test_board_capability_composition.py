@@ -36,8 +36,7 @@ def native_pair(observed) -> NativeObject:
     pairs = [
         item
         for item in observed.objects
-        if item.attributes.get("objType") == "group"
-        and item.attributes.get("type") == "DIFF_PAIR"
+        if item.attributes.get("objType") == "group" and item.attributes.get("type") == "DIFF_PAIR"
     ]
     if len(pairs) != 1:
         raise AssertionError(f"Expected one native DiffPair, got {len(pairs)}.")
@@ -72,9 +71,7 @@ class NativeBoardCapabilityCompositionTests(unittest.TestCase):
             m.ShapePolicy(minimum_island_area=D("0.25")),
         )
         arc_shape = next(
-            shape
-            for shape in first_reopened.board.copper.shapes
-            if shape.layer == "INNER1"
+            shape for shape in first_reopened.board.copper.shapes if shape.layer == "INNER1"
         )
         self.assertEqual(arc_shape.net, "NET_A")
         self.assertEqual(
@@ -84,9 +81,7 @@ class NativeBoardCapabilityCompositionTests(unittest.TestCase):
         raw_first = observe(first, root / "generation-1-raw", runtime)
         raw_policy = dict(raw_first.parameters)["shapeStatic"]
         self.assertEqual(raw_policy.get("areaSuppress"), D("0.5"))
-        self.assertEqual(
-            read_diff_pairs(raw_first), (m.DiffPair("DP_AB", "NET_A", "NET_B"),)
-        )
+        self.assertEqual(read_diff_pairs(raw_first), (m.DiffPair("DP_AB", "NET_A", "NET_B"),))
         self.assertEqual(pair_members(raw_first, native_pair(raw_first)), ("NET_A", "NET_B"))
 
         initial_source = engine.extract(
@@ -126,9 +121,7 @@ class NativeBoardCapabilityCompositionTests(unittest.TestCase):
         self.assertEqual(edited_reopened.unknowns, ())
         self.assertEqual(compare(expected, edited_reopened.board), ())
         raw_edited = observe(edited, root / "edited-raw", runtime)
-        self.assertEqual(
-            read_diff_pairs(raw_edited), (m.DiffPair("DP_AB", "NET_B", "NET_A"),)
-        )
+        self.assertEqual(read_diff_pairs(raw_edited), (m.DiffPair("DP_AB", "NET_B", "NET_A"),))
         self.assertEqual(pair_members(raw_edited, native_pair(raw_edited)), ("NET_B", "NET_A"))
 
         changed_source = engine.extract(
@@ -147,9 +140,7 @@ class NativeBoardCapabilityCompositionTests(unittest.TestCase):
             if path.exists():
                 retire(root, path, name)
 
-        second = engine.build(
-            changed_source, root / "generation-2.brd", root / "state-2", port
-        )
+        second = engine.build(changed_source, root / "generation-2.brd", root / "state-2", port)
         second_reopened = port.observe_reopened(second, root / "generation-2-reopen")
         self.assertEqual(second_reopened.unknowns, ())
         self.assertEqual(compare(expected, second_reopened.board), ())
@@ -159,13 +150,9 @@ class NativeBoardCapabilityCompositionTests(unittest.TestCase):
         )
         raw_second = observe(second, root / "generation-2-raw", runtime)
         self.assertEqual(dict(raw_second.parameters)["shapeStatic"].get("areaSuppress"), D("0.5"))
-        self.assertEqual(
-            read_diff_pairs(raw_second), (m.DiffPair("DP_AB", "NET_B", "NET_A"),)
-        )
+        self.assertEqual(read_diff_pairs(raw_second), (m.DiffPair("DP_AB", "NET_B", "NET_A"),))
         self.assertEqual(pair_members(raw_second, native_pair(raw_second)), ("NET_B", "NET_A"))
-        repeated = engine.extract(
-            second, root / "generation-2-extracted", root / "state-2", port
-        )
+        repeated = engine.extract(second, root / "generation-2-extracted", root / "state-2", port)
         self.assertEqual(compare(expected, load(repeated).value), ())
 
 

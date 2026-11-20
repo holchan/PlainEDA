@@ -60,6 +60,5 @@ class NativeUnitAccuracyProfileTests(unittest.TestCase):
         self.assertEqual(design.get("DBUperUU"), 100000)
 
 
-
 if __name__ == "__main__":
     unittest.main()

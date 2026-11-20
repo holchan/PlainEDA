@@ -172,9 +172,7 @@ def replace_padstack(
     rows: list[Value] = []
     changes: list[Change] = []
     matched_patterns: set[str] = set()
-    for raw, typed_pin in zip(
-        sequence(document.get("pins")), Pin.read_all(document), strict=True
-    ):
+    for raw, typed_pin in zip(sequence(document.get("pins")), Pin.read_all(document), strict=True):
         pin = table(raw)
         pin_number = text(pin.get("number", ""))
         matches = tuple(
@@ -190,9 +188,7 @@ def replace_padstack(
                 if typed_pin.kind == "NUMBERED"
                 else f"facts={canonical_json(pin.without('id', 'index'))}"
             )
-            changes.append(
-                Change(f"pins[{selector}].padstack", pin.get("padstack"), replacement)
-            )
+            changes.append(Change(f"pins[{selector}].padstack", pin.get("padstack"), replacement))
             pin = pin.with_field("padstack", replacement)
         rows.append(pin)
     if set(pins) - matched_patterns:

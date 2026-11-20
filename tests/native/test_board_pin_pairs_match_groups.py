@@ -66,7 +66,7 @@ class NativeBoardPinPairMatchGroupTests(unittest.TestCase):
                     '(unless (and targetGroup netB) (error "MATCH_GROUP_OWNER_MISSING"))',
                     '(setq reversedPair (axlPinPair "R1.2" "R1.1"))',
                     '(unless reversedPair (error "REVERSED_PIN_PAIR_MISSING"))',
-                    '(unless (axlMatchGroupRemove targetGroup netB) '
+                    "(unless (axlMatchGroupRemove targetGroup netB) "
                     '(error "MATCH_GROUP_REMOVE_FAILED"))',
                     '(unless (axlSaveDesign ?design "result.brd" ?noMru t ?noConfirm t) '
                     '(error "MATCH_GROUP_SAVE_FAILED"))',
@@ -86,9 +86,7 @@ class NativeBoardPinPairMatchGroupTests(unittest.TestCase):
                 match_groups=(m.MatchGroup("MG_PIN", ("R1.1:R1.2",), ("NET_A",)),),
             ),
         )
-        self.assertEqual(
-            read_match_groups(changed, changed_pairs), expected.logical.match_groups
-        )
+        self.assertEqual(read_match_groups(changed, changed_pairs), expected.logical.match_groups)
         extracted = engine.extract(edited, root / "extracted", root / "state", port)
         self.assertEqual(compare(expected, load(extracted).value), ())
         self.assertEqual(content_digest(first), native_guard)

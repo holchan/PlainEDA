@@ -394,9 +394,7 @@ def main() -> int:
 
     after = revision_fingerprints(args.spec_fingerprint)
     manifest["completed_at"] = datetime.now(UTC).isoformat()
-    manifest["seconds"] = round(
-        sum(float(record["seconds"]) for record in manifest["modes"]), 3
-    )
+    manifest["seconds"] = round(sum(float(record["seconds"]) for record in manifest["modes"]), 3)
     manifest["requested_modes"] = list(selected_modes)
     completed_modes = {str(record["mode"]) for record in manifest["modes"]}
     manifest["not_run_modes"] = [mode for mode in selected_modes if mode not in completed_modes]

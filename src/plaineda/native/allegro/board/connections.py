@@ -65,12 +65,12 @@ NET_LOOKUP = (
 
 
 def plan(board: m.Board) -> tuple[str, ...]:
-    pin_properties = any(
-        override.properties
+    pin_overrides = any(
+        override.properties or override.no_connect is not None
         for component in board.placement.components
         for override in component.pin_overrides
     )
-    if not any(net.pins for net in board.logical.nets) and not pin_properties:
+    if not any(net.pins for net in board.logical.nets) and not pin_overrides:
         return ()
     lines: list[str] = [LOOKUP]
     for net in sorted(board.logical.nets, key=lambda item: item.name):
@@ -136,9 +136,7 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
             "The native Net override writer cannot accept a different owner type.",
             "constraints.overrides",
         )
-    selected = tuple(
-        override for override in board.constraints.overrides
-    )
+    selected = tuple(override for override in board.constraints.overrides)
     if not selected:
         return ()
     if len(selected) > 1 and any(
@@ -179,10 +177,7 @@ def net_overrides_plan(board: m.Board) -> tuple[str, ...]:
         if (
             override.family is not m.ConstraintFamily.PHYSICAL
             or (minimum is None and maximum is None)
-            or any(
-                value is not None and value <= 0
-                for value in (minimum, maximum)
-            )
+            or any(value is not None and value <= 0 for value in (minimum, maximum))
         ):
             raise PlainEDAError(
                 "BOARD_CONSTRAINT_OVERRIDE_UNSUPPORTED",
@@ -535,9 +530,7 @@ def _net_csets(properties: NativeValue, name: str) -> m.NetCSetAssignments:
     return m.NetCSetAssignments(**values)
 
 
-def _region_general_shape_program(
-    boundary: object, units: Units, location: str
-) -> list[str]:
+def _region_general_shape_program(boundary: object, units: Units, location: str) -> list[str]:
     if isinstance(boundary, Circle):
         return circle_path(boundary, Decimal(0), units)
     if isinstance(boundary, Path):
@@ -1512,7 +1505,7 @@ def read_diff_pairs(observed: Observation) -> tuple[m.DiffPair, ...]:
             "BOARD_DIFF_PAIR_UNCLASSIFIED", "Native differential-pair inventory is missing."
         )
     result: list[m.DiffPair] = []
-    groups = related(root.attributes.get("groups"), observed)
+    groups = related(dict(root.attributes.entries).get("groups"), observed)
     for pair in (
         item for item in groups if dict(item.attributes.entries).get("type") == "DIFF_PAIR"
     ):
@@ -1790,7 +1783,7 @@ def read_buses(observed: Observation) -> tuple[m.Bus, ...]:
     fields = dict(root.attributes.entries)
     if "groups" not in fields or "bus" not in fields:
         raise PlainEDAError("BOARD_BUS_UNCLASSIFIED", "Native Bus inventories are missing.")
-    groups = related(root.attributes.get("groups"), observed)
+    groups = related(dict(root.attributes.entries).get("groups"), observed)
     bus_groups = tuple(
         item for item in groups if dict(item.attributes.entries).get("type") == "BUS"
     )
@@ -1855,4 +1848,120 @@ def read_buses(observed: Observation) -> tuple[m.Bus, ...]:
                 )
             owners[member.locator] = str(name)
         result.append(m.Bus(name, tuple(member_names)))
+    return tuple(sorted(result, key=lambda item: item.name.casefold()))
+
+
+def xnets_plan(board: m.Board) -> tuple[str, ...]:
+    """Construct named XNets over directly named nets and optional discrete bridge pins."""
+    if not board.logical.xnets:
+        return ()
+    native_group_names = {
+        *(pair.name.casefold() for pair in board.logical.diff_pairs),
+        *(group.name.casefold() for group in board.logical.net_groups),
+        *(bus.name.casefold() for bus in board.logical.buses),
+        *(group.name.casefold() for group in board.logical.match_groups),
+    }
+    owners: dict[str, str] = {}
+    has_bridges = False
+    for xnet in board.logical.xnets:
+        if xnet.name.casefold() in native_group_names:
+            raise PlainEDAError(
+                "BOARD_NATIVE_GROUP_NAME_CONFLICT",
+                "XNet name collides with another native logical group.",
+                f"logical.xnets[{xnet.name}].name",
+            )
+        if not xnet.nets:
+            raise PlainEDAError(
+                "BOARD_XNET_EMPTY_UNSUPPORTED",
+                "An XNet must reference at least one net.",
+                f"logical.xnets[{xnet.name}].nets",
+            )
+        for name in xnet.nets:
+            if name.casefold() in owners:
+                raise PlainEDAError(
+                    "BOARD_XNET_OVERLAP_UNSUPPORTED",
+                    "A net may belong to at most one XNet.",
+                    f"logical.xnets[{xnet.name}].nets[{name}]",
+                )
+            owners[name.casefold()] = xnet.name
+        if xnet.bridge_pins:
+            has_bridges = True
+    lines: list[str] = list(NET_LOOKUP)
+    if has_bridges:
+        lines.append(LOOKUP)
+    for xnet in sorted(board.logical.xnets, key=lambda item: item.name.casefold()):
+        members = " ".join(
+            f"(pedaBoardNet {string(name)})" for name in sorted(xnet.nets, key=str.casefold)
+        )
+        lines.append(
+            f'(unless (axlDBCreateGroup {string(xnet.name)} "xnet" (list {members})) '
+            '(error "BOARD_XNET_CREATE_FAILED"))'
+        )
+        for selector in sorted(xnet.bridge_pins):
+            refdes, number = selector.split(".", 1)
+            lines.append(
+                f"(unless (axlDBAddProp (list (pedaBoardPin {string(refdes)} {string(number)})) "
+                f'(list (list "SIGNAL_MODEL" {string(xnet.name)}))) '
+                '(error "BOARD_XNET_BRIDGE_FAILED"))'
+            )
+    return tuple(lines)
+
+
+def read_xnets(observed: Observation) -> tuple[m.XNet, ...]:
+    """Read XNets from native xnet objects or xnet-typed groups."""
+    root = observed.object(observed.root)
+    groups = related(dict(root.attributes.entries).get("groups"), observed)
+    result: list[m.XNet] = []
+    seen_names: set[str] = set()
+    for group in groups:
+        fields = dict(group.attributes.entries)
+        if str(fields.get("type", "")).upper() != "XNET":
+            continue
+        name = fields.get("name")
+        if not isinstance(name, str) or not name or name.casefold() in seen_names:
+            continue
+        members = related(fields.get("groupMembers"), observed)
+        net_names = tuple(
+            sorted(
+                str(member.attributes.get("name"))
+                for member in members
+                if member.attributes.get("objType") == "net" and member.attributes.get("name")
+            )
+        )
+        if not net_names:
+            continue
+        bridge_pins = tuple(
+            sorted(
+                str(member.attributes.get("selector"))
+                for member in members
+                if member.attributes.get("objType") == "pin" and member.attributes.get("selector")
+            )
+        )
+        seen_names.add(name.casefold())
+        result.append(m.XNet(name, net_names, bridge_pins))
+    for item in observed.objects:
+        fields = dict(item.attributes.entries)
+        if fields.get("objType") != "xnet":
+            continue
+        name = fields.get("name")
+        if not isinstance(name, str) or not name or name.casefold() in seen_names:
+            continue
+        members = related(fields.get("nets"), observed)
+        net_names = tuple(
+            sorted(
+                str(member.attributes.get("name"))
+                for member in members
+                if member.attributes.get("objType") == "net" and member.attributes.get("name")
+            )
+        )
+        if len(net_names) < 2 and not fields.get("bridgePins"):
+            continue
+        raw_bridges = fields.get("bridgePins")
+        bridge_pins = (
+            tuple(sorted(str(p) for p in raw_bridges if isinstance(p, str)))
+            if isinstance(raw_bridges, tuple)
+            else ()
+        )
+        seen_names.add(name.casefold())
+        result.append(m.XNet(name, net_names, bridge_pins))
     return tuple(sorted(result, key=lambda item: item.name.casefold()))

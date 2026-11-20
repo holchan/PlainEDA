@@ -28,9 +28,7 @@ class CaptureInstancePinNumberVisibilityTests(unittest.TestCase):
             Point(D(0), D(0)),
             number_visible=False,
         )
-        self.symbol = Symbol(
-            "gate", "Gate", (Unit("main", (View("normal", (self.pin,)),)),)
-        )
+        self.symbol = Symbol("gate", "Gate", (Unit("main", (View("normal", (self.pin,)),)),))
         self.instance = Instance("U1", "gate", "main", Point(D(100), D(100)))
 
     def test_absent_number_visibility_inherits_the_definition(self) -> None:
@@ -65,9 +63,7 @@ class CaptureInstancePinNumberVisibilityTests(unittest.TestCase):
         # The default definition says the number is visible; the occurrence's
         # explicitly persisted cache may not contradict that owner fact.
         visible_pin = Pin("input", "IN", 0, Point(D(10), D(0)), Point(D(0), D(0)))
-        symbol = Symbol(
-            "gate", "Gate", (Unit("main", (View("normal", (visible_pin,)),)),)
-        )
+        symbol = Symbol("gate", "Gate", (Unit("main", (View("normal", (visible_pin,)),)),))
         root = ET.Element("Page")
         write_instance(root, self.instance, (symbol,), 1)
         node = root.find("./PartInst")
@@ -83,9 +79,7 @@ class CaptureInstancePinNumberVisibilityTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             read_instance(node, (symbol,))
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, "CAPTURE_PIN_PRESENTATION_CONFLICT"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_PIN_PRESENTATION_CONFLICT")
         self.assertIn("IsNumberVisible", caught.exception.diagnostic.location)
 
 

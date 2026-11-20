@@ -33,8 +33,7 @@ def program() -> tuple[str, tuple[str, ...]]:
         "          (setq value (get object 'bus))\n"
         "          (if (listp value)\n"
         "              (foreach child value (pedaObject child))\n"
-        "            (pedaObject value)))\n"
-        + parent,
+        "            (pedaObject value)))\n" + parent,
     )
     marker = '(pedaRecord "complete" (list t))'
     if code.count(marker) != 1:
@@ -47,12 +46,12 @@ def program() -> tuple[str, tuple[str, ...]]:
     extra = (Path(__file__).parent / "resources/observe-technology.il").read_text(encoding="utf-8")
     schedules = (
         '(pedaRecord "inventory" (list "board_schedules"\n'
-        '  (let ((rows nil) (value nil))\n'
-        '    (foreach net (axlDBGetDesign)->nets\n'
-        '      (setq value (axlSchedule net t))\n'
+        "  (let ((rows nil) (value nil))\n"
+        "    (foreach net (axlDBGetDesign)->nets\n"
+        "      (setq value (axlSchedule net t))\n"
         '      (when (and value net->name (not (equal net->name "")))\n'
-        '        (setq rows (cons (list net->name value) rows))))\n'
-        '    (reverse rows))))'
+        "        (setq rows (cons (list net->name value) rows))))\n"
+        "    (reverse rows))))"
     )
     net_classes = (
         '(pedaRecord "inventory" (list "board_net_classes"\n'

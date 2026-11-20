@@ -31,9 +31,7 @@ def document(value):
 
 class ExactDataTests(unittest.TestCase):
     def test_schema_is_first_with_a_blank_line_in_authored_documents(self):
-        authored = document(
-            {"name": "Example", "schema": "plaineda/example/1", "items": []}
-        )
+        authored = document({"name": "Example", "schema": "plaineda/example/1", "items": []})
         source = dumps(authored)
         self.assertTrue(source.startswith('schema = "plaineda/example/1"\n\n'))
         self.assertEqual(freeze(tomllib.loads(source)), authored)
@@ -60,9 +58,9 @@ class ExactDataTests(unittest.TestCase):
         source = (
             'schema = "plaineda/example/1"\n\n'
             'name = "Nested example"\n\n'
-            "[[items]]\nname = \"parent\"\n\n"
-            "[[items.children]]\nname = \"first child\"\n\n"
-            "[[items.children]]\nname = \"second child\"\n"
+            '[[items]]\nname = "parent"\n\n'
+            '[[items.children]]\nname = "first child"\n\n'
+            '[[items.children]]\nname = "second child"\n'
         )
         authored = loads(source)
         canonical_source = dumps(authored)

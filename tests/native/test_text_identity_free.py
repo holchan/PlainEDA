@@ -11,6 +11,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.native.allegro.identities import entity_identity
+
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Point
@@ -18,7 +20,6 @@ from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.text import Text
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.contacts import related
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.metadata import read as read_metadata
 from plaineda.native.allegro.observation import Fields, Foreign, observe
 from plaineda.native.allegro.runtime import Runtime
@@ -31,11 +32,7 @@ from tests.fixtures.pad_masters import sources
 class NativeTextIdentityFreeTests(unittest.TestCase):
     def test_duplicate_text_survives_reopen_without_matching_native_ids(self):
         configured_root = os.environ.get("PLAINEDA_NATIVE_TEST_ROOT")
-        root_base = (
-            Path(configured_root)
-            if configured_root
-            else ROOT / ".plaineda/native-tests"
-        )
+        root_base = Path(configured_root) if configured_root else ROOT / ".plaineda/native-tests"
         root = root_base / "text-identity-free" / str(uuid4())
         print(f"Text identity-free evidence: {root}", flush=True)
         runtime = Runtime.discover(timeout=120)
@@ -45,8 +42,14 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
             with self.subTest(count=count):
                 texts = tuple(
                     Text(
-                        EntityId(f"text:source-{index}"), index, "DUP", Point(D(0), D(0)),
-                        D(0), False, "PACKAGE GEOMETRY/SILKSCREEN_TOP", block.id,
+                        EntityId(f"text:source-{index}"),
+                        index,
+                        "DUP",
+                        Point(D(0), D(0)),
+                        D(0),
+                        False,
+                        "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+                        block.id,
                     )
                     for index in range(count)
                 )
@@ -118,6 +121,7 @@ class NativeTextIdentityFreeTests(unittest.TestCase):
                     verify(changed, extracted.text_blocks, units, second_observed)
                 with self.assertRaises(PlainEDAError):
                     verify(extracted.texts[:-1], extracted.text_blocks, units, second_observed)
+
 
 if __name__ == "__main__":
     unittest.main()

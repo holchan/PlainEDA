@@ -425,9 +425,7 @@ def read(observation: Observation, units: Units, artifact: EntityId) -> Technolo
                 raise _unavailable("An ETCH layer is absent from the physical stackup.")
             full_name = class_name + "/" + name
             identity = existing.get(full_name) or locator("layers", full_name)
-            fields = parameters.get(
-                "paramLayerGroup:" + class_name + "/paramLayer:" + name
-            )
+            fields = parameters.get("paramLayerGroup:" + class_name + "/paramLayer:" + name)
             if fields is None:
                 if any(key.startswith("paramLayerGroup:") for key in parameters):
                     raise _unavailable(

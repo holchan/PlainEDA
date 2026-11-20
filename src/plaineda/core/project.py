@@ -21,6 +21,12 @@ class Project:
     name: str
     units: str | None = None
     accuracy: int | None = None
+    schematic: str | None = None
+    board: str | None = None
+
+    def resolve_path(self, raw: str) -> Path:
+        candidate = Path(raw)
+        return candidate if candidate.is_absolute() else (self.path.parent / candidate).resolve()
 
 
 def load_project(path: Path) -> Project:
@@ -40,7 +46,7 @@ def load_project(path: Path) -> Project:
         ) from exc
 
     required = {"schema", "name"}
-    allowed = required | {"units", "accuracy"}
+    allowed = required | {"units", "accuracy", "schematic", "board"}
     missing = sorted(required - parsed.keys())
     unknown = sorted(parsed.keys() - allowed)
     if missing or unknown:
@@ -79,7 +85,24 @@ def load_project(path: Path) -> Project:
         except PlainEDAError as exc:
             raise PlainEDAError(exc.diagnostic.code, exc.diagnostic.message, str(selected)) from exc
 
-    return Project(selected, name.strip(), units, accuracy)
+    schematic = parsed.get("schematic")
+    board = parsed.get("board")
+    for field_name, raw_path in (("schematic", schematic), ("board", board)):
+        if raw_path is not None and (not isinstance(raw_path, str) or not raw_path.strip()):
+            raise PlainEDAError(
+                "PROJECT_SOURCE_PATH_INVALID",
+                f"Project {field_name} path must be a nonempty string.",
+                str(selected),
+            )
+
+    return Project(
+        selected,
+        name.strip(),
+        units,
+        accuracy,
+        schematic.strip() if isinstance(schematic, str) else None,
+        board.strip() if isinstance(board, str) else None,
+    )
 
 
 def resolve_project(explicit: Path | None, workspace: Workspace | None) -> Project | None:

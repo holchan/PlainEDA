@@ -73,9 +73,7 @@ def occurrence_closure_board(root):
         local_source,
         id=EntityId("board-local:R1-pad"),
         name="LOCAL_R1_PAD",
-        pads=tuple(
-            replace(pad, width=D(".9"), height=D(".8")) for pad in local_source.pads
-        ),
+        pads=tuple(replace(pad, width=D(".9"), height=D(".8")) for pad in local_source.pads),
     )
     via_fixture = via_board()
     via_recipe = via_fixture.padstacks[0]

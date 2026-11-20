@@ -152,9 +152,7 @@ class TextUnitConversionTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(
-            caught.exception.diagnostic.code, "AMBIGUOUS_TEXT_QUANTIZATION_OWNER"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "AMBIGUOUS_TEXT_QUANTIZATION_OWNER")
         self.assertEqual(caught.exception.diagnostic.location, "text[index=9].position.x")
 
     def test_duplicate_legacy_indexes_without_owner_policy_remain_convertible(self):

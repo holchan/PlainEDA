@@ -55,9 +55,7 @@ def plan(board: m.Board) -> tuple[str, ...]:
             or recipe.fixed
             or recipe.span_locked
             or recipe.plural_via
-            or not any(
-                pad.selector == "TOP" and pad.category == "REGULAR" for pad in recipe.pads
-            )
+            or not any(pad.selector == "TOP" and pad.category == "REGULAR" for pad in recipe.pads)
             or any(
                 (pad.selector, pad.category)
                 not in {

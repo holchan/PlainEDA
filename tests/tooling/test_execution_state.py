@@ -434,9 +434,7 @@ def acceptance_payload(
 
 
 def int1_002_approval_text(*, mention_other_id_after_scope: bool = True) -> str:
-    trailing = (
-        "INT1-005 is outside this authorization.\n" if mention_other_id_after_scope else ""
-    )
+    trailing = "INT1-005 is outside this authorization.\n" if mention_other_id_after_scope else ""
     return (
         "## AUTORIZAÇÃO ESPECÍFICA — Extensão do adjudicador para INT1-002\n"
         "Esta aprovação é específica desse acceptance ID e da evidência da Task138.\n"
@@ -451,8 +449,7 @@ def int1_002_approval_text(*, mention_other_id_after_scope: bool = True) -> str:
         "### 4. Adjudicação de INT1-002\n"
         "Se todas as condições estiverem satisfeitas, autorizo registrar PASS individual "
         "para `INT1-002`, limitado ao perfil demonstrado.\n"
-        "### 5. Preserve a Task139\n"
-        + trailing
+        "### 5. Preserve a Task139\n" + trailing
     )
 
 
@@ -501,8 +498,7 @@ def int1_005_approval_text(
     )
     additional = f"Não autorizo o critério `{extra_id}`.\n" if extra_id else ""
     return (
-        transcript
-        + "## AUTORIZAÇÃO — Avaliação e possível adjudicação de INT1-005\n"
+        transcript + "## AUTORIZAÇÃO — Avaliação e possível adjudicação de INT1-005\n"
         "### 1. Avaliação técnica\n"
         "Confronte a prova independente com a obrigação completa.\n"
         "### 2. Autorização normativa\n"
@@ -585,8 +581,9 @@ def _applicability_fixture(
             product_head=current_head,
             product_revision_id=f"fixture-{current_head}",
         )
-        with patch.object(execution_state, "ROOT", product), patch.object(
-            execution_state, "revision_fingerprints", side_effect=revision
+        with (
+            patch.object(execution_state, "ROOT", product),
+            patch.object(execution_state, "revision_fingerprints", side_effect=revision),
         ):
             adjudicate_acceptance(
                 state_path,
@@ -746,9 +743,7 @@ def _task155_applicability_fixture(root: Path) -> dict:
         item for item in state["acceptance_decisions"] if item["criterion_id"] == "TX1-001"
     )
     fixture["state"] = state
-    fixture["original_decisions"] = json.loads(
-        json.dumps(state["acceptance_decisions"])
-    )
+    fixture["original_decisions"] = json.loads(json.dumps(state["acceptance_decisions"]))
     return fixture
 
 
@@ -841,8 +836,9 @@ def _applicability_review_input(
 def _execute_applicability_review(fixture: dict, payload: dict) -> dict:
     review_file = fixture["state_path"].parent / "review-input.json"
     review_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-        execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+    with (
+        patch.object(execution_state, "ROOT", fixture["product"]),
+        patch.object(execution_state, "revision_fingerprints", side_effect=fixture["revision"]),
     ):
         return revalidate_acceptance_applicability(
             fixture["state_path"],
@@ -871,19 +867,23 @@ class ExecutionStateTests(unittest.TestCase):
 
             (product / "binary.dat").write_bytes(b"\x00reviewed\x00")
             (product / "same-content.txt").write_bytes(b"same bytes")
-            link_blob = subprocess.run(
-                [
-                    execution_state.GIT_EXECUTABLE,
-                    "-C",
-                    str(product),
-                    "hash-object",
-                    "-w",
-                    "--stdin",
-                ],
-                input=b"binary.dat",
-                capture_output=True,
-                check=True,
-            ).stdout.decode("ascii").strip()
+            link_blob = (
+                subprocess.run(
+                    [
+                        execution_state.GIT_EXECUTABLE,
+                        "-C",
+                        str(product),
+                        "hash-object",
+                        "-w",
+                        "--stdin",
+                    ],
+                    input=b"binary.dat",
+                    capture_output=True,
+                    check=True,
+                )
+                .stdout.decode("ascii")
+                .strip()
+            )
             _git(
                 product,
                 "update-index",
@@ -999,12 +999,8 @@ class ExecutionStateTests(unittest.TestCase):
             "tools/repo.py",
             "tests/tooling/test_repository.py",
         }
-        self.assertTrue(
-            expected <= execution_state.ACCEPTANCE_NON_BEHAVIORAL_PATHS
-        )
-        self.assertFalse(
-            any(path.startswith("src/") for path in expected)
-        )
+        self.assertTrue(expected <= execution_state.ACCEPTANCE_NON_BEHAVIORAL_PATHS)
+        self.assertFalse(any(path.startswith("src/") for path in expected))
 
     def test_valid_state_separates_task_done_from_product_acceptance(self):
         self.assertEqual(self.validate(state_fixture()), [])
@@ -1819,9 +1815,7 @@ class ExecutionStateTests(unittest.TestCase):
                     before, matrix, applicable_path, evidence, criterion_id="INT1-005"
                 )
                 decision_file = root / "int1-005-decision.json"
-                decision_file.write_text(
-                    json.dumps(payload, ensure_ascii=False), encoding="utf-8"
-                )
+                decision_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
                 with patch("sys.stdout", new_callable=io.StringIO) as output:
                     code = execution_state.main(
                         [
@@ -1904,17 +1898,13 @@ class ExecutionStateTests(unittest.TestCase):
                 before = json.loads(state_path.read_text(encoding="utf-8"))
                 before_hash = sha256_file(state_path)
                 prior_event = json.loads(json.dumps(before["acceptance_decisions"][0]))
-                original_history = before["acceptance_snapshot"][
-                    "historical_status_counts"
-                ].copy()
+                original_history = before["acceptance_snapshot"]["historical_status_counts"].copy()
                 matrix_hash = sha256_file(matrix)
                 payload = acceptance_payload(
                     before, matrix, applicable_path, evidence, criterion_id="INT1-002"
                 )
                 decision_file = root / "int1-002-decision.json"
-                decision_file.write_text(
-                    json.dumps(payload, ensure_ascii=False), encoding="utf-8"
-                )
+                decision_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
                 with patch("sys.stdout", new_callable=io.StringIO) as output:
                     code = execution_state.main(
                         [
@@ -1964,9 +1954,7 @@ class ExecutionStateTests(unittest.TestCase):
                 forbidden_payload = acceptance_payload(
                     saved, matrix, applicable_path, evidence, criterion_id="INT1-005"
                 )
-                with self.assertRaisesRegex(
-                    ValueError, "does not cover this criterion"
-                ):
+                with self.assertRaisesRegex(ValueError, "does not cover this criterion"):
                     adjudicate_acceptance(
                         state_path,
                         forbidden_payload,
@@ -1996,9 +1984,7 @@ class ExecutionStateTests(unittest.TestCase):
                 with (
                     patch.object(execution_state, "ROOT", root),
                     patch.object(execution_state, "product_head", return_value=head),
-                    patch.object(
-                        execution_state, "product_worktree_clean", return_value=clean
-                    ),
+                    patch.object(execution_state, "product_worktree_clean", return_value=clean),
                     patch.object(
                         execution_state, "revision_fingerprints", return_value=fingerprints
                     ),
@@ -2260,8 +2246,7 @@ class ExecutionStateTests(unittest.TestCase):
             _git(fixture["product"], "add", "--", "port.py")
             _git(fixture["product"], "commit", "--quiet", "-m", "change outside-oracle path")
             event = next(
-                item for item in saved["acceptance_decisions"]
-                if item["criterion_id"] == "REL1-011"
+                item for item in saved["acceptance_decisions"] if item["criterion_id"] == "REL1-011"
             )
             with patch.object(execution_state, "ROOT", fixture["product"]):
                 self.assertTrue(
@@ -2306,8 +2291,7 @@ class ExecutionStateTests(unittest.TestCase):
             _git(fixture["product"], "add", "--", "port.py")
             _git(fixture["product"], "commit", "--quiet", "-m", "change reviewed oracle path")
             event = next(
-                item for item in saved["acceptance_decisions"]
-                if item["criterion_id"] == "REL1-011"
+                item for item in saved["acceptance_decisions"] if item["criterion_id"] == "REL1-011"
             )
             with patch.object(execution_state, "ROOT", fixture["product"]):
                 self.assertFalse(
@@ -2339,17 +2323,13 @@ class ExecutionStateTests(unittest.TestCase):
                 execution_state.TASK155_APPLICABILITY_EVIDENCE_ID,
             )
             self.assertEqual(event["authorization"]["authorized_verdicts"], [])
-            self.assertEqual(
-                saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD"
-            )
+            self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
             self.assertEqual(
                 saved["evidence"][event["diff"]["evidence_id"]]["supports_work_ids"],
                 ["OPS-TASK-0155"],
             )
             self.assertEqual(
-                saved["evidence"][event["review_record"]["evidence_id"]][
-                    "supports_work_ids"
-                ],
+                saved["evidence"][event["review_record"]["evidence_id"]]["supports_work_ids"],
                 ["OPS-TASK-0155"],
             )
 
@@ -2377,9 +2357,7 @@ class ExecutionStateTests(unittest.TestCase):
     def test_task168_authorization_is_limited_to_the_eleven_existing_pass_ids(self):
         with temporary_directory() as root:
             authorization_id = execution_state.TASK168_APPLICABILITY_EVIDENCE_ID
-            scope = execution_state.APPLICABILITY_REVALIDATION_AUTHORIZATIONS[
-                authorization_id
-            ]
+            scope = execution_state.APPLICABILITY_REVALIDATION_AUTHORIZATIONS[authorization_id]
             source = "\n".join(scope["required_phrases"]) + "\n"
             approval = root / "task168-authorization.txt"
             approval.write_text(source, encoding="utf-8")
@@ -2424,8 +2402,11 @@ class ExecutionStateTests(unittest.TestCase):
             review_file.write_text(
                 json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
             )
-            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+            with (
+                patch.object(execution_state, "ROOT", fixture["product"]),
+                patch.object(
+                    execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+                ),
             ):
                 code, report = run_state_command(
                     [
@@ -2482,9 +2463,13 @@ class ExecutionStateTests(unittest.TestCase):
             fixture = _applicability_fixture(root)
             before = sha256_file(fixture["state_path"])
             incomplete = _applicability_review_input(fixture, include_all_paths=False)
-            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
-            ), self.assertRaisesRegex(ValueError, "coverage is incomplete"):
+            with (
+                patch.object(execution_state, "ROOT", fixture["product"]),
+                patch.object(
+                    execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+                ),
+                self.assertRaisesRegex(ValueError, "coverage is incomplete"),
+            ):
                 review_file = fixture["state_path"].parent / "incomplete-review.json"
                 review_file.write_text(json.dumps(incomplete), encoding="utf-8")
                 revalidate_acceptance_applicability(
@@ -2499,9 +2484,13 @@ class ExecutionStateTests(unittest.TestCase):
             payload = _applicability_review_input(fixture)
             review_evidence = fixture["state"]["evidence"][fixture["review_evidence_id"]]
             Path(review_evidence["path"]).write_text("tampered evidence\n", encoding="utf-8")
-            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
-            ), self.assertRaisesRegex(ValueError, "hash mismatch"):
+            with (
+                patch.object(execution_state, "ROOT", fixture["product"]),
+                patch.object(
+                    execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+                ),
+                self.assertRaisesRegex(ValueError, "hash mismatch"),
+            ):
                 review_file = fixture["state_path"].parent / "tampered-evidence-review.json"
                 review_file.write_text(json.dumps(payload), encoding="utf-8")
                 revalidate_acceptance_applicability(
@@ -2514,9 +2503,13 @@ class ExecutionStateTests(unittest.TestCase):
             self.assertEqual(sha256_file(fixture["state_path"]), before)
 
             Path(review_evidence["path"]).unlink()
-            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
-            ), self.assertRaisesRegex(ValueError, "missing or has a hash mismatch"):
+            with (
+                patch.object(execution_state, "ROOT", fixture["product"]),
+                patch.object(
+                    execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+                ),
+                self.assertRaisesRegex(ValueError, "missing or has a hash mismatch"),
+            ):
                 revalidate_acceptance_applicability(
                     fixture["state_path"],
                     payload,
@@ -2535,9 +2528,13 @@ class ExecutionStateTests(unittest.TestCase):
             wrong_approval.write_text("not the approved authorization\n", encoding="utf-8")
             review_file = fixture["state_path"].parent / "review-input.json"
             review_file.write_text(json.dumps(payload), encoding="utf-8")
-            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
-            ), self.assertRaisesRegex(ValueError, "differs from the registered source"):
+            with (
+                patch.object(execution_state, "ROOT", fixture["product"]),
+                patch.object(
+                    execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+                ),
+                self.assertRaisesRegex(ValueError, "differs from the registered source"),
+            ):
                 revalidate_acceptance_applicability(
                     fixture["state_path"],
                     payload,
@@ -2549,15 +2546,17 @@ class ExecutionStateTests(unittest.TestCase):
 
             state = json.loads(fixture["state_path"].read_text(encoding="utf-8"))
             authorization_id = execution_state.APPLICABILITY_REVALIDATION_EVIDENCE_ID
-            authorized_record = json.loads(
-                json.dumps(state["evidence"][authorization_id])
-            )
+            authorized_record = json.loads(json.dumps(state["evidence"][authorization_id]))
             state["evidence"][authorization_id]["authorized_actions"] = []
             atomic_write_state(fixture["state_path"], state)
             insufficient_hash = sha256_file(fixture["state_path"])
-            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
-            ), self.assertRaisesRegex(ValueError, "does not permit this criterion or action"):
+            with (
+                patch.object(execution_state, "ROOT", fixture["product"]),
+                patch.object(
+                    execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+                ),
+                self.assertRaisesRegex(ValueError, "does not permit this criterion or action"),
+            ):
                 revalidate_acceptance_applicability(
                     fixture["state_path"],
                     payload,
@@ -2571,9 +2570,13 @@ class ExecutionStateTests(unittest.TestCase):
             before = sha256_file(fixture["state_path"])
 
             fixture["reviewed"].write_text("UNCOMMITTED = True\n", encoding="utf-8")
-            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
-            ), self.assertRaisesRegex(ValueError, "worktree must be clean"):
+            with (
+                patch.object(execution_state, "ROOT", fixture["product"]),
+                patch.object(
+                    execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+                ),
+                self.assertRaisesRegex(ValueError, "worktree must be clean"),
+            ):
                 revalidate_acceptance_applicability(
                     fixture["state_path"],
                     payload,
@@ -2593,9 +2596,13 @@ class ExecutionStateTests(unittest.TestCase):
             _git(fixture["product"], "checkout", "--orphan", "divergent")
             _git(fixture["product"], "add", "--", "port.py", "src/region.py")
             _git(fixture["product"], "commit", "--quiet", "-m", "unrelated root")
-            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
-            ), self.assertRaisesRegex(ValueError, "must descend from the accepted revision"):
+            with (
+                patch.object(execution_state, "ROOT", fixture["product"]),
+                patch.object(
+                    execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+                ),
+                self.assertRaisesRegex(ValueError, "must descend from the accepted revision"),
+            ):
                 revalidate_acceptance_applicability(
                     fixture["state_path"],
                     payload,
@@ -2632,9 +2639,13 @@ class ExecutionStateTests(unittest.TestCase):
                 except ValueError as exc:
                     return str(exc)
 
-            with patch.object(execution_state, "ROOT", fixture["product"]), patch.object(
-                execution_state, "revision_fingerprints", side_effect=fixture["revision"]
-            ), ThreadPoolExecutor(max_workers=2) as executor:
+            with (
+                patch.object(execution_state, "ROOT", fixture["product"]),
+                patch.object(
+                    execution_state, "revision_fingerprints", side_effect=fixture["revision"]
+                ),
+                ThreadPoolExecutor(max_workers=2) as executor,
+            ):
                 outcomes = list(
                     executor.map(
                         lambda args: submit(*args),
@@ -2841,7 +2852,6 @@ class ExecutionStateTests(unittest.TestCase):
                 original["acceptance_snapshot"]["historical_status_counts"],
             )
             self.assertEqual(saved["acceptance_snapshot"]["release_state"], "RELEASE_HOLD")
-
 
     def test_v1_amendment_overlays_only_its_row_and_binds_source_hashes(self):
         with temporary_directory() as root:

@@ -49,8 +49,12 @@ class MaxPadMasterTests(unittest.TestCase):
             ),
             vias=(
                 Via(
-                    EntityId("via:context"), 7, PadstackRef(source.padstacks[0].name),
-                    Point(D(-5), D(-6)), D(90), "GEOMETRY",
+                    EntityId("via:context"),
+                    7,
+                    PadstackRef(source.padstacks[0].name),
+                    Point(D(-5), D(-6)),
+                    D(90),
+                    "GEOMETRY",
                 ),
             ),
         )

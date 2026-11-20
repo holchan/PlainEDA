@@ -31,8 +31,7 @@ def _rectangle_bounds(left: D, bottom: D, right: D, top: D) -> Path:
     )
     return Path(
         tuple(
-            Line(start, end)
-            for start, end in zip(points, (*points[1:], points[0]), strict=True)
+            Line(start, end) for start, end in zip(points, (*points[1:], points[0]), strict=True)
         ),
         closed=True,
     )
@@ -69,21 +68,13 @@ def two_component_region_board(root) -> m.Board:
                 "REGION_A",
                 _rectangle(D(0)),
                 (_REGION_LAYER,),
-                (
-                    m.RegionClassRule(
-                        m.NetClassDomain.PHYSICAL, "POWER_A", "REGION_PHYSICAL_A"
-                    ),
-                ),
+                (m.RegionClassRule(m.NetClassDomain.PHYSICAL, "POWER_A", "REGION_PHYSICAL_A"),),
             ),
             m.Region(
                 "REGION_B",
                 _rectangle(D(300)),
                 (_REGION_LAYER,),
-                (
-                    m.RegionClassRule(
-                        m.NetClassDomain.PHYSICAL, "POWER_B", "REGION_PHYSICAL_B"
-                    ),
-                ),
+                (m.RegionClassRule(m.NetClassDomain.PHYSICAL, "POWER_B", "REGION_PHYSICAL_B"),),
             ),
         ),
     )

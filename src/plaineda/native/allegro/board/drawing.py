@@ -1,18 +1,57 @@
-"""Bounded Board-owned mechanical drawing paths."""
+"""Board-owned mechanical drawing paths, shapes, keepouts, and texts."""
 
+from decimal import Decimal
 from itertools import pairwise
 
 from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Line, Path
-from plaineda.core.values import Units
+from plaineda.core.geometry import Arc, Circle, Line, Path, Point
+from plaineda.core.values import Units, decimal_text
 from plaineda.native.allegro.artwork_plan import path_program
-from plaineda.native.allegro.contacts import numeric, related
+from plaineda.native.allegro.artwork_plan import point as skill_point
+from plaineda.native.allegro.contacts import native_point, numeric, related
 from plaineda.native.allegro.geometry_reader import read as read_geometry
 from plaineda.native.allegro.observation import NativeObject, Observation
 from plaineda.native.allegro.skill import string
+from plaineda.native.allegro.voids import circle_path
 
 LAYER = "BOARD GEOMETRY/OUTLINE"
+
+_STANDARD_LAYERS = frozenset(
+    {
+        "BOARD GEOMETRY/OUTLINE",
+        "BOARD GEOMETRY/DESIGN_OUTLINE",
+        "BOARD GEOMETRY/SILKSCREEN_TOP",
+        "BOARD GEOMETRY/SILKSCREEN_BOTTOM",
+        "BOARD GEOMETRY/ASSEMBLY_TOP",
+        "BOARD GEOMETRY/ASSEMBLY_BOTTOM",
+        "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+        "PACKAGE GEOMETRY/SILKSCREEN_BOTTOM",
+        "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+        "PACKAGE GEOMETRY/ASSEMBLY_BOTTOM",
+    }
+)
+
+_KEEPOUT_PREFIXES = (
+    "ROUTE KEEPOUT/",
+    "ROUTE KEEPIN/",
+    "PACKAGE KEEPOUT/",
+    "PACKAGE KEEPIN/",
+    "VIA KEEPOUT/",
+    "COPPER KEEPOUT/",
+    "ETCH KEEPOUT/",
+)
+
+_ROLE_DEFAULT_LAYERS = {
+    m.MechanicalRole.DESIGN_OUTLINE: "BOARD GEOMETRY/DESIGN_OUTLINE",
+    m.MechanicalRole.ROUTE_KEEPIN: "ROUTE KEEPIN/ALL",
+    m.MechanicalRole.ROUTE_KEEPOUT: "ROUTE KEEPOUT/ALL",
+    m.MechanicalRole.PACKAGE_KEEPIN: "PACKAGE KEEPIN/ALL",
+    m.MechanicalRole.PACKAGE_KEEPOUT: "PACKAGE KEEPOUT/ALL",
+    m.MechanicalRole.VIA_KEEPOUT: "VIA KEEPOUT/ALL",
+    m.MechanicalRole.COPPER_KEEPOUT: "COPPER KEEPOUT/ALL",
+    m.MechanicalRole.DRAWING: LAYER,
+}
 
 
 def unsupported(message: str, location: str = "drawing") -> PlainEDAError:
@@ -20,107 +59,332 @@ def unsupported(message: str, location: str = "drawing") -> PlainEDAError:
         "BOARD_UNSUPPORTED_NATIVE_DRAWING",
         message,
         location,
-        "Use one unfixed ordinary Drawing path with an open straight Line chain on "
-        "BOARD GEOMETRY/OUTLINE; other Drawing owners remain gated.",
+        "Use supported Board mechanical/silkscreen/assembly/outline/keepout layers and geometry.",
     )
 
 
-def validate(board: m.Board, *, allow_multisegment: bool = False) -> m.Drawing | None:
+def is_supported_layer(layer: str) -> bool:
+    if layer in _STANDARD_LAYERS:
+        return True
+    return any(
+        layer.startswith(prefix) and len(layer) > len(prefix) for prefix in _KEEPOUT_PREFIXES
+    )
+
+
+def resolve_layer(item: m.Drawing) -> str:
+    return item.layer or _ROLE_DEFAULT_LAYERS[item.role]
+
+
+def _role_from_layer(layer: str, obj_type: str) -> m.MechanicalRole:
+    if layer.startswith("ROUTE KEEPIN/"):
+        return m.MechanicalRole.ROUTE_KEEPIN
+    if layer.startswith("ROUTE KEEPOUT/"):
+        return m.MechanicalRole.ROUTE_KEEPOUT
+    if layer.startswith("PACKAGE KEEPIN/"):
+        return m.MechanicalRole.PACKAGE_KEEPIN
+    if layer.startswith("PACKAGE KEEPOUT/"):
+        return m.MechanicalRole.PACKAGE_KEEPOUT
+    if layer.startswith("VIA KEEPOUT/"):
+        return m.MechanicalRole.VIA_KEEPOUT
+    if layer.startswith(("COPPER KEEPOUT/", "ETCH KEEPOUT/")):
+        return m.MechanicalRole.COPPER_KEEPOUT
+    if layer == "BOARD GEOMETRY/DESIGN_OUTLINE" or (
+        layer == "BOARD GEOMETRY/OUTLINE" and obj_type == "shape"
+    ):
+        return m.MechanicalRole.DESIGN_OUTLINE
+    return m.MechanicalRole.DRAWING
+
+
+def _rectangle_bounds(geometry: Path) -> tuple[Point, Point] | None:
+    """Return (min_point, max_point) if geometry is an axis-aligned 4-segment rectangle."""
+    if not geometry.closed or len(geometry.segments) != 4:
+        return None
+    if any(not isinstance(seg, Line) for seg in geometry.segments):
+        return None
+    pts = [seg.start for seg in geometry.segments]
+    xs = sorted({pt.x for pt in pts})
+    ys = sorted({pt.y for pt in pts})
+    if len(xs) != 2 or len(ys) != 2:
+        return None
+    for seg in geometry.segments:
+        if seg.start.x != seg.end.x and seg.start.y != seg.end.y:
+            return None
+    return Point(xs[0], ys[0]), Point(xs[1], ys[1])
+
+
+def _validate_item(
+    item: m.Drawing, *, allow_multisegment: bool = False, index: int = 0
+) -> tuple[m.Drawing, str]:
+    location = f"drawing.geometry[{index}]"
+    layer = resolve_layer(item)
+    if not is_supported_layer(layer):
+        raise unsupported(
+            "The drawing role and exact native layer are not characterized.", location
+        )
+    if item.fixed:
+        raise unsupported("Fixed state on Board drawing geometry is not characterized.", location)
+    if item.role is m.MechanicalRole.DRAWING:
+        if item.width <= 0:
+            raise unsupported(
+                "A positive drawing width is required by the characterized route.", location
+            )
+        if isinstance(item.geometry, Path):
+            if not item.geometry.segments:
+                raise unsupported("Drawing path must contain at least one segment.", location)
+            if any(not isinstance(seg, Line | Arc) for seg in item.geometry.segments):
+                raise unsupported("Drawing paths may contain only Line or Arc segments.", location)
+            if any(left.end != right.start for left, right in pairwise(item.geometry.segments)):
+                raise unsupported("Drawing segments must form one continuous chain.", location)
+            if (
+                not item.geometry.closed
+                and len(item.geometry.segments) > 1
+                and item.geometry.segments[0].start == item.geometry.segments[-1].end
+            ):
+                raise unsupported(
+                    "A closed-loop Board drawing path must be marked closed.", location
+                )
+            if (
+                len(item.geometry.segments) > 1
+                and not item.geometry.closed
+                and not allow_multisegment
+                and layer == LAYER
+                and all(isinstance(seg, Line) for seg in item.geometry.segments)
+            ):
+                raise unsupported(
+                    "Multi-segment Board drawing paths require the unproved profile gate.", location
+                )
+        else:
+            pass
+    else:
+        if isinstance(item.geometry, Path):
+            if not item.geometry.closed or not item.geometry.segments:
+                raise unsupported("Shape drawing geometry must be closed.", location)
+            if any(not isinstance(seg, Line | Arc) for seg in item.geometry.segments):
+                raise unsupported(
+                    "Shape drawing paths may contain only Line or Arc segments.", location
+                )
+    return item, layer
+
+
+def validate(
+    board: m.Board, *, allow_multisegment: bool = False
+) -> tuple[tuple[m.Drawing, str], ...]:
     drawing = board.drawing
     if drawing == m.BoardDrawing():
-        return None
-    if len(drawing.geometry) != 1 or drawing.texts:
-        raise unsupported("Only one Board-owned drawing path is characterized.")
-    item = drawing.geometry[0]
-    if item.role is not m.MechanicalRole.DRAWING or item.layer != LAYER:
-        raise unsupported("The drawing role and exact native layer are not characterized.")
-    if item.fixed:
-        raise unsupported("Fixed state on Board drawing geometry is not characterized.")
-    if not isinstance(item.geometry, Path) or item.geometry.closed or not item.geometry.segments:
-        raise unsupported("Only an open straight Line drawing path is characterized.")
-    segments = item.geometry.segments
-    if any(not isinstance(segment, Line) for segment in segments):
-        raise unsupported("Drawing paths may contain only straight Line segments.")
-    if any(left.end != right.start for left, right in pairwise(segments)):
-        raise unsupported("Drawing Line segments must form one continuous chain.")
-    if segments[0].start == segments[-1].end:
-        raise unsupported("Drawing Line chains must remain open.")
-    if len(segments) > 1 and not allow_multisegment:
-        raise unsupported("Multi-segment Board drawing paths require the unproved profile gate.")
-    if item.width <= 0:
-        raise unsupported("A positive drawing width is required by the characterized route.")
-    return item
+        return ()
+    validated: list[tuple[m.Drawing, str]] = []
+    for index, item in enumerate(drawing.geometry):
+        validated.append(_validate_item(item, allow_multisegment=allow_multisegment, index=index))
+    for index, text_item in enumerate(drawing.texts):
+        location = f"drawing.texts[{index}]"
+        if not is_supported_layer(text_item.layer):
+            raise unsupported("The drawing text layer is not characterized.", location)
+        if text_item.fixed:
+            raise unsupported("Fixed state on Board drawing text is not characterized.", location)
+        if not text_item.text:
+            raise unsupported("Board drawing text must be non-empty.", location)
+    return tuple(validated)
+
+
+def _coordinate(value: Decimal, units: Units) -> str:
+    if value != value.quantize(units.quantum):
+        raise PlainEDAError(
+            "OFF_NATIVE_GRID",
+            "A coordinate or width is outside the selected grid.",
+            decimal_text(value),
+            "Change the value or select sufficient accuracy.",
+        )
+    return decimal_text(value)
 
 
 def plan(board: m.Board, *, allow_multisegment: bool = False) -> tuple[str, ...]:
-    """Create one open straight path after its required profile gate is satisfied."""
-    item = validate(board, allow_multisegment=allow_multisegment)
-    if item is None:
+    """Emit SKILL commands for all Board-owned drawings, shapes, keepouts, and texts."""
+    items = validate(board, allow_multisegment=allow_multisegment)
+    if not items and not board.drawing.texts:
         return ()
-    if not isinstance(item.geometry, Path):
-        raise unsupported("Only a straight path is characterized.")
-    lines = path_program(item.geometry, item.width, board.units)
-    lines.extend(
-        (
-            f"(setq pedaDrawingResult (axlDBCreatePath pedaPath {string(item.layer)} 'line nil))",
-            '(unless (and pedaDrawingResult (car pedaDrawingResult) '
-            '(equal (length (car pedaDrawingResult)) 1)) '
-            '(error "BOARD_DRAWING_CREATE_FAILED"))',
+    lines: list[str] = []
+    for item, layer in items:
+        layer_arg = string(layer)
+        if item.role is m.MechanicalRole.DRAWING:
+            if isinstance(item.geometry, Circle):
+                center = skill_point(item.geometry.center, board.units)
+                radius = _coordinate(item.geometry.radius, board.units)
+                width = _coordinate(item.width, board.units)
+                lines.extend(
+                    (
+                        f"(setq pedaDrawingResult (axlDBCreateCircle (list {center} {radius}) "
+                        f"{width} {layer_arg} nil))",
+                        "(unless (and pedaDrawingResult (car pedaDrawingResult)) "
+                        '(error "BOARD_DRAWING_CREATE_FAILED"))',
+                    )
+                )
+            else:
+                lines.extend(path_program(item.geometry, item.width, board.units))
+                lines.extend(
+                    (
+                        f"(setq pedaDrawingResult (axlDBCreatePath pedaPath "
+                        f"{layer_arg} 'line nil))",
+                        "(unless (and pedaDrawingResult (car pedaDrawingResult) "
+                        "(equal (length (car pedaDrawingResult)) 1)) "
+                        '(error "BOARD_DRAWING_CREATE_FAILED"))',
+                    )
+                )
+        else:
+            if isinstance(item.geometry, Circle):
+                lines.extend(circle_path(item.geometry, Decimal(0), board.units))
+                lines.extend(
+                    (
+                        f"(setq pedaOpenShape (axlDBCreateOpenShape pedaPath t "
+                        f"{layer_arg} nil nil))",
+                        '(unless pedaOpenShape (error "BOARD_DRAWING_SHAPE_OPEN_FAILED"))',
+                        "(setq pedaClosedShapeResult (axlDBCreateCloseShape pedaOpenShape t))",
+                        "(unless (and pedaClosedShapeResult (car pedaClosedShapeResult)) "
+                        '(error "BOARD_DRAWING_SHAPE_CLOSE_FAILED"))',
+                    )
+                )
+            else:
+                bounds = _rectangle_bounds(item.geometry)
+                if bounds is not None:
+                    min_pt, max_pt = bounds
+                    lines.extend(
+                        (
+                            f"(setq pedaRectResult (axlDBCreateRectangle "
+                            f"(list {skill_point(min_pt, board.units)} "
+                            f"{skill_point(max_pt, board.units)}) t {layer_arg} nil nil))",
+                            "(unless (and pedaRectResult (car pedaRectResult)) "
+                            '(error "BOARD_DRAWING_RECT_FAILED"))',
+                        )
+                    )
+                else:
+                    lines.extend(path_program(item.geometry, Decimal(0), board.units))
+                    lines.extend(
+                        (
+                            f"(setq pedaOpenShape (axlDBCreateOpenShape pedaPath t "
+                            f"{layer_arg} nil nil))",
+                            '(unless pedaOpenShape (error "BOARD_DRAWING_SHAPE_OPEN_FAILED"))',
+                            "(setq pedaClosedShapeResult (axlDBCreateCloseShape pedaOpenShape t))",
+                            "(unless (and pedaClosedShapeResult (car pedaClosedShapeResult)) "
+                            '(error "BOARD_DRAWING_SHAPE_CLOSE_FAILED"))',
+                        )
+                    )
+    for text_item in board.drawing.texts:
+        rot = decimal_text(text_item.rotation % Decimal(360))
+        if "." not in rot:
+            rot += ".0"
+        mirrored = "t" if text_item.mirrored else "nil"
+        lines.extend(
+            (
+                f'(setq pedaTextOrient (make_axlTextOrientation ?textBlock "1" '
+                f'?rotation {rot} ?mirrored {mirrored} ?justify "left"))',
+                f"(setq pedaTextResult (axlDBCreateText {string(text_item.text)} "
+                f"{skill_point(text_item.at, board.units)} pedaTextOrient "
+                f"{string(text_item.layer)} nil))",
+                "(unless (and pedaTextResult (car pedaTextResult)) "
+                '(error "BOARD_DRAWING_TEXT_FAILED"))',
+            )
         )
-    )
     return tuple(lines)
+
+
+def _read_path_drawing(
+    item: NativeObject,
+    observed: Observation,
+    units: Units,
+    layer: str,
+    *,
+    allow_multisegment: bool,
+) -> m.Drawing:
+    geometry = read_geometry(item, observed, units)
+    if not isinstance(geometry, Path) or not geometry.segments:
+        raise unsupported("The reopened native drawing is not a valid path.")
+    if any(not isinstance(segment, Line | Arc) for segment in geometry.segments):
+        raise unsupported("The reopened native drawing contains an unsupported segment.")
+    if any(left.end != right.start for left, right in pairwise(geometry.segments)):
+        raise unsupported("The reopened native drawing is not one continuous chain.")
+    if (
+        len(geometry.segments) > 1
+        and not geometry.closed
+        and not allow_multisegment
+        and layer == LAYER
+        and all(isinstance(seg, Line) for seg in geometry.segments)
+        and geometry.segments[0].start != geometry.segments[-1].end
+    ):
+        raise unsupported("Multi-segment Board drawing paths require the unproved profile gate.")
+    segments = related(item.attributes.get("segments"), observed)
+    if len(segments) != len(geometry.segments):
+        raise unsupported("Native drawing path segment acquisition is incomplete.")
+    widths = tuple(numeric(segment.attributes.get("width"), units) for segment in segments)
+    if not widths or widths[0] <= 0 or any(width != widths[0] for width in widths[1:]):
+        raise unsupported("Native drawing path widths are not one positive shared value.")
+    return m.Drawing(m.MechanicalRole.DRAWING, geometry, layer, widths[0])
 
 
 def read(
     observed: Observation, units: Units, *, allow_multisegment: bool = False
 ) -> m.BoardDrawing:
-    """Read only direct design-owned paths; child geometry is never a Drawing owner."""
+    """Read direct design-owned drawing paths, shapes, circles, and texts."""
     selected = related(observed.selected, observed)
-    selected_paths = {
-        item.locator for item in selected if item.attributes.get("objType") == "path"
-    }
-    direct_paths: list[NativeObject] = []
+    selected_paths = {item.locator for item in selected if item.attributes.get("objType") == "path"}
+    drawings: list[m.Drawing] = []
+    texts: list[m.Text] = []
     for item in observed.objects:
         fields = dict(item.attributes.entries)
-        if fields.get("objType") != "path" or fields.get("parent") is not None:
+        obj_type = fields.get("objType")
+        if fields.get("parent") is not None:
             continue
         layer = fields.get("layer")
-        if isinstance(layer, str) and layer.startswith("ETCH/"):
+        if not isinstance(layer, str) or layer.startswith("ETCH/"):
             continue
-        if item.locator not in selected_paths:
-            raise unsupported("A design-owned path is absent from the native artwork selection.")
-        if (
-            layer != LAYER
-            or fields.get("isEtch") is True
-            or fields.get("net") is not None
-            or item.properties is not None and item.properties != ()
-        ):
-            raise unsupported("An uncharacterized direct design-owned path was observed.")
-        direct_paths.append(item)
-    if not direct_paths:
+        if obj_type == "path":
+            if item.locator not in selected_paths:
+                raise unsupported(
+                    "A design-owned path is absent from the native artwork selection."
+                )
+            if (
+                not is_supported_layer(layer)
+                or fields.get("isEtch") is True
+                or fields.get("net") is not None
+                or (item.properties is not None and item.properties != ())
+            ):
+                raise unsupported("An uncharacterized direct design-owned path was observed.")
+            drawings.append(
+                _read_path_drawing(
+                    item, observed, units, layer, allow_multisegment=allow_multisegment
+                )
+            )
+        elif obj_type == "shape":
+            if (
+                not is_supported_layer(layer)
+                or fields.get("isEtch") is True
+                or fields.get("net") is not None
+            ):
+                continue
+            geom = read_geometry(item, observed, units)
+            drawings.append(m.Drawing(_role_from_layer(layer, "shape"), geom, layer))
+        elif obj_type == "circle":
+            if not is_supported_layer(layer) or fields.get("isEtch") is True:
+                continue
+            geom = read_geometry(item, observed, units)
+            width_raw = fields.get("width")
+            width = numeric(width_raw, units) if width_raw is not None else Decimal("0")
+            drawings.append(m.Drawing(m.MechanicalRole.DRAWING, geom, layer, width))
+        elif obj_type == "text":
+            if not is_supported_layer(layer):
+                continue
+            text_val = fields.get("text")
+            if not isinstance(text_val, str) or not text_val:
+                continue
+            at = native_point(fields.get("xy"), units)
+            rot_raw = fields.get("rotation")
+            rotation = (
+                Decimal(str(rot_raw)) % Decimal(360)
+                if isinstance(rot_raw, Decimal | int | float) and not isinstance(rot_raw, bool)
+                else Decimal(0)
+            )
+            height_raw = fields.get("height")
+            height = numeric(height_raw, units) if height_raw is not None else Decimal("1")
+            mirrored = bool(fields.get("isMirrored") is True)
+            texts.append(m.Text(text_val, at, layer, height, rotation=rotation, mirrored=mirrored))
+    if not drawings and not texts:
         return m.BoardDrawing()
-    if len(direct_paths) != 1:
-        raise unsupported("Multiple direct design-owned drawing paths are not characterized.")
-    item = direct_paths[0]
-    geometry = read_geometry(item, observed, units)
-    if not isinstance(geometry, Path) or geometry.closed or not geometry.segments:
-        raise unsupported("The reopened native drawing is not an open straight path.")
-    if any(not isinstance(segment, Line) for segment in geometry.segments):
-        raise unsupported("The reopened native drawing contains a non-Line segment.")
-    if any(left.end != right.start for left, right in pairwise(geometry.segments)):
-        raise unsupported("The reopened native drawing is not one continuous Line chain.")
-    if geometry.segments[0].start == geometry.segments[-1].end:
-        raise unsupported("The reopened native drawing Line chain is closed.")
-    if len(geometry.segments) > 1 and not allow_multisegment:
-        raise unsupported("Multi-segment Board drawing paths require the unproved profile gate.")
-    segments = related(item.attributes.get("segments"), observed)
-    if len(segments) != len(geometry.segments) or any(
-        segment.attributes.get("objType") != "line" for segment in segments
-    ):
-        raise unsupported("Native drawing path segment acquisition is incomplete.")
-    widths = tuple(numeric(segment.attributes.get("width"), units) for segment in segments)
-    if not widths or widths[0] <= 0 or any(width != widths[0] for width in widths[1:]):
-        raise unsupported("Native drawing path widths are not one positive shared value.")
-    return m.BoardDrawing(
-        geometry=(m.Drawing(m.MechanicalRole.DRAWING, geometry, LAYER, widths[0]),)
-    )
+    return m.BoardDrawing(geometry=tuple(drawings), texts=tuple(texts))

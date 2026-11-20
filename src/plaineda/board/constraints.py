@@ -59,8 +59,7 @@ def validate_zero_special_values(board: m.Board) -> None:
     for index, cset in enumerate(board.constraints.csets):
         authored_groups = [("rules", cset.rules)]
         authored_groups.extend(
-            (f"layers[{group_index}]", group.rules)
-            for group_index, group in enumerate(cset.layers)
+            (f"layers[{group_index}]", group.rules) for group_index, group in enumerate(cset.layers)
         )
         for group_name, rules in authored_groups:
             for rule in rules:
@@ -99,8 +98,7 @@ def cset_state(board: m.Board, *, allow_physical_via_lists: bool = False) -> Con
     for index, cset in enumerate(board.constraints.csets):
         authored_groups = [("rules", cset.rules)]
         authored_groups.extend(
-            (f"layers[{group_index}]", group.rules)
-            for group_index, group in enumerate(cset.layers)
+            (f"layers[{group_index}]", group.rules) for group_index, group in enumerate(cset.layers)
         )
         for group_name, rules in authored_groups:
             for rule in rules:
@@ -296,9 +294,7 @@ def require_supported_relations(board: m.Board) -> None:
                     "The Region-Class domain must match its NetClass.",
                     f"{rule_location}.class={rule.class_name}",
                 )
-            membership_field = (
-                "physical" if rule.domain is m.NetClassDomain.PHYSICAL else "spacing"
-            )
+            membership_field = "physical" if rule.domain is m.NetClassDomain.PHYSICAL else "spacing"
             if not any(
                 getattr(net.classes, membership_field) == rule.class_name
                 for net in board.logical.nets
@@ -416,9 +412,8 @@ def characterized_region_general_geometry(boundary: object) -> bool:
     for index, current in enumerate(points):
         previous = points[index - 1]
         following = points[(index + 1) % count]
-        if (
-            _orientation(previous, current, following) == 0
-            and not _on_segment(previous, following, current)
+        if _orientation(previous, current, following) == 0 and not _on_segment(
+            previous, following, current
         ):
             return False
     for first in range(count):
@@ -460,9 +455,7 @@ def normalize_region_arc_sector(boundary: Geometry) -> Geometry:
     if not characterized_region_arc_sector(boundary):
         return boundary
     assert isinstance(boundary, Path)
-    segments = tuple(
-        segment for segment in boundary.segments if isinstance(segment, (Arc, Line))
-    )
+    segments = tuple(segment for segment in boundary.segments if isinstance(segment, (Arc, Line)))
     if len(segments) != len(boundary.segments):
         return boundary
 
@@ -549,6 +542,6 @@ def _closed_rectangles_intersect(
     second: tuple[Decimal, Decimal, Decimal, Decimal],
 ) -> bool:
     """Treat shared edges and corners as intersections of closed Region shapes."""
-    return max(first[0], second[0]) <= min(first[1], second[1]) and max(
-        first[2], second[2]
-    ) <= min(first[3], second[3])
+    return max(first[0], second[0]) <= min(first[1], second[1]) and max(first[2], second[2]) <= min(
+        first[3], second[3]
+    )

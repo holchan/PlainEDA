@@ -38,8 +38,7 @@ def _circular_recipe() -> m.Padstack:
         id=EntityId("BOARD_CIRCULAR_PAD"),
         name="BOARD_CIRCULAR_PAD",
         pads=tuple(
-            replace(pad, shape="CIRCLE", width=D("0.9"), height=D("0.9"))
-            for pad in base.pads
+            replace(pad, shape="CIRCLE", width=D("0.9"), height=D("0.9")) for pad in base.pads
         ),
     )
 
@@ -81,9 +80,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
                     {item.name for item in authored.padstacks},
                 )
                 circular = next(
-                    item
-                    for item in reopened.value.padstacks
-                    if item.name == "BOARD_CIRCULAR_PAD"
+                    item for item in reopened.value.padstacks if item.name == "BOARD_CIRCULAR_PAD"
                 )
                 self.assertEqual({pad.shape for pad in circular.pads}, {"CIRCLE"})
                 self.assertEqual(
@@ -157,9 +154,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
                     components=(
                         replace(component, pin_overrides=(replace(override, pin="1"),)),
                         *tuple(
-                            item
-                            for item in authored.placement.components
-                            if item.refdes != "R1"
+                            item for item in authored.placement.components if item.refdes != "R1"
                         ),
                     ),
                 ),
@@ -334,8 +329,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
             altered = replace(
                 authored,
                 padstacks=tuple(
-                    rectangular if item.name == recipe.name else item
-                    for item in authored.padstacks
+                    rectangular if item.name == recipe.name else item for item in authored.padstacks
                 ),
             )
             with self.assertRaises(PlainEDAError) as caught:
@@ -347,16 +341,12 @@ class BoardTask179CompositionTests(unittest.TestCase):
 
             circular = replace(
                 recipe,
-                pads=tuple(
-                    replace(pad, width=D("0.7"), height=D("0.7"))
-                    for pad in recipe.pads
-                ),
+                pads=tuple(replace(pad, width=D("0.7"), height=D("0.7")) for pad in recipe.pads),
             )
             alternate_circular = replace(
                 authored,
                 padstacks=tuple(
-                    circular if item.name == recipe.name else item
-                    for item in authored.padstacks
+                    circular if item.name == recipe.name else item for item in authored.padstacks
                 ),
             )
             self._require_scope(alternate_circular)
@@ -367,18 +357,14 @@ class BoardTask179CompositionTests(unittest.TestCase):
         self._require_scope(spacing_board)
 
         # 2. Single region with SPACING rule
-        r_spacing = next(
-            r for r in spacing_board.constraints.regions if r.name == "REGION_SPACING"
-        )
+        r_spacing = next(r for r in spacing_board.constraints.regions if r.name == "REGION_SPACING")
         c_spacing = next(
             c for c in spacing_board.constraints.net_classes if c.name == "CLASS_SPACING"
         )
         cs_spacing = next(
             cs for cs in spacing_board.constraints.csets if cs.name == "REGION_SPACING"
         )
-        net_spacing = next(
-            n for n in spacing_board.logical.nets if n.name == "NET_SPACING"
-        )
+        net_spacing = next(n for n in spacing_board.logical.nets if n.name == "NET_SPACING")
         single_spacing = replace(
             spacing_board,
             logical=replace(spacing_board.logical, nets=(net_spacing,)),
@@ -401,9 +387,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
         cs_same_net = next(
             cs for cs in spacing_board.constraints.csets if cs.name == "REGION_SAME_NET"
         )
-        net_same_net = next(
-            n for n in spacing_board.logical.nets if n.name == "NET_SAME_NET"
-        )
+        net_same_net = next(n for n in spacing_board.logical.nets if n.name == "NET_SAME_NET")
         single_same_net = replace(
             spacing_board,
             logical=replace(spacing_board.logical, nets=(net_same_net,)),
@@ -438,9 +422,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
         base = _spacing_region_class_board()
 
         # Extra unreferenced CSet in region-only profile
-        extra_cset = CSet(
-            "EXTRA_CSET", "spacing", (ConstraintRule("shape_shape", D("0.2")),)
-        )
+        extra_cset = CSet("EXTRA_CSET", "spacing", (ConstraintRule("shape_shape", D("0.2")),))
         with self.assertRaises(PlainEDAError) as caught:
             self._require_scope(
                 replace(
@@ -489,9 +471,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
         preflight(multi_rule_board)
 
         # Spacing CSet with zero value
-        zero_val_cset = CSet(
-            "REGION_SPACING", "spacing", (ConstraintRule("shape_shape", D("0")),)
-        )
+        zero_val_cset = CSet("REGION_SPACING", "spacing", (ConstraintRule("shape_shape", D("0")),))
         with self.assertRaises(PlainEDAError) as caught:
             self._require_scope(
                 replace(
@@ -549,9 +529,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
         )
         with self.assertRaises(PlainEDAError) as caught:
             self._require_scope(
-                replace(
-                    base, logical=replace(base.logical, nets=(net_cset, base.logical.nets[1]))
-                )
+                replace(base, logical=replace(base.logical, nets=(net_cset, base.logical.nets[1])))
             )
         self.assertIn(
             "net_owners=NET_SPACING:outside_direct_membership_profile",
@@ -562,9 +540,7 @@ class BoardTask179CompositionTests(unittest.TestCase):
         net_prop = replace(base.logical.nets[0], properties=(m.Property("NOTE", "value"),))
         with self.assertRaises(PlainEDAError) as caught:
             self._require_scope(
-                replace(
-                    base, logical=replace(base.logical, nets=(net_prop, base.logical.nets[1]))
-                )
+                replace(base, logical=replace(base.logical, nets=(net_prop, base.logical.nets[1])))
             )
         self.assertIn(
             "net_owners=NET_SPACING:outside_direct_membership_profile",

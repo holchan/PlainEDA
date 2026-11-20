@@ -17,9 +17,7 @@ class BoardValueTests(unittest.TestCase):
     def test_valid_component_reassociation_to_another_embedded_master_is_semantic(self) -> None:
         with temporary_directory() as root:
             authored = real_component_region_board(root)
-            component = next(
-                item for item in authored.placement.components if item.refdes == "C1"
-            )
+            component = next(item for item in authored.placement.components if item.refdes == "C1")
             self.assertEqual(component.footprint, "SMC0402")
             masters = {item.id.value for item in authored.footprints}
             self.assertIn("SMC0402", masters)
@@ -72,9 +70,7 @@ class BoardValueTests(unittest.TestCase):
                 footprint = replace(
                     definition.footprint,
                     sections=tuple(
-                        replace(section, document=design)
-                        if section.name == "design"
-                        else section
+                        replace(section, document=design) if section.name == "design" else section
                         for section in definition.footprint.sections
                     ),
                 )
@@ -123,8 +119,7 @@ class BoardValueTests(unittest.TestCase):
                 logical=replace(
                     board.logical,
                     nets=tuple(
-                        replace(net, pins=tuple(reversed(net.pins)))
-                        for net in board.logical.nets
+                        replace(net, pins=tuple(reversed(net.pins))) for net in board.logical.nets
                     ),
                 ),
             )

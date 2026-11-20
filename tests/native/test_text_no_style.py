@@ -169,9 +169,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(seed.output.read_bytes()).hexdigest(), seed_hash)
         reopened = observe(created, root / "independent-reopen", runtime)
         text_objects = related(reopened.object(reopened.root).attributes.get("text"), reopened)
-        matching = [
-            item for item in text_objects if item.attributes.get("text") == "NO_STYLE"
-        ]
+        matching = [item for item in text_objects if item.attributes.get("text") == "NO_STYLE"]
         self.assertEqual(len(matching), 1)
         native_text = matching[0]
         available = dict(native_text.attributes.entries)

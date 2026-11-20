@@ -31,9 +31,7 @@ from tests.support import temporary_directory
 class NativeTextTransportTests(unittest.TestCase):
     def setUp(self):
         self.units = Units("mm", 4)
-        self.block = TextBlock(
-            EntityId("block:notes"), 0, D("0.5"), D(1), D("0.1"), D(0), D(1)
-        )
+        self.block = TextBlock(EntityId("block:notes"), 0, D("0.5"), D(1), D("0.1"), D(0), D(1))
         self.owner = Text(
             EntityId("text:owner"),
             0,
@@ -51,9 +49,7 @@ class NativeTextTransportTests(unittest.TestCase):
         self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn('setarray pedaEntities "text:owner"', program)
 
-        keyed = "\n".join(
-            plan((self.owner,), (self.block,), self.units, frozenset({"text:owner"}))
-        )
+        keyed = "\n".join(plan((self.owner,), (self.block,), self.units, frozenset({"text:owner"})))
         self.assertNotIn("PLAINEDA_ENTITY_ID", keyed)
         self.assertIn('(setarray pedaEntities "text:owner" pedaObject)', keyed)
 
@@ -72,9 +68,7 @@ class NativeTextTransportTests(unittest.TestCase):
 
             property_source = replace(
                 base,
-                definitions=(
-                    Definition("REVIEW", "STRING", ("texts",), False, "", None, None),
-                ),
+                definitions=(Definition("REVIEW", "STRING", ("texts",), False, "", None, None),),
                 assignments=(Assignment(self.owner.id.value, "REVIEW", "visible"),),
             )
             property_package = property_source.write(root / "property", root / "state")
@@ -95,9 +89,7 @@ class NativeTextTransportTests(unittest.TestCase):
 
     def test_structured_text_selectors_expand_only_to_ephemeral_owner_handles(self):
         duplicate = replace(self.owner, id=EntityId("text:duplicate"), index=1)
-        constraint = ConstraintDefinition(
-            EntityId("constraint:physical"), "Physical", "PHYSICAL"
-        )
+        constraint = ConstraintDefinition(EntityId("constraint:physical"), "Physical", "PHYSICAL")
         source = replace(
             sources(self.units),
             masters=(),

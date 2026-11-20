@@ -254,9 +254,7 @@ class NativeBoardTransformTests(unittest.TestCase):
         }
         native_pins = connections.pins(observed)
         units = read_units(observed)
-        locations = {
-            item.refdes: item.at for item in board.placement.components
-        }
+        locations = {item.refdes: item.at for item in board.placement.components}
         offsets = ((D("-.5"), D(".2")), (D(".7"), D("-.1")))
         for index, (refdes, angle, side) in enumerate(specs):
             symbol = by_refdes[refdes]
@@ -348,9 +346,7 @@ class NativeBoardTransformTests(unittest.TestCase):
         root = ROOT / ".plaineda/native-tests" / str(uuid4())
         print(f"Board non-quarter causal rotation evidence: {root}", flush=True)
         authored = transform_board(root, D("37.5"), m.Side.TOP, count=2, routed=True)
-        second = replace(
-            authored.placement.components[1], rotation=D(0), side=m.Side.BOTTOM
-        )
+        second = replace(authored.placement.components[1], rotation=D(0), side=m.Side.BOTTOM)
         authored = replace(
             authored,
             placement=m.BoardPlacement((authored.placement.components[0], second)),
@@ -407,9 +403,7 @@ class NativeBoardTransformTests(unittest.TestCase):
         second_generation = engine.build(
             extracted, root / "second.brd", root / "second-state", port
         )
-        repeated = engine.extract(
-            second_generation, root / "repeated", root / "second-state", port
-        )
+        repeated = engine.extract(second_generation, root / "repeated", root / "second-state", port)
         self.assertEqual(compare(changed, load(repeated).value), ())
         self.assertEqual(content_digest(extracted.parent), isolated)
         final = observe(second_generation, root / "second-independent", runtime)

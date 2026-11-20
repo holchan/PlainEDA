@@ -48,9 +48,7 @@ class NativeAttachmentReaderTests(unittest.TestCase):
             required=("axlCreateAttachment", "axlDBControl", "axlSaveDesign"),
         )
         native = root / "native/result.dra"
-        attachments = {
-            item.name: item for item in capture(native, root / "independent", runtime)
-        }
+        attachments = {item.name: item for item in capture(native, root / "independent", runtime)}
         self.assertIn("PLAINEDA_TEST_BINARY_EXACT_LIMIT", attachments)
         self.assertNotIn("PLAINEDA_TEST_BINARY_OVER_LIMIT", attachments)
         materialization = attachments["PLAINEDA_TEST_BINARY_EXACT_LIMIT"].file.read_bytes()

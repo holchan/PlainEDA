@@ -12,6 +12,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.native.allegro.identities import entity_identity
+
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, load, table
 from plaineda.core.transactions import content_digest
@@ -68,7 +70,6 @@ from plaineda.native.allegro import (
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.contacts import angle
 from plaineda.native.allegro.extraction import extract
-from plaineda.native.allegro.identities import entity_identity
 from plaineda.native.allegro.observation import Foreign, observe
 from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
@@ -156,8 +157,7 @@ class AllegroPersistenceTests(unittest.TestCase):
         self.assertEqual(normal_source.semantic_state, debug_source.semantic_state)
         self.assertEqual(content_digest(built.output), input_digest)
         debug_stages = {
-            row.require("name"): row.require("status")
-            for row in reports["debug"].require("stages")
+            row.require("name"): row.require("status") for row in reports["debug"].require("stages")
         }
         for stage in (
             "generation_1_source_write",
@@ -224,13 +224,10 @@ class AllegroPersistenceTests(unittest.TestCase):
                 preservation_path = next((state / "extractions").glob("*/preservation.toml"))
                 preservation = load(preservation_path)
                 attachments = {
-                    row.require("surface"): row
-                    for row in preservation.require("surfaces")
+                    row.require("surface"): row for row in preservation.require("surfaces")
                 }
                 for attachment in ("attachment._QuickViewJson", "attachment._QuickViewText"):
-                    self.assertEqual(
-                        attachments[attachment].require("classification"), "DERIVED"
-                    )
+                    self.assertEqual(attachments[attachment].require("classification"), "DERIVED")
 
         self.assertEqual(
             verify_sources(extracted_sources["normal"], extracted_sources["debug"]),
@@ -242,13 +239,10 @@ class AllegroPersistenceTests(unittest.TestCase):
         self.assertEqual(recovered.texts[0].value, "REF*")
         self.assertEqual(recovered.texts[0].block_number, 17)
         self.assertEqual(recovered.texts[0].font_style, None)
-        self.assertEqual(
-            {padstack.name for padstack in recovered.padstacks}, {"R0402_PAD"}
-        )
+        self.assertEqual({padstack.name for padstack in recovered.padstacks}, {"R0402_PAD"})
         self.assertEqual(content_digest(built.output), input_digest)
         debug_stages = {
-            row.require("name"): row.require("status")
-            for row in reports["debug"].require("stages")
+            row.require("name"): row.require("status") for row in reports["debug"].require("stages")
         }
         for stage in (
             "generation_1_source_write",
@@ -268,6 +262,7 @@ class AllegroPersistenceTests(unittest.TestCase):
         }
         self.assertEqual(normal_stages["canonical_source_publication"], "COMPLETED")
         self.assertEqual(normal_stages["generation_1_build"], "NOT_RUN")
+
     def test_internal_null_pads_preserve_defaults_and_readable_generations(self):
         runtime = Runtime.discover(timeout=90)
         for unit, accuracy in (("mm", 4), ("mil", 2), ("in", 4), ("um", 2)):
@@ -1666,26 +1661,30 @@ class AllegroPersistenceTests(unittest.TestCase):
                 layer_sources = bundle / "artwork/layers"
                 for filename, artwork in (("outline.toml", outline), ("boundary.toml", boundary)):
                     artwork_io.write(layer_sources / filename, artwork)
-                artwork_index = blank("artwork").without("source").with_field(
-                    "documents",
-                    (
-                        table(
-                            freeze(
-                                {
-                                    "layer": "ETCH/TOP",
-                                    "file": "artwork/layers/boundary.toml",
-                                }
-                            )
+                artwork_index = (
+                    blank("artwork")
+                    .without("source")
+                    .with_field(
+                        "documents",
+                        (
+                            table(
+                                freeze(
+                                    {
+                                        "layer": "ETCH/TOP",
+                                        "file": "artwork/layers/boundary.toml",
+                                    }
+                                )
+                            ),
+                            table(
+                                freeze(
+                                    {
+                                        "layer": "PACKAGE GEOMETRY/ASSEMBLY_TOP",
+                                        "file": "artwork/layers/outline.toml",
+                                    }
+                                )
+                            ),
                         ),
-                        table(
-                            freeze(
-                                {
-                                    "layer": "PACKAGE GEOMETRY/ASSEMBLY_TOP",
-                                    "file": "artwork/layers/outline.toml",
-                                }
-                            )
-                        ),
-                    ),
+                    )
                 )
                 (bundle / "artwork.toml").write_text(dumps(artwork_index), encoding="utf-8")
                 bind_sections(
@@ -1718,9 +1717,7 @@ class AllegroPersistenceTests(unittest.TestCase):
                     art for art in decoded.artworks if art.layer == "PACKAGE GEOMETRY/ASSEMBLY_TOP"
                 )
                 line = next(entity for entity in outline.entities if entity.id.value == "art:line")
-                self.assertEqual(
-                    line.properties.get("PEDA_AUTHOR"), "Editable outline"
-                )
+                self.assertEqual(line.properties.get("PEDA_AUTHOR"), "Editable outline")
                 for generation in ("recovered", "repeated"):
                     recovered = decoded.write(root / generation, root / "state")
                     self.assertTrue(
@@ -2964,43 +2961,51 @@ class AllegroPersistenceTests(unittest.TestCase):
         print(f"Native library evidence: {root}", flush=True)
         package = root / "package"
         shutil.copytree(ROOT / "docs/examples/footprint/contacts-basics", package)
-        parameters = blank("parameters").without("source").with_field(
-            "text_blocks",
-            (
-                table(
-                    freeze(
-                        {
-                            "id": "textblock:reference",
-                            "index": 16,
-                            "width": 1,
-                            "height": 1,
-                            "line_width": D("0.1"),
-                            "character_spacing": D("0.1"),
-                            "line_spacing": 2,
-                        }
-                    )
+        parameters = (
+            blank("parameters")
+            .without("source")
+            .with_field(
+                "text_blocks",
+                (
+                    table(
+                        freeze(
+                            {
+                                "id": "textblock:reference",
+                                "index": 16,
+                                "width": 1,
+                                "height": 1,
+                                "line_width": D("0.1"),
+                                "character_spacing": D("0.1"),
+                                "line_spacing": 2,
+                            }
+                        )
+                    ),
                 ),
-            ),
+            )
         )
-        texts = blank("text").without("source").with_field(
-            "texts",
-            (
-                table(
-                    freeze(
-                        {
-                            "id": "text:reference",
-                            "index": 0,
-                            "value": "REF*",
-                            "x": 0,
-                            "y": -3,
-                            "rotation": 0,
-                            "mirrored": False,
-                            "layer": "REF DES/ASSEMBLY_TOP",
-                            "text_block": "textblock:reference",
-                        }
-                    )
+        texts = (
+            blank("text")
+            .without("source")
+            .with_field(
+                "texts",
+                (
+                    table(
+                        freeze(
+                            {
+                                "id": "text:reference",
+                                "index": 0,
+                                "value": "REF*",
+                                "x": 0,
+                                "y": -3,
+                                "rotation": 0,
+                                "mirrored": False,
+                                "layer": "REF DES/ASSEMBLY_TOP",
+                                "text_block": "textblock:reference",
+                            }
+                        )
+                    ),
                 ),
-            ),
+            )
         )
         (package / "parameters.toml").write_text(dumps(parameters), encoding="utf-8")
         (package / "text.toml").write_text(dumps(texts), encoding="utf-8")
@@ -3048,14 +3053,20 @@ class AllegroPersistenceTests(unittest.TestCase):
         runtime = Runtime.discover(timeout=90)
         tolerance = D("0.001")
         result = build(
-            read(footprint.root), root / "result.dra", root / "state", runtime,
+            read(footprint.root),
+            root / "result.dra",
+            root / "state",
+            runtime,
             curve_tolerance=tolerance,
         )
         self.assertTrue(result.output.is_file())
         generation_two = root / "generation-two"
         generation_two.mkdir()
         second = build(
-            read(footprint.root), generation_two / "result.dra", root / "second-state", runtime,
+            read(footprint.root),
+            generation_two / "result.dra",
+            root / "second-state",
+            runtime,
             curve_tolerance=tolerance,
         )
         self.assertTrue(second.output.is_file())
@@ -3246,9 +3257,7 @@ class AllegroPersistenceTests(unittest.TestCase):
                 Runtime.discover(timeout=90),
                 report_output=extraction_report,
             )
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED"
-        )
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED")
         self.assertFalse(extraction_destination.exists())
         status = load(extraction_report)
         self.assertEqual(status.require("property_definition_discovery"), "NOT_CERTIFIED")
@@ -3256,9 +3265,7 @@ class AllegroPersistenceTests(unittest.TestCase):
         self.assertEqual(status.require("canonical_source_published"), False)
         extraction_runs = tuple((extraction_state / "extractions").iterdir())
         self.assertEqual(len(extraction_runs), 1)
-        unrequested = read_observation(
-            extraction_runs[0] / "original" / "observation.sexp"
-        )
+        unrequested = read_observation(extraction_runs[0] / "original" / "observation.sexp")
         unrequested_inventory = dict(unrequested.inventory)
         self.assertIsNone(unrequested_inventory.get("plaineda_state"))
         self.assertFalse(unrequested_inventory.get("plaineda_state_parts"))
@@ -3302,12 +3309,8 @@ class AllegroPersistenceTests(unittest.TestCase):
             ),
         )
         with self.assertRaises(PlainEDAError) as caught:
-            native_properties.verify(
-                (by_name["PEDA_UNUSED"],), (), footprint.units, incomplete, {}
-            )
-        self.assertEqual(
-            caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED"
-        )
+            native_properties.verify((by_name["PEDA_UNUSED"],), (), footprint.units, incomplete, {})
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_HIDDEN_DICTIONARY_UNOBSERVED")
         dictionary_rows = dict(observation.inventory).get("property_definitions")
         dictionary_names = {
             str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
@@ -3327,9 +3330,7 @@ class AllegroPersistenceTests(unittest.TestCase):
             if entity.properties.get("PEDA_REAL") == D("1.25")
         )
         self.assertEqual(values[(line_owner.id.value, "PEDA_REAL")], D("1.25"))
-        self.assertEqual(
-            values[(line_owner.id.value, "PEDA_HIDDEN")], "Private authorship"
-        )
+        self.assertEqual(values[(line_owner.id.value, "PEDA_HIDDEN")], "Private authorship")
         self.assertTrue((root / "read-live-with-source-names/operation.complete").is_file())
 
         height_owner = next(
@@ -3338,9 +3339,7 @@ class AllegroPersistenceTests(unittest.TestCase):
             for entity in source_art.entities
             if entity.properties.get("PACKAGE_HEIGHT_MAX") == D("3.5")
         )
-        self.assertEqual(
-            values[(height_owner.id.value, "PACKAGE_HEIGHT_MAX")], D("3.5")
-        )
+        self.assertEqual(values[(height_owner.id.value, "PACKAGE_HEIGHT_MAX")], D("3.5"))
         sources = property_reader.route_artwork(live, artwork.documents)
         self.assertFalse(
             any(item.target.startswith("art:") for item in sources.properties.assignments)
@@ -3694,9 +3693,7 @@ class AllegroPersistenceTests(unittest.TestCase):
                 pins_path = pins_section.path
                 path = padstack_section.path
                 design = (
-                    load(design_path)
-                    .with_field("units", unit)
-                    .with_field("accuracy", accuracy)
+                    load(design_path).with_field("units", unit).with_field("accuracy", accuracy)
                 )
                 design = design.with_field(
                     "extents",
@@ -3716,7 +3713,8 @@ class AllegroPersistenceTests(unittest.TestCase):
                 recipe = load(path)
                 pads = list(recipe.require("pads"))
                 regular = next(
-                    index for index, pad in enumerate(pads)
+                    index
+                    for index, pad in enumerate(pads)
                     if table(pad).require("category") == "REGULAR"
                 )
                 pads[regular] = table(pads[regular]).with_field(
@@ -3726,28 +3724,31 @@ class AllegroPersistenceTests(unittest.TestCase):
                 # Real DFNs contain equal-sided RECTANGLE pads. Preserve that
                 # primitive after reopen rather than changing it to SQUARE.
                 equal_pad = table(pads[regular]).with_field("width", 1).with_field("height", 1)
-                equal_recipe = (
-                    recipe.with_field("name", "EQUAL_RECTANGLE")
-                    .with_field("pads", (equal_pad,))
+                equal_recipe = recipe.with_field("name", "EQUAL_RECTANGLE").with_field(
+                    "pads", (equal_pad,)
                 )
                 (package / "padstacks/equal.toml").write_text(dumps(equal_recipe), encoding="utf-8")
-                parameters = blank("parameters").without("source").with_field(
-                    "text_blocks",
-                    (
-                        table(
-                            freeze(
-                                {
-                                    "id": "textblock:authored",
-                                    "index": 20,
-                                    "width": 1,
-                                    "height": 2,
-                                    "line_width": D("0.1"),
-                                    "character_spacing": D("0.2"),
-                                    "line_spacing": 3,
-                                }
-                            )
+                parameters = (
+                    blank("parameters")
+                    .without("source")
+                    .with_field(
+                        "text_blocks",
+                        (
+                            table(
+                                freeze(
+                                    {
+                                        "id": "textblock:authored",
+                                        "index": 20,
+                                        "width": 1,
+                                        "height": 2,
+                                        "line_width": D("0.1"),
+                                        "character_spacing": D("0.2"),
+                                        "line_spacing": 3,
+                                    }
+                                )
+                            ),
                         ),
-                    ),
+                    )
                 )
                 (package / "parameters.toml").write_text(dumps(parameters), encoding="utf-8")
                 pins = load(pins_path)

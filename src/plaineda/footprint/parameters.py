@@ -135,24 +135,18 @@ def convert_parameter_units(
             items = cast(tuple[Any, ...], value)
             if field_name in {"x_spacing", "y_spacing"}:
                 return tuple(
-                    walk(item, f"{path}[{index}]", field_name)
-                    for index, item in enumerate(items)
+                    walk(item, f"{path}[{index}]", field_name) for index, item in enumerate(items)
                 )
-            if field_name == "overrides" and all(
-                isinstance(item, ShapeOverride) for item in items
-            ):
+            if field_name == "overrides" and all(isinstance(item, ShapeOverride) for item in items):
                 return tuple(
-                    walk(item, f"{path}[scope={item.scope}]", field_name)
-                    for item in items
+                    walk(item, f"{path}[scope={item.scope}]", field_name) for item in items
                 )
             if field_name == "layers" and all(isinstance(item, LayerGrid) for item in items):
                 return tuple(
-                    walk(item, f"{path}[layer={item.layer}]", field_name)
-                    for item in items
+                    walk(item, f"{path}[layer={item.layer}]", field_name) for item in items
                 )
             return tuple(
-                walk(item, f"{path}[{index}]", field_name)
-                for index, item in enumerate(items)
+                walk(item, f"{path}[{index}]", field_name) for index, item in enumerate(items)
             )
         return value
 
