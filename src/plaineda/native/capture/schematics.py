@@ -935,7 +935,18 @@ def read_page(
                         for member in topology.members
                     )
                 )
-                if not member_provenance and (
+                # A wire "Net Name" user property is the Dbo authored net name.
+                property_provenance = (
+                    bool(facts)
+                    and any(wire.properties.get("Net Name") == net_name for wire in group_wires)
+                    and all(
+                        fact.effective_name == net_name
+                        and fact.authored_name == net_name
+                        and not fact.non_group_override
+                        for fact in facts
+                    )
+                )
+                if not member_provenance and not property_provenance and (
                     not facts
                     or any(
                         fact.effective_name != net_name
