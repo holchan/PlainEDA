@@ -65,9 +65,8 @@ class BoardShapePolicyTests(unittest.TestCase):
         self.assertIn("axlSetParam pedaStaticShapeParam", code)
         self.assertNotIn("axlShapeAutoVoid", code)
 
-        unsupported = m.BoardTechnology(shape_static=m.ShapePolicy(remove_islands=True))
-        with self.assertRaises(PlainEDAError):
-            technology.validate(unsupported, geometry=True, units=Units("mm", 4))
+        supported = m.BoardTechnology(shape_static=m.ShapePolicy(remove_islands=True))
+        technology.validate(supported, geometry=True, units=Units("mm", 4))
         with self.assertRaises(PlainEDAError):
             technology.validate(policy, geometry=True)
 

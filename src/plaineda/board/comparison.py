@@ -23,13 +23,19 @@ def technology_state(value: BoardTechnology, defaults: BoardTechnology) -> Board
             layer = replace(
                 layer,
                 **{
-                    field: None
+                    field: ("" if field == "material" else None)
                     for field in (
+                        "material",
                         "thickness",
                         "width",
                         "conductivity",
                         "si_ignore",
+                        "embedded",
                         "etch_factor",
+                        "coupling",
+                        "spacing",
+                        "frequency",
+                        "shield",
                     )
                     if getattr(default, field) is not None
                     and getattr(layer, field) == getattr(default, field)

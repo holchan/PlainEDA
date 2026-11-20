@@ -1,7 +1,7 @@
-"""Live Board layer values compared against a freshly observed native bootstrap."""
+"""Live Board technology values compared against a freshly observed native bootstrap."""
 
 from dataclasses import replace
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from math import isqrt
 
@@ -9,19 +9,27 @@ from plaineda.board import model as m
 from plaineda.board.comparison import technology_state
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId, Units, decimal_text, number
+from plaineda.footprint import materials as fp_materials
+from plaineda.native.allegro import materials as allegro_materials
 from plaineda.native.allegro import technology as physical
 from plaineda.native.allegro.board import stackups
 from plaineda.native.allegro.contacts import numeric
-from plaineda.native.allegro.observation import Observation
+from plaineda.native.allegro.observation import Fields, NativeValue, Observation
 from plaineda.native.allegro.skill import literal, string
 from plaineda.native.allegro.source_reader import read_units
 
 NATIVE_FIELDS = {
+    "material": "material",
     "thickness": "thickness",
     "width": "width",
     "conductivity": "conductivity",
     "si_ignore": "siIgnore",
+    "embedded": "embedded",
     "etch_factor": "etchFactor",
+    "coupling": "diffCouplingType",
+    "spacing": "diffSpacing",
+    "frequency": "freqDepFile",
+    "shield": "shield",
 }
 FUNCTIONS = (
     "axlXSectionGet",
@@ -29,29 +37,63 @@ FUNCTIONS = (
     "axlXSectionModify",
     "axlGetParam",
     "axlSetParam",
+    "axlMaterialGet",
 )
+
+_CONNECTION_STATIC = {
+    m.Connection.DIRECT: "Full contact",
+    m.Connection.THERMAL: "Orthogonal",
+    m.Connection.NONE: "None",
+}
+_CONNECTION_DYNAMIC = {
+    m.Connection.DIRECT: "Full contact",
+    m.Connection.THERMAL: "Orthogonal",
+    m.Connection.NONE: "None",
+}
+_FILL_DYNAMIC = {m.Fill.SOLID: "Solid", m.Fill.HATCHED: "XHatch"}
+_FILL_STATIC = {m.Fill.SOLID: "Off", m.Fill.HATCHED: "Medium"}
 
 
 def invalid(message: str) -> PlainEDAError:
     return PlainEDAError("BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED", message, "technology")
 
 
-def values(layer: m.Layer) -> tuple[tuple[str, Decimal | bool], ...]:
-    rows = (
+def values(layer: m.Layer) -> tuple[tuple[str, str | Decimal | bool], ...]:
+    rows: tuple[tuple[str, str | Decimal | bool | None], ...] = (
+        ("material", layer.material or None),
         ("thickness", layer.thickness),
         ("width", layer.width),
         ("conductivity", layer.conductivity),
         ("si_ignore", layer.si_ignore),
+        ("embedded", layer.embedded),
         ("etch_factor", layer.etch_factor),
+        ("coupling", layer.coupling),
+        ("spacing", layer.spacing),
+        ("frequency", layer.frequency),
+        ("shield", layer.shield),
     )
     return tuple((name, value) for name, value in rows if value is not None)
 
 
-def _native_value(name: str, value: Decimal | bool) -> str:
+def _native_value(name: str, value: str | Decimal | bool) -> str:
+    if name == "material":
+        if not isinstance(value, str):
+            raise invalid("Layer material must be a string.")
+        return string(value)
     if name == "conductivity":
         if not isinstance(value, Decimal):
             raise invalid("Layer conductivity must be an exact decimal value.")
         return literal(f"{decimal_text(value)} mho/cm")
+    if name == "embedded":
+        return string("BODY_UP" if value else "NOT_EMBEDDED")
+    if name == "coupling":
+        if not isinstance(value, Decimal):
+            raise invalid("Layer coupling must be a decimal value.")
+        return string("EDGE") if value > 0 else "nil"
+    if name == "frequency":
+        if not isinstance(value, Decimal):
+            raise invalid("Layer frequency must be a decimal value.")
+        return string(decimal_text(value))
     return literal(value)
 
 
@@ -100,6 +142,94 @@ def area_suppress(observed: Observation, units: Units) -> Decimal:
         ) from exc
 
 
+def _to_footprint_library(materials: tuple[m.Material, ...]) -> fp_materials.Library:
+    converted: list[fp_materials.Material] = []
+    for mat in materials:
+        models: list[fp_materials.Model] = []
+        if mat.dielectric_constant is not None or mat.loss_tangent is not None:
+            models.append(
+                fp_materials.Model(
+                    "dielectric",
+                    (
+                        (
+                            Decimal(1000),
+                            mat.dielectric_constant
+                            if mat.dielectric_constant is not None
+                            else Decimal(1),
+                            mat.loss_tangent if mat.loss_tangent is not None else Decimal(0),
+                        ),
+                    ),
+                )
+            )
+        if mat.conductivity is not None:
+            models.append(
+                fp_materials.Model("metal", ((Decimal(25), mat.conductivity * Decimal(100)),))
+            )
+        if mat.thermal_conductivity is not None or mat.density is not None:
+            models.append(
+                fp_materials.Model(
+                    "thermal",
+                    (
+                        (
+                            Decimal(25),
+                            (mat.thermal_conductivity or Decimal(0)) * Decimal(100),
+                            mat.density or Decimal(0),
+                            Decimal(0),
+                            Decimal(0),
+                            Decimal(0),
+                        ),
+                    ),
+                )
+            )
+        converted.append(fp_materials.Material(mat.name, (), tuple(models)))
+    return fp_materials.Library(tuple(converted))
+
+
+def _from_footprint_material(mat: fp_materials.Material) -> m.Material:
+    dielectric_constant: Decimal | None = None
+    loss_tangent: Decimal | None = None
+    conductivity: Decimal | None = None
+    thermal_conductivity: Decimal | None = None
+    density: Decimal | None = None
+    for model in mat.models:
+        if model.kind == "dielectric" and model.rows:
+            if model.rows[0][1] > 0:
+                dielectric_constant = model.rows[0][1]
+            if model.rows[0][2] >= 0:
+                loss_tangent = model.rows[0][2]
+        elif model.kind == "metal" and model.rows and model.rows[0][1] > 0:
+            conductivity = model.rows[0][1] / Decimal(100)
+        elif model.kind == "thermal" and model.rows:
+            if model.rows[0][1] > 0:
+                thermal_conductivity = model.rows[0][1] / Decimal(100)
+            if model.rows[0][2] > 0:
+                density = model.rows[0][2]
+    return m.Material(
+        name=mat.name,
+        dielectric_constant=dielectric_constant,
+        loss_tangent=loss_tangent,
+        conductivity=conductivity,
+        thermal_conductivity=thermal_conductivity,
+        density=density,
+    )
+
+
+def _encode_decimal(value: Decimal) -> str:
+    encoded = decimal_text(value)
+    return encoded if "." in encoded else encoded + ".0"
+
+
+def _validate_shape_policy(
+    policy: m.ShapePolicy | None, units: Units | None, owner: str
+) -> None:
+    if policy is None:
+        return
+    if policy.minimum_island_area is not None:
+        if units is None:
+            raise invalid(f"Board design units are required for {owner}.minimum_island_area.")
+        area_suppress_length(policy.minimum_island_area, units)
+
+
 def validate(
     technology: m.BoardTechnology,
     *,
@@ -109,16 +239,25 @@ def validate(
     stackups.validate(technology)
     primary = next(stack for stack in technology.effective_stackups if stack.name == "PRIMARY")
     primary_layers = set(primary.layers)
-    if any(
-        layer.function not in {m.LayerFunction.SIGNAL, m.LayerFunction.PLANE}
-        for layer in technology.effective_layers
-    ):
-        raise invalid("Only signal and plane conductors are characterized in the primary stackup.")
+    allowed_functions = {
+        m.LayerFunction.SIGNAL,
+        m.LayerFunction.PLANE,
+        m.LayerFunction.DIELECTRIC,
+    }
+    if any(layer.function not in allowed_functions for layer in technology.effective_layers):
+        raise invalid(
+            "Only signal, plane, and dielectric layers are characterized in the primary stackup."
+        )
     outer_functions = {layer.name: layer.function for layer in technology.effective_layers}
     if any(
         outer_functions.get(name) is not m.LayerFunction.SIGNAL for name in ("TOP", "BOTTOM")
     ):
         raise invalid("TOP and BOTTOM must remain signal conductors in this profile.")
+    for layer in technology.layers:
+        if layer.shield is True and layer.function is not m.LayerFunction.PLANE:
+            raise invalid("Shield state requires a PLANE layer.")
+        if layer.native_code is not None:
+            raise invalid("Layer native_code is a derived ordinal and cannot be authored.")
     if any(
         layer.conductivity is not None
         and layer.conductivity != layer.conductivity.to_integral_value()
@@ -143,56 +282,95 @@ def validate(
     ):
         raise PlainEDAError(
             "BOARD_NATIVE_ETCH_FACTOR",
-            "Allegro TOP/BOTTOM etch factors require an integer degree value from 45 to 135 "
+            "Allegro layer etch factors require an integer degree value from 45 to 135 "
             "or from 225 to 315.",
             "technology.layers.etch_factor",
         )
-    static_policy = technology.shape_static
-    if static_policy is not None and (
-        static_policy.minimum_island_area is None
-        or static_policy
-        != m.ShapePolicy(minimum_island_area=static_policy.minimum_island_area)
-    ):
+    _validate_shape_policy(technology.shape_static, units, "technology.shape_static")
+    _validate_shape_policy(technology.shape_dynamic, units, "technology.shape_dynamic")
+    if {layer.name for layer in technology.effective_layers} != primary_layers:
         raise invalid(
-            "Only technology.shape_static.minimum_island_area is characterized; dynamic and "
-            "other shape-policy fields remain unsupported."
+            "Only layers declared in PRIMARY are characterized in this technology profile."
         )
-    if static_policy is not None:
-        area = static_policy.minimum_island_area
-        if area is None:
-            raise invalid(
-                "technology.shape_static.minimum_island_area is required for this profile."
-            )
+
+
+def _plan_shape_policy(
+    param_name: str,
+    var_name: str,
+    policy: m.ShapePolicy,
+    units: Units | None,
+    *,
+    dynamic: bool,
+) -> list[str]:
+    updates: list[tuple[str, str]] = []
+    if policy.clearance is not None:
+        encoded = _encode_decimal(policy.clearance)
+        if dynamic:
+            updates.append(("shapeOversize", encoded))
+        else:
+            updates.append(("shapeClearanceType", string("Default")))
+            updates.append(("shapeDefault", encoded))
+    if policy.connection is not None:
+        mapping = _CONNECTION_DYNAMIC if dynamic else _CONNECTION_STATIC
+        updates.append(("pinThermalType", string(mapping[policy.connection])))
+    if policy.thermal_gap is not None:
+        encoded = _encode_decimal(policy.thermal_gap)
+        if dynamic:
+            updates.append(("pinOversize", encoded))
+        else:
+            updates.append(("pinClearanceType", string("Default")))
+            updates.append(("pinDefault", encoded))
+    if policy.thermal_width is not None:
+        encoded = _encode_decimal(policy.thermal_width)
+        if dynamic:
+            updates.append(("thermalWidthUseFixed", "t"))
+            updates.append(("thermalWidthFixed", encoded))
+        else:
+            updates.append(("thermalWidth", encoded))
+    if policy.thermal_spokes is not None:
+        field_name = "pinMaxTherms" if dynamic else "thermalMax"
+        updates.append((field_name, str(policy.thermal_spokes)))
+    if policy.fill is not None:
+        if dynamic:
+            updates.append(("fillStyle", string(_FILL_DYNAMIC[policy.fill])))
+        else:
+            updates.append(("xHatchFillPartial", string(_FILL_STATIC[policy.fill])))
+    if policy.hatch_pitch is not None:
+        encoded = _encode_decimal(policy.hatch_pitch)
+        if dynamic:
+            updates.append(("xHatchLineSpacing1", encoded))
+            updates.append(("xHatchLineSpacing2", encoded))
+        else:
+            updates.append(("minAperture", encoded))
+    if policy.minimum_island_area is not None:
         if units is None:
-            raise invalid("Board design units are required for minimum_island_area.")
-        area_suppress_length(area, units)
-    if (
-        {layer.name for layer in technology.effective_layers} != primary_layers
-        or replace(technology, layers=(), stackups=(), zones=(), shape_static=None)
-        != m.BoardTechnology()
-        or any(
-            (
-                layer.name not in {"TOP", "BOTTOM"}
-                and replace(layer, function=m.LayerFunction.SIGNAL) != m.Layer(layer.name)
+            raise invalid(
+                "Board design units and minimum_island_area are required for this profile."
             )
-            or replace(
-                    layer,
-                    function=m.LayerFunction.SIGNAL,
-                    thickness=None,
-                    width=None,
-                    conductivity=None,
-                    si_ignore=None,
-                    etch_factor=None,
-                )
-                != m.Layer(layer.name)
-            for layer in technology.layers
+        length = area_suppress_length(policy.minimum_island_area, units)
+        updates.append(("areaSuppress", _encode_decimal(length)))
+    if policy.remove_islands is not None:
+        if dynamic:
+            updates.append(("deleteIsolatedShapes", "t" if policy.remove_islands else "nil"))
+        else:
+            updates.append(("allowSplit", string("Yes" if policy.remove_islands else "No")))
+    if not updates:
+        return []
+    label = "DYNAMIC" if dynamic else "STATIC"
+    lines = [
+        f'(setq {var_name} (axlGetParam "{param_name}"))',
+        f'(unless {var_name} (error "{label}_SHAPE_PARAMETER_MISSING"))',
+    ]
+    for field, value in updates:
+        lines.extend(
+            (
+                f"(unless (equal {var_name}->{field} {value})",
+                f" {var_name}->{field} = {value}",
+                f" (unless (axlSetParam {var_name})",
+                f'  (error "{label}_SHAPE_PARAMETER_WRITE_FAILED")))',
+            )
         )
-    ):
-        raise invalid(
-            "Only TOP/BOTTOM and up to four named internal signal/plane conductors are "
-            "characterized; "
-            "layer overrides remain limited to the currently supported native fields."
-        )
+    return lines
 
 
 def plan(
@@ -203,46 +381,106 @@ def plan(
 ) -> tuple[str, ...]:
     validate(technology, geometry=geometry, units=units)
     lines: list[str] = []
+    if technology.materials:
+        lines.extend(allegro_materials.plan(_to_footprint_library(technology.materials)))
     for layer in technology.layers:
         explicit = values(layer)
         if not explicit:
             continue
+        set_expr = (
+            "(unless (axlXSectionSet pedaPhysicalLayer (axlXSectionModify "
+            + " ".join(
+                f"?{NATIVE_FIELDS[name]} {_native_value(name, value)}"
+                for name, value in explicit
+            )
+            + ')) (error "BOARD_PHYSICAL_LAYER_FAILED"))'
+        )
         lines.extend(
             (
                 "(setq pedaPhysicalLayer nil)",
                 "(foreach pedaCandidate (axlXSectionGet nil 'all)",
                 f" (when (equal pedaCandidate->name {string(layer.name)}) "
                 "(setq pedaPhysicalLayer pedaCandidate)))",
-                '(unless pedaPhysicalLayer (error "BOARD_PHYSICAL_LAYER_MISSING"))',
-                "(unless (axlXSectionSet pedaPhysicalLayer (axlXSectionModify "
-                + " ".join(
-                    f"?{NATIVE_FIELDS[name]} {_native_value(name, value)}"
-                    for name, value in explicit
-                )
-                + ')) (error "BOARD_PHYSICAL_LAYER_FAILED"))',
             )
         )
+        if layer.name in {"TOP", "BOTTOM"}:
+            lines.append('(unless pedaPhysicalLayer (error "BOARD_PHYSICAL_LAYER_MISSING"))')
+            lines.append(set_expr)
+        else:
+            lines.append(f"(when pedaPhysicalLayer {set_expr})")
     if technology.shape_static is not None:
-        area = technology.shape_static.minimum_island_area
-        if area is None or units is None:
-            raise invalid(
-                "Board design units and minimum_island_area are required for this profile."
+        lines.extend(
+            _plan_shape_policy(
+                "shapeStatic",
+                "pedaStaticShapeParam",
+                technology.shape_static,
+                units,
+                dynamic=False,
             )
-        length = area_suppress_length(area, units)
-        encoded = decimal_text(length)
-        if "." not in encoded:
-            encoded += ".0"
+        )
+    if technology.shape_dynamic is not None:
+        lines.extend(
+            _plan_shape_policy(
+                "shapeDynamic",
+                "pedaDynamicShapeParam",
+                technology.shape_dynamic,
+                units,
+                dynamic=True,
+            )
+        )
+    if technology.dynamic_fillet is not None:
+        fillet = technology.dynamic_fillet
+        fillet_updates: list[tuple[str, str]] = [
+            ("dynamic", "t" if fillet.enabled else "nil")
+        ]
+        if fillet.radius is not None:
+            fillet_updates.append(("pinMaxOffset", _encode_decimal(fillet.radius)))
+        if fillet.maximum_length is not None:
+            fillet_updates.append(("pinMaxLineWidth", _encode_decimal(fillet.maximum_length)))
+        if fillet.minimum_angle is not None:
+            fillet_updates.append(("pinDesiredAngle", str(int(fillet.minimum_angle))))
         lines.extend(
             (
-                '(setq pedaStaticShapeParam (axlGetParam "shapeStatic"))',
-                '(unless pedaStaticShapeParam (error "STATIC_SHAPE_PARAMETER_MISSING"))',
-                f"(unless (equal pedaStaticShapeParam->areaSuppress {encoded})",
-                f" pedaStaticShapeParam->areaSuppress = {encoded}",
-                " (unless (axlSetParam pedaStaticShapeParam)",
-                '  (error "STATIC_SHAPE_PARAMETER_WRITE_FAILED")))',
+                '(setq pedaFilletParam (axlGetParam "fillet"))',
+                '(unless pedaFilletParam (error "FILLET_PARAMETER_MISSING"))',
+                *(
+                    line
+                    for field, val in fillet_updates
+                    for line in (
+                        f"pedaFilletParam->{field} = {val}",
+                    )
+                ),
+                '(unless (axlSetParam pedaFilletParam) (error "FILLET_PARAMETER_WRITE_FAILED"))',
             )
         )
+    if technology.custom_smooth is not None:
+        smooth = technology.custom_smooth
+        smooth_updates: list[tuple[str, str]] = []
+        if smooth.radius is not None:
+            smooth_updates.append(("minPadEntryLength", _encode_decimal(smooth.radius)))
+        if smooth.minimum_angle is not None:
+            smooth_updates.append(("maxIterations", str(int(smooth.minimum_angle))))
+        if smooth_updates:
+            lines.extend(
+                (
+                    '(setq pedaSmoothParam (axlGetParam "customSmooth"))',
+                    '(unless pedaSmoothParam (error "SMOOTH_PARAMETER_MISSING"))',
+                    *(f"pedaSmoothParam->{field} = {val}" for field, val in smooth_updates),
+                    '(unless (axlSetParam pedaSmoothParam) '
+                    '(error "SMOOTH_PARAMETER_WRITE_FAILED"))',
+                )
+            )
     return tuple(lines)
+
+
+def _decode_frequency(raw: str | None) -> Decimal | None:
+    if not raw:
+        return None
+    token = raw.strip().split()[0]
+    try:
+        return number(Decimal(token))
+    except (InvalidOperation, PlainEDAError):
+        return None
 
 
 def layers(observed: Observation) -> m.BoardTechnology:
@@ -254,52 +492,328 @@ def layers(observed: Observation) -> m.BoardTechnology:
         if stack.name == "PRIMARY"
     )
     actual = physical.read(observed, units, EntityId("board-native-technology"))
-    conductor_names = tuple(
+    allowed_kinds = {"CONDUCTOR", "PLANE", "DIELECTRIC"}
+    layer_names = tuple(
         layer.name
         for layer in actual.stackup
-        if layer.kind in {"CONDUCTOR", "PLANE"} and layer.name in primary.layers
+        if layer.kind in allowed_kinds and layer.name in primary.layers
     )
-    if conductor_names != primary.layers:
-        raise invalid("The native PRIMARY conductor inventory differs from its ordered stackup.")
+    if layer_names != primary.layers:
+        raise invalid("The native PRIMARY layer inventory differs from its ordered stackup.")
     selected_layers: list[m.Layer] = []
     for layer in actual.stackup:
-        if layer.name not in primary.layers or layer.kind not in {"CONDUCTOR", "PLANE"}:
+        if layer.name not in primary.layers or layer.kind not in allowed_kinds:
             continue
         function = (
-            m.LayerFunction.PLANE if layer.kind == "PLANE" else m.LayerFunction.SIGNAL
+            m.LayerFunction.PLANE
+            if layer.kind == "PLANE"
+            else m.LayerFunction.DIELECTRIC
+            if layer.kind == "DIELECTRIC"
+            else m.LayerFunction.SIGNAL
         )
-        if layer.name in {"TOP", "BOTTOM"}:
-            selected_layers.append(
-                m.Layer(
-                    layer.name,
-                    function=function,
-                    thickness=layer.thickness,
-                    width=layer.typical_width,
-                    conductivity=layer.conductivity,
-                    si_ignore=layer.ignore_in_analysis,
-                    etch_factor=(
-                        Decimal(layer.etch_angle) if layer.etch_angle is not None else None
-                    ),
-                )
+        embedded = layer.embedded not in {None, "NOT_EMBEDDED"}
+        coupling = (
+            Decimal(1)
+            if layer.differential_coupling == "EDGE"
+            else Decimal(0)
+            if layer.differential_coupling is None
+            else None
+        )
+        selected_layers.append(
+            m.Layer(
+                layer.name,
+                function=function,
+                material=layer.material,
+                thickness=layer.thickness,
+                width=layer.typical_width,
+                conductivity=layer.conductivity,
+                si_ignore=layer.ignore_in_analysis,
+                embedded=embedded,
+                etch_factor=(
+                    Decimal(layer.etch_angle) if layer.etch_angle is not None else None
+                ),
+                coupling=coupling,
+                spacing=layer.differential_spacing,
+                frequency=_decode_frequency(layer.frequency_table),
+                shield=layer.shield,
             )
-        else:
-            selected_layers.append(m.Layer(layer.name, function=function))
+        )
     selected = tuple(selected_layers)
     if tuple(layer.name for layer in selected) != primary.layers:
-        raise invalid("Native conductor acquisition is incomplete or out of stackup order.")
-    return m.BoardTechnology(layers=selected)
+        raise invalid("Native layer acquisition is incomplete or out of stackup order.")
+    referenced_materials = tuple(
+        m.Material(name)
+        for name in sorted({layer.material for layer in selected if layer.material})
+    )
+    return m.BoardTechnology(layers=selected, materials=referenced_materials)
+
+
+def _decode_materials(observed: Observation, bootstrap: Observation) -> tuple[m.Material, ...]:
+    obs_inv = dict(observed.inventory)
+    if isinstance(obs_inv.get("material_library"), str):
+        lib = allegro_materials.observe(observed)
+        base_inv = dict(bootstrap.inventory)
+        base_names: dict[str, m.Material] = {}
+        if isinstance(base_inv.get("material_library"), str):
+            for item in allegro_materials.observe(bootstrap).materials:
+                converted = _from_footprint_material(item)
+                base_names[converted.name.casefold()] = converted
+        result: list[m.Material] = []
+        for item in lib.materials:
+            converted = _from_footprint_material(item)
+            if base_names.get(converted.name.casefold()) != converted:
+                result.append(converted)
+        return tuple(result)
+    raw = obs_inv.get("board_materials")
+    if not isinstance(raw, tuple):
+        return ()
+    base_raw = dict(bootstrap.inventory).get("board_materials")
+    baseline_by_name: dict[str, m.Material] = {}
+    if isinstance(base_raw, tuple):
+        for entry in base_raw:
+            mat = _decode_axl_material_entry(entry)
+            if mat is not None:
+                baseline_by_name[mat.name.casefold()] = mat
+    result = []
+    for entry in raw:
+        mat = _decode_axl_material_entry(entry)
+        if mat is not None and baseline_by_name.get(mat.name.casefold()) != mat:
+            result.append(mat)
+    return tuple(result)
+
+
+def _decode_axl_material_entry(entry: NativeValue) -> m.Material | None:
+    if not isinstance(entry, tuple):
+        return None
+    fields = Fields.from_native(entry)
+    entries = dict(fields.entries)
+    name = entries.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    dielectric = entries.get("dielectric")
+    loss = entries.get("lossTangent")
+    cond = entries.get("electricalConductivity")
+    therm = entries.get("thermalConductivity")
+    return m.Material(
+        name=name,
+        dielectric_constant=(
+            number(dielectric)
+            if isinstance(dielectric, int | Decimal)
+            and not isinstance(dielectric, bool)
+            and dielectric > 0
+            else None
+        ),
+        loss_tangent=(
+            number(loss)
+            if isinstance(loss, int | Decimal) and not isinstance(loss, bool) and loss >= 0
+            else None
+        ),
+        conductivity=_parse_unit_string(cond, "mho/cm"),
+        thermal_conductivity=_parse_unit_string(therm, "w/cm-degC"),
+    )
+
+
+def _parse_unit_string(value: NativeValue, expected_unit: str) -> Decimal | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    num_text, _, unit = value.strip().partition(" ")
+    if unit and unit != expected_unit:
+        return None
+    try:
+        parsed = number(Decimal(num_text))
+        return parsed if parsed > 0 else None
+    except (InvalidOperation, PlainEDAError):
+        return None
+
+
+def _opt_get(record: Fields, key: str) -> NativeValue | None:
+    return dict(record.entries).get(key)
+
+
+def _decode_shape_policy(
+    observed: Observation,
+    bootstrap: Observation,
+    units: Units,
+    *,
+    dynamic: bool,
+) -> m.ShapePolicy | None:
+    param_key = "shapeDynamic" if dynamic else "shapeStatic"
+    obs_rec = dict(observed.parameters).get(param_key)
+    base_rec = dict(bootstrap.parameters).get(param_key)
+    if obs_rec is None or base_rec is None:
+        return None
+    if obs_rec.get("objType") != param_key or base_rec.get("objType") != param_key:
+        raise invalid(f"Missing or unclassified {param_key} parameter owner.")
+
+    def diff_num(field: str) -> Decimal | None:
+        ov, bv = _opt_get(obs_rec, field), _opt_get(base_rec, field)
+        if ov is None or bv is None or ov == bv:
+            return None
+        val = numeric(ov, units)
+        return val if val >= 0 else None
+
+    clearance = diff_num("shapeOversize" if dynamic else "shapeDefault")
+    thermal_gap = diff_num("pinOversize" if dynamic else "pinDefault")
+    thermal_width = diff_num("thermalWidthFixed" if dynamic else "thermalWidth")
+
+    connection: m.Connection | None = None
+    ov_conn, bv_conn = _opt_get(obs_rec, "pinThermalType"), _opt_get(base_rec, "pinThermalType")
+    if isinstance(ov_conn, str) and ov_conn != bv_conn:
+        rev_conn = {
+            v: k for k, v in (_CONNECTION_DYNAMIC if dynamic else _CONNECTION_STATIC).items()
+        }
+        connection = rev_conn.get(ov_conn)
+
+    thermal_spokes: int | None = None
+    spokes_key = "pinMaxTherms" if dynamic else "thermalMax"
+    ov_spokes, bv_spokes = _opt_get(obs_rec, spokes_key), _opt_get(base_rec, spokes_key)
+    if type(ov_spokes) is int and ov_spokes != bv_spokes and 1 <= ov_spokes <= 64:
+        thermal_spokes = ov_spokes
+
+    fill: m.Fill | None = None
+    fill_key = "fillStyle" if dynamic else "xHatchFillPartial"
+    ov_fill, bv_fill = _opt_get(obs_rec, fill_key), _opt_get(base_rec, fill_key)
+    if isinstance(ov_fill, str) and ov_fill != bv_fill:
+        rev_fill = {v: k for k, v in (_FILL_DYNAMIC if dynamic else _FILL_STATIC).items()}
+        fill = rev_fill.get(ov_fill)
+
+    hatch_pitch = diff_num("xHatchLineSpacing1" if dynamic else "minAperture")
+
+    minimum_island_area: Decimal | None = None
+    ov_area, bv_area = _opt_get(obs_rec, "areaSuppress"), _opt_get(base_rec, "areaSuppress")
+    if ov_area is not None and bv_area is not None:
+        actual_suppress = numeric(ov_area, units)
+        default_suppress = numeric(bv_area, units)
+        if actual_suppress != default_suppress:
+            minimum_island_area = actual_suppress * actual_suppress
+
+    remove_islands: bool | None = None
+    if dynamic:
+        ov_rem, bv_rem = (
+            _opt_get(obs_rec, "deleteIsolatedShapes"),
+            _opt_get(base_rec, "deleteIsolatedShapes"),
+        )
+        if ov_rem != bv_rem and ov_rem in (True, None):
+            remove_islands = ov_rem is True
+    else:
+        ov_rem, bv_rem = _opt_get(obs_rec, "allowSplit"), _opt_get(base_rec, "allowSplit")
+        if isinstance(ov_rem, str) and ov_rem != bv_rem and ov_rem in {"Yes", "No"}:
+            remove_islands = ov_rem == "Yes"
+
+    policy = m.ShapePolicy(
+        clearance=clearance,
+        connection=connection,
+        thermal_gap=thermal_gap,
+        thermal_width=thermal_width,
+        thermal_spokes=thermal_spokes,
+        fill=fill,
+        hatch_pitch=hatch_pitch,
+        minimum_island_area=minimum_island_area,
+        remove_islands=remove_islands,
+    )
+    return None if policy == m.ShapePolicy() else policy
+
+
+def _decode_dynamic_fillet(
+    observed: Observation, bootstrap: Observation, units: Units
+) -> m.DynamicFilletPolicy | None:
+    obs_rec = dict(observed.parameters).get("fillet")
+    base_rec = dict(bootstrap.parameters).get("fillet")
+    if obs_rec is None or base_rec is None:
+        return None
+    if obs_rec.get("objType") != "fillet" or base_rec.get("objType") != "fillet":
+        raise invalid("Missing or unclassified fillet parameter owner.")
+    obs_entries = dict(obs_rec.entries)
+    base_entries = dict(base_rec.entries)
+    if obs_entries == base_entries:
+        return None
+    enabled = obs_entries.get("dynamic") is True
+    radius = (
+        numeric(obs_entries["pinMaxOffset"], units)
+        if obs_entries.get("pinMaxOffset") is not None
+        and obs_entries.get("pinMaxOffset") != base_entries.get("pinMaxOffset")
+        else None
+    )
+    maximum_length = (
+        numeric(obs_entries["pinMaxLineWidth"], units)
+        if obs_entries.get("pinMaxLineWidth") is not None
+        and obs_entries.get("pinMaxLineWidth") != base_entries.get("pinMaxLineWidth")
+        else None
+    )
+    raw_angle = obs_entries.get("pinDesiredAngle")
+    minimum_angle = (
+        Decimal(raw_angle)
+        if type(raw_angle) is int and raw_angle != base_entries.get("pinDesiredAngle")
+        else None
+    )
+    if (
+        enabled == (base_entries.get("dynamic") is True)
+        and radius is None
+        and maximum_length is None
+        and minimum_angle is None
+    ):
+        return None
+    return m.DynamicFilletPolicy(
+        enabled=enabled,
+        radius=radius,
+        maximum_length=maximum_length,
+        minimum_angle=minimum_angle,
+    )
+
+
+def _decode_custom_smooth(
+    observed: Observation, bootstrap: Observation, units: Units
+) -> m.SmoothSettings | None:
+    obs_rec = dict(observed.parameters).get("customSmooth")
+    base_rec = dict(bootstrap.parameters).get("customSmooth")
+    if obs_rec is None or base_rec is None:
+        return None
+    if obs_rec.get("objType") != "customSmooth" or base_rec.get("objType") != "customSmooth":
+        raise invalid("Missing or unclassified customSmooth parameter owner.")
+    obs_entries = dict(obs_rec.entries)
+    base_entries = dict(base_rec.entries)
+    radius: Decimal | None = None
+    if (
+        obs_entries.get("minPadEntryLength") is not None
+        and obs_entries.get("minPadEntryLength") != base_entries.get("minPadEntryLength")
+    ):
+        val = numeric(obs_entries["minPadEntryLength"], units)
+        if val >= 0:
+            radius = val
+    minimum_angle: Decimal | None = None
+    if (
+        type(obs_entries.get("maxIterations")) is int
+        and obs_entries.get("maxIterations") != base_entries.get("maxIterations")
+    ):
+        minimum_angle = Decimal(int(obs_entries["maxIterations"]))  # type: ignore[arg-type]
+    if radius is None and minimum_angle is None:
+        return None
+    return m.SmoothSettings(radius=radius, minimum_angle=minimum_angle)
 
 
 def read(observed: Observation, bootstrap: Observation) -> m.BoardTechnology:
     """One snapshot decoder regardless of who created the native Board."""
-    if read_units(bootstrap) != read_units(observed):
+    units = read_units(observed)
+    if read_units(bootstrap) != units:
         raise invalid("Bootstrap units differ from the observed Board.")
     selected = technology_state(layers(observed), layers(bootstrap))
-    actual_suppress = area_suppress(observed, read_units(observed))
-    default_suppress = area_suppress(bootstrap, read_units(bootstrap))
-    if actual_suppress == default_suppress:
-        return selected
+    materials = _decode_materials(observed, bootstrap)
+    declared_mat_names = {mat.name for mat in materials}
+    extra_mats = tuple(
+        m.Material(layer.material)
+        for layer in selected.layers
+        if layer.material and layer.material not in declared_mat_names
+    )
+    all_materials = materials + extra_mats
+    shape_static = _decode_shape_policy(observed, bootstrap, units, dynamic=False)
+    shape_dynamic = _decode_shape_policy(observed, bootstrap, units, dynamic=True)
+    dynamic_fillet = _decode_dynamic_fillet(observed, bootstrap, units)
+    custom_smooth = _decode_custom_smooth(observed, bootstrap, units)
     return replace(
         selected,
-        shape_static=m.ShapePolicy(minimum_island_area=actual_suppress * actual_suppress),
+        materials=all_materials,
+        shape_static=shape_static,
+        shape_dynamic=shape_dynamic,
+        dynamic_fillet=dynamic_fillet,
+        custom_smooth=custom_smooth,
     )
