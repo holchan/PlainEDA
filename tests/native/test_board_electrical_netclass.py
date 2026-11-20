@@ -145,7 +145,7 @@ def _three_electrical_netclasses_with_multiple_members() -> m.Board:
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardElectricalNetClassTests(unittest.TestCase):
     def test_three_electrical_netclasses_and_six_direct_nets_survive_generation_two(self):
-        configured_root = os.environ.get("PLAINEDA_TASK179_CONSTRAINT_EVIDENCE_ROOT")
+        configured_root = os.environ.get("PLAINEDA_CONSTRAINT_EVIDENCE_ROOT")
         if configured_root is None:
             configured_root = os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests")
@@ -201,7 +201,7 @@ class NativeBoardElectricalNetClassTests(unittest.TestCase):
         self.assertEqual(compare(authored, load(repeated).value), ())
 
     def test_one_electrical_netclass_with_two_direct_nets_survives_generation_two(self):
-        configured_root = os.environ.get("PLAINEDA_TASK179_CONSTRAINT_EVIDENCE_ROOT")
+        configured_root = os.environ.get("PLAINEDA_CONSTRAINT_EVIDENCE_ROOT")
         if configured_root is None:
             configured_root = os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests")
@@ -296,7 +296,7 @@ class NativeBoardElectricalNetClassTests(unittest.TestCase):
         self.assertEqual(compare(authored, load(repeated).value), ())
 
     def test_two_electrical_netclasses_keep_distinct_csets_through_source_only_generation_two(self):
-        configured_root = os.environ.get("PLAINEDA_TASK179_CONSTRAINT_EVIDENCE_ROOT")
+        configured_root = os.environ.get("PLAINEDA_CONSTRAINT_EVIDENCE_ROOT")
         if configured_root is None:
             configured_root = os.environ.get(
                 "PLAINEDA_NATIVE_TEST_ROOT", str(ROOT / ".plaineda/native-tests")

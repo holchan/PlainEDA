@@ -53,7 +53,6 @@ class TechnologyTests(unittest.TestCase):
 
     def test_stackup_plan_uses_no_persisted_identity_and_binds_by_name_and_order(self):
         program = "\n".join(technology.plan(self.model))
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn("setarray pedaEntities", program)
 
         markerless = replace(

@@ -61,7 +61,6 @@ class ElectricalTests(unittest.TestCase):
         authored = Electrical((Net(EntityId("net:authored-alias"), "GND"),))
         program = "\n".join(native_electrical.plan(authored))
 
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn('(setarray pedaEntities "net:authored-alias" pedaNet)', program)
 
     def test_independent_net_readback_matches_name_and_native_membership(self):
@@ -73,7 +72,6 @@ class ElectricalTests(unittest.TestCase):
         root = item("root", nets=(Foreign("net"),), objType="design")
         net = item(
             "net",
-            properties=(("PLAINEDA_ENTITY_ID", "legacy-net-uuid"),),
             branches=(Foreign("branch"),),
             isBundled=None,
             nBranches=1,

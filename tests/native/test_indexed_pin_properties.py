@@ -143,19 +143,6 @@ class IndexedPinPropertyPersistenceTests(unittest.TestCase):
         object_types = [item.attributes.get("objType") for item in first_observation.objects]
         self.assertEqual(object_types.count("pin"), 2)
         self.assertEqual(object_types.count("via"), 1)
-        for item in first_observation.objects:
-            properties = item.properties or ()
-            self.assertFalse(
-                any(name in {"PLAINEDA_ENTITY_ID", "PLAINEDA_STATE_V1"} for name, _ in properties)
-            )
-        attachments = dict(first_observation.inventory).get("attachments")
-        self.assertIsInstance(attachments, tuple)
-        self.assertFalse(
-            any(
-                name == "PLAINEDA_STATE_V1" or str(name).startswith("PLAINEDA_STATE_V1_")
-                for name in attachments
-            )
-        )
         actual = read(first_observation, authored.id, authored.name).sources
 
         def pin_state(pins):

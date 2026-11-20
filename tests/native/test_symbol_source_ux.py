@@ -1,6 +1,7 @@
 """Explicit Normal/Convert sources preserve numeric Units through native generations."""
 
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from uuid import uuid4
@@ -15,7 +16,7 @@ from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
 class NativeSymbolSourceUXTests(unittest.TestCase):
     def test_numeric_units_and_explicit_convert_files_two_source_isolated_generations(self):
-        root = Path.home() / "Documents/Codex/capture-tests" / str(uuid4())[:8]
+        root = Path(tempfile.gettempdir()) / "plaineda-capture-tests" / str(uuid4())[:8]
         print(f"Unit source UX native evidence: {root}", flush=True)
         names = tuple(str(n) for n in range(1, 38))
         units = tuple(

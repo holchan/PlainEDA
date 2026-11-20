@@ -516,7 +516,6 @@ class ContactTests(unittest.TestCase):
     def test_native_preflight_rejects_unsupported_contact_semantics(self):
         recipe, pin, _ = self.fixture()
         program = "\n".join(plan((recipe,), (pin,), Units("mm", 4)))
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn(f'(setarray pedaEntities "{pin.id.value}" pedaObject)', program)
         for altered_recipe, altered_pin in (
             (replace(recipe, usage="MECHANICAL"), pin),

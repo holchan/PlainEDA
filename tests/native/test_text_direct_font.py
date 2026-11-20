@@ -30,9 +30,7 @@ from plaineda.native.allegro.source_reader import read as read_native
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeDirectFontTests(unittest.TestCase):
     def test_unowned_font_name_persists_only_as_default_block(self):
-        evidence_base = Path(
-            os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
-        )
+        evidence_base = Path(os.environ.get("PLAINEDA_TEXT_EVIDENCE_ROOT", tempfile.gettempdir()))
         root = evidence_base / "text-direct-font" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Board direct-font evidence: {root}", flush=True)

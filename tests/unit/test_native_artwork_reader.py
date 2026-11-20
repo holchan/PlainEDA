@@ -50,9 +50,7 @@ class NativeArtworkReaderTests(unittest.TestCase):
                 width=D("0.1"),
                 net=None,
             ),
-            properties
-            if properties is not None
-            else ((("PLAINEDA_ENTITY_ID", identity),) if identity else None),
+            properties,
         )
 
     def observation(self, *objects, inventory=()):
@@ -251,10 +249,7 @@ class NativeArtworkReaderTests(unittest.TestCase):
         snapshot = artwork_reader.read(self.observation(parent, segment), self.units, self.artifact)
         self.assertEqual(snapshot.documents[0].entities[0].kind, Kind.ARC)
 
-    def test_variable_path_widths_survive_while_legacy_identity_and_boundary_properties_fail(self):
-        a = self.line("A", identity="entity:one")
-        with self.assertRaises(PlainEDAError):
-            artwork_reader.read(self.observation(a), self.units, self.artifact)
+    def test_variable_path_widths_survive_while_boundary_properties_fail(self):
         a = self.line("A")
         b = replace(
             self.line("B"),

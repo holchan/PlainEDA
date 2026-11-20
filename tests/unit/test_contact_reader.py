@@ -131,11 +131,8 @@ class RecipeReaderTests(unittest.TestCase):
                     recipe.document(compact=False),
                 )
 
-    def test_legacy_identity_is_stable_and_independent_of_ephemeral_handles(self):
-        inventory = tuple(
-            (name, value) for name, value in self.observation.inventory if name != "plaineda_state"
-        )
-        legacy = replace(self.observation, inventory=inventory)
+    def test_identity_is_stable_and_independent_of_ephemeral_handles(self):
+        legacy = self.observation
         first = self.decode(legacy)
         handles = {
             item.locator: f"(dbid:renamed-{index})" for index, item in enumerate(legacy.objects)

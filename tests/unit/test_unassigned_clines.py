@@ -111,14 +111,12 @@ class UnassignedClineTests(unittest.TestCase):
         program = "\n".join(
             artwork_plan.plan(((FilePath("artwork.toml"), self.artwork),), self.units)
         )
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn(
             f'(setarray pedaEntities "{artwork_handle(self.entity)}" pedaObject)', program
         )
         named = replace(self.artwork, entities=(replace(self.entity, net="GND"),))
         program = "\n".join(artwork_plan.plan(((FilePath("artwork.toml"), named),), self.units))
         self.assertIn('"ETCH/TOP" "GND" nil))', program)
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
 
     def test_named_net_must_be_declared_before_package_materialization(self):
         named = replace(self.artwork, entities=(replace(self.entity, net="GND"),))

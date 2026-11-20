@@ -61,9 +61,7 @@ def _seed_sources(units: Units) -> Sources:
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeFootprintAttachedTextProbeTests(unittest.TestCase):
     def test_symbol_owned_text_survives_source_only_generation_two(self):
-        evidence_base = Path(
-            os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
-        )
+        evidence_base = Path(os.environ.get("PLAINEDA_TEXT_EVIDENCE_ROOT", tempfile.gettempdir()))
         root = evidence_base / "attached-text-probe" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Board attached Text evidence: {root}", flush=True)
@@ -77,14 +75,14 @@ class NativeFootprintAttachedTextProbeTests(unittest.TestCase):
         # argument and an example attaching text to a symbol definition.
         # axlDBGetDesign supplies the DRA's current symbol owner here.
         code = rf'''
-(setq task179TextOwner (axlDBGetDesign))
-(unless task179TextOwner (error "TEXT_SYMBOL_OWNER_MISSING"))
-(setq task179TextOrientation
+(setq attachedTextOwner (axlDBGetDesign))
+(unless attachedTextOwner (error "TEXT_SYMBOL_OWNER_MISSING"))
+(setq attachedTextOrientation
  (make_axlTextOrientation ?textBlock "1" ?rotation 0.0 ?mirrored nil ?justify "left"))
-(setq task179TextResult
- (axlDBCreateText "{MARKER}" (list 0 0) task179TextOrientation
-  "PACKAGE GEOMETRY/SILKSCREEN_TOP" task179TextOwner))
-(unless (and task179TextResult (car task179TextResult))
+(setq attachedTextResult
+ (axlDBCreateText "{MARKER}" (list 0 0) attachedTextOrientation
+  "PACKAGE GEOMETRY/SILKSCREEN_TOP" attachedTextOwner))
+(unless (and attachedTextResult (car attachedTextResult))
  (error "ATTACHED_TEXT_CREATE_FAILED"))
 (unless (axlSaveDesign ?design "attached.dra" ?noMru t ?noConfirm t)
  (error "ATTACHED_TEXT_SAVE_FAILED"))

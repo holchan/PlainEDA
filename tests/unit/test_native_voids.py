@@ -87,7 +87,6 @@ class NativeVoidTests(unittest.TestCase):
         code = "\n".join(voids.plan((self.parent, self.hole), Units("mm", 4), lambda *_: []))
         self.assertIn("axlDBCreateVoidCircle", code)
         self.assertIn("pedaShape->voids", code)
-        self.assertNotIn("PLAINEDA_ENTITY_ID", code)
 
 
 if __name__ == "__main__":

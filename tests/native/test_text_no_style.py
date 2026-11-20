@@ -34,9 +34,7 @@ from plaineda.native.allegro.source_reader import read as read_native
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")
 class NativeTextNoStyleTests(unittest.TestCase):
     def test_source_no_style_reopens_as_default_block_and_roundtrips_generation_two(self):
-        evidence_base = Path(
-            os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
-        )
+        evidence_base = Path(os.environ.get("PLAINEDA_TEXT_EVIDENCE_ROOT", tempfile.gettempdir()))
         root = evidence_base / "text-no-style-source" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Board source No Style evidence: {root}", flush=True)
@@ -102,9 +100,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
         self.assertIsNone(second_text.font_style)
 
     def test_text_without_style_or_block_selector_is_characterized(self):
-        evidence_base = Path(
-            os.environ.get("PLAINEDA_TASK179_TEXT_EVIDENCE_ROOT", tempfile.gettempdir())
-        )
+        evidence_base = Path(os.environ.get("PLAINEDA_TEXT_EVIDENCE_ROOT", tempfile.gettempdir()))
         root = evidence_base / "text-no-style" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Board No Style evidence: {root}", flush=True)
@@ -251,7 +247,7 @@ class NativeTextNoStyleTests(unittest.TestCase):
                     item,
                     block=None,
                     block_number=None,
-                    font_style="PLAINEDA_TASK179_FALSE_STYLE",
+                    font_style="PLAINEDA_UNKNOWN_FONT_STYLE",
                 )
                 if item.value == "NO_STYLE"
                 else item

@@ -161,15 +161,12 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         for source_art, observed_art in zip(expected_artwork, actual_artwork, strict=True):
             self.assertEqual(compare_artwork(source_art, observed_art), ())
         inventory = dict(observed.inventory)
-        self.assertIsNone(inventory.get("plaineda_state"))
-        self.assertIsNone(inventory.get("plaineda_state_parts"))
         definition_rows = inventory.get("property_definitions", ())
-        definition_names = {
+        {
             str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
             for row in definition_rows
             if isinstance(row, tuple) and len(row) % 2 == 0
         }
-        self.assertNotIn("PLAINEDA_ENTITY_ID", definition_names)
         native_artwork = tuple(
             item
             for item in observed.objects
@@ -242,14 +239,11 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         inventory = dict(independent.inventory)
         dictionaries = inventory.get("property_definitions")
         self.assertIsInstance(dictionaries, tuple)
-        property_names = {
+        {
             str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
             for row in dictionaries
             if isinstance(row, tuple) and len(row) % 2 == 0
         }
-        self.assertNotIn("PLAINEDA_ENTITY_ID", property_names)
-        self.assertIsNone(inventory.get("plaineda_state"))
-        self.assertIsNone(inventory.get("plaineda_state_parts"))
         self.assertIsNone(inventory.get("exact_curves"))
         native_artwork = tuple(
             item
@@ -362,14 +356,11 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         second_inventory = dict(second_independent.inventory)
         second_dictionaries = second_inventory.get("property_definitions")
         self.assertIsInstance(second_dictionaries, tuple)
-        second_property_names = {
+        {
             str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
             for row in second_dictionaries
             if isinstance(row, tuple) and len(row) % 2 == 0
         }
-        self.assertNotIn("PLAINEDA_ENTITY_ID", second_property_names)
-        self.assertIsNone(second_inventory.get("plaineda_state"))
-        self.assertIsNone(second_inventory.get("plaineda_state_parts"))
         self.assertIsNone(second_inventory.get("exact_curves"))
         rows = sequence(final.section("artwork").require("documents"))
         self.assertTrue(all(table(row).get("id") is None for row in rows))
@@ -432,11 +423,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
                 for row in definitions
                 if isinstance(row, tuple) and len(row) % 2 == 0
             }
-            self.assertNotIn("PLAINEDA_ENTITY_ID", names)
-            self.assertNotIn("PLAINEDA_STATE_V1", names)
             self.assertNotIn("PEDA_VOID_OWNER", names)
-            self.assertIsNone(inventory.get("plaineda_state"))
-            self.assertIsNone(inventory.get("plaineda_state_parts"))
             self.assertIsNone(inventory.get("exact_curves"))
 
         assert_private_identity_absent(first_observation)

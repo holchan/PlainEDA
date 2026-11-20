@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
-class Task179MultiNetOverrideTests(unittest.TestCase):
+class MultiNetOverrideTests(unittest.TestCase):
     def test_three_net_minimum_width_overrides_reopen_extract_source_only_generation_two(self):
         """Exercise per-Net width ownership beyond the former two-owner cap."""
         configured_root = Path(

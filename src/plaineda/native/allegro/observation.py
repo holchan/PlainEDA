@@ -190,11 +190,7 @@ def program(property_names: tuple[str, ...] = ()) -> tuple[str, tuple[str, ...]]
         "(pedaObserveShapeOwnership)))\n" + marker,
     )
     code = shape_ownership.program() + "\n" + code
-    code = (
-        "(setq pedaStatePartsMax 20)\n"
-        "(setq pedaStateTransportMax 8000000)\n"
-        f"(setq pedaRequiredProperties {literal(property_names)})\n" + code
-    )
+    code = f"(setq pedaRequiredProperties {literal(property_names)})\n" + code
     required = (
         *BASE_FUNCTIONS,
         "axlDBGetProperties",

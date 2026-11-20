@@ -1094,9 +1094,7 @@ class BoardRegionTests(unittest.TestCase):
             ),
         )
         preflight(one_multi_child)
-        self.assertEqual(
-            "\n".join(regions_plan(one_multi_child)).count("axlDBCreateRectangle"), 4
-        )
+        self.assertEqual("\n".join(regions_plan(one_multi_child)).count("axlDBCreateRectangle"), 4)
 
         six = region_collection_board(6)
         preflight(six)

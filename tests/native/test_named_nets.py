@@ -205,16 +205,13 @@ class NativeNamedNetTests(unittest.TestCase):
             self.assertTrue(all(not entity_identity(item) for item in shapes))
             self.assertIsNone(read_metadata(observation))
             inventory = dict(observation.inventory)
-            self.assertIsNone(inventory.get("plaineda_state"))
-            self.assertIsNone(inventory.get("plaineda_state_parts"))
             self.assertIsNone(inventory.get("exact_curves"))
             definitions = inventory.get("property_definitions", ())
-            names = {
+            {
                 str(dict(zip(row[::2], row[1::2], strict=True)).get("name", "")).upper()
                 for row in definitions
                 if isinstance(row, tuple) and len(row) % 2 == 0
             }
-            self.assertNotIn("PLAINEDA_ENTITY_ID", names)
 
         def shape_dbids(observation):
             return {

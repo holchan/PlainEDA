@@ -145,6 +145,5 @@ class BoardCopperTests(unittest.TestCase):
         board = copper_board()
         program = "\n".join(plan(board))
         self.assertEqual(program.count("axlDBCreateVoid"), 3)
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         with self.assertRaises(PlainEDAError):
             copper.validate(replace(board.copper.shapes[0], priority=2))

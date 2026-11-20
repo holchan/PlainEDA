@@ -60,12 +60,12 @@ def _board_with_circular_pin_override(root: Path) -> m.Board:
     )
 
 
-class BoardTask179CompositionTests(unittest.TestCase):
+class BoardPinOverrideCompositionTests(unittest.TestCase):
     def _require_scope(self, board: m.Board) -> None:
         port = typing.cast(engine.BoardPort, SimpleNamespace(profile=PROFILE))
         engine._require_board_debug_scope(board, port)  # pyright: ignore[reportPrivateUsage]
 
-    def test_task170_route_composes_with_one_board_owned_circular_pin_padstack(self):
+    def test_route_composes_with_one_board_owned_circular_pin_padstack(self):
         with temporary_directory() as root:
             authored = _board_with_circular_pin_override(root / "fixture")
             self._require_scope(authored)

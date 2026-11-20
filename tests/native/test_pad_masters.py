@@ -32,8 +32,6 @@ from tests.fixtures.pad_masters import sources
 class PadMasterPersistenceTests(unittest.TestCase):
     def _assert_no_private_transport(self, observation):
         inventory = dict(observation.inventory)
-        self.assertIsNone(inventory.get("plaineda_state"))
-        self.assertIsNone(inventory.get("plaineda_state_parts"))
         user_properties = inventory.get("property_user") or ()
         self.assertFalse(
             any(

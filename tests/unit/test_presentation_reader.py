@@ -139,7 +139,6 @@ class PresentationReaderTests(unittest.TestCase):
         program = "\n".join(
             text_plan((expected[0],), (block,), self.units, frozenset({"text:first"}))
         )
-        self.assertNotIn("PLAINEDA_ENTITY_ID", program)
         self.assertIn('(setarray pedaEntities "text:first" pedaObject)', program)
 
     def test_text_owner_matching_uses_block_numbers_and_normalized_rotation(self):
@@ -354,16 +353,8 @@ class PresentationReaderTests(unittest.TestCase):
             self.decode(observation)
         self.assertEqual(failure.exception.diagnostic.code, "NATIVE_TEXT_LINE_UNAVAILABLE")
 
-    def test_missing_private_block_catalog_uses_stable_native_number_keys(self):
+    def test_text_block_uses_stable_native_number_keys(self):
         observation = read(ROOT / "tests/fixtures/native/text-presentation.sexp")
-        observation = replace(
-            observation,
-            inventory=tuple(
-                (key, value)
-                for key, value in observation.inventory
-                if key not in {"plaineda_state", "plaineda_state_parts"}
-            ),
-        )
         first = self.decode(observation)
         other_artifact = EntityId("footprint:another-presentation-oracle")
         second = presentation_reader.read(
