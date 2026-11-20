@@ -171,6 +171,7 @@ class Display:
     color: int = 48
     mode: int = 1
     value_if_present: bool = False
+    locked: bool = False
 
     def __post_init__(self) -> None:
         key(self.property)
@@ -192,6 +193,7 @@ def display_data(value: Display) -> Table:
                 "color": value.color,
                 "mode": value.mode,
                 "value_if_present": value.value_if_present,
+                "locked": value.locked,
             }
         )
     )
@@ -209,6 +211,7 @@ def display_from_data(value: Table) -> Display:
             "color",
             "mode",
             "value_if_present",
+            "locked",
         },
     )
     return Display(
@@ -220,6 +223,7 @@ def display_from_data(value: Table) -> Display:
         integer(value.get("color", 48)),
         integer(value.get("mode", 1)),
         boolean(value.get("value_if_present", False)),
+        boolean(value.get("locked", False)),
     )
 
 

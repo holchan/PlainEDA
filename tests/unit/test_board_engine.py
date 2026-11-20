@@ -15,7 +15,7 @@ from plaineda.core.document import load as load_document
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
-from plaineda.native.allegro.board.port import PROFILE as TASK138_PROFILE
+from plaineda.native.allegro.board.port import PROFILE as BOARD_PROFILE
 from plaineda.native.allegro.board.port import preflight
 from tests.fixtures.board_components_regions import (
     _rectangle_bounds,
@@ -83,8 +83,8 @@ class BoardEngineTests(unittest.TestCase):
         authored.mkdir()
         artifact = source.write_source(_region_board(), authored / "board.toml")
         port = FakePort(source.load(artifact).value)
-        port.profile = TASK138_PROFILE
-        port.observed_profile = TASK138_PROFILE.name
+        port.profile = BOARD_PROFILE
+        port.observed_profile = BOARD_PROFILE.name
         native = root / "input.brd"
         native.write_bytes(b"board-native-input")
         return native, port
@@ -159,7 +159,7 @@ class BoardEngineTests(unittest.TestCase):
             )
             artifact = source.write_source(board, root / "board.toml")
             port = FakePort(board)
-            port.profile = TASK138_PROFILE
+            port.profile = BOARD_PROFILE
 
             with self.assertRaises(PlainEDAError) as caught:
                 engine.build(artifact, root / "out.brd", root / "state", port)
@@ -509,8 +509,8 @@ class BoardEngineTests(unittest.TestCase):
             with self.subTest(case=label), temporary_directory() as root:
                 native, baseline = self.prepare_debug_profile_native(root)
                 port = port_type(baseline.board)
-                port.profile = TASK138_PROFILE
-                port.observed_profile = TASK138_PROFILE.name
+                port.profile = BOARD_PROFILE
+                port.observed_profile = BOARD_PROFILE.name
                 self.assert_debug_failure_preserves_previous_publication(
                     root,
                     native,
@@ -525,8 +525,8 @@ class BoardEngineTests(unittest.TestCase):
         with self.subTest(case="input_changed_before_publication"), temporary_directory() as root:
             native, baseline = self.prepare_debug_profile_native(root)
             port = ChangedInputPort(baseline.board, native)
-            port.profile = TASK138_PROFILE
-            port.observed_profile = TASK138_PROFILE.name
+            port.profile = BOARD_PROFILE
+            port.observed_profile = BOARD_PROFILE.name
             self.assert_debug_failure_preserves_previous_publication(
                 root,
                 native,
@@ -550,8 +550,8 @@ class BoardEngineTests(unittest.TestCase):
                     regions=(mixed.constraints.regions[0], mixed_region),
                 ),
             )
-            port.profile = TASK138_PROFILE
-            port.observed_profile = TASK138_PROFILE.name
+            port.profile = BOARD_PROFILE
+            port.observed_profile = BOARD_PROFILE.name
             output = root / "extracted"
             output.mkdir()
             previous = output / "previous-generation.txt"
@@ -589,7 +589,7 @@ class BoardEngineTests(unittest.TestCase):
         for candidate in (_two_region_geometry_board(), _two_region_class_board()):
             with self.subTest(regions=len(candidate.constraints.regions)):
                 port = FakePort(candidate)
-                port.profile = TASK138_PROFILE
+                port.profile = BOARD_PROFILE
                 engine._require_board_debug_scope(candidate, port)
 
         mixed = _two_region_class_board()
@@ -602,7 +602,7 @@ class BoardEngineTests(unittest.TestCase):
             ),
         )
         port = FakePort(mixed)
-        port.profile = TASK138_PROFILE
+        port.profile = BOARD_PROFILE
         with self.assertRaises(PlainEDAError) as unsupported:
             engine._require_board_debug_scope(mixed, port)
         self.assertEqual(
@@ -639,12 +639,12 @@ class BoardEngineTests(unittest.TestCase):
         )
         preflight(candidate)
         port = FakePort(candidate)
-        port.profile = TASK138_PROFILE
+        port.profile = BOARD_PROFILE
         engine._require_board_debug_scope(candidate, port)
 
     def assert_debug_scope_refuses(self, board: m.Board, reason: str) -> None:
         port = FakePort(board)
-        port.profile = TASK138_PROFILE
+        port.profile = BOARD_PROFILE
         with self.assertRaises(PlainEDAError) as caught:
             engine._require_board_debug_scope(board, port)
         self.assertEqual(
@@ -662,7 +662,7 @@ class BoardEngineTests(unittest.TestCase):
         with temporary_directory() as root:
             candidate = two_component_region_board(root)
             port = FakePort(candidate)
-            port.profile = TASK138_PROFILE
+            port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(candidate, port)
 
             added = replace(
@@ -683,7 +683,7 @@ class BoardEngineTests(unittest.TestCase):
                 logical=replace(candidate.logical, nets=nets),
             )
             expanded_port = FakePort(expanded)
-            expanded_port.profile = TASK138_PROFILE
+            expanded_port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(expanded, expanded_port)
 
             self.assert_source_validation_refuses(
@@ -753,7 +753,7 @@ class BoardEngineTests(unittest.TestCase):
                 ),
             )
             port = FakePort(policy_board)
-            port.profile = TASK138_PROFILE
+            port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(policy_board, port)
 
             unsupported = replace(
@@ -780,7 +780,7 @@ class BoardEngineTests(unittest.TestCase):
                 properties=m.BoardProperties(definitions=(definition,)),
             )
             port = FakePort(authored)
-            port.profile = TASK138_PROFILE
+            port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(authored, port)
 
             wrong_scope = replace(
@@ -813,7 +813,7 @@ class BoardEngineTests(unittest.TestCase):
         with temporary_directory() as root:
             candidate = two_component_routed_region_board(root)
             port = FakePort(candidate)
-            port.profile = TASK138_PROFILE
+            port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(candidate, port)
 
             added_via = replace(
@@ -872,7 +872,7 @@ class BoardEngineTests(unittest.TestCase):
                 ),
             )
             generalized_port = FakePort(generalized)
-            generalized_port.profile = TASK138_PROFILE
+            generalized_port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(generalized, generalized_port)
 
             no_anchor = replace(
@@ -958,7 +958,7 @@ class BoardEngineTests(unittest.TestCase):
                 ),
             )
             port = FakePort(moved)
-            port.profile = TASK138_PROFILE
+            port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(moved, port)
 
             changed_membership = replace(
@@ -972,7 +972,7 @@ class BoardEngineTests(unittest.TestCase):
                 ),
             )
             changed_port = FakePort(changed_membership)
-            changed_port.profile = TASK138_PROFILE
+            changed_port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(changed_membership, changed_port)
 
             unsupported_shape = replace(
@@ -1053,14 +1053,14 @@ class BoardEngineTests(unittest.TestCase):
             )
             preflight(custom_board)
             port = FakePort(custom_board)
-            port.profile = TASK138_PROFILE
+            port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(custom_board, port)
 
     def test_debug_scope_admits_two_distinct_real_package_masters(self):
         with temporary_directory() as root:
             candidate = real_component_region_board(root, routed=True)
             port = FakePort(candidate)
-            port.profile = TASK138_PROFILE
+            port.profile = BOARD_PROFILE
             engine._require_board_debug_scope(candidate, port)
             self.assert_source_validation_refuses(
                 lambda: replace(

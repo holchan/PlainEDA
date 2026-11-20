@@ -725,8 +725,8 @@ def read_connection(
         page_count = int(read_scalar(reader, "PageCount", attribute="count", default="0"))
         page_number = int(read_scalar(reader, "PageNumber", default="0"))
     elif role == ConnectionRole.ERC:
-        detail = reader.text("detail", "")
-        error = reader.text("error", "")
+        detail = reader.text("detail", "").rstrip()
+        error = reader.text("error", "").rstrip()
         strlocation = reader.text("strlocation", "").rstrip()
     reader.finish()
     return Connection(

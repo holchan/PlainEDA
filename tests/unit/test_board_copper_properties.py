@@ -9,7 +9,7 @@ from plaineda.board.source import load, write_source
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units
 from plaineda.native.allegro.board import copper, property_dictionary
-from plaineda.native.allegro.board.port import PROFILE as TASK138_PROFILE
+from plaineda.native.allegro.board.port import PROFILE as BOARD_PROFILE
 from plaineda.native.allegro.board.routing import plan
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from tests.fixtures.board_components_regions import two_component_routed_region_board
@@ -181,7 +181,7 @@ class BoardCopperPropertyTests(unittest.TestCase):
                     definitions=(m.PropertyDefinition("COPPER_FACTOR", "REAL", ("shapes",)),)
                 ),
             )
-            port = type("ProfilePort", (), {"profile": TASK138_PROFILE})()
+            port = type("ProfilePort", (), {"profile": BOARD_PROFILE})()
             engine._require_board_debug_scope(authored, port)
 
             invalid_value = replace(
