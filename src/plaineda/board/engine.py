@@ -374,35 +374,24 @@ def _debug_regions_and_classes_reasons(
 ) -> tuple[list[str], dict[str, NetClass], set[str]]:
     reasons: list[str] = []
     regions = board.constraints.regions
-    if not 1 <= len(regions) <= 3:
-        reasons.append("region_count=requires_one_to_three_disjoint_rectangles")
+    if not regions:
+        reasons.append("region_count=requires_at_least_one_disjoint_rectangle")
     region_names = [region.name.casefold() for region in regions]
     if len(region_names) != len(set(region_names)):
         reasons.append("region_names=ambiguous")
     relations = [rule for region in regions for rule in region.class_rules]
-    if len(regions) == 1 and len(relations) != 1:
-        reasons.append("region_class_relations=single_region_requires_one_owner")
-    if len(regions) == 2 and len(relations) not in {0, 2}:
-        reasons.append("region_class_relations=two_region_profile_requires_zero_or_two_owners")
-    if len(regions) == 3 and len(relations) != 3:
-        reasons.append("region_class_relations=three_region_profile_requires_three_owners")
-    if len(relations) == len(regions) and (
-        len({rule.class_name.casefold() for rule in relations}) != len(regions)
-        or len({rule.cset.casefold() for rule in relations}) != len(regions)
-        or {region.name.casefold() for region in regions if region.class_rules} != set(region_names)
+    if (
+        len({rule.class_name.casefold() for rule in relations}) != len(relations)
+        or len({rule.cset.casefold() for rule in relations}) != len(relations)
     ):
         reasons.append("region_class_relations=owners_must_be_distinct_and_direct")
-    if len(regions) == 2 and tuple(len(region.shapes) for region in regions) == (2, 2):
-        reasons.append(
-            "region_geometry=two_region_two_rectangle_composition_requires_normal_profile"
-        )
     for region in regions:
-        if not 1 <= len(region.shapes) <= 2 or any(
+        if not region.shapes or any(
             not board_constraints.characterized_region_rectangle(shape.geometry)
             for shape in region.shapes
         ):
             reasons.append(
-                f"region_geometry={region.name}:requires_one_or_two_axis_aligned_rectangles"
+                f"region_geometry={region.name}:requires_axis_aligned_rectangles"
             )
         if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
             reasons.append(f"region_layers={region.name}:outside_characterized_outer_layer")
@@ -433,7 +422,7 @@ def _debug_regions_and_classes_reasons(
     if routed_profile and (
         not physical_classes
         or any(not item.cset for item in physical_classes.values())
-        or len(global_physical_cset_names) != 1
+        or not global_physical_cset_names
         or global_physical_cset_names & {rule.cset for rule in relations}
     ):
         reasons.append("global_physical_cset=requires_one_shared_class_owner")
@@ -459,22 +448,26 @@ def _debug_csets_reasons(
         reasons.append("csets=requires_declared_region_and_global_csets")
     for item in csets.values():
         if (
-            len(item.rules) != 1
-            or not isinstance(item.rules[0].value, Decimal)
-            or item.rules[0].value <= 0
+            not item.rules
+            or any(not isinstance(rule.value, Decimal) or rule.value <= 0 for rule in item.rules)
             or item.layers
             or item.locked
         ):
             reasons.append(f"cset={item.name}:outside_characterized_cset_profile")
             continue
         if item.family == "physical":
-            if item.rules[0].name != "width_min":
-                reasons.append(f"cset={item.name}:physical_requires_width_min")
+            if any(
+                rule.name not in {"width_min", "width_max", "neckwidth_min", "necklength_max"}
+                for rule in item.rules
+            ):
+                reasons.append(f"cset={item.name}:physical_requires_characterized_rule")
         elif item.family == "spacing":
-            if item.rules[0].name not in {"shape_shape", "line_line", "bbvia_gap"}:
+            if any(
+                rule.name not in {"shape_shape", "line_line", "bbvia_gap"} for rule in item.rules
+            ):
                 reasons.append(f"cset={item.name}:spacing_requires_characterized_rule")
         elif item.family == "same_net":
-            if item.rules[0].name != "shape_shape":
+            if any(rule.name != "shape_shape" for rule in item.rules):
                 reasons.append(f"cset={item.name}:same_net_requires_shape_shape")
         else:
             reasons.append(f"cset={item.name}:unsupported_family")
@@ -492,13 +485,23 @@ def _debug_csets_reasons(
         rule.cset for rule in relations if rule.domain.value == "physical"
     }
     if routed_profile and global_physical_cset_names and physical_region_cset_names:
-        global_value = csets[next(iter(global_physical_cset_names))].rules[0].value
+        global_values = {
+            rule.value
+            for name in global_physical_cset_names
+            if name in csets
+            for rule in csets[name].rules
+            if rule.name == "width_min"
+        }
         regional_values = [
-            csets[name].rules[0].value
+            rule.value
             for name in physical_region_cset_names
-            if name in csets and csets[name].rules
+            if name in csets
+            for rule in csets[name].rules
+            if rule.name == "width_min"
         ]
-        if not any(value != global_value for value in regional_values):
+        if global_values and regional_values and not any(
+            value not in global_values for value in regional_values
+        ):
             reasons.append("regional_width_override=requires_a_value_distinct_from_global")
     return reasons
 
@@ -593,8 +596,6 @@ def _debug_placement_and_routing_reasons(
             local_override_targets.append((component_key, override.pin))
     local_padstack_profile = (
         len(authored_pin_overrides) == len(local_padstack_overrides)
-        and len(local_padstack_overrides) <= 2
-        and len(local_padstack_recipe_names) <= 2
         and all(count == 1 for count in local_overrides_by_component.values())
         and len(local_override_targets) == len(set(local_override_targets))
         and all(
@@ -753,54 +754,37 @@ def _debug_placement_and_routing_reasons(
     if board.routing.vias:
         padstacks_by_name = {item.name: item for item in board.padstacks}
         via_padstack_names = {via.padstack for via in board.routing.vias}
-        padstack = (
-            padstacks_by_name.get(next(iter(via_padstack_names)))
-            if len(via_padstack_names) == 1 and len(padstacks_by_name) == len(board.padstacks)
-            else None
-        )
-        expected_pad_geometry = {
-            "TOP": (
-                "REGULAR",
-                "RECTANGLE",
-                Decimal("1.2"),
-                Decimal("0.8"),
-                Point(Decimal("0.1"), Decimal("0.05")),
-            ),
-            "BOTTOM": (
-                "REGULAR",
-                "RECTANGLE",
-                Decimal("1.6"),
-                Decimal("0.6"),
-                Point(Decimal("-0.1"), Decimal("0.04")),
-            ),
-        }
-        if (
-            padstack is None
-            or padstack.name != "BOARD_THROUGH"
-            or padstack.usage != "THROUGH_VIA"
-            or padstack.fixed
-            or padstack.span_locked
-            or padstack.plural_via
-            or {pad.selector for pad in padstack.pads} != {"TOP", "BOTTOM"}
-            or any(
-                pad.category != "REGULAR" or pad.shape != "RECTANGLE" for pad in padstack.pads
-            )
-            or padstack.drill.kind != "CIRCLE_DRILL"
-            or padstack.drill.width != Decimal("0.3")
-            or padstack.drill.height != Decimal("0.3")
-            or padstack.drill.plating != "PLATED"
-            or padstack.drill.offset != Point(Decimal(0), Decimal(0))
-            or padstack.drill.manufacturing != type(padstack.drill.manufacturing)()
-            or any(
-                expected_pad_geometry.get(pad.selector) is None
-                or (pad.category, pad.shape, pad.width, pad.height, pad.offset)
-                != expected_pad_geometry[pad.selector]
-                or not isinstance(pad.detail, PlainFigure)
-                or pad.flash is not None
-                for pad in padstack.pads
-            )
-        ):
-            reasons.append("routing_padstack=outside_characterized_BOARD_THROUGH_recipe")
+        unique_padstacks = len(padstacks_by_name) == len(board.padstacks)
+        for via_padstack_name in sorted(via_padstack_names):
+            padstack = padstacks_by_name.get(via_padstack_name) if unique_padstacks else None
+            if (
+                padstack is None
+                or padstack.usage != "THROUGH_VIA"
+                or padstack.fixed
+                or padstack.span_locked
+                or padstack.plural_via
+                or {pad.selector for pad in padstack.pads} != {"TOP", "BOTTOM"}
+                or len(padstack.pads)
+                != len({(pad.selector, pad.category) for pad in padstack.pads})
+                or padstack.drill.kind != "CIRCLE_DRILL"
+                or padstack.drill.width <= 0
+                or padstack.drill.height <= 0
+                or padstack.drill.width != padstack.drill.height
+                or padstack.drill.plating != "PLATED"
+                or padstack.drill.offset != Point(Decimal(0), Decimal(0))
+                or padstack.drill.manufacturing != type(padstack.drill.manufacturing)()
+                or any(
+                    pad.category != "REGULAR"
+                    or pad.shape not in {"CIRCLE", "RECTANGLE", "SQUARE", "OBLONG"}
+                    or pad.width <= 0
+                    or pad.height <= 0
+                    or not isinstance(pad.detail, PlainFigure)
+                    or pad.flash is not None
+                    for pad in padstack.pads
+                )
+            ):
+                reasons.append("routing_padstack=outside_characterized_through_via_recipe")
+                break
 
         if local_padstack_overrides:
             allowed_local_pads = {

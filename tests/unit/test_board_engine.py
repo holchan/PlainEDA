@@ -612,7 +612,7 @@ class BoardEngineTests(unittest.TestCase):
             "BOARD_DEBUG_PROFILE_UNSUPPORTED",
         )
 
-    def test_two_region_two_rectangle_profile_is_normal_only(self):
+    def test_two_region_two_rectangle_profile_is_admitted_in_debug_scope(self):
         from tests.unit.test_board_regions import rectangle, two_region_board
 
         candidate = two_region_board(region_class_relations=True)
@@ -644,10 +644,9 @@ class BoardEngineTests(unittest.TestCase):
             ),
         )
         preflight(candidate)
-        self.assert_debug_scope_refuses(
-            candidate,
-            "region_geometry=two_region_two_rectangle_composition_requires_normal_profile",
-        )
+        port = FakePort(candidate)
+        port.profile = TASK138_PROFILE
+        engine._require_board_debug_scope(candidate, port)
 
     def assert_debug_scope_refuses(self, board: m.Board, reason: str) -> None:
         port = FakePort(board)
@@ -909,7 +908,7 @@ class BoardEngineTests(unittest.TestCase):
             )
             self.assert_debug_scope_refuses(
                 extra_pad_layer,
-                "routing_padstack=outside_characterized_BOARD_THROUGH_recipe",
+                "routing_padstack=outside_characterized_through_via_recipe",
             )
             self.assert_source_validation_refuses(
                 lambda: replace(
@@ -1007,8 +1006,62 @@ class BoardEngineTests(unittest.TestCase):
         )
         self.assert_debug_scope_refuses(
             candidate,
-            "region_geometry=REGION_A:requires_one_or_two_axis_aligned_rectangles",
+            "region_geometry=REGION_A:requires_axis_aligned_rectangles",
         )
+
+    def test_debug_scope_admits_custom_through_via_recipe_and_multi_rule_csets(self):
+        from plaineda.core.constraints import ConstraintRule
+
+        with temporary_directory() as root:
+            candidate = two_component_routed_region_board(root)
+            custom_padstack = replace(
+                candidate.padstacks[0],
+                id=EntityId("CUSTOM_VIA_400"),
+                name="CUSTOM_VIA_400",
+                drill=replace(
+                    candidate.padstacks[0].drill,
+                    width=Decimal("0.25"),
+                    height=Decimal("0.25"),
+                ),
+                pads=tuple(
+                    replace(
+                        pad,
+                        shape="CIRCLE",
+                        width=Decimal("0.5"),
+                        height=Decimal("0.5"),
+                        offset=Point(Decimal(0), Decimal(0)),
+                    )
+                    for pad in candidate.padstacks[0].pads
+                ),
+            )
+            multi_rule_csets = tuple(
+                replace(
+                    cset,
+                    rules=(
+                        cset.rules[0],
+                        ConstraintRule("width_max", Decimal("1.5")),
+                    ),
+                )
+                if cset.name == "GLOBAL_PHYSICAL"
+                else cset
+                for cset in candidate.constraints.csets
+            )
+            custom_board = replace(
+                candidate,
+                padstacks=(custom_padstack,),
+                routing=replace(
+                    candidate.routing,
+                    vias=tuple(
+                        replace(via, padstack="CUSTOM_VIA_400")
+                        for via in candidate.routing.vias
+                    ),
+                ),
+                constraints=replace(candidate.constraints, csets=multi_rule_csets),
+            )
+            preflight(custom_board)
+            port = FakePort(custom_board)
+            port.profile = TASK138_PROFILE
+            engine._require_board_debug_scope(custom_board, port)
 
     def test_debug_scope_admits_two_distinct_real_package_masters(self):
         with temporary_directory() as root:
