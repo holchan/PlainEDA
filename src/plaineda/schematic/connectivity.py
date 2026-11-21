@@ -203,18 +203,21 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
     return tuple(result)
 
 
+type _Node = tuple[str, ...]
+
+
 class Union:
     def __init__(self) -> None:
-        self.parents: dict[str, str] = {}
+        self.parents: dict[_Node, _Node] = {}
 
-    def root(self, node: str) -> str:
+    def root(self, node: _Node) -> _Node:
         self.parents.setdefault(node, node)
         parent = self.parents[node]
         if parent != node:
             self.parents[node] = self.root(parent)
         return self.parents[node]
 
-    def join(self, left: str, right: str) -> None:
+    def join(self, left: _Node, right: _Node) -> None:
         a, b = self.root(left), self.root(right)
         self.parents[max(a, b)] = min(a, b)
 
@@ -223,19 +226,19 @@ def compile(schematic: Schematic) -> Connectivity:
     union = Union()
     page_groups = {page: scene.name for scene in schematic.memberships for page in scene.pages}
     symbols = {symbol.id: symbol for symbol in schematic.definitions}
-    wire_nodes: dict[str, tuple[str, str]] = {}
-    pin_nodes: dict[str, ResolvedPin] = {}
-    names: dict[str, set[str]] = {}
-    buses: dict[str, tuple[str, ...]] = {}
-    named: dict[tuple[str, str], str] = {}
-    typed_connections: dict[tuple[str, ConnectionRole, str], str] = {}
-    bus_entry_links: list[tuple[str, tuple[str, ...], str]] = []
+    wire_nodes: dict[_Node, tuple[str, str]] = {}
+    pin_nodes: dict[_Node, ResolvedPin] = {}
+    names: dict[_Node, set[str]] = {}
+    buses: dict[_Node, tuple[str, ...]] = {}
+    named: dict[tuple[str, str], _Node] = {}
+    typed_connections: dict[tuple[str, ConnectionRole, str], _Node] = {}
+    bus_entry_links: list[tuple[_Node, tuple[_Node, ...], str]] = []
     no_connect: list[ResolvedPin] = []
-    connection_pages: dict[str, str] = {}
-    global_pins: list[tuple[str, ResolvedPin]] = []
-    global_names: dict[str, set[str]] = {}
+    connection_pages: dict[_Node, str] = {}
+    global_pins: list[tuple[_Node, ResolvedPin]] = []
+    global_names: dict[_Node, set[str]] = {}
 
-    def named_join(node: str, name: str, scope: str) -> None:
+    def named_join(node: _Node, name: str, scope: str) -> None:
         names.setdefault(node, set()).add(name)
         selected = (scope, name.casefold())
         if selected in named:
@@ -244,10 +247,10 @@ def compile(schematic: Schematic) -> Connectivity:
             named[selected] = node
 
     for page in schematic.pages:
-        wires: dict[str, Wire] = {}
+        wires: dict[_Node, Wire] = {}
         for index, wire in enumerate(page.wires):
             selector = wire_selector(index)
-            node = f"{page.id}/{selector}"
+            node: _Node = ("wire", page.id, selector)
             wires[node] = wire
             wire_nodes[node] = (page.id, selector)
         for node, wire in wires.items():
@@ -281,7 +284,7 @@ def compile(schematic: Schematic) -> Connectivity:
                     union.join(node, other_node)
         for instance in page.instances:
             for pin in resolve_pins(page, instance, symbol_for(instance, schematic.definitions)):
-                node = f"{page.id}/pin/{instance.key}/{pin.pin}"
+                node = ("pin", page.id, instance.key, pin.pin)
                 if pin.no_connect:
                     no_connect.append(pin)
                     # A native snapshot can retain a NoConnect marker where a
@@ -322,7 +325,7 @@ def compile(schematic: Schematic) -> Connectivity:
                     "A semantic connector requires one connection pin.",
                     f"{page.id}/connections[{index}]",
                 )
-            node = f"{page.id}/connections[{index}]"
+            node = ("conn", page.id, str(index))
             connection_pages[node] = page.id
             union.root(node)
             bus = Bus.recognize(connection.name)
@@ -411,12 +414,12 @@ def compile(schematic: Schematic) -> Connectivity:
     # Bus containers are distinct from their scalar members. Name sources on one
     # connected bus first absorb contained ranges, then map remaining ranges in
     # their authored order. A BusEntry never invents a scalar name.
-    preliminary: dict[str, list[str]] = {}
+    preliminary: dict[_Node, list[_Node]] = {}
     for node in union.parents:
         preliminary.setdefault(union.root(node), []).append(node)
-    member_order: dict[str, tuple[str, ...]] = {}
-    bus_root_by_node: dict[str, str] = {}
-    member_anchors_by_root: dict[str, dict[str, str]] = {}
+    member_order: dict[_Node, tuple[_Node, ...]] = {}
+    bus_root_by_node: dict[_Node, _Node] = {}
+    member_anchors_by_root: dict[_Node, dict[str, _Node]] = {}
     for root, nodes in preliminary.items():
         if not any(node in buses for node in nodes):
             continue
@@ -455,11 +458,11 @@ def compile(schematic: Schematic) -> Connectivity:
             if node in wire_nodes or node in pin_nodes or node in connection_pages
         }
 
-        def member_node(name: str, scope: str = scope, root: str = root) -> str:
+        def member_node(name: str, scope: str = scope, root: _Node = root) -> _Node:
             # A bus member belongs to this connected bus group. Page-local names
             # attach only on participating pages or through an explicit BusEntry;
             # equal names elsewhere must not merge otherwise unrelated bus groups.
-            node = f"{scope}/member/{root}/{name.casefold()}"
+            node: _Node = ("member", scope, *root, name.casefold())
             union.root(node)
             names.setdefault(node, set()).add(name)
             return node
@@ -499,7 +502,7 @@ def compile(schematic: Schematic) -> Connectivity:
             if anchor is not None:
                 union.join(scalar_node, anchor)
 
-    groups: dict[str, list[str]] = {}
+    groups: dict[_Node, list[_Node]] = {}
     for node in union.parents:
         groups.setdefault(union.root(node), []).append(node)
     member_names = {
@@ -527,7 +530,7 @@ def compile(schematic: Schematic) -> Connectivity:
             if node in wire_nodes or node in pin_nodes or node in connection_pages
         }
         if not scopes:
-            scopes = {node.split("/member/", 1)[0] for node in group if "/member/" in node}
+            scopes = {node[1] for node in group if node[0] == "member"}
         scope = next(iter(scopes)) if len(scopes) == 1 else ""
         global_sources = tuple(
             sorted({name for node in group for name in global_names.get(node, ())})

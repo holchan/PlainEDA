@@ -8,7 +8,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field as data_field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from plaineda.core.composition import (
     Composition,
@@ -470,7 +470,15 @@ class SourceGraph:
                 raise PlainEDAError("REFERENCE_NOT_FOUND", "Unknown declared identity.", identity)
             return self.physical(selected)
         path = Path(value)
-        if path.is_absolute():
+        win = PureWindowsPath(value)
+        posix = PurePosixPath(value)
+        if (
+            path.is_absolute()
+            or posix.is_absolute()
+            or win.is_absolute()
+            or bool(win.drive)
+            or value.startswith("\\\\")
+        ):
             if self.portable:
                 raise PlainEDAError("NONPORTABLE_REFERENCE", "Absolute source locator.", value)
             return self.physical(path)

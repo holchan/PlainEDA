@@ -105,27 +105,57 @@ def _wires(
 ) -> tuple[tuple[Table, ...], tuple[tuple[Value, ...], ...]]:
     """Capture splits paths at branches and derives dots per conductor class."""
     endpoints: Counter[tuple[bool, Point]] = Counter()
-    groups: dict[str, tuple[Table, list[tuple[Point, Point]], list[Value]]] = {}
+    by_payload: dict[str, tuple[Table, list[tuple[tuple[Point, Point], list[Value]]]]] = {}
     for wire in split_wires(page, symbols):
         endpoints.update((wire.bus, point) for point in wire.points)
         document = wire_data(wire)
         payload = document.without("id", "junctions", "points", "aliases")
-        group = groups.setdefault(canonical_json(payload), (payload, [], []))
-        group[1].append((wire.points[0], wire.points[1]))
-        group[2].extend(sequence(document.require("aliases")))
-    rows = tuple(
-        Table(
-            (
-                ("aliases", tuple(sorted(aliases, key=canonical_json))),
-                ("payload", payload),
-                (
-                    "segments",
-                    tuple(tuple((p.x, p.y) for p in span) for span in merged(tuple(selected))),
-                ),
-            )
+        entry = by_payload.setdefault(canonical_json(payload), (payload, []))
+        entry[1].append(
+            ((wire.points[0], wire.points[1]), list(sequence(document.require("aliases"))))
         )
-        for payload, selected, aliases in groups.values()
-    )
+    rows: list[Table] = []
+    for payload, items in by_payload.values():
+        # Group connected segments so disjoint conductors keep their own alias ownership.
+        parents = list(range(len(items)))
+
+        def find(idx: int, p: list[int] = parents) -> int:
+            while p[idx] != idx:
+                p[idx] = p[p[idx]]
+                idx = p[idx]
+            return idx
+
+        by_point: dict[Point, int] = {}
+        for idx, (span, _) in enumerate(items):
+            for pt in span:
+                if pt in by_point:
+                    a, b = find(idx), find(by_point[pt])
+                    if a != b:
+                        parents[max(a, b)] = min(a, b)
+                else:
+                    by_point[pt] = idx
+
+        components: dict[int, tuple[list[tuple[Point, Point]], list[Value]]] = {}
+        for idx, (span, aliases) in enumerate(items):
+            comp = components.setdefault(find(idx), ([], []))
+            comp[0].append(span)
+            comp[1].extend(aliases)
+
+        for selected, aliases in components.values():
+            rows.append(
+                Table(
+                    (
+                        ("aliases", tuple(sorted(aliases, key=canonical_json))),
+                        ("payload", payload),
+                        (
+                            "segments",
+                            tuple(
+                                tuple((p.x, p.y) for p in span) for span in merged(tuple(selected))
+                            ),
+                        ),
+                    )
+                )
+            )
     junctions = {(wire.bus, at) for wire in page.wires for at in wire.junctions}
     junctions.update(key for key, count in endpoints.items() if count >= 3)
     authored = tuple(

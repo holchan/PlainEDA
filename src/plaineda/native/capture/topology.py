@@ -175,6 +175,52 @@ def decode(output: str) -> Observation:
     )
 
 
+def _verify_span_coverage(
+    points: tuple[Point, ...], pieces: list[tuple[Point, Point]], location: str
+) -> None:
+    if not pieces or any(
+        not any(contains(start, end, point) for start, end in pieces) for point in points
+    ):
+        raise PlainEDAError(
+            "NATIVE_TOPOLOGY_MISMATCH",
+            "Native wire coverage is incomplete.",
+            location,
+        )
+    if any(
+        not any(
+            contains(first, last, start) and contains(first, last, end)
+            for first, last in zip(points, points[1:], strict=False)
+        )
+        for start, end in pieces
+    ):
+        raise PlainEDAError(
+            "NATIVE_TOPOLOGY_MISMATCH",
+            "Native wire extends outside authored span.",
+            location,
+        )
+    # Every authored straight span must be covered continuously; endpoint
+    # coincidence alone cannot conceal a missing middle segment.
+    for first, last in zip(points, points[1:], strict=False):
+        x_axis = first.x != last.x
+        low, high = sorted((first.x, last.x) if x_axis else (first.y, last.y))
+        intervals = sorted(
+            tuple(sorted((start.x, end.x) if x_axis else (start.y, end.y)))
+            for start, end in pieces
+            if contains(first, last, start) and contains(first, last, end)
+        )
+        cursor = low
+        for begin, end in intervals:
+            if begin > cursor:
+                break
+            cursor = max(cursor, end)
+        if cursor != high:
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH",
+                "Native wire has a gap or extra extent.",
+                location,
+            )
+
+
 def observe(native: Path, runtime: Runtime, directory: Path) -> Observation:
     script = f"set pe_native {quoted(native.resolve())}\n" + Path(__file__).with_suffix(
         ".tcl"
@@ -345,41 +391,52 @@ def verify(value: Schematic, observed: Observation) -> None:
         for index, wire in enumerate(page.wires):
             selector = wire_selector(index)
             pieces = wire_facts.get((page.id, selector), [])
-            if not pieces or any(
-                not any(contains(piece.start, piece.end, point) for piece in pieces)
-                for point in wire.points
+            if any(
+                (piece.group, piece.effective_name, piece.authored_name)
+                != (pieces[0].group, pieces[0].effective_name, pieces[0].authored_name)
+                for piece in pieces[1:]
             ):
                 raise PlainEDAError(
                     "NATIVE_TOPOLOGY_MISMATCH",
-                    "Native wire coverage is incomplete.",
+                    "Conflicting native wire facts on one conductor.",
                     f"{page.id}/{selector}",
                 )
-            # Every authored straight span must be covered continuously; endpoint
-            # coincidence alone cannot conceal a missing middle segment.
-            for first, last in zip(wire.points, wire.points[1:], strict=False):
-                x_axis = first.x != last.x
-                low, high = sorted((first.x, last.x) if x_axis else (first.y, last.y))
-                intervals = sorted(
-                    tuple(
-                        sorted(
-                            (piece.start.x, piece.end.x) if x_axis else (piece.start.y, piece.end.y)
-                        )
-                    )
-                    for piece in pieces
-                    if contains(first, last, piece.start) and contains(first, last, piece.end)
-                )
-                cursor = low
-                for begin, end in intervals:
-                    if begin > cursor:
-                        break
-                    cursor = max(cursor, end)
-                if cursor != high:
+            _verify_span_coverage(
+                wire.points,
+                [(piece.start, piece.end) for piece in pieces],
+                f"{page.id}/{selector}",
+            )
+    wire_nets = {
+        (page_key, wire_key): net for net in expected.nets for page_key, wire_key in net.wires
+    }
+    authored_scope_names: dict[str, set[str]] = {}
+    for net in expected.nets:
+        if net.names:
+            authored_scope_names.setdefault(net.scope, set()).update(
+                name.casefold() for name in net.names
+            )
+    for (page_id, selector), pieces in wire_facts.items():
+        net = wire_nets.get((page_id, selector))
+        if net is None:
+            continue
+        expected_names = {name.casefold() for name in net.names}
+        forbidden_names = authored_scope_names.get(net.scope, set())
+        for piece in pieces:
+            actual_name = piece.effective_name.casefold()
+            if expected_names:
+                if actual_name not in expected_names:
                     raise PlainEDAError(
                         "NATIVE_TOPOLOGY_MISMATCH",
-                        "Native wire has a gap or extra extent.",
-                        f"{page.id}/{selector}",
+                        "Native wire net name differs from authored ownership.",
+                        f"{page_id}/{selector}",
                     )
-    member_facts: dict[tuple[str, str], dict[int, NativeMember]] = {}
+            elif piece.authored_name or actual_name in forbidden_names:
+                raise PlainEDAError(
+                    "NATIVE_TOPOLOGY_MISMATCH",
+                    "Unnamed native wire claims an authored net name.",
+                    f"{page_id}/{selector}",
+                )
+    member_facts: dict[tuple[str, str], dict[int, list[NativeMember]]] = {}
     for fact in observed.members:
         page = pages.get((fact.scene, fact.page))
         candidates = (
@@ -399,14 +456,14 @@ def verify(value: Schematic, observed: Observation) -> None:
             raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Native bus member owner differs.")
         for selector in candidates:
             selected = member_facts.setdefault((page.id, selector), {})
-            previous = selected.get(fact.index)
-            if previous is not None and (
-                previous.group,
-                previous.effective_name,
-                previous.authored_name,
+            bucket = selected.setdefault(fact.index, [])
+            if bucket and (
+                bucket[0].group,
+                bucket[0].effective_name,
+                bucket[0].authored_name,
             ) != (fact.group, fact.effective_name, fact.authored_name):
                 raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Split bus member facts disagree.")
-            selected[fact.index] = fact
+            bucket.append(fact)
     member_targets: dict[str, set[tuple[str, str, str, str]]] = {}
     authored_wires = {
         (page.id, wire_selector(index)): wire
@@ -431,7 +488,13 @@ def verify(value: Schematic, observed: Observation) -> None:
                     for n in expected.nets
                     if member in n.names and not n.bus_members and n.scope == net.scope
                 )
-                fact = selected[index]
+                fragments = selected[index]
+                _verify_span_coverage(
+                    wire.points,
+                    [(fragment.start, fragment.end) for fragment in fragments],
+                    f"{page_key}/{wire_key}[{index}]",
+                )
+                fact = fragments[0]
                 if (
                     fact.effective_name not in scalar.names
                     or fact.computed_name not in scalar.names

@@ -564,6 +564,21 @@ class SourceGraphTests(unittest.TestCase):
                 initial=table(freeze({"pins": [{"number": "1", "padstack": "A"}]})),
             )
 
+    def test_portable_source_graph_rejects_windows_and_unc_locators(self):
+        graph = SourceGraph(portable=True)
+        for bad in (
+            "C:/assets/foo.toml",
+            r"C:\Users\me\secret.toml",
+            r"\\server\share\foo.toml",
+            r"\\?\C:\absolute\foo.toml",
+            "D:drive-relative.toml",
+            "/etc/passwd",
+        ):
+            with self.subTest(locator=bad):
+                with self.assertRaises(PlainEDAError) as caught:
+                    graph.locator(bad)
+                self.assertEqual(caught.exception.diagnostic.code, "NONPORTABLE_REFERENCE")
+
 
 if __name__ == "__main__":
     unittest.main()

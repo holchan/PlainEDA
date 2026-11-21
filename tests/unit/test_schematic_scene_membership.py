@@ -342,6 +342,77 @@ class SchematicSceneMembershipTests(unittest.TestCase):
         self.assertEqual(compiled.nets[0].global_names, ("GND",))
         self.assertEqual(len(compiled.nets[0].pins), 1)
 
+    def test_wire_and_pin_node_keys_do_not_collide_across_or_within_pages(self):
+        from plaineda.core.geometry import Point
+        from plaineda.schematic.connectivity import compile as compile_connectivity
+        from plaineda.schematic.model import Alias, Instance, Wire
+        from plaineda.symbol.model import Pin, Symbol, Unit, View
+
+        sym1 = Symbol(
+            "s1",
+            "S1",
+            units=(
+                Unit(
+                    "u1",
+                    (View("normal", pins=(Pin("wires[0]", "P", 0, Point(0, 0), Point(0, 0)),)),),
+                ),
+            ),
+        )
+        cross = Schematic(
+            "s",
+            "S",
+            (
+                Page("a", "A", instances=(Instance("R1", "s1", "u1", Point(100, 100)),)),
+                Page(
+                    "a/pin/R1",
+                    "B",
+                    wires=(
+                        Wire(
+                            (Point(0, 0), Point(10, 0)),
+                            aliases=(Alias("ISOLATED", Point(0, 0)),),
+                        ),
+                    ),
+                ),
+            ),
+            symbols=(sym1,),
+        )
+        compiled_cross = compile_connectivity(cross)
+        self.assertEqual(len(compiled_cross.dangling), 1)
+        self.assertEqual(compiled_cross.nets[0].pins, ())
+
+        sym_a = Symbol(
+            "sa",
+            "SA",
+            units=(
+                Unit(
+                    "u1", (View("normal", pins=(Pin("B/C", "P1", 0, Point(0, 0), Point(0, 0)),)),)
+                ),
+            ),
+        )
+        sym_ab = Symbol(
+            "sab",
+            "SAB",
+            units=(
+                Unit("u1", (View("normal", pins=(Pin("C", "P2", 0, Point(0, 0), Point(0, 0)),)),)),
+            ),
+        )
+        same_page = Schematic(
+            "s2",
+            "S2",
+            (
+                Page(
+                    "p",
+                    "P",
+                    instances=(
+                        Instance("A", "sa", "u1", Point(10, 10)),
+                        Instance("A/B", "sab", "u1", Point(20, 20)),
+                    ),
+                ),
+            ),
+            symbols=(sym_a, sym_ab),
+        )
+        self.assertEqual(len(compile_connectivity(same_page).dangling), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
