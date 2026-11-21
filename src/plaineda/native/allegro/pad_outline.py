@@ -26,36 +26,40 @@ def read(value: NativeValue, units: Units) -> Geometry:
     segments: list[Line | Arc] = []
     initial: Point | None = None
     previous: Point | None = None
-    for index, row in enumerate(rows):
-        if (
-            not isinstance(row, tuple)
-            or len(row) != 4
-            or row[3] != 0
-            or (row[2] is not None and row[2] is not True)
-        ):
-            raise invalid("Invalid pad path segment data.")
-        endpoint = native_point(row[0], units, extra_digits=1)
-        if index == 0:
-            if row[1] is not None or row[2] is not None:
-                raise invalid("A pad path's initial record cannot be an arc.")
-            initial = previous = endpoint
-            continue
-        assert previous is not None
-        if row[1] is not None:
-            arc_center = center(row[1], units)
-            if endpoint == previous:
-                if len(rows) != 2:
-                    raise invalid("A full-circle path must have a dedicated boundary.")
-                radius = (
-                    (endpoint.x - arc_center.x) ** 2 + (endpoint.y - arc_center.y) ** 2
-                ).sqrt()
-                return Circle(arc_center, analytic(radius, units))
-            segments.append(Arc(previous, endpoint, arc_center, row[2] is True))
-        else:
-            if row[2] is not None:
-                raise invalid("A straight segment cannot have an arc orientation.")
-            segments.append(Line(previous, endpoint))
-        previous = endpoint
+    from decimal import localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, 200)
+        for index, row in enumerate(rows):
+            if (
+                not isinstance(row, tuple)
+                or len(row) != 4
+                or row[3] != 0
+                or (row[2] is not None and row[2] is not True)
+            ):
+                raise invalid("Invalid pad path segment data.")
+            endpoint = native_point(row[0], units, extra_digits=1)
+            if index == 0:
+                if row[1] is not None or row[2] is not None:
+                    raise invalid("A pad path's initial record cannot be an arc.")
+                initial = previous = endpoint
+                continue
+            assert previous is not None
+            if row[1] is not None:
+                arc_center = center(row[1], units)
+                if endpoint == previous:
+                    if len(rows) != 2:
+                        raise invalid("A full-circle path must have a dedicated boundary.")
+                    radius = (
+                        (endpoint.x - arc_center.x) ** 2 + (endpoint.y - arc_center.y) ** 2
+                    ).sqrt()
+                    return Circle(arc_center, analytic(radius, units))
+                segments.append(Arc(previous, endpoint, arc_center, row[2] is True))
+            else:
+                if row[2] is not None:
+                    raise invalid("A straight segment cannot have an arc orientation.")
+                segments.append(Line(previous, endpoint))
+            previous = endpoint
     if previous != initial:
         raise invalid("The effective pad boundary is open.")
     return Path(tuple(segments), True)

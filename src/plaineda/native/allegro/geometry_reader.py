@@ -65,8 +65,12 @@ def read(
             and first.start.x + first.end.x == first.center.x * 2
             and first.start.y + first.end.y == first.center.y * 2
         ):
-            radius = (
-                (first.start.x - first.center.x) ** 2 + (first.start.y - first.center.y) ** 2
-            ).sqrt()
+            from decimal import localcontext
+
+            with localcontext() as ctx:
+                ctx.prec = max(ctx.prec, 200)
+                radius = (
+                    (first.start.x - first.center.x) ** 2 + (first.start.y - first.center.y) ** 2
+                ).sqrt()
             return Circle(first.center, analytic(radius, units))
     return decoded_path

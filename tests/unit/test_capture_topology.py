@@ -49,7 +49,10 @@ class NativeTopologyTests(unittest.TestCase):
         self.wire = NativeWire(
             "main", "Page", self.at, Point(D(190), D(140)), 1, "N1", "", "N1", False
         )
-        self.observation = Observation((self.pin,), (self.wire,))
+        from plaineda.native.capture.topology import NativeReference
+
+        self.reference = NativeReference("main", "Page", "U1", "", False)
+        self.observation = Observation((self.pin,), (self.wire,), (), (self.reference,))
 
     def test_native_partition_and_coordinates_pass(self):
         verify(self.schematic, self.observation)
@@ -93,7 +96,8 @@ class NativeTopologyTests(unittest.TestCase):
     def test_dangling_pin_is_a_singleton_without_a_native_net(self):
         page = replace(self.schematic.pages[0], wires=())
         verify(
-            replace(self.schematic, pages=(page,)), Observation((replace(self.pin, group=0),), ())
+            replace(self.schematic, pages=(page,)),
+            Observation((replace(self.pin, group=0),), (), (), (self.reference,)),
         )
 
     def test_native_disconnected_pin_and_wrong_coordinates_fail(self):

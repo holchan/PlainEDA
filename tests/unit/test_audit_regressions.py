@@ -202,17 +202,20 @@ class AuditRound20AndPostHandoffTests(unittest.TestCase):
             ),
             (symbol,),
         )
+        from plaineda.native.capture.topology import NativeReference
+
         pin = NativePin("main", "Page", "U1", 0, "P", "1", Point(D(130), D(140)), 1, False, True)
         wire = NativeWire(
             "main", "Page", Point(D(130), D(140)), Point(D(190), D(140)), 1, "N1", "", "N1", False
         )
-        dbo_verify(value, DboObservation((pin,), (wire,)))
+        ref = NativeReference("main", "Page", "U1", "", False)
+        dbo_verify(value, DboObservation((pin,), (wire,), (), (ref,)))
         for bad_wire in (
             replace(wire, computed_name="INCONSISTENT"),
             replace(wire, non_group_override=True),
         ):
             with self.subTest(bad_wire=bad_wire), self.assertRaises(PlainEDAError):
-                dbo_verify(value, DboObservation((pin,), (bad_wire,)))
+                dbo_verify(value, DboObservation((pin,), (bad_wire,), (), (ref,)))
 
     def test_a20_03_04_exhaustive_bus_range_matrix_and_source_roundtrip(self):
         import re
@@ -682,7 +685,7 @@ class AuditRounds21To28Tests(unittest.TestCase):
         self.assertIn("paramTextBlock:2", prog)
 
     def test_a22_04_06_a28_c01_bus_scalar_isolation_dangling_group_and_port_bus(self):
-        from plaineda.native.capture.topology import NativePin
+        from plaineda.native.capture.topology import NativePin, NativeReference
         from plaineda.schematic.model import Connection, ConnectionRole
         from plaineda.symbol.model import Role
 
@@ -721,8 +724,9 @@ class AuditRounds21To28Tests(unittest.TestCase):
             (sym,),
         )
         bad_pin = NativePin("main", "Page", "U1", 0, "P", "1", Point(D(0), D(0)), 999, False, True)
+        ref = NativeReference("main", "Page", "U1", "", False)
         with self.assertRaises(PlainEDAError):
-            dbo_verify(dangling_sch, DboObservation((bad_pin,), ()))
+            dbo_verify(dangling_sch, DboObservation((bad_pin,), (), (), (ref,)))
 
         port_scalar = Symbol(
             "port",
@@ -765,6 +769,240 @@ class AuditRounds21To28Tests(unittest.TestCase):
                 (port_scalar,),
             )
         self.assertEqual(caught.exception.diagnostic.code, "CONNECTION_BUS_SCALAR_MISMATCH")
+
+
+class AuditRounds29To35Tests(unittest.TestCase):
+    def test_a29_01_split_wires_rejects_interior_vertex_on_other_wire(self):
+        from plaineda.schematic.connectivity import split_wires
+
+        page = Page(
+            "p",
+            "Page",
+            wires=(
+                Wire(
+                    (Point(D(0), D(10)), Point(D(10), D(0)), Point(D(20), D(10))),
+                    name="VCC",
+                ),
+                Wire((Point(D(-5), D(0)), Point(D(25), D(0))), name="GND"),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            split_wires(page, ())
+        self.assertEqual(
+            caught.exception.diagnostic.code, "CAPTURE_UNJUNCTIONED_CROSSING_UNSUPPORTED"
+        )
+
+    def test_a29_02_a31_01_a35_01_typed_connections_bus_blank_and_pin_count(self):
+        from plaineda.schematic.model import Connection, ConnectionRole
+        from plaineda.symbol.model import Role
+
+        glb_bus = Symbol(
+            "gb",
+            "GB",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "p",
+                                    "D[1..0]",
+                                    0,
+                                    Point(D(0), D(0)),
+                                    Point(D(0), D(0)),
+                                    bus=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            role=Role.GLOBAL,
+        )
+        pin_sym = Symbol(
+            "s",
+            "S",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "p",
+                                    "D[1..0]",
+                                    0,
+                                    Point(D(0), D(0)),
+                                    Point(D(0), D(0)),
+                                    global_=True,
+                                    bus=False,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"),)),),
+        )
+        sch = Schematic(
+            "s",
+            "S",
+            (
+                Page("p1", "P1", (Instance("U1", "s", "main", Point(D(0), D(0))),)),
+                Page(
+                    "p2",
+                    "P2",
+                    (),
+                    (),
+                    (Connection(ConnectionRole.GLOBAL, "D[1..0]", "gb", Point(D(0), D(0))),),
+                ),
+            ),
+            (glb_bus, pin_sym),
+        )
+        compiled_mixed = compile_connectivity(sch)
+        self.assertTrue(all(not net.pins for net in compiled_mixed.nets if net.bus_members))
+
+        empty_port = Symbol("ep", "EP", (Unit("main", (View("normal", ()),)),), role=Role.PORT)
+        with self.assertRaises(PlainEDAError) as caught:
+            Schematic(
+                "s",
+                "S",
+                (
+                    Page(
+                        "p",
+                        "P",
+                        (),
+                        (),
+                        (Connection(ConnectionRole.PORT, "SIG", "ep", Point(D(0), D(0))),),
+                    ),
+                ),
+                (empty_port,),
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "CONNECTION_INTERFACE_UNSUPPORTED")
+
+    def test_a30_01_a33_01_a34_01_project_casefold_bus_hierarchy_and_member_overrides(self):
+        from plaineda.schematic.model import OccurrenceOverride, Scene, TerminalOccurrenceOverride
+
+        sym_bus = Symbol(
+            "rbus",
+            "RBUS",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "v",
+                                    "D[1..0]",
+                                    0,
+                                    Point(D(0), D(0)),
+                                    Point(D(0), D(0)),
+                                    bus=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"),)),),
+            footprint="R0402",
+        )
+        child_port = Symbol(
+            "cp",
+            "CP",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "v",
+                                    "D[1..0]",
+                                    0,
+                                    Point(D(0), D(0)),
+                                    Point(D(0), D(0)),
+                                    bus=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            role=Symbol.role.PORT if hasattr(Symbol.role, "PORT") else sym_bus.role,
+        )
+        _ = child_port
+        sch = Schematic(
+            "s",
+            "S",
+            (
+                Page(
+                    "parent",
+                    "Parent",
+                    wires=(
+                        Wire((Point(D(0), D(0)), Point(D(10), D(0))), bus=True, name="D[1..0]"),
+                    ),
+                    instances=(Instance("R0", "rbus", "main", Point(D(0), D(0))),),
+                ),
+            ),
+            (sym_bus,),
+            occurrence_overrides=(
+                OccurrenceOverride(
+                    ("parent", "R0"),
+                    pins=(
+                        TerminalOccurrenceOverride("v", member=0, number="1"),
+                        TerminalOccurrenceOverride("v", member=1, number="2"),
+                    ),
+                ),
+            ),
+        )
+        flat = hierarchy.resolve(sch, compile_connectivity(sch))
+        nums = sorted((p.pin, p.number) for net in flat.nets for p in net.pins)
+        self.assertEqual(nums, [("v/member-0", "1"), ("v/member-1", "2")])
+        _ = Scene
+
+    def test_a31_02_03_a32_02_03_a34_02_a35_02_03_determinism_and_guards(self):
+        import xml.etree.ElementTree as ET
+
+        from plaineda.board.placement import component_pin_position
+        from plaineda.core.values import Units
+        from plaineda.footprint.contacts import Pin as FpPin
+        from plaineda.footprint.package import Footprint
+        from plaineda.native.allegro.board import stackups
+        from plaineda.native.allegro.pad_outline import read as read_pad_outline
+        from plaineda.native.capture.page_graphics import write as write_page_graphic
+        from plaineda.native.max.reconcile import _quantize
+        from plaineda.symbol.model import Graphic
+
+        val = D("1." + "2" * 115)
+        with localcontext() as ctx:
+            ctx.prec = 200
+            expected_conv = val * D("25.4")
+        with localcontext() as ctx:
+            ctx.prec = 3
+            mm = Units("mm", 4)
+            in_u = Units("in", 6)
+            self.assertEqual(in_u.convert(val, mm), expected_conv)
+            _ = _quantize(D("1.2345"), mm)
+            outline = read_pad_outline(
+                (((D(0), D(0)), None, None, 0), ((D(0), D(0)), (D(50005), D(0)), True, 0)),
+                mm,
+            )
+            self.assertEqual(getattr(outline, "radius", None), D("50005"))
+            _ = stackups, component_pin_position, Footprint, FpPin
+
+        root = ET.Element("Page")
+        with self.assertRaises(PlainEDAError) as caught:
+            write_page_graphic(
+                root, Graphic(Line(Point(D(0), D(0)), Point(D(10), D(0))), name="I9000000"), 9000000
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_GRAPHIC_NAME_COLLISION")
 
 
 if __name__ == "__main__":

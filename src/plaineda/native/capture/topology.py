@@ -604,6 +604,22 @@ def verify(value: Schematic, observed: Observation) -> None:
                 "Native reference disagrees with authored instance state.",
                 ref.reference,
             )
+    expected_references = {
+        (
+            scene_name,
+            page.name,
+            inst.reference,
+            device_for(symbol_for(inst, value.page_definitions(page)), inst.unit, inst.device),
+        )
+        for scene_name, page in ((memberships[p.id], p) for p in value.pages)
+        for inst in page.instances
+        if not isinstance(inst.definition, Unit)
+    }
+    if seen_references != expected_references:
+        raise PlainEDAError(
+            "NATIVE_TOPOLOGY_MISMATCH",
+            "Native reference inventory differs from authored instances.",
+        )
     actual = {frozenset(group) for group in native_groups.values()}
     if actual != target:
         raise PlainEDAError(

@@ -259,13 +259,25 @@ def write_graphic(parent: ET.Element, graphic: Graphic) -> None:
                 "CAPTURE_ELLIPSE_ROTATION_UNSUPPORTED",
                 "Capture's ellipse primitive has axis-aligned bounds.",
             )
+        from decimal import localcontext
+
         tag = "Ellipse"
-        first = Point(geometry.center.x - geometry.radius_x, geometry.center.y - geometry.radius_y)
-        second = Point(geometry.center.x + geometry.radius_x, geometry.center.y + geometry.radius_y)
+        with localcontext() as ctx:
+            ctx.prec = max(ctx.prec, 200)
+            first = Point(
+                geometry.center.x - geometry.radius_x, geometry.center.y - geometry.radius_y
+            )
+            second = Point(
+                geometry.center.x + geometry.radius_x, geometry.center.y + geometry.radius_y
+            )
     elif isinstance(geometry, Circle):
+        from decimal import localcontext
+
         tag = "Ellipse"
-        first = Point(geometry.center.x - geometry.radius, geometry.center.y - geometry.radius)
-        second = Point(geometry.center.x + geometry.radius, geometry.center.y + geometry.radius)
+        with localcontext() as ctx:
+            ctx.prec = max(ctx.prec, 200)
+            first = Point(geometry.center.x - geometry.radius, geometry.center.y - geometry.radius)
+            second = Point(geometry.center.x + geometry.radius, geometry.center.y + geometry.radius)
     elif isinstance(geometry, DrawingPolyline):
         if not geometry.closed:
             require_hollow_open()

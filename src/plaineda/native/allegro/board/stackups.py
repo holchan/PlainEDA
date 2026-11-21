@@ -6,6 +6,7 @@ than serialized as authored material declarations. All Zone values are read live
 """
 
 from decimal import Decimal
+from fractions import Fraction
 from typing import cast
 
 from plaineda.board import model as m
@@ -32,15 +33,14 @@ def invalid(message: str, location: str = "technology.stackups") -> PlainEDAErro
     return PlainEDAError("BOARD_NATIVE_STACKUP_UNCLASSIFIED", message, location)
 
 
-def _cross(a: Point, b: Point, c: Point) -> Decimal:
-    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+def _cross(a: Point, b: Point, c: Point) -> Fraction:
+    return (Fraction(b.x) - Fraction(a.x)) * (Fraction(c.y) - Fraction(a.y)) - (
+        Fraction(b.y) - Fraction(a.y)
+    ) * (Fraction(c.x) - Fraction(a.x))
 
 
 def _on_segment(a: Point, b: Point, point: Point) -> bool:
-    return (
-        min(a.x, b.x) <= point.x <= max(a.x, b.x)
-        and min(a.y, b.y) <= point.y <= max(a.y, b.y)
-    )
+    return min(a.x, b.x) <= point.x <= max(a.x, b.x) and min(a.y, b.y) <= point.y <= max(a.y, b.y)
 
 
 def _intersects(a: Point, b: Point, c: Point, d: Point) -> bool:
@@ -69,16 +69,25 @@ def simple_polygon(boundary: Geometry) -> bool:
     count = len(vertices)
     if len(set(vertices)) != count:
         return False
+    from fractions import Fraction
+
     area_twice = sum(
-        (segment.start.x * segment.end.y) - (segment.end.x * segment.start.y)
+        (Fraction(segment.start.x) * Fraction(segment.end.y))
+        - (Fraction(segment.end.x) * Fraction(segment.start.y))
         for segment in boundary.segments
     )
     if area_twice == 0:
         return False
     for index, vertex in enumerate(vertices):
         previous, following = vertices[index - 1], vertices[(index + 1) % count]
-        incoming = (vertex.x - previous.x, vertex.y - previous.y)
-        outgoing = (following.x - vertex.x, following.y - vertex.y)
+        incoming = (
+            Fraction(vertex.x) - Fraction(previous.x),
+            Fraction(vertex.y) - Fraction(previous.y),
+        )
+        outgoing = (
+            Fraction(following.x) - Fraction(vertex.x),
+            Fraction(following.y) - Fraction(vertex.y),
+        )
         if incoming[0] * outgoing[1] == incoming[1] * outgoing[0] and (
             incoming[0] * outgoing[0] + incoming[1] * outgoing[1] < 0
         ):
@@ -187,9 +196,7 @@ def plan(technology: m.BoardTechnology, units: Units) -> tuple[str, ...]:
                 )
             )
             continue
-        layer_type = (
-            "PLANE" if definition.function is m.LayerFunction.PLANE else "CONDUCTOR"
-        )
+        layer_type = "PLANE" if definition.function is m.LayerFunction.PLANE else "CONDUCTOR"
         material = definition.material or "COPPER"
         lines.extend(
             (
@@ -304,16 +311,12 @@ def read(observed: Observation, units: Units) -> m.BoardTechnology:
     # unconsumed layer fields, generated keepouts and native Zone properties.
     if stacks == [m.Stackup("PRIMARY", ("TOP", "BOTTOM"))] and not zones:
         return m.BoardTechnology()
-    primary_layers = next(
-        (stack.layers for stack in stacks if stack.name == "PRIMARY"), ()
-    )
+    primary_layers = next((stack.layers for stack in stacks if stack.name == "PRIMARY"), ())
     declared_layers = tuple(
         m.Layer(name, function=layer_functions[name])
         for name in primary_layers
         if name not in {"TOP", "BOTTOM"}
     )
-    result = m.BoardTechnology(
-        layers=declared_layers, stackups=tuple(stacks), zones=tuple(zones)
-    )
+    result = m.BoardTechnology(layers=declared_layers, stackups=tuple(stacks), zones=tuple(zones))
     validate(result)
     return result
