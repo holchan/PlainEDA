@@ -804,7 +804,11 @@ class Component:
                 "A boolean is required.",
                 "placement.components.fixed",
             )
-        object.__setattr__(self, "rotation", number(self.rotation) % Decimal(360))
+        from decimal import localcontext
+
+        with localcontext() as ctx:
+            ctx.prec = max(ctx.prec, 200)
+            object.__setattr__(self, "rotation", number(self.rotation) % Decimal(360))
         object.__setattr__(
             self,
             "properties",

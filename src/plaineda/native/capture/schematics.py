@@ -1115,7 +1115,18 @@ def read_design(path: Path, topology: TopologyObservation | None = None) -> Sche
 
 
 def write_design(value: Schematic, path: Path) -> None:
-    cache_capabilities(value.definitions)
+    try:
+        definitions = value.definitions
+    except PlainEDAError as exc:
+        if exc.diagnostic.code == "REFERENCE_AMBIGUOUS":
+            raise PlainEDAError(
+                "CAPTURE_PAGE_PRIVATE_SYMBOL_SCOPE_UNSUPPORTED",
+                "Capture DSN cache cannot materialize distinct Page-private Symbols "
+                "with the same id.",
+                exc.diagnostic.location,
+            ) from exc
+        raise
+    cache_capabilities(definitions)
     compile_connectivity(value)
     root = ET.Element(
         "Design",

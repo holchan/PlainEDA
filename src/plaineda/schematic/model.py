@@ -843,7 +843,12 @@ class Schematic:
 
     def instance_definitions(self, instance: Instance) -> tuple[Symbol, ...]:
         """Return definitions visible to the Page owning `instance`."""
-        owner = next((page for page in self.pages if instance in page.instances), None)
+        owner = next(
+            (page for page in self.pages if any(item is instance for item in page.instances)),
+            None,
+        )
+        if owner is None:
+            owner = next((page for page in self.pages if instance in page.instances), None)
         return self.page_definitions(owner) if owner is not None else self.symbols
 
     @property
@@ -892,7 +897,16 @@ class Schematic:
         # Symbols remain owned by that Page. Aggregating all Page-local
         # definitions here would make a sibling's private source an implicit
         # dependency based only on its presence elsewhere in the Schematic.
+        root_symbols = {symbol.id: symbol for symbol in self.symbols}
         for page in self.pages:
+            for symbol in page.symbols:
+                root_symbol = root_symbols.get(symbol.id)
+                if root_symbol is not None and root_symbol != symbol:
+                    raise PlainEDAError(
+                        "REFERENCE_AMBIGUOUS",
+                        "Page-private Symbol id conflicts with a root Symbol definition.",
+                        symbol.id,
+                    )
             validate_definitions(page, (*self.symbols, *page.symbols))
         properties(self.properties)
         occurrence_paths = tuple(item.path for item in self.occurrence_overrides)

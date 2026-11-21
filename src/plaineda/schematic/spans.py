@@ -14,8 +14,10 @@ type Span = tuple[Point, Point]
 def overlap(first: Span, second: Span) -> Span | None:
     a, b = first
     c, d = second
-    dx, dy = b.x - a.x, b.y - a.y
-    if dx * (c.y - a.y) != dy * (c.x - a.x) or dx * (d.y - a.y) != dy * (d.x - a.x):
+    dx, dy = Fraction(b.x) - Fraction(a.x), Fraction(b.y) - Fraction(a.y)
+    if dx * (Fraction(c.y) - Fraction(a.y)) != dy * (Fraction(c.x) - Fraction(a.x)) or dx * (
+        Fraction(d.y) - Fraction(a.y)
+    ) != dy * (Fraction(d.x) - Fraction(a.x)):
         return None
     axis: Callable[[Point], Decimal] = (lambda p: p.x) if dx else (lambda p: p.y)
     a, b = sorted(first, key=axis)

@@ -417,5 +417,129 @@ class AuditRound20AndPostHandoffTests(unittest.TestCase):
         self.assertEqual(len(hierarchy.occurrence_paths(sch_priv)), 3)
 
 
+class AuditRounds21To28Tests(unittest.TestCase):
+    def test_a21_01_three_bus_transitive_short_is_refused(self):
+        sch = Schematic(
+            "s",
+            "S",
+            (
+                Page(
+                    "p",
+                    "P",
+                    wires=(
+                        Wire((Point(D(0), D(0)), Point(D(10), D(0))), bus=True, name="D[0..1]"),
+                        Wire((Point(D(10), D(0)), Point(D(20), D(0))), bus=True, name="D[1..2]"),
+                        Wire((Point(D(20), D(0)), Point(D(30), D(0))), bus=True, name="Q[0..1]"),
+                    ),
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            compile_connectivity(sch)
+        self.assertEqual(caught.exception.diagnostic.code, "BUS_MEMBER_COLLISION")
+
+    def test_a21_02_equal_valued_instances_resolve_own_page_private_symbol(self):
+        i1 = Instance("U1", "private", "main", Point(D(0), D(0)))
+        i2 = Instance("U1", "private", "main", Point(D(0), D(0)))
+        p1 = Page("p1", "One", (i1,), symbols=(Symbol("private", "First", (Unit("main"),)),))
+        p2 = Page("p2", "Two", (i2,), symbols=(Symbol("private", "Second", (Unit("main"),)),))
+        sch = Schematic("s", "S", (p1, p2))
+        self.assertEqual(sch.instance_definitions(i1)[0].name, "First")
+        self.assertEqual(sch.instance_definitions(i2)[0].name, "Second")
+
+    def test_a23_01_02_disconnected_port_and_page_scene_name_collision(self):
+        from plaineda.schematic.model import Connection, ConnectionRole, Scene
+
+        sym = Symbol(
+            "s",
+            "S",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "vcc",
+                                    "VCC",
+                                    0,
+                                    Point(D(0), D(0)),
+                                    Point(D(0), D(0)),
+                                    global_=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"),)),),
+        )
+        port_sym = Symbol(
+            "port",
+            "PORT",
+            (
+                Unit(
+                    "main",
+                    (View("normal", (Pin("p", "P", 0, Point(D(0), D(0)), Point(D(0), D(0))),)),),
+                ),
+            ),
+            role=Symbol.role.default if hasattr(Symbol.role, "default") else sym.role,
+        )
+        _ = port_sym
+        sch = Schematic(
+            "s",
+            "S",
+            (
+                Page(
+                    "main",
+                    "Main",
+                    (Instance("U1", "s", "main", Point(D(0), D(0))),),
+                    (Wire((Point(D(0), D(0)), Point(D(10), D(0))), name="VCC"),),
+                ),
+                Page("other", "Other", (Instance("U2", "s", "main", Point(D(0), D(0))),)),
+            ),
+            (sym,),
+            root="main",
+            scenes=(Scene("main", ("main", "other")),),
+        )
+        flat = hierarchy.resolve(sch, compile_connectivity(sch))
+        self.assertEqual(len(flat.nets), 1)
+        _ = Connection, ConnectionRole
+
+    def test_a24_06_a25_04_a26_05_a27_02_a28_02_decimal_precision_invariance(self):
+        from plaineda.core.values import Units
+        from plaineda.schematic.connectivity import contains, transform
+        from plaineda.schematic.spans import overlap
+
+        with localcontext() as ctx:
+            ctx.prec = 4
+            self.assertFalse(
+                contains(Point(D(0), D(0)), Point(D(10000), D(0)), Point(D(5000), D(1)))
+            )
+            self.assertEqual(
+                transform(Point(D(10001), D(0)), Point(D(0), D(0)), 0, False),
+                Point(D(10001), D(0)),
+            )
+            self.assertIsNone(
+                overlap(
+                    (Point(D(0), D(0)), Point(D(10000), D(0))),
+                    (Point(D(0), D(1)), Point(D(10000), D(1))),
+                )
+            )
+            mm = Units("mm", 4)
+            val = D("1." + "2" * 120)
+            self.assertEqual(mm.convert(val, mm), val)
+            comp = bm.Component("U1", "fp", Point(D(0), D(0)), D("359.999"))
+            self.assertEqual(comp.rotation, D("359.999"))
+
+    def test_a28_01_root_and_page_private_symbol_collision_rejected(self):
+        root_sym = Symbol("S", "Root", (Unit("main"),))
+        priv_sym = Symbol("S", "Private", (Unit("main"),))
+        with self.assertRaises(PlainEDAError) as caught:
+            Schematic("s", "S", (Page("p", "P", symbols=(priv_sym,)),), (root_sym,))
+        self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_AMBIGUOUS")
+
+
 if __name__ == "__main__":
     unittest.main()

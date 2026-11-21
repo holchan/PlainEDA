@@ -135,7 +135,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
             # global joining, including power objects on other Pages of that
             # net. This remains true when connector and power names match;
             # an alias or explicit wire name alone does not isolate the net.
-            exposed = bool(isolated_names[scene] & {name.casefold() for name in net.names})
+            exposed = net.isolated
             global_names[owner] = () if exposed else net.global_names
             for name in global_names[owner]:
                 key = name.casefold()
