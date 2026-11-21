@@ -248,6 +248,35 @@ class FlatHierarchyTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError):
                 compile(replace(self.value, occurrence_overrides=(override,)))
 
+    def test_flat_join_contradictions_and_nonempty_pin_group_fail(self):
+        with self.assertRaises(PlainEDAError) as caught:
+            verify(
+                self.value,
+                replace(
+                    self.actual,
+                    pins=(replace(self.actual.pins[0], group="GHOST"), *self.actual.pins[1:]),
+                ),
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_FLAT_MISMATCH")
+
+        for field, bad_value in (
+            ("name", "WRONG_NAME"),
+            ("number", "99"),
+            ("member", "M0"),
+            ("no_connect", True),
+        ):
+            with self.subTest(field=field):
+                contradictory = replace(
+                    self.actual,
+                    joins=(
+                        replace(self.actual.joins[0], **{field: bad_value}),
+                        *self.actual.joins[1:],
+                    ),
+                )
+                with self.assertRaises(PlainEDAError) as join_err:
+                    verify(self.value, contradictory)
+                self.assertEqual(join_err.exception.diagnostic.code, "NATIVE_FLAT_MISMATCH")
+
 
 if __name__ == "__main__":
     unittest.main()

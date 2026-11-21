@@ -12,7 +12,7 @@ from plaineda.native.capture.mapping import device_for
 from plaineda.native.capture.runtime import Runtime, quoted
 from plaineda.schematic.connectivity import compile as compile_connectivity
 from plaineda.schematic.connectivity import contains, resolve_pins
-from plaineda.schematic.model import Schematic, symbol_for, wire_selector
+from plaineda.schematic.model import Schematic, primitive_for, symbol_for, wire_selector
 from plaineda.schematic.spans import merged, overlap
 from plaineda.symbol.model import Unit
 
@@ -200,6 +200,11 @@ def verify(value: Schematic, observed: Observation) -> None:
             page, instance, symbol_for(instance, value.definitions), include_excluded=True
         )
     }
+    expected_primitives = {
+        (page.id, instance.key): primitive_for(instance, value)
+        for page in value.pages
+        for instance in page.instances
+    }
     facts: dict[tuple[str, str, str, str], NativePin] = {}
     for pin in observed.pins:
         page = pages.get((pin.scene, pin.page))
@@ -257,16 +262,24 @@ def verify(value: Schematic, observed: Observation) -> None:
         )
     for key, pin in expected_pins.items():
         actual = facts[key]
-        if (actual.at, actual.name, actual.number, actual.no_connect, actual.excluded) != (
+        if (
+            actual.at,
+            actual.name,
+            actual.number,
+            actual.no_connect,
+            actual.excluded,
+            actual.primitive,
+        ) != (
             pin.at,
             pin.name,
             pin.number,
             pin.no_connect,
             pin.excluded,
+            expected_primitives[(pin.page, pin.instance)],
         ):
             raise PlainEDAError(
                 "NATIVE_TOPOLOGY_MISMATCH",
-                "Native pin coordinate, number, NoConnect or device membership differs.",
+                "Native pin coordinate, number, NoConnect, primitivity or device differs.",
                 "/".join(key),
             )
 

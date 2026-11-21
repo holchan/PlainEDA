@@ -168,6 +168,10 @@ def verify(value: Schematic, actual: Observation) -> None:
 
     inventory: dict[tuple[tuple[str, ...], str], Pin] = {}
     for pin in actual.pins:
+        if pin.group:
+            raise PlainEDAError(
+                "NATIVE_FLAT_MISMATCH", "Native PIN inventory cannot carry a group."
+            )
         selected = key(pin)
         if selected in inventory:
             raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Duplicate native leaf terminal.")
@@ -185,7 +189,28 @@ def verify(value: Schematic, actual: Observation) -> None:
     joins: dict[tuple[tuple[str, ...], str], str] = {}
     for pin in actual.joins:
         selected = key(pin)
-        if selected not in inventory or selected in joins or not pin.group:
+        expected_pin = inventory.get(selected)
+        if (
+            expected_pin is None
+            or selected in joins
+            or not pin.group
+            or (
+                pin.owner,
+                pin.position,
+                pin.name,
+                pin.number,
+                pin.member,
+                pin.no_connect,
+            )
+            != (
+                expected_pin.owner,
+                expected_pin.position,
+                expected_pin.name,
+                expected_pin.number,
+                expected_pin.member,
+                expected_pin.no_connect,
+            )
+        ):
             raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native FlatNet membership differs.")
         joins[selected] = pin.group
     groups: dict[object, set[tuple[tuple[str, ...], str]]] = {}
