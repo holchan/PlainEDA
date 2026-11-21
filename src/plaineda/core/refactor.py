@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import field as dc_field
 from pathlib import Path
 from shutil import rmtree
 from uuid import uuid4
@@ -49,8 +50,11 @@ class Use:
     prefix: str = ""
     suffix: str = ""
     provider: str | None = None
+    renderer: Callable[[str], str] | None = dc_field(default=None, compare=False, repr=False)
 
     def render(self, new: str) -> str:
+        if self.renderer is not None:
+            return self.renderer(new)
         if self.provider is not None:
             reference = Reference.parse(new)
             qualifier = "@" + self.provider if self.provider else ""

@@ -75,6 +75,16 @@ def path_program(
             if "." not in edge:
                 edge += ".0"
         if isinstance(segment, Arc):
+            start_r2 = (segment.start.x - segment.center.x) ** 2 + (
+                segment.start.y - segment.center.y
+            ) ** 2
+            end_r2 = (segment.end.x - segment.center.x) ** 2 + (
+                segment.end.y - segment.center.y
+            ) ** 2
+            if start_r2 != end_r2:
+                raise unsupported(
+                    "Native circular arcs require equal start and end radii around center."
+                )
             center = (
                 f"(arrayref {arc_inputs} {index})"
                 if arc_inputs is not None

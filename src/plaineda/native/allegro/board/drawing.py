@@ -117,6 +117,13 @@ def _validate_item(
         raise unsupported(
             "The drawing role and exact native layer are not characterized.", location
         )
+    if item.role is not _role_from_layer(
+        layer, "line" if item.role is m.MechanicalRole.DRAWING else "shape"
+    ):
+        raise unsupported(
+            "Drawing role must match its target native layer.",
+            location,
+        )
     if item.fixed:
         raise unsupported("Fixed state on Board drawing geometry is not characterized.", location)
     if item.role is m.MechanicalRole.DRAWING:
@@ -152,6 +159,8 @@ def _validate_item(
         else:
             pass
     else:
+        if item.width != 0:
+            raise unsupported("Filled keepout/shape rectangles require width 0.", location)
         if isinstance(item.geometry, Path):
             if not item.geometry.closed or not item.geometry.segments:
                 raise unsupported("Shape drawing geometry must be closed.", location)
@@ -268,8 +277,18 @@ def plan(board: m.Board, *, allow_multisegment: bool = False) -> tuple[str, ...]
         if "." not in rot:
             rot += ".0"
         mirrored = "t" if text_item.mirrored else "nil"
+        height_lit = _coordinate(text_item.height, board.units)
         lines.extend(
             (
+                '(setq pedaTextBlock (axlGetParam "paramTextBlock:1"))',
+                '(unless pedaTextBlock (error "BOARD_TEXT_BLOCK_MISSING"))',
+                f"pedaTextBlock->height = {height_lit}",
+                *(
+                    (f"pedaTextBlock->width = {_coordinate(text_item.width, board.units)}",)
+                    if text_item.width
+                    else ()
+                ),
+                '(unless (axlSetParam pedaTextBlock) (error "BOARD_TEXT_BLOCK_WRITE_FAILED"))',
                 f'(setq pedaTextOrient (make_axlTextOrientation ?textBlock "1" '
                 f'?rotation {rot} ?mirrored {mirrored} ?justify "left"))',
                 f"(setq pedaTextResult (axlDBCreateText {string(text_item.text)} "

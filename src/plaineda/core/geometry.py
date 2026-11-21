@@ -20,7 +20,9 @@ class Point:
         object.__setattr__(self, "y", number(self.y))
 
     def midpoint(self, other: Point) -> Point:
-        return Point((self.x + other.x) / 2, (self.y + other.y) / 2)
+        with localcontext() as context:
+            context.prec = max(context.prec, 200)
+            return Point((self.x + other.x) / 2, (self.y + other.y) / 2)
 
 
 @dataclass(frozen=True)

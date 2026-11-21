@@ -91,12 +91,24 @@ def validate_assignments(
         definition = by_name.get(assignment.property.casefold())
         if definition is None:
             continue  # Predefined dictionaries are checked by the native adapter.
-        if assignment.target == "design" and not {"designs", "layouts"}.intersection(
-            definition.objects
-        ):
+        target_classes = (
+            {"designs", "layouts"}
+            if assignment.target == "design"
+            else {"pins"}
+            if assignment.target.startswith("pin:")
+            else {"vias"}
+            if assignment.target.startswith("via:")
+            else {"padstacks"}
+            if assignment.target.startswith("padstacks[")
+            else {"texts"}
+            if assignment.target.startswith("text:")
+            else None
+        )
+        if target_classes is not None and not target_classes.intersection(definition.objects):
             raise PlainEDAError(
                 "PROPERTY_TARGET_CLASS_MISMATCH",
-                "A design-root assignment needs a definition that permits designs or layouts.",
+                f"Assignment target {assignment.target!r} is incompatible with "
+                f"{definition.objects}.",
                 assignment.property,
             )
         value, data_type = assignment.value, definition.data_type

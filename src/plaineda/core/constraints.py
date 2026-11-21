@@ -643,7 +643,7 @@ def convert_cset_lengths(
             tuple(
                 CSetLayerGroup(
                     group.names,
-                    convert_rules(cset, group.rules, "layer", f"layers[{index}]"),
+                    convert_rules(cset, group.rules, f"layer[{index}]", f"layers[{index}]"),
                 )
                 for index, group in enumerate(cset.layers)
             ),

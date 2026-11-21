@@ -475,3 +475,135 @@ if __name__ == "__main__":
         read_drawing = drawing.read(obs, allow_multisegment=True)
         self.assertEqual(len(read_drawing.geometry), 1)
         self.assertEqual(read_drawing.geometry[0].layer, "ETCH/TOP")
+
+    def test_wave3_and_audit_gates_reject_unrepresentable_board_and_arc_inputs(self):
+        from plaineda.board.unit_conversion import convert_board_units
+        from plaineda.native.allegro.board import port as board_port
+        from plaineda.native.allegro.board import technology
+        from tests.fixtures.board_vias import via_board
+
+        base = m.Board(EntityId("b"), "B", Units("mm", 4))
+        text_a = replace(
+            base,
+            drawing=m.BoardDrawing(
+                texts=(
+                    m.Text(
+                        "N", P("10", "10"), "BOARD GEOMETRY/SILKSCREEN_TOP", D("1"), width=D("0.1")
+                    ),
+                )
+            ),
+        )
+        text_b = replace(
+            base,
+            drawing=m.BoardDrawing(
+                texts=(
+                    m.Text(
+                        "N", P("10", "10"), "BOARD GEOMETRY/SILKSCREEN_TOP", D("2"), width=D("0.4")
+                    ),
+                )
+            ),
+        )
+        self.assertNotEqual(drawing.plan(text_a), drawing.plan(text_b))
+
+        for angle in ("20.9", "-2.5"):
+            with self.assertRaises(PlainEDAError):
+                technology.validate(
+                    m.BoardTechnology(custom_smooth=m.SmoothSettings(minimum_angle=D(angle))),
+                    geometry=False,
+                    units=base.units,
+                )
+        with self.assertRaises(PlainEDAError):
+            technology.validate(
+                m.BoardTechnology(layers=(m.Layer("TOP", coupling=D("2")),)),
+                geometry=False,
+                units=base.units,
+            )
+        with self.assertRaises(PlainEDAError):
+            technology.validate(
+                m.BoardTechnology(
+                    materials=(m.Material("M1", dielectric_constant=D("4.2")),)
+                ),
+                geometry=False,
+                units=base.units,
+            )
+        keepout_rect = GeometryPath(
+            (
+                Line(P("0", "0"), P("1", "0")),
+                Line(P("1", "0"), P("1", "1")),
+                Line(P("1", "1"), P("0", "1")),
+                Line(P("0", "1"), P("0", "0")),
+            ),
+            closed=True,
+        )
+        with self.assertRaises(PlainEDAError):
+            board_port.preflight(
+                replace(
+                    base,
+                    drawing=m.BoardDrawing(
+                        geometry=(
+                            m.Drawing(
+                                m.MechanicalRole.ROUTE_KEEPOUT,
+                                keepout_rect,
+                                "ROUTE KEEPOUT/ALL",
+                                D("0.2"),
+                            ),
+                        )
+                    ),
+                )
+            )
+        with self.assertRaises(PlainEDAError):
+            board_port.preflight(
+                replace(
+                    base,
+                    drawing=m.BoardDrawing(
+                        geometry=(
+                            m.Drawing(
+                                m.MechanicalRole.ROUTE_KEEPOUT,
+                                keepout_rect,
+                                "PACKAGE KEEPOUT/ALL",
+                            ),
+                        )
+                    ),
+                )
+            )
+        with self.assertRaises(PlainEDAError):
+            board_port.preflight(
+                replace(
+                    base,
+                    drawing=m.BoardDrawing(
+                        geometry=(
+                            m.Drawing(
+                                m.MechanicalRole.DRAWING,
+                                GeometryPath((Arc(P("1", "0"), P("0", "2"), P("0", "0")),)),
+                                "BOARD GEOMETRY/OUTLINE",
+                                D("0.2"),
+                            ),
+                        )
+                    ),
+                )
+            )
+        vb = via_board()
+        v1 = vb.routing.vias[0]
+        with self.assertRaises(PlainEDAError):
+            routing.plan(
+                replace(
+                    vb,
+                    routing=m.BoardRouting(
+                        vias=(v1, replace(v1, net="OTHER_NET"))
+                    ),
+                )
+            )
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_board_units(
+                replace(
+                    vb,
+                    routing=m.BoardRouting(
+                        vias=(
+                            v1,
+                            replace(v1, net="OTHER_NET", at=Point(v1.at.x + D("0.001"), v1.at.y)),
+                        )
+                    ),
+                ),
+                Units("mil", 2),
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNIT_CONVERSION_VIA_COLLISION")

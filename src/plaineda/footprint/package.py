@@ -630,16 +630,17 @@ def validate_state(footprint: Footprint) -> None:
             "ASSET_OWNERSHIP_MISMATCH", "Every STEP model needs exactly one resolved asset."
         )
 
+    padstacks_ci = {name.casefold() for name in padstacks}
     for row in sequence(footprint.section("pins").get("pins")):
         pin = table(row)
         if pin.get("id") is not None:
             claim(text(pin.require("id")))
         reference = text(pin.get("padstack"))
-        if reference not in padstacks:
+        if reference.casefold() not in padstacks_ci:
             raise PlainEDAError(
                 "PIN_PADSTACK_NOT_FOUND",
                 f"Pin {pin.get('number')!r} uses missing padstack {reference!r}.",
-                text(pin.get("id")),
+                text(pin.get("id")) if pin.get("id") is not None else text(pin.get("number", "")),
                 "Add the padstack or replace this pin's reference.",
             )
         if pin.get("kind") == "NUMBERED":

@@ -62,15 +62,20 @@ def _match_baseline(baseline: Artwork, candidate: Artwork) -> tuple[dict[int, in
     ambiguous: set[int] = set()
     used: set[int] = set()
     base_ids: dict[str, list[int]] = {}
+    candidate_ids: dict[str, list[int]] = {}
     for index, entity in enumerate(baseline.entities):
         if _key(entity) is not None:
             base_ids.setdefault(_key(entity) or "", []).append(index)
     for index, entity in enumerate(candidate.entities):
-        key = _key(entity)
-        if key is not None and len(base_ids.get(key, ())) == 1:
-            source_index = base_ids[key][0]
-            matches[index] = source_index
-            used.add(source_index)
+        if _key(entity) is not None:
+            candidate_ids.setdefault(_key(entity) or "", []).append(index)
+    for key, candidate_indices in candidate_ids.items():
+        source_indices = base_ids.get(key, [])
+        if len(candidate_indices) == 1 and len(source_indices) == 1:
+            matches[candidate_indices[0]] = source_indices[0]
+            used.add(source_indices[0])
+        elif source_indices:
+            ambiguous.update(candidate_indices)
 
     base_signatures: dict[tuple[object, ...], list[int]] = {}
     candidate_signatures: dict[tuple[object, ...], list[int]] = {}
@@ -89,6 +94,7 @@ def _match_baseline(baseline: Artwork, candidate: Artwork) -> tuple[dict[int, in
     # An attribute-only edit may change the semantic key while retaining the
     # complete projected geometry. Use this only when the geometric match is unique.
     projected: dict[tuple[Kind, str, Geometry], list[int]] = {}
+    candidate_projected: dict[tuple[Kind, str, Geometry], list[int]] = {}
     for index, entity in enumerate(baseline.entities):
         if index in used:
             continue
@@ -96,19 +102,21 @@ def _match_baseline(baseline: Artwork, candidate: Artwork) -> tuple[dict[int, in
         geometry = _quantized_geometry(project(entity.geometry, baseline.units), baseline.units)
         projected.setdefault((key[0], key[1], geometry), []).append(index)
     for index, entity in enumerate(candidate.entities):
-        if index in matches:
+        if index in matches or index in ambiguous:
             continue
-        key = (
+        proj_key = (
             entity.kind,
             entity.layer,
             _quantized_geometry(entity.geometry, baseline.units),
         )
-        source_indices = projected.get(key, [])
-        if len(source_indices) == 1:
-            matches[index] = source_indices[0]
+        candidate_projected.setdefault(proj_key, []).append(index)
+    for proj_key, candidate_indices in candidate_projected.items():
+        source_indices = projected.get(proj_key, [])
+        if len(candidate_indices) == 1 and len(source_indices) == 1:
+            matches[candidate_indices[0]] = source_indices[0]
             used.add(source_indices[0])
         elif source_indices:
-            ambiguous.add(index)
+            ambiguous.update(candidate_indices)
 
     remaining_candidates: dict[tuple[Kind, str], list[int]] = {}
     remaining_sources: dict[tuple[Kind, str], list[int]] = {}

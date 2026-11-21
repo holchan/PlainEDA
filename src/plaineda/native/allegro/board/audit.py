@@ -217,7 +217,7 @@ def records(observation: Observation) -> dict[str, Token]:
                         "Invalid native library-origin locator.",
                     )
                 continue
-            if name not in SAVE_METADATA:
+            if not (kind == "design" and name in SAVE_METADATA):
                 result.append((name, token(value)))
         return tuple(sorted(result))
 

@@ -2,9 +2,10 @@
 
 from pathlib import Path
 
+from plaineda.board import model as m
 from plaineda.board.source import load, section_schema
 from plaineda.core.document import Table, sequence, table, text
-from plaineda.core.refactor import Index, rows
+from plaineda.core.refactor import Index, Use, rows
 from plaineda.core.source_graph import source
 
 
@@ -87,6 +88,8 @@ def collect(index: Index, path: Path) -> None:
 
     for component in rows(placement, "components"):
         scalar(component, "footprint", definitions)
+        for override in rows(component, "pin_overrides"):
+            scalar(override, "padstack", padstacks)
     for stackup in rows(technology, "stackups"):
         members(stackup, "layers", layers)
     for net in rows(logical, "nets"):
@@ -147,9 +150,60 @@ def collect(index: Index, path: Path) -> None:
         scalar(schedule, "net", nets)
         for ordinal, _ in enumerate(sequence(schedule.get("pins", ()))):
             pin(schedule, "pins", ordinal)
+    pin_pair_defs: dict[str, tuple[str, str]] = {}
     for pair in rows(logical, "pin_pairs"):
-        for ordinal, _ in enumerate(sequence(pair.get("pins", ()))):
+        raw_pins = tuple(text(item) for item in sequence(pair.get("pins", ())))
+        if len(raw_pins) == 2:
+            pin_pair_defs[m.PinPair((raw_pins[0], raw_pins[1])).name] = (raw_pins[0], raw_pins[1])
+        for ordinal, _ in enumerate(raw_pins):
             pin(pair, "pins", ordinal)
+    for group in rows(logical, "match_groups"):
+        for ordinal, raw_name in enumerate(sequence(group.get("pin_pairs", ()))):
+            if not isinstance(raw_name, str) or raw_name not in pin_pair_defs:
+                continue
+            left, right = pin_pair_defs[raw_name]
+            left_matches = [c for c in components if left.startswith(c + ".")]
+            right_matches = [c for c in components if right.startswith(c + ".")]
+            left_comp = left_matches[0] if len(left_matches) == 1 else None
+            right_comp = right_matches[0] if len(right_matches) == 1 else None
+            loc = index.location(group, "pin_pairs", ordinal)
+            if left_comp and left_comp == right_comp:
+                l_suf, r_suf = left[len(left_comp) :], right[len(left_comp) :]
+                use = Use(
+                    components[left_comp],
+                    loc,
+                    raw_name,
+                    renderer=lambda new, ls=l_suf, rs=r_suf: m.PinPair(
+                        (f"{new}{ls}", f"{new}{rs}")
+                    ).name,
+                )
+                if use not in index.uses:
+                    index.uses.append(use)
+            else:
+                if left_comp:
+                    l_suf = left[len(left_comp) :]
+                    use = Use(
+                        components[left_comp],
+                        loc,
+                        raw_name,
+                        renderer=lambda new, ls=l_suf, other=right: m.PinPair(
+                            (f"{new}{ls}", other)
+                        ).name,
+                    )
+                    if use not in index.uses:
+                        index.uses.append(use)
+                if right_comp:
+                    r_suf = right[len(right_comp) :]
+                    use = Use(
+                        components[right_comp],
+                        loc,
+                        raw_name,
+                        renderer=lambda new, rs=r_suf, other=left: m.PinPair(
+                            (other, f"{new}{rs}")
+                        ).name,
+                    )
+                    if use not in index.uses:
+                        index.uses.append(use)
     for xnet in rows(logical, "xnets"):
         for ordinal, _ in enumerate(sequence(xnet.get("bridge_pins", ()))):
             pin(xnet, "bridge_pins", ordinal)
@@ -188,6 +242,9 @@ def collect(index: Index, path: Path) -> None:
             )
             if len(candidates) == 1:
                 index.use(csets[candidates[0]][selected], rule, "cset")
+    for cset in rows(constraints, "csets"):
+        for layer_group in rows(cset, "layers"):
+            members(layer_group, "names", layers)
     for collection in ("assignments", "overrides"):
         for assignment in rows(constraints, collection):
             target = table(assignment.require("target"))
@@ -195,6 +252,7 @@ def collect(index: Index, path: Path) -> None:
             scalar(target, "layer", layers)
             scalar(target, "component", components)
             scalar(target, "net_class", net_classes)
+            scalar(target, "region", regions)
             pin(target, "pin")
 
     def target_uses(target: Table) -> None:
@@ -202,6 +260,7 @@ def collect(index: Index, path: Path) -> None:
         scalar(target, "layer", layers)
         scalar(target, "component", components)
         scalar(target, "net_class", net_classes)
+        scalar(target, "region", regions)
         pin(target, "pin")
 
     def via_layers(locator: Table) -> None:

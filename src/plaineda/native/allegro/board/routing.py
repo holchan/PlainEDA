@@ -337,6 +337,17 @@ def validate(board: m.Board) -> m.Board:
                 "Use the first segment's effective width as the route width.",
                 "routing.routes.width",
             )
+        if route.dynamic_fillet is not None and any(
+            (
+                route.dynamic_fillet.radius is not None,
+                route.dynamic_fillet.maximum_length is not None,
+                route.dynamic_fillet.minimum_angle is not None,
+            )
+        ):
+            raise unsupported(
+                "Per-route dynamic fillet parameters require their characterized native route.",
+                "routing.routes.dynamic_fillet",
+            )
         for segment in route.segments:
             if any((segment.route_tab, segment.fixed)):
                 raise unsupported(

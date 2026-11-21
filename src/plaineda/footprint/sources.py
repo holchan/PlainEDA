@@ -314,10 +314,18 @@ class Sources:
         owner_references: dict[str, str] = {}
         reference_counts: dict[str, int] = {}
         for pin in self.pins:
+            if pin.id.value in owner_references:
+                raise PlainEDAError(
+                    "DUPLICATE_ID", "Duplicate contact owner identity.", pin.id.value
+                )
             reference = pin_source_reference(pin)
             owner_references[pin.id.value] = reference
             reference_counts[reference] = reference_counts.get(reference, 0) + 1
         for via in self.vias:
+            if via.id.value in owner_references:
+                raise PlainEDAError(
+                    "DUPLICATE_ID", "Duplicate contact owner identity.", via.id.value
+                )
             reference = via_source_reference(via, padstacks)
             owner_references[via.id.value] = reference
             reference_counts[reference] = reference_counts.get(reference, 0) + 1
