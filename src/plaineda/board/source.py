@@ -8,6 +8,7 @@ The caller owns staging/publication; this module never replaces a destination tr
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Callable
 from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
@@ -602,7 +603,7 @@ def write_source(board: m.Board, path: Path) -> Path:
     bindings = {(binding.scope, binding.key): binding for binding in board.source_bindings}
     for name in m.SECTIONS:
         selected = _section_encoded(getattr(board, name))
-        reference = _shared(bindings, name, "", selected)
+        reference = _shared(bindings, name, "", selected, path.parent)
         if reference is not None:
             root = root.with_field(name, reference)
             continue
@@ -703,7 +704,7 @@ def write_source(board: m.Board, path: Path) -> Path:
             schema = (
                 "plaineda/footprint-padstack/1" if name == "padstacks" else section_schema(kind)
             )
-            reference = _shared(bindings, name, identity, row)
+            reference = _shared(bindings, name, identity, row, path.parent)
             if reference is not None:
                 entries.append(reference)
                 continue
@@ -729,7 +730,22 @@ def write_source(board: m.Board, path: Path) -> Path:
     for attachment in sorted(board.attachments, key=lambda item: item.name):
         row = Table((("media_type", attachment.media_type), ("name", attachment.name)))
         if attachment.reference:
-            row = row.with_field("ref", attachment.reference)
+            ref = attachment.reference
+            if "@" not in ref:
+                target = Path(ref) if Path(ref).is_absolute() else (path.parent / ref).resolve()
+                if target.is_file() and target.read_bytes() != attachment.payload:
+                    raise PlainEDAError(
+                        "BOARD_SHARED_SOURCE_CHANGED",
+                        "Resolved shared attachment changed without an explicit relationship edit.",
+                        "attachments",
+                        "Edit the shared asset deliberately or replace its Ref with owned payload.",
+                    )
+                if Path(ref).is_absolute():
+                    try:
+                        ref = Path(os.path.relpath(target, start=path.parent)).as_posix()
+                    except ValueError:
+                        ref = str(target)
+            row = row.with_field("ref", ref)
         else:
             child = (
                 package.child("assets")
@@ -764,7 +780,11 @@ def _binding_values(board: m.Board) -> dict[tuple[str, str], Value]:
 
 
 def _shared(
-    bindings: dict[tuple[str, str], m.SourceBinding], scope: str, key: str, selected: Value
+    bindings: dict[tuple[str, str], m.SourceBinding],
+    scope: str,
+    key: str,
+    selected: Value,
+    owner: Path,
 ) -> Table | None:
     binding = bindings.get((scope, key))
     if binding is None:
@@ -779,7 +799,10 @@ def _shared(
     relationship = binding.relationship
     locator = relationship.locator
     if "@" not in locator and not Path(locator).is_absolute():
-        locator = str(binding.target)
+        try:
+            locator = Path(os.path.relpath(binding.target, start=owner)).as_posix()
+        except ValueError:
+            locator = str(binding.target)
     row = Table((("ref", locator),))
     if relationship.identity:
         row = row.with_field("id", relationship.identity)

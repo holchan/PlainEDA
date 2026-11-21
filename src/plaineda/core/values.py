@@ -89,7 +89,7 @@ class Units:
 
     def convert(self, value: Decimal, target: Units) -> Decimal:
         with localcontext() as context:
-            context.prec = 160
+            context.prec = 100
             return number(value * self.millimeters / target.millimeters)
 
 

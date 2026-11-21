@@ -173,11 +173,19 @@ def _projection(
         if selected is None:
             raise PlainEDAError("FILTER_TARGET_NOT_FOUND", ".".join(path))
         row = table(selected)
-        value = (
-            merge(Table((("id", identity),)), _projection(row, path[1:], observer))
-            if len(path) > 1
-            else row,
-        )
+        if len(path) > 1:
+            if "=" in identity:
+                key, _, val = identity.partition("=")
+                stub = (
+                    Table(((key, val),))
+                    if key not in ("facts", "layer")
+                    else Table((("id", identity),))
+                )
+            else:
+                stub = Table((("id", identity),))
+            value = (merge(stub, _projection(row, path[1:], observer)),)
+        else:
+            value = (row,)
     elif len(path) > 1:
         value = _projection(table(value), path[1:], observer)
     result = Table(((name, value),))
@@ -224,20 +232,31 @@ def apply(
                         else row.get(key) == selected
                     )
                 ]
-                if len(matches) != 1 or not rest:
+                if len(matches) != 1:
                     raise PlainEDAError(
                         "EDIT_TARGET_NOT_FOUND" if not matches else "EDIT_TARGET_AMBIGUOUS",
                         "Select exactly one existing row by a native key before editing a field.",
                         first,
                     )
                 index = matches[0]
-                updated = change(table(entities[index]), tuple(rest))
-                if key != "facts" and table(updated).get(key) != selected:
+                updated = change(table(entities[index]), tuple(rest)) if rest else replacement
+                if (
+                    updated is not None
+                    and key != "facts"
+                    and table(updated).get(key) != selected
+                ):
                     raise PlainEDAError(
                         "COMPOSITION_SELECTOR_KEY_CHANGE",
                         "A field edit cannot change the native key used to select its row.",
                         first,
                         "Use the semantic refactor command to rename this key and its references.",
+                    )
+                if updated is None:
+                    return changed(
+                        current,
+                        current.with_field(name, (*entities[:index], *entities[index + 1 :])),
+                        name,
+                        True,
                     )
                 return changed(
                     current,
@@ -346,21 +365,38 @@ def merge(
             isinstance(old, tuple)
             and isinstance(incoming, tuple)
             and incoming
-            and all(
-                isinstance(item, Table) and item.get("id") is not None for item in (*old, *incoming)
+            and (
+                merge_key := (
+                    "id"
+                    if all(
+                        isinstance(item, Table) and item.get("id") is not None
+                        for item in (*old, *incoming)
+                    )
+                    else (
+                        "name"
+                        if all(
+                            isinstance(item, Table) and item.get("name") is not None
+                            for item in (*old, *incoming)
+                        )
+                        else None
+                    )
+                )
             )
+            is not None
         ):
             for group in (old, incoming):
-                identities = tuple(table(item).require("id") for item in group)
+                identities = tuple(table(item).require(merge_key) for item in group)
                 if len(set(identities)) != len(identities):
                     raise PlainEDAError(
                         "DUPLICATE_ID", "A source contains duplicate entity identities."
                     )
             entities = list(old)
-            positions = {table(item).require("id"): index for index, item in enumerate(entities)}
+            positions = {
+                table(item).require(merge_key): index for index, item in enumerate(entities)
+            }
             for item in incoming:
                 entity = table(item)
-                identity = entity.require("id")
+                identity = entity.require(merge_key)
                 index = positions.get(identity)
                 if index is not None:
                     entities[index] = merge(table(entities[index]), entity, observer)

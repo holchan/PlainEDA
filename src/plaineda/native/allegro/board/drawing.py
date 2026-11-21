@@ -4,6 +4,7 @@ from decimal import Decimal
 from itertools import pairwise
 
 from plaineda.board import model as m
+from plaineda.board.constraints import characterized_region_rectangle
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Line, Path, Point
 from plaineda.core.values import Units, decimal_text
@@ -99,18 +100,11 @@ def _role_from_layer(layer: str, obj_type: str) -> m.MechanicalRole:
 
 def _rectangle_bounds(geometry: Path) -> tuple[Point, Point] | None:
     """Return (min_point, max_point) if geometry is an axis-aligned 4-segment rectangle."""
-    if not geometry.closed or len(geometry.segments) != 4:
-        return None
-    if any(not isinstance(seg, Line) for seg in geometry.segments):
+    if not characterized_region_rectangle(geometry):
         return None
     pts = [seg.start for seg in geometry.segments]
     xs = sorted({pt.x for pt in pts})
     ys = sorted({pt.y for pt in pts})
-    if len(xs) != 2 or len(ys) != 2:
-        return None
-    for seg in geometry.segments:
-        if seg.start.x != seg.end.x and seg.start.y != seg.end.y:
-            return None
     return Point(xs[0], ys[0]), Point(xs[1], ys[1])
 
 
