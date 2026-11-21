@@ -359,6 +359,62 @@ class NativeMergedSpanTests(unittest.TestCase):
         self.assertEqual(len(merged((first, changed))), 2)
         self.assertIsNone(overlap(first, changed))
 
+    def test_alias_transfer_and_bus_member_partial_or_conflicting_spans_fail(self):
+        wire_a = Wire((point(0, 0), point(10, 0)), aliases=(Alias("POWER", point(50, 50)),))
+        wire_b = Wire((point(0, 10), point(10, 10)))
+        first = scene((wire_a, wire_b))
+        moved = scene(
+            (
+                Wire((point(0, 0), point(10, 0))),
+                Wire((point(0, 10), point(10, 10)), aliases=(Alias("POWER", point(50, 50)),)),
+            )
+        )
+        self.assertNotEqual(schematic_state(first), schematic_state(moved))
+
+        obs_moved = Observation(
+            (),
+            (
+                NativeWire("main", "Page", point(0, 0), point(10, 0), 1, "N1", "", "N1", False),
+                NativeWire(
+                    "main", "Page", point(0, 10), point(10, 10), 2, "POWER", "", "POWER", False
+                ),
+            ),
+        )
+        with self.assertRaises(PlainEDAError):
+            verify(first, obs_moved)
+
+        # Conflicting coincident wire groups fail closed.
+        single = scene((Wire((point(0, 0), point(100, 0))),))
+        with self.assertRaises(PlainEDAError):
+            verify(single, Observation((), (self.fact, replace(self.fact, group=2))))
+
+        # Partial or overextended bus member fragments fail; split full coverage passes.
+        bus_design = scene(
+            (
+                Wire((point(0, 0), point(100, 0)), True, aliases=(Alias("D[1..0]", point(0, 0)),)),
+            )
+        )
+        bus_wire = NativeWire(
+            "main", "Page", point(0, 0), point(100, 0), 1, "D[1..0]", "", "D[1..0]", False, True
+        )
+        full_members = (
+            NativeMember("main", "Page", point(0, 0), point(100, 0), 0, 2, "D1", "", "D1", False),
+            NativeMember("main", "Page", point(0, 0), point(100, 0), 1, 3, "D0", "", "D0", False),
+        )
+        verify(bus_design, Observation((), (bus_wire,), full_members))
+        split_members = (
+            NativeMember("main", "Page", point(0, 0), point(40, 0), 0, 2, "D1", "", "D1", False),
+            NativeMember("main", "Page", point(40, 0), point(100, 0), 0, 2, "D1", "", "D1", False),
+            full_members[1],
+        )
+        verify(bus_design, Observation((), (bus_wire,), split_members))
+        for bad_members in (
+            (replace(full_members[0], end=point(50, 0)), full_members[1]),
+            (replace(full_members[0], end=point(120, 0)), full_members[1]),
+        ):
+            with self.assertRaises(PlainEDAError):
+                verify(bus_design, Observation((), (bus_wire,), bad_members))
+
 
 if __name__ == "__main__":
     unittest.main()
