@@ -94,11 +94,11 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
     pages = {page.id: page for page in value.pages}
     scope = {page: scene.name for scene in value.memberships for page in scene.pages}
     union = Union()
-    selected: dict[tuple[tuple[str, ...], str], str] = {}
-    source_names: dict[str, tuple[str, ...]] = {}
-    global_names: dict[str, tuple[str, ...]] = {}
-    globals_: dict[str, str] = {}
-    pins: dict[str, list[ResolvedPin]] = {}
+    selected: dict[tuple[tuple[str, ...], str], tuple[str, ...]] = {}
+    source_names: dict[tuple[str, ...], tuple[str, ...]] = {}
+    global_names: dict[tuple[str, ...], tuple[str, ...]] = {}
+    globals_: dict[str, tuple[str, ...]] = {}
+    pins: dict[tuple[str, ...], list[ResolvedPin]] = {}
     interfaces: dict[str, set[str]] = {scene.name: set() for scene in value.memberships}
     isolated_names: dict[str, set[str]] = {scene.name: set() for scene in value.memberships}
     for page in value.pages:
@@ -114,10 +114,10 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
             if connection.role == ConnectionRole.PORT:
                 interfaces[scope[page.id]].update(name.casefold() for name in names)
 
-    def node(path: tuple[str, ...], net: str) -> str:
+    def node(path: tuple[str, ...], net: str) -> tuple[str, ...]:
         key = path, net
         if key not in selected:
-            selected[key] = f"flat-{len(selected) + 1}"
+            selected[key] = (f"flat-{len(selected) + 1}",)
             union.root(selected[key])
         return selected[key]
 
@@ -141,8 +141,8 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                     globals_[key] = owner
 
     pin_nets = {(pin.page, pin.instance, pin.pin): net for net in base.nets for pin in net.pins}
-
     def named_net(scene: str, name: str):
+        # Only a net that owns a ConnectionRole.PORT interface in `scene` can satisfy a child Port.
         return next(
             (
                 net
@@ -150,6 +150,22 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                 if net.scope == scene
                 and not net.bus_members
                 and name.casefold() in {n.casefold() for n in net.names}
+                and any(
+                    scope[page.id] == scene
+                    and conn.role == ConnectionRole.PORT
+                    and name.casefold()
+                    in {
+                        m.casefold()
+                        for m in (
+                            Bus.parse(conn.name).members
+                            if Bus.recognize(conn.name)
+                            else (conn.name,)
+                        )
+                    }
+                    and page.id in ({p_id for p_id, _ in net.wires} | {p.page for p in net.pins})
+                    for page in value.pages
+                    for conn in page.connections
+                )
             ),
             None,
         )
@@ -215,7 +231,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                     if target is not None:
                         union.join(owner, node(path, target.id))
 
-    groups: dict[str, list[str]] = {}
+    groups: dict[tuple[str, ...], list[tuple[str, ...]]] = {}
     for item in union.parents:
         groups.setdefault(union.root(item), []).append(item)
     nets: list[FlatNet] = []

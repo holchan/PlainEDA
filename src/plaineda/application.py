@@ -672,11 +672,18 @@ def create_source(
     return Result(destination, table(freeze({"path": str(destination.resolve()), "created": True})))
 
 
-def _schematic_footprint(instance: object, symbol: object) -> str:
-    from plaineda.schematic.model import Instance
+def _schematic_footprint(
+    instance: object, symbol: object, override: object = None
+) -> str:
+    from plaineda.schematic.model import Instance, OccurrenceOverride
     from plaineda.symbol.model import Symbol
 
     assert isinstance(instance, Instance) and isinstance(symbol, Symbol)
+    if isinstance(override, OccurrenceOverride):
+        for key in ("PCB Footprint", "footprint"):
+            raw = override.properties.get(key)
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
     for key in ("PCB Footprint", "footprint"):
         raw = instance.properties.get(key)
         if isinstance(raw, str) and raw.strip():
@@ -712,10 +719,13 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     schematic = schematic_engine.load(schematic_path, graph).value
     board = board_source.load(board_path, graph).value
 
+    from plaineda.symbol.model import select_mapping
+
     occurrences = hierarchy.occurrence_paths(schematic)
     overrides = {override.path: override for override in schematic.occurrence_overrides}
     sch_footprints: dict[str, str] = {}
     sch_pins: dict[str, set[str]] = {}
+    seen_units: dict[str, set[tuple[str, str]]] = {}
     occ_refdes_map: dict[tuple[str, ...], str] = {}
     for occ_path, instance in occurrences.items():
         if instance is None or not primitive_for(instance, schematic):
@@ -728,7 +738,15 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         )
         occ_refdes_map[occ_path] = refdes
         symbol = symbol_for(instance, schematic.definitions)
-        fp = _schematic_footprint(instance, symbol)
+        unit_key = (symbol.id, instance.unit)
+        if unit_key in seen_units.setdefault(refdes, set()):
+            raise PlainEDAError(
+                "PROJECT_COMPONENT_DUPLICATE",
+                f"Multiple primitive schematic occurrences share refdes {refdes!r}.",
+                refdes,
+            )
+        seen_units[refdes].add(unit_key)
+        fp = _schematic_footprint(instance, symbol, occ_override)
         prev_fp = sch_footprints.get(refdes, "")
         if fp and prev_fp and fp != prev_fp:
             raise PlainEDAError(
@@ -748,15 +766,17 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             for v in u.views
             if v.name == instance.view
         )
-        empty_mapping: dict[int, str] = {}
-        mapping_numbers = next(
-            (dict(mapping.numbers) for mapping in symbol.mappings if mapping.unit == instance.unit),
-            empty_mapping,
+        selected_mapping = select_mapping(symbol, instance.unit, instance.device)
+        mapping_numbers = dict(selected_mapping.numbers) if selected_mapping is not None else {}
+        excluded_positions: set[int] = (
+            set(selected_mapping.excluded) if selected_mapping is not None else set()
         )
         inst_pin_ov = {p.pin: p for p in instance.pins}
         occ_pin_ov = {p.pin: p for p in occ_override.pins} if occ_override else {}
         pins = sch_pins.setdefault(refdes, set())
         for pin in view.pins:
+            if pin.position in excluded_positions:
+                continue
             occ_ov = occ_pin_ov.get(pin.id)
             inst_ov = inst_pin_ov.get(pin.id)
             if occ_ov is not None and occ_ov.number is not None:
@@ -817,12 +837,19 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         )
         connected: set[str] = set()
         for pin in flat_net.pins:
-            if not pin.physical or pin.no_connect:
+            if pin.excluded or pin.no_connect or (not pin.physical and not pin.global_):
                 continue
             ref = occ_refdes_map.get(pin.occurrence, pin.instance)
             connected.add(f"{ref}.{pin.number}")
         if connected:
-            sch_nets.setdefault(net_name, set()).update(connected)
+            if net_name in sch_nets:
+                raise PlainEDAError(
+                    "PROJECT_CONNECTIVITY_MISMATCH",
+                    f"Ambiguous schematic net name {net_name!r} maps to multiple "
+                    "disconnected nets.",
+                    net_name,
+                )
+            sch_nets[net_name] = connected
 
     brd_nets = {net.name: set(net.pins) for net in board.logical.nets if net.pins}
     if sch_nets != brd_nets:

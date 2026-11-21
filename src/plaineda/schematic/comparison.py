@@ -8,7 +8,7 @@ from plaineda.symbol.comparison import state as symbol_state
 def state(value: Schematic) -> Table:
     document = data(value)
     pages: list[Table] = []
-    for raw in sequence(document.require("pages")):
+    for raw, model_page in zip(sequence(document.require("pages")), value.pages, strict=True):
         page = table(raw)
         wires = tuple(table(item) for item in sequence(page.require("wires")))
         junctions = {
@@ -32,15 +32,18 @@ def state(value: Schematic) -> Table:
             page = page.with_field(
                 field, tuple(sorted(sequence(page.require(field)), key=canonical_json))
             )
-        page = page.without("symbols")
+        page = page.with_field(
+            "symbols",
+            tuple(
+                sorted((symbol_state(symbol) for symbol in model_page.symbols), key=canonical_json)
+            ),
+        )
         pages.append(page)
     return (
         document.with_field("pages", tuple(pages))
         .with_field(
             "symbols",
-            tuple(
-                sorted((symbol_state(symbol) for symbol in value.definitions), key=canonical_json)
-            ),
+            tuple(sorted((symbol_state(symbol) for symbol in value.symbols), key=canonical_json)),
         )
         .with_field(
             "occurrence_overrides",

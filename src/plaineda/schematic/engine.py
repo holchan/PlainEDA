@@ -165,7 +165,7 @@ def write_source(value: Schematic, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     storage = layout(path)
     assets = storage.child("assets")
-    if len(value.pages) <= 1 and not value.definitions:
+    if len(value.pages) <= 1 and not value.symbols:
         pages = tuple(_page_assets(page, path, assets) for page in value.pages)
         path.write_text(
             dumps(source_data(replaced(value, pages=pages))), encoding="utf-8", newline="\n"
@@ -173,11 +173,11 @@ def write_source(value: Schematic, path: Path) -> Path:
         return path
     page_directory, symbol_directory = storage.child("pages"), storage.child("symbols")
     page_directory.mkdir(parents=True, exist_ok=True)
-    if value.definitions:
+    if value.symbols:
         symbol_directory.mkdir(parents=True, exist_ok=True)
     symbol_paths: dict[str, str] = {}
-    names = filenames(tuple((symbol.id, symbol.name) for symbol in value.definitions))
-    for symbol in value.definitions:
+    names = filenames(tuple((symbol.id, symbol.name) for symbol in value.symbols))
+    for symbol in value.symbols:
         selected = symbol_directory / names[symbol.id]
         symbol_paths[symbol.id] = selected.relative_to(path.parent).as_posix()
         write_symbol_source(symbol, selected)
@@ -186,7 +186,7 @@ def write_source(value: Schematic, path: Path) -> Path:
     for page in value.pages:
         page_path = page_directory / names[page.id]
         page = _page_assets(page, page_path, assets)
-        document = page_source_data(page).without("symbols")
+        document = page_source_data(page)
         page_path.write_text(dumps(document), encoding="utf-8", newline="\n")
         page_refs.append(
             Table(
@@ -199,7 +199,7 @@ def write_source(value: Schematic, path: Path) -> Path:
         )
     selected_symbols = tuple(
         Table((("file", symbol_paths[symbol.id]), ("id", symbol.id), ("schema", SYMBOL_SCHEMA)))
-        for symbol in value.definitions
+        for symbol in value.symbols
     )
     root = source_data(value).with_field("pages", tuple(page_refs))
     if selected_symbols:
