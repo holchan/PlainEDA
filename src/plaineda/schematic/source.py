@@ -6,7 +6,6 @@ from plaineda.core.document import Table, sequence, table
 from plaineda.core.package_layout import PackageLayout
 from plaineda.core.source_encoding import omit
 from plaineda.schematic.model import Page, Schematic, data, page_data
-from plaineda.symbol.model import data as symbol_data
 from plaineda.symbol.source import document as symbol_document
 from plaineda.symbol.source import presentation, unit_document
 
@@ -107,11 +106,6 @@ def document(value: Table) -> Table:
 
 def source_data(value: Schematic) -> Table:
     result = document(data(value))
-    result = result.with_field(
-        "pages", tuple(table(row).without("symbols") for row in sequence(result.require("pages")))
-    )
-    definitions = tuple(symbol_document(symbol_data(symbol)) for symbol in value.definitions)
-    result = result.with_field("symbols", definitions if definitions else None)
     if not value.scenes:
         result = result.without("scenes")
     return result

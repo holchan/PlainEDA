@@ -395,21 +395,12 @@ def compile(schematic: Schematic) -> Connectivity:
                         bus_entry_links.append((scalar_node, associated_buses, name))
 
     for node, pin in global_pins:
-        physically_connected = pin.physical and any(
-            other != node and union.root(other) == union.root(node)
-            for other in (
-                *wire_nodes,
-                *connection_pages,
-                *(n for n, p in pin_nodes.items() if p.physical),
-            )
-        )
-        if not physically_connected:
-            scene = page_groups[pin.page]
-            named_join(node, pin.name, scene)
-            global_key = (scene, ConnectionRole.GLOBAL, pin.name.casefold())
-            if global_key in typed_connections:
-                union.join(node, typed_connections[global_key])
-            global_names.setdefault(node, set()).add(pin.name)
+        scene = page_groups[pin.page]
+        named_join(node, pin.name, scene)
+        global_key = (scene, ConnectionRole.GLOBAL, pin.name.casefold())
+        if global_key in typed_connections:
+            union.join(node, typed_connections[global_key])
+        global_names.setdefault(node, set()).add(pin.name)
 
     # Bus containers are distinct from their scalar members. Name sources on one
     # connected bus first absorb contained ranges, then map remaining ranges in
@@ -477,6 +468,8 @@ def compile(schematic: Schematic) -> Connectivity:
                     global_names.setdefault(member_node(member), set()).add(member)
         for index, bus in enumerate(active):
             for other in active[index + 1 :]:
+                if bus.base.casefold() == other.base.casefold():
+                    continue
                 for left, right in zip(bus.members, other.members, strict=False):
                     union.join(member_node(left), member_node(right))
         selected = min(expressions, key=lambda bus: (-len(bus.indices), bus.name.casefold()))

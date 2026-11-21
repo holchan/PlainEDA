@@ -413,6 +413,148 @@ class SchematicSceneMembershipTests(unittest.TestCase):
         )
         self.assertEqual(len(compile_connectivity(same_page).dangling), 2)
 
+    def test_wired_global_power_pins_stay_globally_joined(self):
+        from decimal import Decimal as D
+
+        from plaineda.core.geometry import Point
+        from plaineda.schematic.connectivity import compile as compile_connectivity
+        from plaineda.schematic.model import Instance, Wire
+        from plaineda.symbol.model import ElectricalType, Pin, Symbol, Unit, View
+
+        ic = Symbol(
+            "ic",
+            "IC",
+            units=(
+                Unit(
+                    "u1",
+                    (
+                        View(
+                            "normal",
+                            pins=(
+                                Pin(
+                                    "vcc",
+                                    "VCC",
+                                    0,
+                                    Point(D(0), D(0)),
+                                    Point(D(0), D(0)),
+                                    electrical=ElectricalType.POWER,
+                                    global_=True,
+                                    visible=False,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        sch = Schematic(
+            "s_global",
+            "SGlobal",
+            (
+                Page(
+                    "p1",
+                    "P1",
+                    instances=(Instance("U1", "ic", "u1", Point(D(0), D(0))),),
+                    wires=(Wire((Point(D(0), D(0)), Point(D(10), D(0)))),),
+                ),
+                Page(
+                    "p2",
+                    "P2",
+                    instances=(Instance("U2", "ic", "u1", Point(D(0), D(0))),),
+                    wires=(Wire((Point(D(0), D(0)), Point(D(10), D(0)))),),
+                ),
+            ),
+            symbols=(ic,),
+        )
+        flat = compile_connectivity(sch).flat
+        assert flat is not None
+        self.assertEqual(len(flat.nets), 1)
+        self.assertEqual(
+            {pin.occurrence for pin in flat.nets[0].pins}, {("p1", "U1"), ("p2", "U2")}
+        )
+
+    def test_reversed_same_named_bus_does_not_short_different_members(self):
+        from decimal import Decimal as D
+
+        from plaineda.core.geometry import Point
+        from plaineda.schematic.connectivity import compile as compile_connectivity
+        from plaineda.schematic.model import Wire
+
+        sch = Schematic(
+            "s_bus",
+            "SBus",
+            (
+                Page(
+                    "p1",
+                    "P1",
+                    wires=(
+                        Wire((Point(D(0), D(0)), Point(D(10), D(0))), bus=True, name="D[3..0]"),
+                        Wire((Point(D(0), D(20)), Point(D(10), D(20))), bus=True, name="D[0..3]"),
+                    ),
+                ),
+            ),
+        )
+        compiled = compile_connectivity(sch)
+        grouped = [set(net.names) & {"D0", "D1", "D2", "D3"} for net in compiled.nets]
+        self.assertEqual(
+            {frozenset(names) for names in grouped if names},
+            {frozenset((f"D{idx}",)) for idx in range(4)},
+        )
+
+    def test_unrelated_local_net_named_like_port_cannot_steal_port_interface(self):
+        from decimal import Decimal as D
+
+        from plaineda.core.geometry import Point
+        from plaineda.schematic.connectivity import compile as compile_connectivity
+        from plaineda.schematic.model import (
+            Connection,
+            ConnectionRole,
+            Instance,
+            Scene,
+            Wire,
+        )
+        from plaineda.symbol.model import Pin, Role, Symbol, Unit, View
+
+        pin_sig = Pin("SIG", "SIG", 0, Point(D(0), D(0)), Point(D(0), D(0)))
+        pin_one = Pin("1", "1", 0, Point(D(0), D(0)), Point(D(0), D(0)))
+        port_sym = Symbol(
+            "port", "PORT", units=(Unit("u1", (View("normal", pins=(pin_one,)),)),), role=Role.PORT
+        )
+        block_sym = Symbol("blk", "BLK", units=(Unit("u1", (View("normal", pins=(pin_sig,)),)),))
+        res = Symbol("res", "RES", units=(Unit("u1", (View("normal", pins=(pin_one,)),)),))
+        parent = Page(
+            "root-page",
+            "Root",
+            instances=(
+                Instance("P1", "res", "u1", Point(D(0), D(0))),
+                Instance("R1", "blk", "u1", Point(D(10), D(0)), contents="child", primitive=False),
+            ),
+            wires=(Wire((Point(D(0), D(0)), Point(D(10), D(0))), name="SIG"),),
+        )
+        decoy = Page(
+            "a-decoy",
+            "Decoy",
+            wires=(Wire((Point(D(20), D(0)), Point(D(40), D(0))), name="SIG"),),
+        )
+        real = Page(
+            "real",
+            "Real",
+            instances=(Instance("D1", "res", "u1", Point(D(0), D(0))),),
+            wires=(Wire((Point(D(0), D(0)), Point(D(10), D(0))), name="SIG"),),
+            connections=(Connection(ConnectionRole.PORT, "SIG", "port", Point(D(10), D(0))),),
+        )
+        sch = Schematic(
+            "hierport",
+            "HierPort",
+            (parent, decoy, real),
+            symbols=(block_sym, res, port_sym),
+            scenes=(Scene("main", ("root-page",)), Scene("child", ("a-decoy", "real"))),
+        )
+        flat = compile_connectivity(sch).flat
+        assert flat is not None
+        self.assertEqual(len(flat.nets), 1)
+        self.assertEqual({pin.instance for pin in flat.nets[0].pins}, {"D1", "P1"})
+
 
 if __name__ == "__main__":
     unittest.main()

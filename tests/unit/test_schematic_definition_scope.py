@@ -99,6 +99,38 @@ class SchematicDefinitionScopeTests(unittest.TestCase):
                 )
                 self.assertEqual(caught.exception.diagnostic.location, "page/connections[0]")
 
+    def test_source_roundtrip_keeps_page_private_symbol_private(self):
+        from decimal import Decimal as D
+
+        from plaineda.schematic.comparison import state as schematic_state
+        from plaineda.schematic.engine import load, write_source
+        from tests.support import temporary_directory
+
+        private = Symbol("private", "Private", (Unit("main"),))
+        owner = Page(
+            "owner",
+            "Owner",
+            (Instance("U1", "private", "main", Point(D(0), D(0))),),
+            symbols=(private,),
+        )
+        consumer = Page("consumer", "Consumer")
+        original = Schematic("scoped", "Scoped", (owner, consumer))
+        with temporary_directory() as root:
+            restored = load(write_source(original, root / "schematic.toml")).value
+        self.assertEqual(restored.symbols, ())
+        self.assertEqual(restored.pages[0].symbols, original.pages[0].symbols)
+
+        promoted = Schematic(
+            "scoped",
+            "Scoped",
+            (
+                Page("owner", "Owner", (Instance("U1", "private", "main", Point(D(0), D(0))),)),
+                consumer,
+            ),
+            symbols=(private,),
+        )
+        self.assertNotEqual(schematic_state(original), schematic_state(promoted))
+
 
 if __name__ == "__main__":
     unittest.main()
