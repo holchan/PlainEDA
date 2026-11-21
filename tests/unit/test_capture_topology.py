@@ -193,6 +193,15 @@ class NativeTopologyTests(unittest.TestCase):
                 Point(*map(D, expected[index])),
             )
 
+    def test_dbo_primitive_flag_mismatch_is_rejected(self):
+        contradictory = replace(
+            self.observation,
+            pins=(replace(self.observation.pins[0], primitive=False), *self.observation.pins[1:]),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            verify(self.schematic, contradictory)
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_TOPOLOGY_MISMATCH")
+
 
 if __name__ == "__main__":
     unittest.main()
