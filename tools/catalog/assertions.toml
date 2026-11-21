@@ -308,7 +308,7 @@ reason = "An explicit check rejects a non-None non-Foreign net reference immedia
 file = "src/plaineda/native/capture/flat.py"
 scope = "verify"
 kind = "D"
-sha256 = "7d99309dc8e06e75fa3d7eb69d9a6090853baa8b39973c427162cce2d6399ab3"
+sha256 = "27c68bac21b498595eddb1258c39a49b71a9e458c8f810b3a0c269571632f78c"
 expressions = ["expected is not None"]
 reason = "compile_connectivity always returns replace(result, flat=hierarchy.resolve(...)); resolve returns a typed FlatConnectivity, never None. Unsupported hierarchy raises before return."
 
@@ -316,7 +316,7 @@ reason = "compile_connectivity always returns replace(result, flat=hierarchy.res
 file = "src/plaineda/native/capture/symbols.py"
 scope = "write_graphic"
 kind = "A"
-sha256 = "d44243449379532fdfdefd46499cbf5c38e3c7ef66274aec68050f4056df7e19"
+sha256 = "23996ed17f9f0a4d56e896d1741a55514815ae84505f124f80e8423ab6aaa112"
 expressions = ["isinstance(first, Cubic)", "isinstance(segment, Cubic)", "isinstance(geometry, GeometryPath) and isinstance(geometry.segments[0], Arc)"]
 reason = "The Bezier branch requires all immutable Path segments to be Cubic, and Path forbids empty segments. The Arc tag is assigned only by DrawingArc or a one-segment Path explicitly checked to contain Arc."
 
@@ -332,7 +332,7 @@ reason = "The explicit characterized_region_arc_sector guard returns true only f
 file = "src/plaineda/application.py"
 scope = "_schematic_footprint"
 kind = "A"
-sha256 = "879f4ecbcac4b0749704686b18fdb78b261d511471374cd32bb8210a5fd024d9"
+sha256 = "279cadef811cd7f5e7ebc83bb481641ecf77a05b5634cea9734da290952df84a"
 expressions = ["isinstance(instance, Instance) and isinstance(symbol, Symbol)"]
 reason = "Each hierarchical schematic component occurrence pairs one resolved Instance and Symbol in validate_project; the assertion narrows their types after lookup."
 
