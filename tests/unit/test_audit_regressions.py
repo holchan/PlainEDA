@@ -1001,7 +1001,12 @@ class AuditRounds29To35Tests(unittest.TestCase):
         root = ET.Element("Page")
         with self.assertRaises(PlainEDAError) as caught:
             write_page_graphic(
-                root, Graphic(Line(Point(D(0), D(0)), Point(D(10), D(0))), name="I9000000"), 9000000
+                root,
+                Graphic(
+                    GeometryPath((Line(Point(D(0), D(0)), Point(D(10), D(0))),)),
+                    name="I9000000",
+                ),
+                9000000,
             )
         self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_GRAPHIC_NAME_COLLISION")
 
