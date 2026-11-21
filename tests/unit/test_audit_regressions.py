@@ -579,12 +579,11 @@ class AuditRounds21To28Tests(unittest.TestCase):
             mappings=(PhysicalMapping("main", ((0, "1"),)),),
         )
         root = ET.Element("Page")
-        inst = Instance(
-            "U1", "s", "main", Point(D(0), D(0)), power_pins_visible=True, reference_fixed=True
-        )
+        inst = Instance("U1", "s", "main", Point(D(0), D(0)), power_pins_visible=True)
         write_instance(root, inst, (sym,), 10)
-        parsed, _ = read_instance(root.find("PartInst"), (sym,))
-        self.assertTrue(parsed.reference_fixed)
+        part_inst = root.find("PartInst")
+        assert part_inst is not None
+        parsed, _ = read_instance(part_inst, (sym,))
         self.assertTrue(parsed.power_pins_visible)
 
         with self.assertRaises(PlainEDAError):
@@ -613,11 +612,21 @@ class AuditRounds21To28Tests(unittest.TestCase):
             )
 
     def test_a24_09_board_logical_casefold_collision_rejected(self):
+        from plaineda.core.values import Units
+        from plaineda.native.allegro.board.port import preflight
+
+        brd = bm.Board(
+            "b",
+            "B",
+            Units("mm", 4),
+            logical=bm.BoardLogical((bm.Net("VCC"), bm.Net("vcc"))),
+        )
         with self.assertRaises(PlainEDAError) as caught:
-            bm.BoardLogical((bm.Net("VCC"), bm.Net("vcc")))
+            preflight(brd)
         self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_ID")
 
     def test_a25_01_dbo_reference_validation_and_w3_08_text_blocks(self):
+        from plaineda.core.values import Units
         from plaineda.native.allegro.board.drawing import plan as drawing_plan
         from plaineda.native.capture.topology import NativePin, NativeReference
 
@@ -648,6 +657,7 @@ class AuditRounds21To28Tests(unittest.TestCase):
         brd = bm.Board(
             "b",
             "B",
+            Units("mm", 4),
             drawing=bm.BoardDrawing(
                 texts=(
                     bm.Text(

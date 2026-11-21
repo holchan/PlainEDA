@@ -275,13 +275,7 @@ def read_instance(
     use_convert = reader.boolean("UseConvert") if "UseConvert" in reader.attributes else None
     if use_convert is not None and use_convert != graphic.endswith(".Convert"):
         raise PlainEDAError("CAPTURE_VIEW_CONFLICT", "Instance view selectors disagree.", graphic)
-    reference_node = reader.one("Reference")
-    if reference_node is None:
-        raise PlainEDAError("CAPTURE_XML_INVALID", "Missing Reference element.")
-    ref_reader = Reader(reference_node)
-    reference = ref_reader.text("name")
-    ref_fixed = ref_reader.boolean("useredit", False)
-    ref_reader.finish()
+    reference = read_scalar(reader, "Reference", attribute="name")
     part_value = reader.one("PartValue")
     value: str | None = None
     if part_value is not None:
@@ -449,7 +443,7 @@ def read_instance(
         tuple(overrides),
         color,
         power_visible,
-        reference_fixed=("Part Reference" in assigned) or ref_fixed,
+        reference_fixed="Part Reference" in assigned,
     ), dbid
 
 
@@ -496,12 +490,7 @@ def write_instance(
         "GraphicName",
         name=cell.name + (".Normal" if instance.view == "normal" else ".Convert"),
     )
-    element(
-        node,
-        "Reference",
-        name=instance.reference,
-        **({"useredit": "1"} if instance.reference_fixed else {}),
-    )
+    element(node, "Reference", name=instance.reference)
     element(
         node,
         "PartValue",
@@ -677,12 +666,7 @@ def write_local_instance(parent: ET.Element, instance: Instance, dbid: int) -> i
         node, "IsPrimitiveProp", type=2 if instance.primitive is None else int(instance.primitive)
     )
     element(node, "PartValue", name=instance.properties.get("Value", ""))
-    element(
-        node,
-        "Reference",
-        name=instance.reference,
-        **({"useredit": "1"} if instance.reference_fixed else {}),
-    )
+    element(node, "Reference", name=instance.reference)
     for pin in view.pins:
         temporary = ET.Element("Pin")
         write_pin(temporary, pin)
