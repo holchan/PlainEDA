@@ -164,7 +164,7 @@ reason = "The Settings codec roundtrip receives an explicit non-None Fillets val
 file = "src/plaineda/native/allegro/geometry_reader.py"
 scope = "read"
 kind = "A"
-sha256 = "d04fe767a9581bf09f75aa23c03de6c9353ea60a7383512cc42cc7ec5f0bfc2a"
+sha256 = "0448bf60e554c9eb01ebea57b912bf515e522ba4e4e7a2eb7011b4dffbfc1adc"
 expressions = ["isinstance(first, Arc) and isinstance(second, Arc)"]
 reason = "The enclosing branch requires two segments and all(isinstance(segment, Arc)) before unpacking the immutable segment list."
 
@@ -212,7 +212,7 @@ reason = "Earlier branches return unless the immutable Path has at least two seg
 file = "src/plaineda/native/allegro/pad_outline.py"
 scope = "read"
 kind = "D"
-sha256 = "0b7188f18b79204c9ef7140f7156a3cae969178e792c263256828c790bd04716"
+sha256 = "90b644c2648eed55c6b252786eee8835d24ea698364d27ef257f1015acb3666a"
 expressions = ["previous is not None"]
 reason = "The first enumerated row always assigns previous and continues. Every later iteration therefore has an initialized Point; empty rows never enter the loop."
 
@@ -316,7 +316,7 @@ reason = "compile_connectivity always returns replace(result, flat=hierarchy.res
 file = "src/plaineda/native/capture/symbols.py"
 scope = "write_graphic"
 kind = "A"
-sha256 = "53e0283d7ca35d7d90bead8051a443b0e27f9e7f1cff2577fc212157f6098936"
+sha256 = "2b0f5e61c066896bf88c87362505b87ef5d1a2a9f36ecdb0d3013cefa3822680"
 expressions = ["isinstance(first, Cubic)", "isinstance(segment, Cubic)", "isinstance(geometry, GeometryPath) and isinstance(geometry.segments[0], Arc)"]
 reason = "The Bezier branch requires all immutable Path segments to be Cubic, and Path forbids empty segments. The Arc tag is assigned only by DrawingArc or a one-segment Path explicitly checked to contain Arc."
 
