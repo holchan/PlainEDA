@@ -81,7 +81,8 @@ def observe(native: Path, runtime: Runtime, directory: Path) -> Observation:
 
 
 def verify(value: Schematic, actual: Observation) -> None:
-    expected = compile_connectivity(value).flat
+    compiled = compile_connectivity(value)
+    expected = compiled.flat
     assert expected is not None
     authored = occurrence_paths(value)
     memberships = {page: scene.name for scene in value.memberships for page in scene.pages}
@@ -213,10 +214,28 @@ def verify(value: Schematic, actual: Observation) -> None:
         ):
             raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native FlatNet membership differs.")
         joins[selected] = pin.group
+    dangling_keys = {(pin.page, pin.instance, pin.pin) for pin in compiled.dangling}
+    expected_net_pins = {
+        (pin.occurrence, pin.pin)
+        for net in expected.nets
+        if (
+            net.names
+            or net.global_names
+            or len(net.pins) >= 2
+            or any((p.page, p.instance, p.pin) not in dangling_keys for p in net.pins)
+        )
+        for pin in net.pins
+    }
     groups: dict[object, set[tuple[tuple[str, ...], str]]] = {}
     for selected, pin in inventory.items():
         if not pin.no_connect:
-            groups.setdefault(joins.get(selected, selected), set()).add(selected)
+            group = joins.get(selected)
+            if group is None and selected in expected_net_pins:
+                raise PlainEDAError(
+                    "NATIVE_FLAT_MISMATCH",
+                    "Expected connected or global terminal is missing a native FlatNet JOIN.",
+                )
+            groups.setdefault(group if group is not None else selected, set()).add(selected)
     target = {frozenset((pin.occurrence, pin.pin) for pin in net.pins) for net in expected.nets}
     if {frozenset(group) for group in groups.values()} != target:
         raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native primitive FlatNet partition differs.")

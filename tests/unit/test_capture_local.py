@@ -70,7 +70,9 @@ class LocalDefinitionTests(unittest.TestCase):
 
     def test_local_unit_selector_is_not_an_implicit_native_part_value(self):
         selected = replace(self.unit, id="amplifier-block")
-        instance = replace(self.instance, definition=selected, unit=selected.id, contents="")
+        instance = replace(
+            self.instance, definition=selected, unit=selected.id, contents="", primitive=True
+        )
         root = ET.Element("Page")
         write_local_instance(root, instance, 1000)
         observed = read_local_instance(root.find("DrawnInst"))[0]

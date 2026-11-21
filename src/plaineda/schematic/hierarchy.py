@@ -51,7 +51,11 @@ def occurrence_paths(value: Schematic) -> dict[tuple[str, ...], Instance | None]
                 selected = (*path, page_key, instance.key)
                 result[selected] = instance
                 if not primitive_for(instance, value):
-                    visit(contents_for(instance, value.definitions), selected, (*stack, scene))
+                    visit(
+                        contents_for(instance, value.page_definitions(pages[page_key])),
+                        selected,
+                        (*stack, scene),
+                    )
 
     visit(value.root, (), ())
     return result
@@ -72,7 +76,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                 "The root occurrence has no instance reference, value, or terminal interface.",
             )
         if instance is not None:
-            symbol = symbol_for(instance, value.definitions)
+            symbol = symbol_for(instance, value.instance_definitions(instance))
             view = next(
                 v
                 for u in symbol.units
@@ -90,7 +94,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
     levels: dict[tuple[str, ...], str] = {(): value.root}
     for path, instance in occurrences.items():
         if instance is not None and not primitive_for(instance, value):
-            levels[path] = contents_for(instance, value.definitions)
+            levels[path] = contents_for(instance, value.instance_definitions(instance))
     pages = {page.id: page for page in value.pages}
     scope = {page: scene.name for scene in value.memberships for page in scene.pages}
     union = Union()
@@ -180,9 +184,10 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
         page = pages[page_key]
         scene = scope[page_key]
         primitive = primitive_for(instance, value)
-        child_scene = contents_for(instance, value.definitions)
+        page_defs = value.page_definitions(page)
+        child_scene = contents_for(instance, page_defs)
         override = overrides.get(path)
-        for pin in resolve_pins(page, instance, symbol_for(instance, value.definitions)):
+        for pin in resolve_pins(page, instance, symbol_for(instance, page_defs)):
             names = Bus.parse(pin.name).members if pin.bus else (pin.name,)
             for index, name in enumerate(names):
                 terminal = (

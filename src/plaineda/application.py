@@ -725,6 +725,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     overrides = {override.path: override for override in schematic.occurrence_overrides}
     sch_footprints: dict[str, str] = {}
     sch_pins: dict[str, set[str]] = {}
+    sch_symbols: dict[str, str] = {}
     seen_units: dict[str, set[tuple[str, str]]] = {}
     occ_refdes_map: dict[tuple[str, ...], str] = {}
     for occ_path, instance in occurrences.items():
@@ -737,7 +738,16 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             else instance.reference
         )
         occ_refdes_map[occ_path] = refdes
-        symbol = symbol_for(instance, schematic.definitions)
+        symbol = symbol_for(instance, schematic.instance_definitions(instance))
+        prev_symbol = sch_symbols.get(refdes)
+        if prev_symbol is not None and prev_symbol != symbol.id:
+            raise PlainEDAError(
+                "PROJECT_COMPONENT_DUPLICATE",
+                f"Multiple primitive schematic occurrences from distinct symbols "
+                f"({prev_symbol!r} vs {symbol.id!r}) share refdes {refdes!r}.",
+                refdes,
+            )
+        sch_symbols[refdes] = symbol.id
         unit_key = (symbol.id, instance.unit)
         if unit_key in seen_units.setdefault(refdes, set()):
             raise PlainEDAError(
@@ -828,12 +838,15 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             )
 
     flat = hierarchy.resolve(schematic, connectivity.compile(schematic))
-    sch_nets: dict[str, set[str]] = {}
+    sch_entries: list[tuple[str, frozenset[str], set[str]]] = []
     for flat_net in flat.nets:
-        net_name = (
+        primary_name = (
             flat_net.names[0]
             if flat_net.names
             else (flat_net.global_names[0] if flat_net.global_names else flat_net.id)
+        )
+        allowed_names = frozenset((*flat_net.names, *flat_net.global_names)) or frozenset(
+            (flat_net.id,)
         )
         connected: set[str] = set()
         for pin in flat_net.pins:
@@ -842,34 +855,56 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             ref = occ_refdes_map.get(pin.occurrence, pin.instance)
             connected.add(f"{ref}.{pin.number}")
         if connected:
-            if net_name in sch_nets:
-                raise PlainEDAError(
-                    "PROJECT_CONNECTIVITY_MISMATCH",
-                    f"Ambiguous schematic net name {net_name!r} maps to multiple "
-                    "disconnected nets.",
-                    net_name,
-                )
-            sch_nets[net_name] = connected
+            sch_entries.append((primary_name, allowed_names, connected))
 
     brd_nets = {net.name: set(net.pins) for net in board.logical.nets if net.pins}
-    if sch_nets != brd_nets:
-        sch_only_nets = sorted(set(sch_nets) - set(brd_nets))
-        brd_only_nets = sorted(set(brd_nets) - set(sch_nets))
-        if sch_only_nets or brd_only_nets:
+    matched_indices: dict[int, str] = {}
+    brd_only_nets: list[str] = []
+    pin_mismatches: list[tuple[str, set[str], set[str]]] = []
+    for brd_name, brd_pins in sorted(brd_nets.items()):
+        candidates = [
+            idx for idx, (_, allowed, _) in enumerate(sch_entries) if brd_name in allowed
+        ]
+        if len(candidates) > 1:
             raise PlainEDAError(
                 "PROJECT_CONNECTIVITY_MISMATCH",
-                f"Net mismatch between Schematic and Board: "
-                f"schematic_only={sch_only_nets}, board_only={brd_only_nets}.",
-                str(project.path),
+                f"Ambiguous schematic net name {brd_name!r} maps to multiple disconnected nets.",
+                brd_name,
             )
-        for net_name in sorted(sch_nets):
-            if sch_nets[net_name] != brd_nets[net_name]:
-                raise PlainEDAError(
-                    "PROJECT_CONNECTIVITY_MISMATCH",
-                    f"Net {net_name!r} pin mismatch: schematic={sorted(sch_nets[net_name])}, "
-                    f"board={sorted(brd_nets[net_name])}.",
-                    net_name,
-                )
+        if not candidates:
+            brd_only_nets.append(brd_name)
+            continue
+        idx = candidates[0]
+        if idx in matched_indices:
+            raise PlainEDAError(
+                "PROJECT_CONNECTIVITY_MISMATCH",
+                f"Multiple board nets ({matched_indices[idx]!r}, {brd_name!r}) map to the same "
+                "schematic net.",
+                brd_name,
+            )
+        matched_indices[idx] = brd_name
+        sch_pins_set = sch_entries[idx][2]
+        if sch_pins_set != brd_pins:
+            pin_mismatches.append((brd_name, sch_pins_set, brd_pins))
+
+    sch_only_nets = sorted(
+        primary for idx, (primary, _, _) in enumerate(sch_entries) if idx not in matched_indices
+    )
+    if sch_only_nets or brd_only_nets:
+        raise PlainEDAError(
+            "PROJECT_CONNECTIVITY_MISMATCH",
+            f"Net mismatch between Schematic and Board: "
+            f"schematic_only={sch_only_nets}, board_only={sorted(brd_only_nets)}.",
+            str(project.path),
+        )
+    if pin_mismatches:
+        net_name, sch_set, brd_set = pin_mismatches[0]
+        raise PlainEDAError(
+            "PROJECT_CONNECTIVITY_MISMATCH",
+            f"Net {net_name!r} pin mismatch: schematic={sorted(sch_set)}, "
+            f"board={sorted(brd_set)}.",
+            net_name,
+        )
 
     return table(
         freeze(

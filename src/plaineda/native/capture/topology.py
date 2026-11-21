@@ -392,8 +392,20 @@ def verify(value: Schematic, observed: Observation) -> None:
             selector = wire_selector(index)
             pieces = wire_facts.get((page.id, selector), [])
             if any(
-                (piece.group, piece.effective_name, piece.authored_name)
-                != (pieces[0].group, pieces[0].effective_name, pieces[0].authored_name)
+                (
+                    piece.group,
+                    piece.effective_name,
+                    piece.authored_name,
+                    piece.computed_name,
+                    piece.non_group_override,
+                )
+                != (
+                    pieces[0].group,
+                    pieces[0].effective_name,
+                    pieces[0].authored_name,
+                    pieces[0].computed_name,
+                    pieces[0].non_group_override,
+                )
                 for piece in pieces[1:]
             ):
                 raise PlainEDAError(
@@ -422,9 +434,23 @@ def verify(value: Schematic, observed: Observation) -> None:
         expected_names = {name.casefold() for name in net.names}
         forbidden_names = authored_scope_names.get(net.scope, set())
         for piece in pieces:
+            if piece.non_group_override:
+                raise PlainEDAError(
+                    "NATIVE_TOPOLOGY_MISMATCH",
+                    "Native wire has an unauthored non-group override.",
+                    f"{page_id}/{selector}",
+                )
+            if not piece.authored_name and piece.computed_name != piece.effective_name:
+                raise PlainEDAError(
+                    "NATIVE_TOPOLOGY_MISMATCH",
+                    "Native wire computed name disagrees with its effective net name.",
+                    f"{page_id}/{selector}",
+                )
             actual_name = piece.effective_name.casefold()
             if expected_names:
-                if actual_name not in expected_names:
+                if actual_name not in expected_names or (
+                    piece.authored_name and piece.authored_name.casefold() not in expected_names
+                ):
                     raise PlainEDAError(
                         "NATIVE_TOPOLOGY_MISMATCH",
                         "Native wire net name differs from authored ownership.",
