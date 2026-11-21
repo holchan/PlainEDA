@@ -260,7 +260,7 @@ def compile(schematic: Schematic) -> Connectivity:
     pin_nodes: dict[_Node, ResolvedPin] = {}
     names: dict[_Node, set[str]] = {}
     buses: dict[_Node, tuple[str, ...]] = {}
-    named: dict[tuple[str, str, str], _Node] = {}
+    named: dict[tuple[str, str, bool, str], _Node] = {}
     typed_connections: dict[tuple[str, ConnectionRole, str], _Node] = {}
     bus_entry_links: list[tuple[_Node, tuple[_Node, ...], str]] = []
     no_connect: list[ResolvedPin] = []
@@ -269,11 +269,13 @@ def compile(schematic: Schematic) -> Connectivity:
     global_pins: list[tuple[_Node, ResolvedPin]] = []
     global_names: dict[_Node, set[str]] = {}
 
-    def named_join(node: _Node, name: str, scope: str, *, kind: str = "page") -> None:
+    def named_join(
+        node: _Node, name: str, scope: str, *, kind: str = "page", bus: bool = False
+    ) -> None:
         if not name.strip():
             return
         names.setdefault(node, set()).add(name)
-        selected = (kind, scope, name.casefold())
+        selected = (kind, scope, bus, name.casefold())
         if selected in named:
             union.join(node, named[selected])
         else:
@@ -299,9 +301,9 @@ def compile(schematic: Schematic) -> Connectivity:
                 # The enclosing Wire owns the alias. Its location is authored
                 # text presentation and need not lie on the conductor. Plain
                 # names are local to one Page; cross-page links are typed below.
-                named_join(node, alias.name, page.id)
+                named_join(node, alias.name, page.id, bus=wire.bus)
             if wire.name:
-                named_join(node, wire.name, page.id)
+                named_join(node, wire.name, page.id, bus=wire.bus)
             if wire.bus:
                 buses[node] = ()
                 expression = wire.name or next((alias.name for alias in wire.aliases), "")
@@ -351,7 +353,7 @@ def compile(schematic: Schematic) -> Connectivity:
                 if pin.global_:
                     global_pins.append((node, pin))
                 elif pin.bus:
-                    named_join(node, pin.name, page.id)
+                    named_join(node, pin.name, page.id, bus=True)
                 if pin.bus:
                     buses[node] = Bus.parse(pin.name).members
         page_physical_pins.sort(key=lambda item: item[0])
@@ -402,7 +404,7 @@ def compile(schematic: Schematic) -> Connectivity:
                     union.join(node, wire_node)
             for pin_node in pins_by_point.get((at, is_bus), ()):
                 union.join(node, pin_node)
-            named_join(node, connection.name, page.id)
+            named_join(node, connection.name, page.id, bus=is_bus)
             if connection.role in {ConnectionRole.PORT, ConnectionRole.OFFPAGE}:
                 isolated_nodes.add(node)
             if connection.role in {
@@ -455,7 +457,7 @@ def compile(schematic: Schematic) -> Connectivity:
 
     for node, pin in global_pins:
         scene = page_groups[pin.page]
-        named_join(node, pin.name, scene)
+        named_join(node, pin.name, scene, kind="scene", bus=pin.bus)
         global_key = (scene, ConnectionRole.GLOBAL, pin.name.casefold())
         if global_key in typed_connections:
             union.join(node, typed_connections[global_key])

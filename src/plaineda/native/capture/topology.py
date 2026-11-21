@@ -346,11 +346,18 @@ def verify(value: Schematic, observed: Observation) -> None:
         for net in expected.nets
         if net.pins or net.wires
     }
-    target.update(frozenset((label(pin.page, pin.instance, pin.pin),)) for pin in expected.dangling)
+    dangling_labels = {label(pin.page, pin.instance, pin.pin) for pin in expected.dangling}
+    target.update(frozenset((item,)) for item in dangling_labels)
     native_groups: dict[object, set[tuple[str, str, str, str]]] = {}
     for key, pin in facts.items():
         if pin.no_connect or pin.excluded:
             continue
+        if key in dangling_labels and pin.group:
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH",
+                "Dangling native pin cannot carry a net group.",
+                pin.reference,
+            )
         native_groups.setdefault(pin.group or key, set()).add(key)
     wire_facts: dict[tuple[str, str], list[NativeWire]] = {}
     seen_wire_facts: set[NativeWire] = set()
