@@ -672,9 +672,7 @@ def create_source(
     return Result(destination, table(freeze({"path": str(destination.resolve()), "created": True})))
 
 
-def _schematic_footprint(
-    instance: object, symbol: object, override: object = None
-) -> str:
+def _schematic_footprint(instance: object, symbol: object, override: object = None) -> str:
     from plaineda.schematic.model import Instance, OccurrenceOverride
     from plaineda.symbol.model import Symbol
 
@@ -719,13 +717,14 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     schematic = schematic_engine.load(schematic_path, graph).value
     board = board_source.load(board_path, graph).value
 
-    from plaineda.symbol.model import select_mapping
+    from plaineda.schematic.model import Bus
+    from plaineda.symbol.model import Symbol, select_mapping
 
     occurrences = hierarchy.occurrence_paths(schematic)
     overrides = {override.path: override for override in schematic.occurrence_overrides}
     sch_footprints: dict[str, str] = {}
     sch_pins: dict[str, set[str]] = {}
-    sch_symbols: dict[str, str] = {}
+    sch_symbols: dict[str, Symbol] = {}
     seen_units: dict[str, set[tuple[str, str]]] = {}
     occ_refdes_map: dict[tuple[str, ...], str] = {}
     for occ_path, instance in occurrences.items():
@@ -740,14 +739,14 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         occ_refdes_map[occ_path] = refdes
         symbol = symbol_for(instance, schematic.instance_definitions(instance))
         prev_symbol = sch_symbols.get(refdes)
-        if prev_symbol is not None and prev_symbol != symbol.id:
+        if prev_symbol is not None and prev_symbol != symbol:
             raise PlainEDAError(
                 "PROJECT_COMPONENT_DUPLICATE",
                 f"Multiple primitive schematic occurrences from distinct symbols "
-                f"({prev_symbol!r} vs {symbol.id!r}) share refdes {refdes!r}.",
+                f"({prev_symbol.id!r} vs {symbol.id!r}) share refdes {refdes!r}.",
                 refdes,
             )
-        sch_symbols[refdes] = symbol.id
+        sch_symbols[refdes] = symbol
         unit_key = (symbol.id, instance.unit)
         if unit_key in seen_units.setdefault(refdes, set()):
             raise PlainEDAError(
@@ -782,19 +781,25 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             set(selected_mapping.excluded) if selected_mapping is not None else set()
         )
         inst_pin_ov = {p.pin: p for p in instance.pins}
-        occ_pin_ov = {p.pin: p for p in occ_override.pins} if occ_override else {}
+        occ_pin_ov = {(p.pin, p.member): p for p in occ_override.pins} if occ_override else {}
         pins = sch_pins.setdefault(refdes, set())
         for pin in view.pins:
             if pin.position in excluded_positions:
                 continue
-            occ_ov = occ_pin_ov.get(pin.id)
-            inst_ov = inst_pin_ov.get(pin.id)
-            if occ_ov is not None and occ_ov.number is not None:
-                pins.add(occ_ov.number)
-            elif inst_ov is not None and inst_ov.number is not None:
-                pins.add(inst_ov.number)
-            else:
-                pins.add(mapping_numbers.get(pin.position, pin.id))
+            member_indices: tuple[int | None, ...] = (
+                tuple(range(len(Bus.parse(pin.name).members))) if pin.bus else (None,)
+            )
+            for member_idx in member_indices:
+                occ_ov = occ_pin_ov.get((pin.id, member_idx))
+                if occ_ov is None and member_idx is not None:
+                    occ_ov = occ_pin_ov.get((pin.id, None))
+                inst_ov = inst_pin_ov.get(pin.id)
+                if occ_ov is not None and occ_ov.number is not None:
+                    pins.add(occ_ov.number)
+                elif inst_ov is not None and inst_ov.number is not None:
+                    pins.add(inst_ov.number)
+                else:
+                    pins.add(mapping_numbers.get(pin.position, pin.id))
 
     brd_components = {comp.refdes: comp for comp in board.placement.components}
     missing_on_board = sorted(set(sch_pins) - set(brd_components))
@@ -837,7 +842,23 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
                 refdes,
             )
 
-    flat = hierarchy.resolve(schematic, connectivity.compile(schematic))
+    compiled = connectivity.compile(schematic)
+    flat = hierarchy.resolve(schematic, compiled)
+    wired_or_named_pins = {
+        (pin.page, pin.instance, pin.pin.split("/member-", 1)[0])
+        for net in compiled.nets
+        if net.wires or net.global_names or len(net.pins) >= 2
+        for pin in net.pins
+    } | {
+        (pin.page, pin.instance, pin.pin)
+        for (pin_page, pin_inst, _pin_id, _), net_id in compiled.bus_pin_nets.items()
+        for net in compiled.nets
+        if net.id == net_id and (net.wires or net.global_names or len(net.pins) >= 2)
+        for pin in (
+            next((p for p in net.pins if p.page == pin_page and p.instance == pin_inst), None),
+        )
+        if pin is not None
+    }
     sch_entries: list[tuple[str, frozenset[str], set[str]]] = []
     for flat_net in flat.nets:
         primary_name = (
@@ -849,14 +870,15 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             (flat_net.id,)
         )
         connected: set[str] = set()
+        has_wired_or_global = bool(flat_net.global_names)
         for pin in flat_net.pins:
             if pin.excluded or pin.no_connect or (not pin.physical and not pin.global_):
                 continue
+            if (pin.page, pin.instance, pin.pin.split("/member-", 1)[0]) in wired_or_named_pins:
+                has_wired_or_global = True
             ref = occ_refdes_map.get(pin.occurrence, pin.instance)
             connected.add(f"{ref}.{pin.number}")
-        if connected and (
-            len(connected) >= 2 or flat_net.names or flat_net.global_names
-        ):
+        if connected and (len(connected) >= 2 or has_wired_or_global):
             sch_entries.append((primary_name, allowed_names, connected))
 
     brd_nets = {net.name: set(net.pins) for net in board.logical.nets if net.pins}
@@ -864,8 +886,11 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     brd_only_nets: list[str] = []
     pin_mismatches: list[tuple[str, set[str], set[str]]] = []
     for brd_name, brd_pins in sorted(brd_nets.items()):
+        folded = brd_name.casefold()
         candidates = [
-            idx for idx, (_, allowed, _) in enumerate(sch_entries) if brd_name in allowed
+            idx
+            for idx, (_, allowed, _) in enumerate(sch_entries)
+            if any(name.casefold() == folded for name in allowed)
         ]
         if len(candidates) > 1:
             raise PlainEDAError(
@@ -903,8 +928,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         net_name, sch_set, brd_set = pin_mismatches[0]
         raise PlainEDAError(
             "PROJECT_CONNECTIVITY_MISMATCH",
-            f"Net {net_name!r} pin mismatch: schematic={sorted(sch_set)}, "
-            f"board={sorted(brd_set)}.",
+            f"Net {net_name!r} pin mismatch: schematic={sorted(sch_set)}, board={sorted(brd_set)}.",
             net_name,
         )
 

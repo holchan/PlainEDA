@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -60,6 +60,9 @@ class Connectivity:
     dangling: tuple[ResolvedPin, ...]
     no_connect: tuple[ResolvedPin, ...]
     flat: FlatConnectivity | None = None
+    bus_pin_nets: dict[tuple[str, str, str, int], str] = field(
+        default_factory=lambda: dict[tuple[str, str, str, int], str]()
+    )
 
 
 def transform(
@@ -186,17 +189,11 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
             for pin in view.pins
         )
     for i, wire in enumerate(page.wires):
-        for other in page.wires[i + 1 :]:
-            if wire.bus != other.bus:
+        for j, other in enumerate(page.wires):
+            if i == j or wire.bus != other.bus:
                 continue
-            shared = set(wire.points) & set(other.points)
-            for pt in shared:
-                if pt in wire.junctions or pt in other.junctions:
-                    continue
-                if pt not in {wire.points[0], wire.points[-1]} or pt not in {
-                    other.points[0],
-                    other.points[-1],
-                }:
+            for pt in wire.points[1:-1]:
+                if on_wire(other, pt) and pt not in wire.junctions and pt not in other.junctions:
                     raise PlainEDAError(
                         "CAPTURE_UNJUNCTIONED_CROSSING_UNSUPPORTED",
                         "Splitting polylines at a shared un-junctioned vertex would merge nets.",
@@ -261,7 +258,7 @@ def compile(schematic: Schematic) -> Connectivity:
     names: dict[_Node, set[str]] = {}
     buses: dict[_Node, tuple[str, ...]] = {}
     named: dict[tuple[str, str, bool, str], _Node] = {}
-    typed_connections: dict[tuple[str, ConnectionRole, str], _Node] = {}
+    typed_connections: dict[tuple[str, ConnectionRole, bool, str], _Node] = {}
     bus_entry_links: list[tuple[_Node, tuple[_Node, ...], str]] = []
     no_connect: list[ResolvedPin] = []
     connection_pages: dict[_Node, str] = {}
@@ -407,17 +404,22 @@ def compile(schematic: Schematic) -> Connectivity:
             named_join(node, connection.name, page.id, bus=is_bus)
             if connection.role in {ConnectionRole.PORT, ConnectionRole.OFFPAGE}:
                 isolated_nodes.add(node)
-            if connection.role in {
-                ConnectionRole.GLOBAL,
-                ConnectionRole.OFFPAGE,
-                ConnectionRole.PORT,
-            }:
+            if (
+                connection.role
+                in {
+                    ConnectionRole.GLOBAL,
+                    ConnectionRole.OFFPAGE,
+                    ConnectionRole.PORT,
+                }
+                and connection.name.strip()
+            ):
                 # These names are explicitly typed electrical interfaces. A
                 # plain wire label remains Page-local, while matching typed
                 # connectors join only inside their enclosing Scene.
                 typed_key = (
                     page_groups[page.id],
                     connection.role,
+                    is_bus,
                     connection.name.casefold(),
                 )
                 if typed_key in typed_connections:
@@ -456,9 +458,11 @@ def compile(schematic: Schematic) -> Connectivity:
                         bus_entry_links.append((scalar_node, associated_buses, name))
 
     for node, pin in global_pins:
+        if not pin.name.strip():
+            continue
         scene = page_groups[pin.page]
         named_join(node, pin.name, scene, kind="scene", bus=pin.bus)
-        global_key = (scene, ConnectionRole.GLOBAL, pin.name.casefold())
+        global_key = (scene, ConnectionRole.GLOBAL, pin.bus, pin.name.casefold())
         if global_key in typed_connections:
             union.join(node, typed_connections[global_key])
         global_names.setdefault(node, set()).add(pin.name)
@@ -537,9 +541,7 @@ def compile(schematic: Schematic) -> Connectivity:
         for bus in expressions:
             base_key = bus.base.casefold()
             for member in bus.members:
-                bucket = by_base_root.setdefault(
-                    (base_key, union.root(member_node(member))), set()
-                )
+                bucket = by_base_root.setdefault((base_key, union.root(member_node(member))), set())
                 bucket.add(member.casefold())
                 if len(bucket) > 1:
                     raise PlainEDAError(
@@ -559,9 +561,7 @@ def compile(schematic: Schematic) -> Connectivity:
                     ordered_members.append(member)
         anchors = tuple(member_node(member) for member in ordered_members)
         member_anchors_by_root[root] = {
-            member.casefold(): member_node(member)
-            for bus in expressions
-            for member in bus.members
+            member.casefold(): member_node(member) for bus in expressions for member in bus.members
         }
         for node in nodes:
             member_order[node] = anchors
@@ -590,6 +590,7 @@ def compile(schematic: Schematic) -> Connectivity:
     }
     nets: list[Net] = []
     dangling: list[ResolvedPin] = []
+    net_by_root: dict[_Node, str] = {}
     for group in sorted(groups.values(), key=lambda nodes: min(nodes)):
         connected_pins = tuple(pin_nodes[node] for node in sorted(group) if node in pin_nodes)
         connected_wires = tuple(wire_nodes[node] for node in sorted(group) if node in wire_nodes)
@@ -614,9 +615,11 @@ def compile(schematic: Schematic) -> Connectivity:
         global_sources = tuple(
             sorted({name for node in group for name in global_names.get(node, ())})
         )
+        net_id = f"net-{len(nets) + 1}"
+        net_by_root[union.root(group[0])] = net_id
         nets.append(
             Net(
-                f"net-{len(nets) + 1}",
+                net_id,
                 net_names,
                 connected_pins,
                 connected_wires,
@@ -626,7 +629,22 @@ def compile(schematic: Schematic) -> Connectivity:
                 any(node in isolated_nodes for node in group),
             )
         )
-    result = Connectivity(tuple(nets), tuple(dangling), tuple(no_connect))
+    bus_pin_nets: dict[tuple[str, str, str, int], str] = {}
+    for pin_node, resolved_pin in pin_nodes.items():
+        if not resolved_pin.bus or pin_node not in bus_root_by_node:
+            continue
+        anchors_map = member_anchors_by_root.get(bus_root_by_node[pin_node], {})
+        for idx, member in enumerate(Bus.parse(resolved_pin.name).members):
+            anchor = anchors_map.get(member.casefold())
+            if anchor is not None:
+                net_id = net_by_root.get(union.root(anchor))
+                if net_id is not None:
+                    bus_pin_nets[
+                        (resolved_pin.page, resolved_pin.instance, resolved_pin.pin, idx)
+                    ] = net_id
+    result = Connectivity(
+        tuple(nets), tuple(dangling), tuple(no_connect), bus_pin_nets=bus_pin_nets
+    )
     from plaineda.schematic.hierarchy import resolve
 
     return replace(result, flat=resolve(schematic, result))

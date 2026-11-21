@@ -14,7 +14,11 @@ def _quantize(value: Value, units: Units) -> Value:
     if isinstance(value, tuple):
         return tuple(_quantize(item, units) for item in value)
     if isinstance(value, int | Decimal) and not isinstance(value, bool):
-        return number(value).quantize(units.quantum)
+        from decimal import localcontext
+
+        with localcontext() as ctx:
+            ctx.prec = max(ctx.prec, 200)
+            return number(value).quantize(units.quantum)
     return value
 
 

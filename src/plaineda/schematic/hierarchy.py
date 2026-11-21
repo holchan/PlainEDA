@@ -144,6 +144,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                 else:
                     globals_[key] = owner
 
+    net_by_id = {net.id: net for net in base.nets}
     pin_nets = {(pin.page, pin.instance, pin.pin): net for net in base.nets for pin in net.pins}
     def named_net(scene: str, name: str):
         # Only a net that owns a ConnectionRole.PORT interface in `scene` can satisfy a child Port.
@@ -219,7 +220,9 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                         no_connect.append(resolved)
                     continue
                 net = (
-                    named_net(scene, name)
+                    net_by_id.get(
+                        base.bus_pin_nets.get((pin.page, pin.instance, pin.pin, index), "")
+                    )
                     if pin.bus
                     else pin_nets.get((pin.page, pin.instance, pin.pin))
                 )

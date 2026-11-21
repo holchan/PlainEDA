@@ -73,6 +73,12 @@ def write(parent: ET.Element, value: Graphic, dbid: int) -> int:
         if node.tag == "Line":
             for old, new in (("x1", "startX"), ("y1", "startY"), ("x2", "endX"), ("y2", "endY")):
                 attributes[new] = attributes.pop(old)
+        if value.name == f"I{dbid}":
+            raise PlainEDAError(
+                "CAPTURE_GRAPHIC_NAME_COLLISION",
+                "Authored Graphic.name collides with Capture's generated instance locator.",
+                value.name,
+            )
         attributes.update(
             dbId=dbid,
             locX=value.at.x,

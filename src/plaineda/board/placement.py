@@ -62,6 +62,8 @@ def component_pin_position(
             if native_x is None or native_y is None:
                 return None
             return Point(native_x, native_y)
-    for _ in range(int(component.rotation / 90) % 4):
-        x, y = -y, x
-    return Point(component.at.x + x, component.at.y + y)
+    with localcontext() as context:
+        context.prec = max(context.prec, 200)
+        for _ in range(int(component.rotation / 90) % 4):
+            x, y = -y, x
+        return Point(component.at.x + x, component.at.y + y)

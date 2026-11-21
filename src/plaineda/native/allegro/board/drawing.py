@@ -192,7 +192,12 @@ def validate(
 
 
 def _coordinate(value: Decimal, units: Units) -> str:
-    if value != value.quantize(units.quantum):
+    from decimal import localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, 200)
+        off_grid = value != value.quantize(units.quantum)
+    if off_grid:
         raise PlainEDAError(
             "OFF_NATIVE_GRID",
             "A coordinate or width is outside the selected grid.",

@@ -58,20 +58,24 @@ def _presentation(value: Value) -> Value:
                 and len(geometry.segments) == 1
                 and isinstance(geometry.segments[0], Arc)
             ):
+                from decimal import localcontext
+
                 arc = geometry.segments[0]
-                radius = (
-                    (arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2
-                ).sqrt()
-                frame = sequence(value.get("arc_bounds", ()))
-                if frame:
-                    first, second = (sequence(item) for item in frame)
-                    a, b, c, d = (*first, *second)
-                    bounds = (Point(number(a), number(b)), Point(number(c), number(d)))
-                else:
-                    bounds = (
-                        Point(arc.center.x - radius, arc.center.y - radius),
-                        Point(arc.center.x + radius, arc.center.y + radius),
-                    )
+                with localcontext() as ctx:
+                    ctx.prec = max(ctx.prec, 200)
+                    radius = (
+                        (arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2
+                    ).sqrt()
+                    frame = sequence(value.get("arc_bounds", ()))
+                    if frame:
+                        first, second = (sequence(item) for item in frame)
+                        a, b, c, d = (*first, *second)
+                        bounds = (Point(number(a), number(b)), Point(number(c), number(d)))
+                    else:
+                        bounds = (
+                            Point(arc.center.x - radius, arc.center.y - radius),
+                            Point(arc.center.x + radius, arc.center.y + radius),
+                        )
                 geometry = DrawingArc(arc.start, arc.end, bounds, arc.clockwise)
             if isinstance(geometry, Circle):
                 geometry = Ellipse(geometry.center, geometry.radius, geometry.radius)

@@ -956,7 +956,13 @@ def validate_definitions(page: Page, definitions: tuple[Symbol, ...]) -> None:
             ConnectionRole.PORT,
         }:
             view_pins = definition.units[0].views[0].pins
-            if view_pins and (Bus.recognize(connection.name) is not None) != view_pins[0].bus:
+            if len(view_pins) != 1:
+                raise PlainEDAError(
+                    "CONNECTION_INTERFACE_UNSUPPORTED",
+                    "An electrical connection Symbol must declare exactly one pin.",
+                    f"{page.id}/connections[{index}]",
+                )
+            if (Bus.recognize(connection.name) is not None) != view_pins[0].bus:
                 raise PlainEDAError(
                     "CONNECTION_BUS_SCALAR_MISMATCH",
                     "A bus-named connection requires a matching bus Symbol pin.",

@@ -90,9 +90,17 @@ class Units:
     def convert(self, value: Decimal, target: Units) -> Decimal:
         if self.name == target.name:
             return number(value)
+        from fractions import Fraction
+
+        exact = Fraction(value) * Fraction(self.millimeters) / Fraction(target.millimeters)
+        den = exact.denominator
+        while den % 2 == 0:
+            den //= 2
+        while den % 5 == 0:
+            den //= 5
         with localcontext() as context:
-            context.prec = 100
-            return number(value * self.millimeters / target.millimeters)
+            context.prec = 128 if den == 1 else 100
+            return number(Decimal(exact.numerator) / Decimal(exact.denominator))
 
 
 @dataclass(frozen=True)

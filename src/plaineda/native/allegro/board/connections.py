@@ -77,7 +77,7 @@ def plan(board: m.Board) -> tuple[str, ...]:
         for selector in sorted(net.pins):
             # The typed Board validator resolved this selector; the bounded
             # package route permits uppercase refdes and numbered pins 1/2.
-            refdes, number = selector.split(".", 1)
+            refdes, number = selector.rsplit(".", 1)
             lines.append(
                 f"(unless (axlDBAssignNet (pedaBoardPin {string(refdes)} {string(number)}) "
                 f'{string(net.name)}) (error "BOARD_PIN_NET_FAILED"))'
@@ -1205,8 +1205,8 @@ def pin_pairs_plan(board: m.Board) -> tuple[str, ...]:
                 pair.name,
             )
         first, second = pair.pins
-        first_refdes, first_number = first.split(".", 1)
-        second_refdes, second_number = second.split(".", 1)
+        first_refdes, first_number = first.rsplit(".", 1)
+        second_refdes, second_number = second.rsplit(".", 1)
         lines.append(
             f"(setq pedaPinPair{index} (axlPinPair "
             f"{string(first_refdes + '.' + first_number)} "
@@ -1898,7 +1898,7 @@ def xnets_plan(board: m.Board) -> tuple[str, ...]:
             '(error "BOARD_XNET_CREATE_FAILED"))'
         )
         for selector in sorted(xnet.bridge_pins):
-            refdes, number = selector.split(".", 1)
+            refdes, number = selector.rsplit(".", 1)
             lines.append(
                 f"(unless (axlDBAddProp (list (pedaBoardPin {string(refdes)} {string(number)})) "
                 f'(list (list "SIGNAL_MODEL" {string(xnet.name)}))) '
