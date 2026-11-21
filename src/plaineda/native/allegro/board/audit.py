@@ -141,7 +141,19 @@ def records(observation: Observation) -> dict[str, Token]:
         if isinstance(value, bool):
             return ("boolean", str(value))
         if isinstance(value, Decimal):
-            return ("decimal", str(value.normalize()))
+            sign, digits, exponent = value.as_tuple()
+            if not isinstance(exponent, int):
+                return ("decimal", str(value))
+            if not any(digits):
+                return ("decimal", "0")
+            trimmed = list(digits)
+            while trimmed and trimmed[-1] == 0:
+                trimmed.pop()
+                exponent += 1
+            while trimmed and trimmed[0] == 0:
+                trimmed.pop(0)
+            sign_text = "-" if sign else ""
+            return ("decimal", f"{sign_text}{''.join(str(d) for d in trimmed)}e{exponent}")
         if isinstance(value, int):
             return ("integer", value)
         return ("text", value)

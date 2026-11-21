@@ -223,6 +223,49 @@ class CompositionTests(unittest.TestCase):
             document({"x": 3}),
         )
 
+    def test_composition_natural_key_projection_and_exclude_preserve_identity(self):
+        from plaineda.core.composition import field_path
+
+        base = document(
+            {"layers": [{"name": "TOP", "thickness": 1}, {"name": "BOTTOM", "thickness": 2}]}
+        )
+        change = document({"layers": [{"name": "TOP", "thickness": 3}]})
+        updated = resolve(
+            Composition(
+                (
+                    Source("base"),
+                    Source("change", include=(field_path("layers[name=TOP].thickness"),)),
+                )
+            ),
+            document({}),
+            lambda key: base if key == "base" else change,
+        ).document
+        self.assertEqual(
+            updated,
+            document(
+                {"layers": [{"name": "TOP", "thickness": 3}, {"name": "BOTTOM", "thickness": 2}]}
+            ),
+        )
+        excluded = resolve(
+            Composition((Source("base", exclude=(field_path("layers[name=TOP]"),)),)),
+            document({}),
+            lambda _: base,
+        ).document
+        self.assertEqual(excluded, document({"layers": [{"name": "BOTTOM", "thickness": 2}]}))
+
+    def test_units_convert_handles_nonterminating_ratios_within_number_limit(self):
+        mm = Units("mm", 4)
+        mil = Units("mil", 4)
+        in_ = Units("in", 6)
+        um = Units("um", 3)
+        for src in (mm, mil, in_, um):
+            for dst in (mm, mil, in_, um):
+                if src == dst:
+                    continue
+                for val in ("0.1", "1", "25.4"):
+                    converted = src.convert(Decimal(val), dst)
+                    self.assertIsInstance(converted, Decimal)
+
 
 if __name__ == "__main__":
     unittest.main()
