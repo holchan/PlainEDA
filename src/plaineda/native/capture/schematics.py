@@ -998,8 +998,13 @@ def read_page(
         read_image(item) for item in [*reader.take("Bitmap"), *reader.take("GraphicBitMapInst")]
     )
     reader.finish()
+    page_id = (
+        f"#{len(group)}:{group}/{name}"
+        if "/" in group or "/" in name or group.startswith("#")
+        else f"{group}/{name}"
+    )
     return Page(
-        f"{group}/{name}",
+        page_id,
         name,
         tuple(instances),
         tuple(wires),

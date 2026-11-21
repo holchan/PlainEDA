@@ -1,7 +1,31 @@
 """Authoring equivalence: library and render-view order do not change a Symbol."""
 
-from plaineda.core.document import Table, canonical_json, sequence, table
+from decimal import Decimal
+
+from plaineda.core.document import Table, Value, canonical_json, sequence, table
 from plaineda.symbol.model import Symbol, data
+
+
+def normalize_graphic_rows(rows: tuple[Value, ...]) -> tuple[Table, ...]:
+    """Canonicalize circular geometry so Circle and circular Ellipse compare equal."""
+    normalized: list[Table] = []
+    for raw in rows:
+        graphic = table(raw)
+        geom = table(graphic.require("geometry"))
+        if geom.get("type") == "circle":
+            radius = geom.require("radius")
+            geom = Table(
+                (
+                    ("center", geom.require("center")),
+                    ("radius_x", radius),
+                    ("radius_y", radius),
+                    ("rotation", Decimal(0)),
+                    ("type", "ellipse"),
+                )
+            )
+            graphic = graphic.with_field("geometry", geom)
+        normalized.append(graphic)
+    return tuple(sorted(normalized, key=canonical_json))
 
 
 def state(value: Symbol) -> Table:
@@ -12,7 +36,11 @@ def state(value: Symbol) -> Table:
         views: list[Table] = []
         for selected in sequence(unit.require("views")):
             view = table(selected)
-            for field in ("pins", "graphics", "labels", "images", "groups", "displays"):
+            if view.get("graphics") is not None:
+                view = view.with_field(
+                    "graphics", normalize_graphic_rows(sequence(view.get("graphics")))
+                )
+            for field in ("pins", "labels", "images", "groups", "displays"):
                 if view.get(field) is not None:
                     view = view.with_field(
                         field, tuple(sorted(sequence(view.get(field)), key=canonical_json))

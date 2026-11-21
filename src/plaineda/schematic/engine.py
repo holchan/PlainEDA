@@ -57,13 +57,16 @@ def resolve_page(graph: SourceGraph, relationship: Table, owner: Path) -> Page:
     document = graph.resolve_table(
         source(relationship), owner=graph.owner(relationship, owner), expected_schema=PAGE_SCHEMA
     )
-    definitions = {
-        symbol.id: symbol
-        for symbol in (
-            resolve_symbol(graph, table(item), owner)
-            for item in sequence(document.get("symbols", ()))
-        )
-    }
+    definitions: dict[str, Symbol] = {}
+    for item in sequence(document.get("symbols", ())):
+        symbol = resolve_symbol(graph, table(item), owner)
+        if symbol.id in definitions:
+            raise PlainEDAError(
+                "DUPLICATE_ID",
+                "A Page cannot declare duplicate Symbol identities.",
+                symbol.id,
+            )
+        definitions[symbol.id] = symbol
     for collection in ("instances", "connections"):
         rows: list[Table] = []
         for raw in sequence(document.get(collection, ())):

@@ -218,6 +218,53 @@ class CaptureGraphicsTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError):
             Ellipse(Point(0, 0), -1, 0)
 
+    def test_circle_compares_equal_to_planned_ellipse_and_unsupported_shapes_refuse(self):
+        from dataclasses import replace
+        from decimal import Decimal
+
+        from plaineda.core.geometry import Circle
+        from plaineda.core.geometry import Path as GPath
+        from plaineda.native.capture.semantics import symbol_state
+        from plaineda.native.capture.symbols import read_library, write_library
+        from plaineda.symbol.model import Library, Role, Stroke
+        from tests.support import temporary_directory
+
+        circle_graphic = Graphic(Circle(Point(5, 7), Decimal(3)))
+        circled = Symbol(
+            "s",
+            "S",
+            (Unit("main", (View("normal", graphics=(circle_graphic,)),)),),
+        )
+        with temporary_directory() as root:
+            path = root / "lib.xml"
+            write_library(Library((circled,)), path)
+            planned = read_library(path).symbols[0]
+        self.assertEqual(symbol_state(circled), symbol_state(planned, expected=circled))
+
+        mixed = Graphic(
+            GPath((Line(Point(0, 0), Point(1, 0)), Arc(Point(1, 0), Point(0, 1), Point(0, 0))))
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            write_graphic(ET.Element("NormalView"), mixed)
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_MIXED_PATH_UNSUPPORTED")
+
+        filled_line = Graphic(
+            DrawingLine(Point(0, 0), Point(1, 0)), stroke=Stroke(fill="solid")
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            write_graphic(ET.Element("NormalView"), filled_line)
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_OPEN_FILL_UNSUPPORTED")
+
+        special = Symbol(
+            "port",
+            "Port",
+            (Unit("main", (replace(View("normal"), color=7),)),),
+            role=Role.PORT,
+        )
+        with temporary_directory() as root, self.assertRaises(PlainEDAError) as caught:
+            write_library(Library((special,)), root / "special.xml")
+        self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_SPECIAL_VIEW_UNSUPPORTED")
+
 
 if __name__ == "__main__":
     unittest.main()

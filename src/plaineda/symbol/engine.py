@@ -224,12 +224,17 @@ def write_source(value: Symbol, path: Path, assets: Path | None = None) -> None:
 
 def write_collection(value: Library, path: Path) -> Path:
     """Write an owned collection with the same per-artifact layout as standalone sources."""
+    identities = [(str(symbol.role), symbol.name) for symbol in value.symbols]
+    if len(set(identities)) != len(identities):
+        raise PlainEDAError("DUPLICATE_SYMBOL", "A collection cannot select a Symbol twice.")
     path.parent.mkdir(parents=True, exist_ok=True)
     sources = layout(path).child("symbols")
-    names = filenames(tuple((symbol.id, symbol.name) for symbol in value.symbols))
+    names = filenames(
+        tuple((f"{symbol.role}:{symbol.name}", symbol.name) for symbol in value.symbols)
+    )
     references: list[Table] = []
     for symbol in value.symbols:
-        selected = sources / names[symbol.id]
+        selected = sources / names[f"{symbol.role}:{symbol.name}"]
         write_source(symbol, selected)
         references.append(
             Table((("file", selected.relative_to(path.parent).as_posix()), ("schema", SCHEMA)))

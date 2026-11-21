@@ -2,6 +2,7 @@
 
 from plaineda.core.document import Table, canonical_json, sequence, table
 from plaineda.schematic.model import Schematic, data
+from plaineda.symbol.comparison import normalize_graphic_rows
 from plaineda.symbol.comparison import state as symbol_state
 
 
@@ -24,7 +25,6 @@ def state(value: Schematic) -> Table:
             "instances",
             "wires",
             "connections",
-            "graphics",
             "labels",
             "bus_entries",
             "images",
@@ -32,6 +32,9 @@ def state(value: Schematic) -> Table:
             page = page.with_field(
                 field, tuple(sorted(sequence(page.require(field)), key=canonical_json))
             )
+        page = page.with_field(
+            "graphics", normalize_graphic_rows(sequence(page.require("graphics")))
+        )
         page = page.with_field(
             "symbols",
             tuple(

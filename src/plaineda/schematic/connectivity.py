@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -212,10 +213,14 @@ class Union:
 
     def root(self, node: _Node) -> _Node:
         self.parents.setdefault(node, node)
-        parent = self.parents[node]
-        if parent != node:
-            self.parents[node] = self.root(parent)
-        return self.parents[node]
+        cur = node
+        path: list[_Node] = []
+        while self.parents[cur] != cur:
+            path.append(cur)
+            cur = self.parents[cur]
+        for item in path:
+            self.parents[item] = cur
+        return cur
 
     def join(self, left: _Node, right: _Node) -> None:
         a, b = self.root(left), self.root(right)
@@ -267,9 +272,17 @@ def compile(schematic: Schematic) -> Connectivity:
                 expression = wire.name or next((alias.name for alias in wire.aliases), "")
                 if expression:
                     buses[node] = Bus.parse(expression).members
+        wire_bounds: list[tuple[Decimal, Decimal, Decimal, Decimal, _Node, Wire]] = []
         for node, wire in wires.items():
-            for other_node, other in wires.items():
-                if other_node <= node or wire.bus != other.bus:
+            xs = [pt.x for pt in wire.points]
+            ys = [pt.y for pt in wire.points]
+            wire_bounds.append((min(xs), max(xs), min(ys), max(ys), node, wire))
+        wire_bounds.sort(key=lambda item: item[0])
+        for idx, (_min_x, max_x, min_y, max_y, node, wire) in enumerate(wire_bounds):
+            for o_min_x, _o_max_x, o_min_y, o_max_y, other_node, other in wire_bounds[idx + 1 :]:
+                if o_min_x > max_x:
+                    break
+                if o_max_y < min_y or o_min_y > max_y or wire.bus != other.bus:
                     continue
                 # Interior crossings require an authored/native junction, never mere appearance.
                 contact = any(on_wire(other, point) for point in (wire.points[0], wire.points[-1]))
@@ -282,6 +295,8 @@ def compile(schematic: Schematic) -> Connectivity:
                 )
                 if contact or junction:
                     union.join(node, other_node)
+        page_physical_pins: list[tuple[Decimal, Decimal, _Node, ResolvedPin]] = []
+        pins_by_point: dict[tuple[Point, bool], list[_Node]] = {}
         for instance in page.instances:
             for pin in resolve_pins(page, instance, symbol_for(instance, schematic.definitions)):
                 node = ("pin", page.id, instance.key, pin.pin)
@@ -293,23 +308,29 @@ def compile(schematic: Schematic) -> Connectivity:
                     continue
                 pin_nodes[node] = pin
                 union.root(node)
-                for wire_node, wire in wires.items():
-                    if pin.physical and wire.bus == pin.bus and on_wire(wire, pin.at):
-                        union.join(node, wire_node)
+                if pin.physical:
+                    page_physical_pins.append((pin.at.x, pin.at.y, node, pin))
+                    pins_by_point.setdefault((pin.at, pin.bus), []).append(node)
                 if pin.global_:
                     global_pins.append((node, pin))
                 elif pin.bus:
                     named_join(node, pin.name, page.id)
                 if pin.bus:
                     buses[node] = Bus.parse(pin.name).members
+        page_physical_pins.sort(key=lambda item: item[0])
+        pin_xs = [item[0] for item in page_physical_pins]
+        for min_x, max_x, min_y, max_y, wire_node, wire in wire_bounds:
+            start = bisect_left(pin_xs, min_x)
+            end = bisect_right(pin_xs, max_x)
+            for _, py, p_node, pin in page_physical_pins[start:end]:
+                if min_y <= py <= max_y and wire.bus == pin.bus and on_wire(wire, pin.at):
+                    union.join(p_node, wire_node)
         # Coincident electrical pins connect without a drawn wire; graphics never enter this map.
-        local_pins = [
-            (node, pin) for node, pin in pin_nodes.items() if pin.page == page.id and pin.physical
-        ]
-        for node, pin in local_pins:
-            for other_node, other in local_pins:
-                if other_node > node and pin.at == other.at and pin.bus == other.bus:
-                    union.join(node, other_node)
+        for group in pins_by_point.values():
+            if len(group) > 1:
+                first = group[0]
+                for other_node in group[1:]:
+                    union.join(first, other_node)
         for index, connection in enumerate(page.connections):
             if connection.role not in (
                 ConnectionRole.GLOBAL,
@@ -342,9 +363,8 @@ def compile(schematic: Schematic) -> Connectivity:
             for wire_node, wire in wires.items():
                 if wire.bus == is_bus and on_wire(wire, at):
                     union.join(node, wire_node)
-            for pin_node, pin in local_pins:
-                if pin.bus == is_bus and pin.at == at:
-                    union.join(node, pin_node)
+            for pin_node in pins_by_point.get((at, is_bus), ()):
+                union.join(node, pin_node)
             named_join(node, connection.name, page.id)
             if connection.role in {
                 ConnectionRole.GLOBAL,
@@ -468,7 +488,12 @@ def compile(schematic: Schematic) -> Connectivity:
                     global_names.setdefault(member_node(member), set()).add(member)
         for index, bus in enumerate(active):
             for other in active[index + 1 :]:
-                if bus.base.casefold() == other.base.casefold():
+                if (
+                    bus.base.casefold() == other.base.casefold()
+                    and len(bus.indices) > 1
+                    and len(other.indices) > 1
+                    and (bus.indices[0] > bus.indices[-1]) != (other.indices[0] > other.indices[-1])
+                ):
                     continue
                 for left, right in zip(bus.members, other.members, strict=False):
                     union.join(member_node(left), member_node(right))
