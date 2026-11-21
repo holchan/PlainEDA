@@ -765,6 +765,20 @@ class BoardLogical:
     buses: tuple[Bus, ...] = ()
     xnets: tuple[XNet, ...] = ()
 
+    def __post_init__(self) -> None:
+        seen: dict[str, str] = {}
+        for net in self.nets:
+            folded = net.name.casefold()
+            prev = seen.get(folded)
+            if prev is not None:
+                raise PlainEDAError(
+                    "DUPLICATE_ID",
+                    f"Board net names collide case-insensitively in Allegro: "
+                    f"{prev!r} vs {net.name!r}.",
+                    net.name,
+                )
+            seen[folded] = net.name
+
 
 @dataclass(frozen=True)
 class PinOverride:

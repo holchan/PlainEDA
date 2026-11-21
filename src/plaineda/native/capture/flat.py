@@ -147,11 +147,8 @@ def verify(value: Schematic, actual: Observation) -> None:
             (
                 p
                 for p in view.pins
-                if (
-                    p.name == pin.name
-                    if isinstance(instance.definition, Unit)
-                    else p.position == pin.position
-                )
+                if p.position == pin.position
+                and (not isinstance(instance.definition, Unit) or p.name == pin.name)
             ),
             None,
         )

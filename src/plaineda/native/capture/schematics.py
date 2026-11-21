@@ -154,6 +154,12 @@ def read_alias(node: ET.Element) -> Alias:
 
 
 def write_alias(parent: ET.Element, value: Alias, dbid: int) -> None:
+    if value.rotation not in {0, 90, 180, 270}:
+        raise PlainEDAError(
+            "CAPTURE_ROTATION_UNSUPPORTED",
+            "Capture alias rotation must be a quarter turn.",
+            str(value.rotation),
+        )
     node = element(
         parent,
         "Alias",
@@ -269,7 +275,13 @@ def read_instance(
     use_convert = reader.boolean("UseConvert") if "UseConvert" in reader.attributes else None
     if use_convert is not None and use_convert != graphic.endswith(".Convert"):
         raise PlainEDAError("CAPTURE_VIEW_CONFLICT", "Instance view selectors disagree.", graphic)
-    reference = read_scalar(reader, "Reference", attribute="name")
+    reference_node = reader.one("Reference")
+    if reference_node is None:
+        raise PlainEDAError("CAPTURE_XML_INVALID", "Missing Reference element.")
+    ref_reader = Reader(reference_node)
+    reference = ref_reader.text("name")
+    ref_fixed = ref_reader.boolean("useredit", False)
+    ref_reader.finish()
     part_value = reader.one("PartValue")
     value: str | None = None
     if part_value is not None:
@@ -437,7 +449,7 @@ def read_instance(
         tuple(overrides),
         color,
         power_visible,
-        reference_fixed="Part Reference" in assigned,
+        reference_fixed=("Part Reference" in assigned) or ref_fixed,
     ), dbid
 
 
@@ -448,6 +460,12 @@ def write_instance(
 
     if isinstance(instance.definition, Unit):
         return write_local_instance(parent, instance, dbid)
+    if instance.name:
+        raise PlainEDAError(
+            "CAPTURE_INSTANCE_NAME_UNSUPPORTED",
+            "Capture does not preserve authored Instance.name on PartInst.",
+            instance.reference,
+        )
     definition = symbol_for(instance, symbols)
     unit = next(unit for unit in definition.units if unit.id == instance.unit)
     view = next(view for view in unit.views if view.name == instance.view)
@@ -478,7 +496,12 @@ def write_instance(
         "GraphicName",
         name=cell.name + (".Normal" if instance.view == "normal" else ".Convert"),
     )
-    element(node, "Reference", name=instance.reference)
+    element(
+        node,
+        "Reference",
+        name=instance.reference,
+        **({"useredit": "1"} if instance.reference_fixed else {}),
+    )
     element(
         node,
         "PartValue",
@@ -518,7 +541,7 @@ def write_instance(
             hotptX=pin.hotspot.x,
             hotptY=pin.hotspot.y,
             type=PIN_TYPES.index(pin.electrical),
-            visible=pin.visible,
+            visible=pin.visible or (pin.global_ and instance.power_pins_visible),
         )
         element(
             child,
@@ -654,7 +677,12 @@ def write_local_instance(parent: ET.Element, instance: Instance, dbid: int) -> i
         node, "IsPrimitiveProp", type=2 if instance.primitive is None else int(instance.primitive)
     )
     element(node, "PartValue", name=instance.properties.get("Value", ""))
-    element(node, "Reference", name=instance.reference)
+    element(
+        node,
+        "Reference",
+        name=instance.reference,
+        **({"useredit": "1"} if instance.reference_fixed else {}),
+    )
     for pin in view.pins:
         temporary = ET.Element("Pin")
         write_pin(temporary, pin)
@@ -766,6 +794,15 @@ def write_connection(
             extra["error"] = value.error
         if value.strlocation:
             extra["strlocation"] = value.strlocation
+    if (
+        value.role in {ConnectionRole.GLOBAL, ConnectionRole.OFFPAGE}
+        and value.electrical != "passive"
+    ):
+        raise PlainEDAError(
+            "CAPTURE_CONNECTION_ELECTRICAL_UNSUPPORTED",
+            "Capture only supports electrical direction on hierarchical Port connections.",
+            f"{value.role.value}:{value.name}",
+        )
     node = element(
         parent,
         tag,
