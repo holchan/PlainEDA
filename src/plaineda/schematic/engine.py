@@ -163,8 +163,30 @@ def _page_assets(page: Page, owner: Path, assets: Path) -> Page:
     )
 
 
+def _require_valid_connection_interfaces(value: Schematic) -> None:
+    from plaineda.schematic.model import ConnectionRole
+
+    for page in value.pages:
+        defs = {symbol.id: symbol for symbol in value.page_definitions(page)}
+        for index, connection in enumerate(page.connections):
+            if connection.role not in {
+                ConnectionRole.GLOBAL,
+                ConnectionRole.OFFPAGE,
+                ConnectionRole.PORT,
+            }:
+                continue
+            definition = defs[connection.definition]
+            if len(definition.units[0].views[0].pins) != 1:
+                raise PlainEDAError(
+                    "CONNECTION_INTERFACE_UNSUPPORTED",
+                    "An electrical connection Symbol must declare exactly one pin.",
+                    f"{page.id}/connections[{index}]",
+                )
+
+
 def write_source(value: Schematic, path: Path) -> Path:
     """Use one inline Page for a small design; split Pages and private definitions otherwise."""
+    _require_valid_connection_interfaces(value)
     path.parent.mkdir(parents=True, exist_ok=True)
     storage = layout(path)
     assets = storage.child("assets")
