@@ -704,10 +704,19 @@ def _convert_route(conversion: _Conversion, route: m.Route, route_index: int) ->
             if item.static_fillet is not None
             else None
         )
+        if isinstance(item.geometry, m.Arc):
+            _require_circular_arcs(
+                m.Path((item.geometry,)), f"{owner}.{field}.geometry", converted=False
+            )
+        converted_geom = conversion.segment(item.geometry, owner, field + ".geometry")
+        if isinstance(converted_geom, m.Arc):
+            _require_circular_arcs(
+                m.Path((converted_geom,)), f"{owner}.{field}.geometry", converted=True
+            )
         segments.append(
             replace(
                 item,
-                geometry=conversion.segment(item.geometry, owner, field + ".geometry"),
+                geometry=converted_geom,
                 width=(
                     conversion.length(item.width, owner, field + ".width")
                     if item.width is not None
@@ -747,6 +756,16 @@ def _convert_routing(conversion: _Conversion, routing: m.BoardRouting) -> m.Boar
         replace(via, at=conversion.point(via.at, f"routing.vias[index={index},net={via.net}]"))
         for index, via in enumerate(routing.vias)
     )
+    seen_via_nets: dict[object, str] = {}
+    for via in vias:
+        previous_net = seen_via_nets.get(via.at)
+        if previous_net is not None and previous_net != via.net:
+            raise PlainEDAError(
+                "BOARD_UNIT_CONVERSION_VIA_COLLISION",
+                "Unit quantization collapsed distinct-net vias onto the same coordinate.",
+                "routing.vias",
+            )
+        seen_via_nets[via.at] = via.net
     arrays = tuple(
         replace(
             array,

@@ -33,6 +33,12 @@ def plan(board: m.Board) -> tuple[str, ...]:
     used = via_names | pin_names
     if used != declared_names:
         raise refuse("Every Board padstack recipe must be used by a via or local pin replacement.")
+    seen_via_nets: dict[object, str] = {}
+    for via in board.routing.vias:
+        previous_net = seen_via_nets.get(via.at)
+        if previous_net is not None and previous_net != via.net:
+            raise refuse("Coincident vias on different nets would create a short.", via.net)
+        seen_via_nets[via.at] = via.net
     for recipe in board.padstacks:
         through = recipe.name in via_names
         local_pin = recipe.name in pin_names

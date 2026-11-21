@@ -288,6 +288,26 @@ def validate(
         )
     _validate_shape_policy(technology.shape_static, units, "technology.shape_static")
     _validate_shape_policy(technology.shape_dynamic, units, "technology.shape_dynamic")
+    if (
+        technology.custom_smooth is not None
+        and technology.custom_smooth.minimum_angle is not None
+        and (
+            technology.custom_smooth.minimum_angle < 0
+            or technology.custom_smooth.minimum_angle
+            != technology.custom_smooth.minimum_angle.to_integral_value()
+        )
+    ):
+        raise invalid("Custom smooth minimum_angle requires a non-negative integer.")
+    if any(
+        layer.coupling is not None and layer.coupling not in (Decimal(0), Decimal(1))
+        for layer in technology.layers
+    ):
+        raise invalid("Layer coupling only supports 0 or 1 (EDGE) in this profile.")
+    if any(
+        mat.dielectric_constant is not None and mat.loss_tangent is None
+        for mat in technology.materials
+    ):
+        raise invalid("Dielectric materials require an explicit loss_tangent.")
     if {layer.name for layer in technology.effective_layers} != primary_layers:
         raise invalid(
             "Only layers declared in PRIMARY are characterized in this technology profile."

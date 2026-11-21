@@ -804,6 +804,87 @@ class RefactorTests(unittest.TestCase):
                 self.assertIn('"scope"', output.getvalue())
             self.assertEqual(source.read_bytes(), before)
 
+    def test_board_refactor_closes_cset_layers_matchgroup_pinpairs_pin_override_and_region_targets(
+        self,
+    ):
+        from plaineda.board import model as bm
+        from plaineda.board.source import load as load_board
+        from plaineda.board.source import write_source as write_board
+        from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
+        from tests.fixtures.board_connections import routed_component_board
+
+        with temporary_directory() as root:
+            fp_src = root / "fp"
+            board_path = root / "board" / "board.toml"
+            base = routed_component_board(fp_src)
+            via_pad = base.padstacks[0]
+            local_pad = replace(via_pad, id=EntityId("local:pad"), name="LOCAL_PAD", usage="SMD")
+            pin1, pin2 = "R1.1", "R1.2"
+            pair = bm.PinPair((pin1, pin2))
+            board = replace(
+                base,
+                padstacks=(via_pad, local_pad),
+                technology=bm.BoardTechnology(
+                    layers=(
+                        bm.Layer("TOP", bm.LayerFunction.SIGNAL),
+                        bm.Layer("INNER1", bm.LayerFunction.SIGNAL),
+                        bm.Layer("BOTTOM", bm.LayerFunction.SIGNAL),
+                    ),
+                    stackups=(bm.Stackup("PRIMARY", ("TOP", "INNER1", "BOTTOM")),),
+                ),
+                logical=bm.BoardLogical(
+                    nets=(bm.Net("NET_A", ("R1.1", "R1.2")),),
+                    pin_pairs=(pair,),
+                    match_groups=(bm.MatchGroup("MG1", pin_pairs=(pair.name,)),),
+                ),
+                placement=bm.BoardPlacement(
+                    components=(
+                        replace(
+                            base.placement.components[0],
+                            pin_overrides=(bm.PinOverride("2", padstack="LOCAL_PAD"),),
+                        ),
+                    )
+                ),
+                constraints=bm.BoardConstraints(
+                    csets=(
+                        CSet(
+                            "PWR",
+                            "physical",
+                            layers=(
+                                CSetLayerGroup(
+                                    ("INNER1",), (ConstraintRule("width_min", Decimal("0.2")),)
+                                ),
+                            ),
+                        ),
+                    ),
+                    regions=(
+                        bm.Region(
+                            "REG_A",
+                            shapes=(
+                                bm.RegionShape(
+                                    "CONSTRAINT REGION/OUTER_LAYERS", Circle(ZERO, Decimal(5))
+                                ),
+                            ),
+                        ),
+                    ),
+                    assignments=(
+                        bm.ConstraintAssignment(set="PWR", target=bm.Target(region="REG_A")),
+                    ),
+                ),
+            )
+            write_board(board, board_path)
+            apply(board_path, "board-layer", "INNER1", "INNER2", root)
+            apply(board_path, "padstack", "LOCAL_PAD", "RENAMED_PAD", root)
+            apply(board_path, "board-component", "R1", "R3", root)
+            apply(board_path, "board-region", "REG_A", "REG_B", root)
+            updated = load_board(board_path).value
+            self.assertEqual(updated.constraints.csets[0].layers[0].names, ("INNER2",))
+            self.assertEqual(
+                updated.placement.components[0].pin_overrides[0].padstack, "RENAMED_PAD"
+            )
+            self.assertEqual(updated.logical.match_groups[0].pin_pairs, ("R3.1:R3.2",))
+            self.assertEqual(updated.constraints.assignments[0].target.region, "REG_B")
+
 
 if __name__ == "__main__":
     unittest.main()

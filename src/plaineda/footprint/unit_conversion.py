@@ -28,7 +28,11 @@ from plaineda.footprint.constraints import (
 from plaineda.footprint.constraints import (
     Value as LegacyConstraintValue,
 )
-from plaineda.footprint.contacts import convert_contact_units
+from plaineda.footprint.contacts import (
+    convert_contact_units,
+    pin_source_reference,
+    via_source_reference,
+)
 from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.materials import convert_material_units
 from plaineda.footprint.parameters import convert_parameter_units
@@ -36,7 +40,7 @@ from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.step import convert_step_units
 from plaineda.footprint.technology import convert_technology_units
-from plaineda.footprint.text import convert_font_style_units, convert_text_units
+from plaineda.footprint.text import TextReference, convert_font_style_units, convert_text_units
 
 
 @dataclass(frozen=True)
@@ -328,6 +332,50 @@ def convert_sources_units(
     report.extend(changes)
     use({key for key in selected if key[0].startswith("property[")})
 
+    target_remap: dict[str, str] = {}
+    new_refs: set[str] = set()
+    for old_pin, new_pin in zip(sources.pins, pins, strict=True):
+        old_ref, new_ref = pin_source_reference(old_pin), pin_source_reference(new_pin)
+        if new_ref in new_refs:
+            raise PlainEDAError(
+                "CONTACT_REFERENCE_COLLISION",
+                "Quantized pin facts collide with another pin.",
+                new_ref,
+            )
+        new_refs.add(new_ref)
+        if old_ref != new_ref:
+            target_remap[old_ref] = new_ref
+    for old_via, new_via in zip(sources.vias, vias, strict=True):
+        old_ref = via_source_reference(old_via, tuple(sources.padstacks))
+        new_ref = via_source_reference(new_via, tuple(padstacks))
+        if new_ref in new_refs:
+            raise PlainEDAError(
+                "CONTACT_REFERENCE_COLLISION",
+                "Quantized via facts collide with another via.",
+                new_ref,
+            )
+        new_refs.add(new_ref)
+        if old_ref != new_ref:
+            target_remap[old_ref] = new_ref
+    old_blocks = {block.id: block.index + 1 for block in sources.text_blocks}
+    new_blocks = {block.id: block.index + 1 for block in text_blocks}
+    for old_text, new_text in zip(sources.texts, texts, strict=True):
+        old_ref = TextReference.for_text(old_text, old_blocks).key
+        new_ref = TextReference.for_text(new_text, new_blocks).key
+        if new_ref in new_refs:
+            raise PlainEDAError(
+                "TEXT_REFERENCE_COLLISION",
+                "Quantized text facts collide with another text.",
+                new_ref,
+            )
+        new_refs.add(new_ref)
+        if old_ref != new_ref:
+            target_remap[old_ref] = new_ref
+    if target_remap:
+        assignments = tuple(
+            replace(item, target=target_remap.get(item.target, item.target)) for item in assignments
+        )
+
     unused = set(selected) - used
     if unused:
         owner, field = sorted(unused)[0]
@@ -504,11 +552,18 @@ def _cset_policies(
         match = re.fullmatch(r"cset\[([^:]+):(.+)]", owner)
         if not match:
             continue
-        rule = re.fullmatch(r"(?:rules|layers\[\d+])\.(.+)", field)
+        rule = re.fullmatch(r"(?:rules|layers\[(\d+)])\.(.+)", field)
         if not rule:
             continue
-        scope = "common" if field.startswith("rules.") else "layer"
-        result[(match.group(1), match.group(2), scope, rule.group(1))] = policy
+        scope = "common" if field.startswith("rules.") else f"layer[{rule.group(1)}]"
+        key = (match.group(1), match.group(2), scope, rule.group(2))
+        if key in result:
+            raise PlainEDAError(
+                "DUPLICATE_QUANTIZATION_POLICY",
+                "Duplicate quantization policy for one CSet rule.",
+                f"{owner}.{field}",
+            )
+        result[key] = policy
     return result
 
 
