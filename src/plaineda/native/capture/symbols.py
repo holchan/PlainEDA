@@ -236,10 +236,20 @@ def write_graphic(parent: ET.Element, graphic: Graphic) -> None:
             "Per-object placement and presentation belong to Page drawing instances.",
             "Symbol.graphics",
         )
+    def require_hollow_open() -> None:
+        if graphic.stroke.fill != "hollow" or graphic.stroke.hatch:
+            raise PlainEDAError(
+                "CAPTURE_OPEN_FILL_UNSUPPORTED",
+                "Open Capture primitives do not support fill or hatch styles.",
+                "Symbol.graphics",
+            )
+
     geometry = graphic.geometry
     if isinstance(geometry, DrawingLine):
+        require_hollow_open()
         tag, first, second = "Line", geometry.start, geometry.end
     elif isinstance(geometry, DrawingArc):
+        require_hollow_open()
         tag, (first, second) = "Arc", geometry.frame
     elif isinstance(geometry, Rectangle):
         tag, first, second = "Rect", geometry.minimum, geometry.maximum
@@ -257,6 +267,8 @@ def write_graphic(parent: ET.Element, graphic: Graphic) -> None:
         first = Point(geometry.center.x - geometry.radius, geometry.center.y - geometry.radius)
         second = Point(geometry.center.x + geometry.radius, geometry.center.y + geometry.radius)
     elif isinstance(geometry, DrawingPolyline):
+        if not geometry.closed:
+            require_hollow_open()
         node = element(
             parent,
             "Polygon" if geometry.closed else "Polyline",
@@ -274,8 +286,11 @@ def write_graphic(parent: ET.Element, graphic: Graphic) -> None:
             )
         return
     elif len(geometry.segments) == 1 and isinstance(geometry.segments[0], Line):
+        require_hollow_open()
         tag, first, second = "Line", geometry.segments[0].start, geometry.segments[0].end
     elif all(isinstance(segment, Line) for segment in geometry.segments):
+        if not geometry.closed:
+            require_hollow_open()
         node = element(
             parent,
             "Polygon" if geometry.closed else "Polyline",
@@ -293,6 +308,7 @@ def write_graphic(parent: ET.Element, graphic: Graphic) -> None:
             )
         return
     elif len(geometry.segments) == 1 and isinstance(geometry.segments[0], Arc):
+        require_hollow_open()
         arc = geometry.segments[0]
         radius = ((arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2).sqrt()
         tag = "Arc"
@@ -320,10 +336,11 @@ def write_graphic(parent: ET.Element, graphic: Graphic) -> None:
                 element(node, "BezierPoint", x=vertex.x, y=vertex.y)
         return
     else:
-        # A path's ordered segments are authored individually in Capture's drawing scene.
-        for segment in geometry.segments:
-            write_graphic(parent, Graphic(GeometryPath((segment,)), graphic.stroke))
-        return
+        raise PlainEDAError(
+            "CAPTURE_MIXED_PATH_UNSUPPORTED",
+            "Capture requires homogeneous Line, Arc, or Cubic paths.",
+            "Symbol.graphics",
+        )
     attrs: dict[str, object] = {
         "x1": first.x,
         "y1": first.y,
@@ -444,6 +461,22 @@ def read_view(node: ET.Element, name: str) -> View:
 
 
 def write_view(parent: ET.Element, value: View, *, wrapper: bool = True) -> None:
+    if not wrapper and (
+        value.color != 48
+        or not value.numbers_visible
+        or not value.names_visible
+        or not value.names_rotated
+        or value.contents_library
+        or value.contents
+        or value.contents_type != 5
+        or value.value
+        or value.reference != "U"
+    ):
+        raise PlainEDAError(
+            "CAPTURE_SPECIAL_VIEW_UNSUPPORTED",
+            "Special Capture symbols do not support Package view wrapper attributes.",
+            "Symbol.units.views",
+        )
     node = (
         element(
             parent,

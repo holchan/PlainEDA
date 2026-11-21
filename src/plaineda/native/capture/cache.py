@@ -52,7 +52,7 @@ class Cache:
             for entry in candidates
             if locator(entry.source) == locator(library)
         }
-        if not selected:
+        if not selected and not library:
             selected = {entry.symbol.id: entry.symbol for entry in candidates}
         if len(selected) != 1:
             raise PlainEDAError(
@@ -88,9 +88,8 @@ def read(nodes: tuple[ET.Element, ...]) -> Cache:
         rows.append((library, symbol, state))
     entries: list[Entry] = []
     for library, symbol, state in rows:
-        prefix = symbol.name if str(symbol.role) == "normal" else f"{symbol.role}/{symbol.name}"
-        identity = prefix
+        identity = f"{symbol.role}:{symbol.name}"
         if len(groups[str(symbol.role), symbol.name]) > 1:
-            identity += "/" + hashlib.sha256(state.encode("utf-8")).hexdigest()[:16]
+            identity += "#" + hashlib.sha256(state.encode("utf-8")).hexdigest()[:16]
         entries.append(Entry(library, replace(symbol, id=identity)))
     return Cache(tuple(entries))

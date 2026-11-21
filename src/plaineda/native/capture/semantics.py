@@ -8,8 +8,10 @@ from dataclasses import replace
 from plaineda.core.document import Table, Value, canonical_json, sequence, table
 from plaineda.core.geometry import (
     Arc,
+    Circle,
     DrawingArc,
     DrawingPolyline,
+    Ellipse,
     Line,
     Point,
     drawing_data,
@@ -71,6 +73,9 @@ def _presentation(value: Value) -> Value:
                         Point(arc.center.x + radius, arc.center.y + radius),
                     )
                 geometry = DrawingArc(arc.start, arc.end, bounds, arc.clockwise)
+            if isinstance(geometry, Circle):
+                geometry = Ellipse(geometry.center, geometry.radius, geometry.radius)
+                value = value.with_field("geometry", drawing_data(geometry))
             if isinstance(geometry, DrawingArc):
                 if geometry.clockwise:
                     geometry = DrawingArc(geometry.end, geometry.start, geometry.frame)

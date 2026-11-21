@@ -42,6 +42,15 @@ class Bitmap:
                 "IMAGE_ENCODING_UNSUPPORTED",
                 "Only uncompressed and bitfield BMP images are characterized.",
             )
+        if compression == 3 and depth not in (16, 32):
+            raise PlainEDAError("INVALID_IMAGE_ASSET", "BI_BITFIELDS requires 16- or 32-bpp BMP.")
+        (colors_used,) = struct.unpack_from("<I", content, 46)
+        mask_bytes = 12 if compression == 3 and header == 40 else 0
+        palette_entries = colors_used if colors_used else (1 << depth if depth in (1, 4, 8) else 0)
+        if 14 + header + mask_bytes + palette_entries * 4 > offset:
+            raise PlainEDAError(
+                "INVALID_IMAGE_ASSET", "BMP header/masks/palette exceed pixel offset."
+            )
         stride = ((width * depth + 31) // 32) * 4
         if offset + stride * abs(height) > size:
             raise PlainEDAError("INVALID_IMAGE_ASSET", "BMP pixel storage is truncated.")

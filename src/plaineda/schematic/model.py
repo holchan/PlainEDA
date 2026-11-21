@@ -166,6 +166,8 @@ class Instance:
     @property
     def key(self) -> str:
         """A physical package reference may have several explicitly selected devices."""
+        if "." in self.reference or "." in self.device or self.reference.startswith("#"):
+            return f"#{len(self.reference)}:{self.reference}.{self.device}"
         return self.reference + ("." + self.device if self.device else "")
 
     def __post_init__(self) -> None:
@@ -870,6 +872,13 @@ class Schematic:
                     "A Page is not assigned to a scene.",
                     page.id,
                 )
+        scoped_names = [(page_scenes[page.id], page.name) for page in self.pages]
+        if len(set(scoped_names)) != len(scoped_names):
+            raise PlainEDAError(
+                "DUPLICATE_ID",
+                "Pages within the same scene must have distinct names.",
+                "pages",
+            )
         # Root Symbols are visible to every Page, while a Page's own local
         # Symbols remain owned by that Page. Aggregating all Page-local
         # definitions here would make a sibling's private source an implicit

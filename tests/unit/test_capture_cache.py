@@ -110,6 +110,45 @@ class NativeCacheTests(unittest.TestCase):
             self.assertEqual(error.exception.diagnostic.code, "CAPTURE_PIN_SHAPE_CACHE_UNSUPPORTED")
             self.assertEqual(path.read_text(), "previous generation")
 
+    def test_cache_respects_explicit_library_and_role_qualified_names(self):
+        slash = replace(self.first, id="s1", name="port/foo", role=Role.NORMAL)
+        port_sym = Symbol("s2", "foo", (Unit("u1"),), role=Role.PORT)
+        root = self.cache(slash, port_sym)
+        cache = read(tuple(root))
+        self.assertEqual(len(cache.symbols), 2)
+        with self.assertRaises(PlainEDAError) as caught:
+            cache.select("port/foo", "normal", "MISSING.OLB")
+        self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+
+    def test_collection_roundtrip_and_bmp_bitfields_validation(self):
+        import struct
+
+        from plaineda.symbol.engine import load_collection, write_collection
+        from plaineda.symbol.images import Bitmap
+        from plaineda.symbol.model import Library
+
+        norm = Symbol("same", "Norm", (Unit("u1"),), role=Role.NORMAL)
+        port_sym = Symbol("same", "Port", (Unit("u1"),), role=Role.PORT)
+        with temporary_directory() as root:
+            path = write_collection(Library((norm, port_sym)), root / "col.toml")
+            reloaded = load_collection(path).value
+            self.assertEqual(len(reloaded.symbols), 2)
+        dup_a = Symbol("a", "Dup", (Unit("u1"),), role=Role.NORMAL)
+        dup_b = Symbol("b", "Dup", (Unit("u1"),), role=Role.NORMAL)
+        with temporary_directory() as root, self.assertRaises(PlainEDAError) as caught:
+            write_collection(Library((dup_a, dup_b)), root / "bad.toml")
+        self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_SYMBOL")
+
+        header = (
+            b"BM"
+            + struct.pack("<I4xII", 58, 54, 40)
+            + struct.pack("<iiHHIIIIII", 1, 1, 1, 32, 3, 4, 0, 0, 0, 0)
+            + b"\x00\x00\x00\x00"
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            Bitmap.decode(header)
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_IMAGE_ASSET")
+
 
 if __name__ == "__main__":
     unittest.main()

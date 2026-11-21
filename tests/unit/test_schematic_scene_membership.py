@@ -555,6 +555,74 @@ class SchematicSceneMembershipTests(unittest.TestCase):
         self.assertEqual(len(flat.nets), 1)
         self.assertEqual({pin.instance for pin in flat.nets[0].pins}, {"D1", "P1"})
 
+    def test_union_handles_deep_reverse_chains_without_recursion_error(self):
+        from plaineda.schematic.connectivity import Union
+
+        union = Union()
+        for index in range(1600, 0, -1):
+            union.join((f"{index:04}",), (f"{index - 1:04}",))
+        self.assertEqual(union.root(("1600",)), ("0000",))
+
+    def test_instance_keys_stay_injective_with_dots(self):
+        from decimal import Decimal as D
+
+        from plaineda.core.geometry import Point
+        from plaineda.schematic.model import Instance
+        from plaineda.symbol.model import Unit, View
+
+        unit = Unit("u1", (View("normal"),))
+        a = Instance("R1.A", unit, "u1", Point(D(0), D(0)), device="B")
+        b = Instance("R1", unit, "u1", Point(D(1), D(0)), device="A.B")
+        c = Instance("R1.A", unit, "u1", Point(D(2), D(0)))
+        d = Instance("R1", unit, "u1", Point(D(3), D(0)), device="A")
+        self.assertNotEqual(a.key, b.key)
+        self.assertNotEqual(c.key, d.key)
+
+    def test_same_scene_duplicate_page_names_and_cross_scene_slashes(self):
+        from plaineda.core.diagnostics import PlainEDAError
+        from plaineda.native.capture.schematics import read_design, write_design
+        from plaineda.schematic.model import Scene
+        from tests.support import temporary_directory
+
+        with self.assertRaises(PlainEDAError) as caught:
+            Schematic("s", "S", (Page("p1", "Same"), Page("p2", "Same")))
+        self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_ID")
+
+        slash_sch = Schematic(
+            "s2",
+            "S2",
+            (Page("p1", "c"), Page("p2", "b/c")),
+            root="a/b",
+            scenes=(Scene("a/b", ("p1",)), Scene("a", ("p2",))),
+        )
+        with temporary_directory() as root:
+            path = root / "design.xml"
+            write_design(slash_sch, path)
+            restored = read_design(path)
+        self.assertEqual(len(restored.pages), 2)
+
+    def test_page_loader_rejects_duplicate_symbol_identities(self):
+        from plaineda.core.diagnostics import PlainEDAError
+        from plaineda.schematic.engine import load_page
+        from plaineda.symbol.engine import write_source as write_symbol
+        from plaineda.symbol.model import Symbol, Unit
+        from tests.support import temporary_directory
+
+        with temporary_directory() as root:
+            write_symbol(Symbol("dup", "A", (Unit("u1"),)), root / "a.toml")
+            write_symbol(Symbol("dup", "B", (Unit("u1"),)), root / "b.toml")
+            page = root / "page.toml"
+            page.write_text(
+                'schema = "plaineda/schematic-page/1"\n'
+                'id = "p1"\nname = "P1"\n'
+                '[[symbols]]\nschema = "plaineda/symbol/1"\nfile = "a.toml"\n'
+                '[[symbols]]\nschema = "plaineda/symbol/1"\nfile = "b.toml"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                load_page(page)
+            self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_ID")
+
 
 if __name__ == "__main__":
     unittest.main()
