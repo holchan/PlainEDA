@@ -91,7 +91,7 @@ class Units:
         if self.name == target.name:
             return number(value)
         with localcontext() as context:
-            context.prec = max(context.prec, 200)
+            context.prec = 100
             return number(value * self.millimeters / target.millimeters)
 
 

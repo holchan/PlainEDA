@@ -316,7 +316,7 @@ reason = "compile_connectivity always returns replace(result, flat=hierarchy.res
 file = "src/plaineda/native/capture/symbols.py"
 scope = "write_graphic"
 kind = "A"
-sha256 = "23996ed17f9f0a4d56e896d1741a55514815ae84505f124f80e8423ab6aaa112"
+sha256 = "53e0283d7ca35d7d90bead8051a443b0e27f9e7f1cff2577fc212157f6098936"
 expressions = ["isinstance(first, Cubic)", "isinstance(segment, Cubic)", "isinstance(geometry, GeometryPath) and isinstance(geometry.segments[0], Arc)"]
 reason = "The Bezier branch requires all immutable Path segments to be Cubic, and Path forbids empty segments. The Arc tag is assigned only by DrawingArc or a one-segment Path explicitly checked to contain Arc."
 
