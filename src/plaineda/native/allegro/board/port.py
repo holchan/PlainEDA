@@ -249,6 +249,17 @@ def preflight(board: Board) -> None:
 
 
 def _preflight_board(board: Board, profile: Profile) -> None:
+    seen_nets: dict[str, str] = {}
+    for net in board.logical.nets:
+        folded = net.name.casefold()
+        prev = seen_nets.get(folded)
+        if prev is not None:
+            raise PlainEDAError(
+                "DUPLICATE_ID",
+                f"Board net names collide case-insensitively in Allegro: {prev!r} vs {net.name!r}.",
+                net.name,
+            )
+        seen_nets[folded] = net.name
     board_constraints.require_supported_relations(board)
     _require_supported_electrical_netclass_profile(board)
     profile.require(required_features(board))
