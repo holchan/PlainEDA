@@ -272,7 +272,10 @@ def plan(board: m.Board, *, allow_multisegment: bool = False) -> tuple[str, ...]
                             '(error "BOARD_DRAWING_SHAPE_CLOSE_FAILED"))',
                         )
                     )
+    text_blocks: dict[tuple[Decimal, Decimal], int] = {}
     for text_item in board.drawing.texts:
+        block_key = (text_item.height, text_item.width)
+        slot = text_blocks.setdefault(block_key, len(text_blocks) + 1)
         rot = decimal_text(text_item.rotation % Decimal(360))
         if "." not in rot:
             rot += ".0"
@@ -280,7 +283,7 @@ def plan(board: m.Board, *, allow_multisegment: bool = False) -> tuple[str, ...]
         height_lit = _coordinate(text_item.height, board.units)
         lines.extend(
             (
-                '(setq pedaTextBlock (axlGetParam "paramTextBlock:1"))',
+                f'(setq pedaTextBlock (axlGetParam "paramTextBlock:{slot}"))',
                 '(unless pedaTextBlock (error "BOARD_TEXT_BLOCK_MISSING"))',
                 f"pedaTextBlock->height = {height_lit}",
                 *(
@@ -289,7 +292,7 @@ def plan(board: m.Board, *, allow_multisegment: bool = False) -> tuple[str, ...]
                     else ()
                 ),
                 '(unless (axlSetParam pedaTextBlock) (error "BOARD_TEXT_BLOCK_WRITE_FAILED"))',
-                f'(setq pedaTextOrient (make_axlTextOrientation ?textBlock "1" '
+                f'(setq pedaTextOrient (make_axlTextOrientation ?textBlock "{slot}" '
                 f'?rotation {rot} ?mirrored {mirrored} ?justify "left"))',
                 f"(setq pedaTextResult (axlDBCreateText {string(text_item.text)} "
                 f"{skill_point(text_item.at, board.units)} pedaTextOrient "

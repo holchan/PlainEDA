@@ -286,11 +286,8 @@ def verify(value: Schematic, observed: Observation) -> None:
             (
                 definition
                 for definition in view.pins
-                if (
-                    definition.name == pin.name
-                    if isinstance(instance.definition, Unit)
-                    else definition.position == pin.position
-                )
+                if definition.position == pin.position
+                and (not isinstance(instance.definition, Unit) or definition.name == pin.name)
             ),
             None,
         )
@@ -356,7 +353,11 @@ def verify(value: Schematic, observed: Observation) -> None:
             continue
         native_groups.setdefault(pin.group or key, set()).add(key)
     wire_facts: dict[tuple[str, str], list[NativeWire]] = {}
+    seen_wire_facts: set[NativeWire] = set()
     for fact in observed.wires:
+        if fact in seen_wire_facts:
+            raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Duplicate native wire fact.")
+        seen_wire_facts.add(fact)
         page = pages.get((fact.scene, fact.page))
         candidates = (
             []
@@ -463,7 +464,16 @@ def verify(value: Schematic, observed: Observation) -> None:
                     f"{page_id}/{selector}",
                 )
     member_facts: dict[tuple[str, str], dict[int, list[NativeMember]]] = {}
+    seen_member_facts: set[NativeMember] = set()
     for fact in observed.members:
+        if fact in seen_member_facts:
+            raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Duplicate native bus member fact.")
+        seen_member_facts.add(fact)
+        if fact.non_group_override:
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH",
+                "Native bus member has an unauthored non-group override.",
+            )
         page = pages.get((fact.scene, fact.page))
         candidates = (
             []
@@ -487,7 +497,15 @@ def verify(value: Schematic, observed: Observation) -> None:
                 bucket[0].group,
                 bucket[0].effective_name,
                 bucket[0].authored_name,
-            ) != (fact.group, fact.effective_name, fact.authored_name):
+                bucket[0].computed_name,
+                bucket[0].non_group_override,
+            ) != (
+                fact.group,
+                fact.effective_name,
+                fact.authored_name,
+                fact.computed_name,
+                fact.non_group_override,
+            ):
                 raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Split bus member facts disagree.")
             bucket.append(fact)
     member_targets: dict[str, set[tuple[str, str, str, str]]] = {}
@@ -549,6 +567,36 @@ def verify(value: Schematic, observed: Observation) -> None:
         target.add(attached | keys)
     if member_facts:
         raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Native bus member inventory differs.")
+    seen_references: set[tuple[str, str, str, str]] = set()
+    for ref in observed.references:
+        page = pages.get((ref.scene, ref.page))
+        if page is None:
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH", "Native reference Page is missing.", ref.reference
+            )
+        ref_key = (ref.scene, ref.page, ref.reference, ref.device)
+        if ref_key in seen_references:
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH", "Duplicate native reference fact.", ref.reference
+            )
+        seen_references.add(ref_key)
+        page_defs = value.page_definitions(page)
+        matched_inst = next(
+            (
+                inst
+                for inst in page.instances
+                if inst.reference == ref.reference
+                and device_for(symbol_for(inst, page_defs), inst.unit, inst.device) == ref.device
+                and inst.reference_fixed == ref.fixed
+            ),
+            None,
+        )
+        if matched_inst is None:
+            raise PlainEDAError(
+                "NATIVE_TOPOLOGY_MISMATCH",
+                "Native reference disagrees with authored instance state.",
+                ref.reference,
+            )
     actual = {frozenset(group) for group in native_groups.values()}
     if actual != target:
         raise PlainEDAError(

@@ -34,7 +34,7 @@ def merged(spans: tuple[Span, ...]) -> tuple[Span, ...]:
         if a.x == b.x:
             key = None, Fraction(a.x)
         else:
-            slope = Fraction(b.y - a.y) / Fraction(b.x - a.x)
+            slope = (Fraction(b.y) - Fraction(a.y)) / (Fraction(b.x) - Fraction(a.x))
             key = slope, Fraction(a.y) - slope * Fraction(a.x)
         lines.setdefault(key, []).append((a, b))
     result: list[Span] = []

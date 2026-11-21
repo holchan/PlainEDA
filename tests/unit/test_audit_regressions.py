@@ -540,6 +540,137 @@ class AuditRounds21To28Tests(unittest.TestCase):
             Schematic("s", "S", (Page("p", "P", symbols=(priv_sym,)),), (root_sym,))
         self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_AMBIGUOUS")
 
+    def test_a23_03_a25_02_03_a26_02_03_capture_xml_guards_and_roundtrip(self):
+        import xml.etree.ElementTree as ET
+
+        from plaineda.native.capture.schematics import (
+            read_instance,
+            write_alias,
+            write_connection,
+            write_instance,
+        )
+        from plaineda.schematic.model import Connection, ConnectionRole
+        from plaineda.symbol.model import Role
+
+        sym = Symbol(
+            "s",
+            "S",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "vcc",
+                                    "VCC",
+                                    0,
+                                    Point(D(0), D(0)),
+                                    Point(D(0), D(0)),
+                                    visible=False,
+                                    global_=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"),)),),
+        )
+        root = ET.Element("Page")
+        inst = Instance(
+            "U1", "s", "main", Point(D(0), D(0)), power_pins_visible=True, reference_fixed=True
+        )
+        write_instance(root, inst, (sym,), 10)
+        parsed, _ = read_instance(root.find("PartInst"), (sym,))
+        self.assertTrue(parsed.reference_fixed)
+        self.assertTrue(parsed.power_pins_visible)
+
+        with self.assertRaises(PlainEDAError):
+            write_instance(root, replace(inst, name="CUSTOM"), (sym,), 20)
+        with self.assertRaises(PlainEDAError):
+            write_alias(root, Alias("A", Point(D(0), D(0)), rotation=45), 30)
+        glb = Symbol(
+            "g",
+            "VCC",
+            (
+                Unit(
+                    "main",
+                    (View("normal", (Pin("p", "P", 0, Point(D(0), D(0)), Point(D(0), D(0))),)),),
+                ),
+            ),
+            role=Role.GLOBAL,
+        )
+        with self.assertRaises(PlainEDAError):
+            write_connection(
+                root,
+                Connection(
+                    ConnectionRole.GLOBAL, "VCC", "g", Point(D(0), D(0)), electrical="input"
+                ),
+                (glb,),
+                40,
+            )
+
+    def test_a24_09_board_logical_casefold_collision_rejected(self):
+        with self.assertRaises(PlainEDAError) as caught:
+            bm.BoardLogical((bm.Net("VCC"), bm.Net("vcc")))
+        self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_ID")
+
+    def test_a25_01_dbo_reference_validation_and_w3_08_text_blocks(self):
+        from plaineda.native.allegro.board.drawing import plan as drawing_plan
+        from plaineda.native.capture.topology import NativePin, NativeReference
+
+        sym = Symbol(
+            "s",
+            "S",
+            (
+                Unit(
+                    "main",
+                    (View("normal", (Pin("p", "P", 0, Point(D(0), D(0)), Point(D(0), D(0))),)),),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"),)),),
+        )
+        sch = Schematic(
+            "s",
+            "S",
+            (Page("p", "Page", (Instance("U1", "s", "main", Point(D(0), D(0))),)),),
+            (sym,),
+        )
+        pin = NativePin("main", "Page", "U1", 0, "P", "1", Point(D(0), D(0)), 0, False, True)
+        with self.assertRaises(PlainEDAError):
+            dbo_verify(
+                sch,
+                DboObservation((pin,), (), (), (NativeReference("main", "Page", "U1", "", True),)),
+            )
+
+        brd = bm.Board(
+            "b",
+            "B",
+            drawing=bm.BoardDrawing(
+                texts=(
+                    bm.Text(
+                        "T1",
+                        Point(D(1), D(1)),
+                        "BOARD GEOMETRY/SILKSCREEN_TOP",
+                        D("2.0"),
+                        width=D("1.0"),
+                    ),
+                    bm.Text(
+                        "T2",
+                        Point(D(5), D(5)),
+                        "BOARD GEOMETRY/SILKSCREEN_TOP",
+                        D("4.0"),
+                        width=D("2.0"),
+                    ),
+                )
+            ),
+        )
+        prog = "\n".join(drawing_plan(brd))
+        self.assertIn("paramTextBlock:1", prog)
+        self.assertIn("paramTextBlock:2", prog)
+
 
 if __name__ == "__main__":
     unittest.main()

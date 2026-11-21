@@ -282,6 +282,13 @@ def compile(schematic: Schematic) -> Connectivity:
     for page in schematic.pages:
         wires: dict[_Node, Wire] = {}
         for index, wire in enumerate(page.wires):
+            for junction in wire.junctions:
+                if not on_wire(wire, junction):
+                    raise PlainEDAError(
+                        "INVALID_JUNCTION",
+                        "A wire junction must lie on its wire geometry.",
+                        f"{page.id}/wires[{index}]: {junction}",
+                    )
             selector = wire_selector(index)
             node: _Node = ("wire", page.id, selector)
             wires[node] = wire
