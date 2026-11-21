@@ -950,6 +950,18 @@ def validate_definitions(page: Page, definitions: tuple[Symbol, ...]) -> None:
                 "A connection must reference a Symbol with its matching special role.",
                 f"{page.id}/connections[{index}]",
             )
+        if connection.role in {
+            ConnectionRole.GLOBAL,
+            ConnectionRole.OFFPAGE,
+            ConnectionRole.PORT,
+        }:
+            view_pins = definition.units[0].views[0].pins
+            if view_pins and (Bus.recognize(connection.name) is not None) != view_pins[0].bus:
+                raise PlainEDAError(
+                    "CONNECTION_BUS_SCALAR_MISMATCH",
+                    "A bus-named connection requires a matching bus Symbol pin.",
+                    f"{page.id}/connections[{index}]",
+                )
 
 
 def symbol_for(instance: Instance, symbols: tuple[Symbol, ...]) -> Symbol:

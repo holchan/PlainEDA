@@ -681,6 +681,91 @@ class AuditRounds21To28Tests(unittest.TestCase):
         self.assertIn("paramTextBlock:1", prog)
         self.assertIn("paramTextBlock:2", prog)
 
+    def test_a22_04_06_a28_c01_bus_scalar_isolation_dangling_group_and_port_bus(self):
+        from plaineda.native.capture.topology import NativePin
+        from plaineda.schematic.model import Connection, ConnectionRole
+        from plaineda.symbol.model import Role
+
+        mixed = Schematic(
+            "s",
+            "S",
+            (
+                Page(
+                    "p",
+                    "Page",
+                    (),
+                    (
+                        Wire((Point(D(0), D(0)), Point(D(10), D(0))), bus=False, name="D[1..0]"),
+                        Wire((Point(D(0), D(20)), Point(D(10), D(20))), bus=True, name="D[1..0]"),
+                    ),
+                ),
+            ),
+        )
+        self.assertFalse(any(len(net.wires) > 1 for net in compile_connectivity(mixed).nets))
+
+        sym = Symbol(
+            "s",
+            "S",
+            (
+                Unit(
+                    "main",
+                    (View("normal", (Pin("p", "P", 0, Point(D(0), D(0)), Point(D(0), D(0))),)),),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"),)),),
+        )
+        dangling_sch = Schematic(
+            "s",
+            "S",
+            (Page("p", "Page", (Instance("U1", "s", "main", Point(D(0), D(0))),)),),
+            (sym,),
+        )
+        bad_pin = NativePin("main", "Page", "U1", 0, "P", "1", Point(D(0), D(0)), 999, False, True)
+        with self.assertRaises(PlainEDAError):
+            dbo_verify(dangling_sch, DboObservation((bad_pin,), ()))
+
+        port_scalar = Symbol(
+            "port",
+            "PORT",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "p",
+                                    "D[1..0]",
+                                    0,
+                                    Point(D(0), D(0)),
+                                    Point(D(0), D(0)),
+                                    bus=False,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            role=Role.PORT,
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            Schematic(
+                "s",
+                "S",
+                (
+                    Page(
+                        "p",
+                        "Page",
+                        connections=(
+                            Connection(ConnectionRole.PORT, "D[1..0]", "port", Point(D(0), D(0))),
+                        ),
+                    ),
+                ),
+                (port_scalar,),
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "CONNECTION_BUS_SCALAR_MISMATCH")
+
 
 if __name__ == "__main__":
     unittest.main()
