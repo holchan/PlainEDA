@@ -68,8 +68,9 @@ def transform(
     mirror: bool = False,
     bounds: tuple[Point, Point] | None = None,
 ) -> Point:
-    # Placed-instance location anchors the transformed bounding rectangle. Dbo
-    # GetOffsetHotSpot independently characterizes the resulting corner translation.
+    # Placed-instance location anchors the symbol's local origin frame (0, 0)
+    # under Capture's bounding-box extent (width, height) mirror/rotation rules,
+    # matching Dbo GetOffsetHotSpot across all eight orientation combinations.
     x, y = point.x, point.y
     minimum, maximum = bounds or (Point(Decimal(0), Decimal(0)), Point(Decimal(0), Decimal(0)))
     width, height = maximum.x - minimum.x, maximum.y - minimum.y
@@ -230,7 +231,6 @@ class Union:
 def compile(schematic: Schematic) -> Connectivity:
     union = Union()
     page_groups = {page: scene.name for scene in schematic.memberships for page in scene.pages}
-    symbols = {symbol.id: symbol for symbol in schematic.definitions}
     wire_nodes: dict[_Node, tuple[str, str]] = {}
     pin_nodes: dict[_Node, ResolvedPin] = {}
     names: dict[_Node, set[str]] = {}
@@ -295,10 +295,12 @@ def compile(schematic: Schematic) -> Connectivity:
                 )
                 if contact or junction:
                     union.join(node, other_node)
+        page_defs = schematic.page_definitions(page)
+        symbols = {symbol.id: symbol for symbol in page_defs}
         page_physical_pins: list[tuple[Decimal, Decimal, _Node, ResolvedPin]] = []
         pins_by_point: dict[tuple[Point, bool], list[_Node]] = {}
         for instance in page.instances:
-            for pin in resolve_pins(page, instance, symbol_for(instance, schematic.definitions)):
+            for pin in resolve_pins(page, instance, symbol_for(instance, page_defs)):
                 node = ("pin", page.id, instance.key, pin.pin)
                 if pin.no_connect:
                     no_connect.append(pin)
@@ -488,23 +490,28 @@ def compile(schematic: Schematic) -> Connectivity:
                     global_names.setdefault(member_node(member), set()).add(member)
         for index, bus in enumerate(active):
             for other in active[index + 1 :]:
-                if (
-                    bus.base.casefold() == other.base.casefold()
-                    and len(bus.indices) > 1
-                    and len(other.indices) > 1
-                    and (bus.indices[0] > bus.indices[-1]) != (other.indices[0] > other.indices[-1])
-                ):
+                if bus.base.casefold() == other.base.casefold():
                     continue
                 for left, right in zip(bus.members, other.members, strict=False):
                     union.join(member_node(left), member_node(right))
         selected = min(expressions, key=lambda bus: (-len(bus.indices), bus.name.casefold()))
-        anchors = tuple(member_node(member) for member in selected.members)
+        ordered_members: list[str] = []
+        seen_roots: set[_Node] = set()
+        for bus in (selected, *expressions):
+            for member in bus.members:
+                member_root = union.root(member_node(member))
+                if member_root not in seen_roots:
+                    seen_roots.add(member_root)
+                    ordered_members.append(member)
+        anchors = tuple(member_node(member) for member in ordered_members)
         member_anchors_by_root[root] = {
-            member.casefold(): node for member, node in zip(selected.members, anchors, strict=True)
+            member.casefold(): member_node(member)
+            for bus in expressions
+            for member in bus.members
         }
         for node in nodes:
             member_order[node] = anchors
-        for node, member in zip(anchors, selected.members, strict=True):
+        for node, member in zip(anchors, ordered_members, strict=True):
             for page_id in group_pages:
                 named_join(node, member, page_id)
 

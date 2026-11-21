@@ -308,7 +308,7 @@ reason = "An explicit check rejects a non-None non-Foreign net reference immedia
 file = "src/plaineda/native/capture/flat.py"
 scope = "verify"
 kind = "D"
-sha256 = "27c68bac21b498595eddb1258c39a49b71a9e458c8f810b3a0c269571632f78c"
+sha256 = "a07415f3c6faa0d10a7711adaf1e70512123114192f219eef1bc5f5e1a2fbf1f"
 expressions = ["expected is not None"]
 reason = "compile_connectivity always returns replace(result, flat=hierarchy.resolve(...)); resolve returns a typed FlatConnectivity, never None. Unsupported hierarchy raises before return."
 

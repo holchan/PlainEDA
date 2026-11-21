@@ -837,6 +837,15 @@ class Schematic:
             result[symbol.id] = symbol
         return tuple(result.values())
 
+    def page_definitions(self, page: Page) -> tuple[Symbol, ...]:
+        """Return root Symbols visible to `page` plus `page`'s own private Symbols."""
+        return (*self.symbols, *page.symbols)
+
+    def instance_definitions(self, instance: Instance) -> tuple[Symbol, ...]:
+        """Return definitions visible to the Page owning `instance`."""
+        owner = next((page for page in self.pages if instance in page.instances), None)
+        return self.page_definitions(owner) if owner is not None else self.symbols
+
     @property
     def memberships(self) -> tuple[Scene, ...]:
         return self.scenes or (Scene(self.root, tuple(page.id for page in self.pages)),)
@@ -883,7 +892,6 @@ class Schematic:
         # Symbols remain owned by that Page. Aggregating all Page-local
         # definitions here would make a sibling's private source an implicit
         # dependency based only on its presence elsewhere in the Schematic.
-        _ = self.definitions  # Also validate global key collisions.
         for page in self.pages:
             validate_definitions(page, (*self.symbols, *page.symbols))
         properties(self.properties)
@@ -949,11 +957,11 @@ def contents_for(instance: Instance, symbols: tuple[Symbol, ...]) -> str:
 
 
 def primitive_for(instance: Instance, schematic: Schematic) -> bool:
-    """The authored selection inherits its owner's default; no Contents remains primitive."""
-    if not contents_for(instance, schematic.definitions):
-        return True
+    """Explicit authored primitivity wins; otherwise empty Contents remains primitive."""
     if instance.primitive is not None:
         return instance.primitive
+    if not contents_for(instance, schematic.instance_definitions(instance)):
+        return True
     local = isinstance(instance.definition, Unit)
     return boolean(
         schematic.defaults.get("drawn_primitive" if local else "placed_primitive", not local)

@@ -12,7 +12,7 @@ from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
 from plaineda.board.source import blank, data, from_data
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Arc, Circle, Line, Path
+from plaineda.core.geometry import Arc, Circle, Line, Path, Point
 from plaineda.core.values import Units
 from plaineda.native.allegro.artwork_plan import path_program
 from plaineda.native.allegro.board import (
@@ -464,7 +464,7 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
             for segment in route.segments:
                 if segment.taper is not None:
                     taper_width = segment.taper.end_width
-                    taper_path = Path((Line(segment.geometry.start, segment.geometry.end),))
+                    taper_path = _taper_path(segment.geometry, segment.taper.length, board.units)
                     lines.extend(path_program(taper_path, taper_width, board.units))
                     lines.append(
                         f"(unless (axlDBCreateFillet pedaPath {layer_arg} (car pedaRouteResult)) "
@@ -514,6 +514,27 @@ def read_dynamic_fillet(path: NativeObject) -> m.DynamicFilletPolicy | None:
         ):
             return m.DynamicFilletPolicy(enabled=row[1])
     return None
+
+
+def _taper_path(geometry: Line | Arc, length: Decimal | None, units: Units) -> Path:
+    if isinstance(geometry, Line) and length is not None:
+        dx = geometry.end.x - geometry.start.x
+        dy = geometry.end.y - geometry.start.y
+        total = (dx * dx + dy * dy).sqrt()
+        if total > 0 and length > total:
+            raise unsupported(
+                "Taper length exceeds segment length.",
+                "routing.routes.segments.taper.length",
+            )
+        if total > 0 and length < total:
+            ratio = length / total
+            quantum = units.quantum
+            end = Point(
+                (geometry.start.x + dx * ratio).quantize(quantum),
+                (geometry.start.y + dy * ratio).quantize(quantum),
+            )
+            return Path((Line(geometry.start, end),))
+    return Path((Line(geometry.start, geometry.end),))
 
 
 def _read_segment_taper(segment: NativeObject, units: Units) -> m.Taper | None:

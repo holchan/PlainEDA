@@ -230,8 +230,8 @@ class WireRulesTests(unittest.TestCase):
             return next(n for n in compile(scene((wire,))).nets if n.bus_members).bus_members
 
         self.assertEqual(members("A[0..1]", "A[0..2]"), ("A0", "A1", "A2"))
-        self.assertEqual(members("A[0..1]", "A[3..5]"), ("A0", "A1", "A5"))
-        self.assertEqual(members("A[0..2]", "A[1..3]"), ("A0", "A0", "A0"))
+        self.assertEqual(members("A[0..1]", "A[3..5]"), ("A3", "A4", "A5", "A0", "A1"))
+        self.assertEqual(members("A[0..2]", "A[1..3]"), ("A0", "A1", "A2", "A3"))
         self.assertEqual(
             members("A[0..1]", "B[2..3]", "B[0..7]"),
             ("A0", "A1", "B2", "B3", "B4", "B5", "B6", "B7"),
