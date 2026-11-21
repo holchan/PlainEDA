@@ -51,6 +51,7 @@ class Net:
     bus_members: tuple[str, ...] = ()
     scope: str = ""
     global_names: tuple[str, ...] = ()
+    isolated: bool = False
 
 
 @dataclass(frozen=True)
@@ -71,28 +72,35 @@ def transform(
     # Placed-instance location anchors the symbol's local origin frame (0, 0)
     # under Capture's bounding-box extent (width, height) mirror/rotation rules,
     # matching Dbo GetOffsetHotSpot across all eight orientation combinations.
-    x, y = point.x, point.y
-    minimum, maximum = bounds or (Point(Decimal(0), Decimal(0)), Point(Decimal(0), Decimal(0)))
-    width, height = maximum.x - minimum.x, maximum.y - minimum.y
-    if mirror:
-        x = width - x
-    if rotation == 90:
-        x, y = y, width - x
-    elif rotation == 180:
-        x, y = width - x, height - y
-    elif rotation == 270:
-        x, y = height - y, x
-    elif rotation != 0:
-        raise PlainEDAError("INVALID_ROTATION", "Capture rotation is a quarter turn.")
-    return Point(at.x + x, at.y + y)
+    from decimal import localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, 200)
+        x, y = point.x, point.y
+        minimum, maximum = bounds or (Point(Decimal(0), Decimal(0)), Point(Decimal(0), Decimal(0)))
+        width, height = maximum.x - minimum.x, maximum.y - minimum.y
+        if mirror:
+            x = width - x
+        if rotation == 90:
+            x, y = y, width - x
+        elif rotation == 180:
+            x, y = width - x, height - y
+        elif rotation == 270:
+            x, y = height - y, x
+        elif rotation != 0:
+            raise PlainEDAError("INVALID_ROTATION", "Capture rotation is a quarter turn.")
+        return Point(at.x + x, at.y + y)
 
 
 def contains(first: Point, last: Point, point: Point) -> bool:
-    if (last.x - first.x) * (point.y - first.y) != (last.y - first.y) * (point.x - first.x):
+    from fractions import Fraction
+
+    fx, fy = Fraction(first.x), Fraction(first.y)
+    lx, ly = Fraction(last.x), Fraction(last.y)
+    px, py = Fraction(point.x), Fraction(point.y)
+    if (lx - fx) * (py - fy) != (ly - fy) * (px - fx):
         return False
-    return min(first.x, last.x) <= point.x <= max(first.x, last.x) and min(
-        first.y, last.y
-    ) <= point.y <= max(first.y, last.y)
+    return min(fx, lx) <= px <= max(fx, lx) and min(fy, ly) <= py <= max(fy, ly)
 
 
 def on_wire(wire: Wire, point: Point) -> bool:
@@ -177,6 +185,23 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
             )
             for pin in view.pins
         )
+    for i, wire in enumerate(page.wires):
+        for other in page.wires[i + 1 :]:
+            if wire.bus != other.bus:
+                continue
+            shared = set(wire.points) & set(other.points)
+            for pt in shared:
+                if pt in wire.junctions or pt in other.junctions:
+                    continue
+                if pt not in {wire.points[0], wire.points[-1]} or pt not in {
+                    other.points[0],
+                    other.points[-1],
+                }:
+                    raise PlainEDAError(
+                        "CAPTURE_UNJUNCTIONED_CROSSING_UNSUPPORTED",
+                        "Splitting polylines at a shared un-junctioned vertex would merge nets.",
+                        f"{page.id}: {pt}",
+                    )
     result: list[Wire] = []
     for wire in page.wires:
         spans: list[tuple[Point, Point]] = []
@@ -235,17 +260,20 @@ def compile(schematic: Schematic) -> Connectivity:
     pin_nodes: dict[_Node, ResolvedPin] = {}
     names: dict[_Node, set[str]] = {}
     buses: dict[_Node, tuple[str, ...]] = {}
-    named: dict[tuple[str, str], _Node] = {}
+    named: dict[tuple[str, str, str], _Node] = {}
     typed_connections: dict[tuple[str, ConnectionRole, str], _Node] = {}
     bus_entry_links: list[tuple[_Node, tuple[_Node, ...], str]] = []
     no_connect: list[ResolvedPin] = []
     connection_pages: dict[_Node, str] = {}
+    isolated_nodes: set[_Node] = set()
     global_pins: list[tuple[_Node, ResolvedPin]] = []
     global_names: dict[_Node, set[str]] = {}
 
-    def named_join(node: _Node, name: str, scope: str) -> None:
+    def named_join(node: _Node, name: str, scope: str, *, kind: str = "page") -> None:
+        if not name.strip():
+            return
         names.setdefault(node, set()).add(name)
-        selected = (scope, name.casefold())
+        selected = (kind, scope, name.casefold())
         if selected in named:
             union.join(node, named[selected])
         else:
@@ -368,6 +396,8 @@ def compile(schematic: Schematic) -> Connectivity:
             for pin_node in pins_by_point.get((at, is_bus), ()):
                 union.join(node, pin_node)
             named_join(node, connection.name, page.id)
+            if connection.role in {ConnectionRole.PORT, ConnectionRole.OFFPAGE}:
+                isolated_nodes.add(node)
             if connection.role in {
                 ConnectionRole.GLOBAL,
                 ConnectionRole.OFFPAGE,
@@ -494,6 +524,21 @@ def compile(schematic: Schematic) -> Connectivity:
                     continue
                 for left, right in zip(bus.members, other.members, strict=False):
                     union.join(member_node(left), member_node(right))
+        by_base_root: dict[tuple[str, _Node], set[str]] = {}
+        for bus in expressions:
+            base_key = bus.base.casefold()
+            for member in bus.members:
+                bucket = by_base_root.setdefault(
+                    (base_key, union.root(member_node(member))), set()
+                )
+                bucket.add(member.casefold())
+                if len(bucket) > 1:
+                    raise PlainEDAError(
+                        "BUS_MEMBER_COLLISION",
+                        f"Connected bus expressions short distinct members of {bus.base!r}: "
+                        f"{sorted(bucket)}.",
+                        bus.base,
+                    )
         selected = min(expressions, key=lambda bus: (-len(bus.indices), bus.name.casefold()))
         ordered_members: list[str] = []
         seen_roots: set[_Node] = set()
@@ -569,6 +614,7 @@ def compile(schematic: Schematic) -> Connectivity:
                 members,
                 scope,
                 global_sources,
+                any(node in isolated_nodes for node in group),
             )
         )
     result = Connectivity(tuple(nets), tuple(dangling), tuple(no_connect))

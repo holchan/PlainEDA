@@ -618,7 +618,12 @@ def validate(board: m.Board) -> None:
             raise PlainEDAError("BOARD_DANGLING_NET_REFERENCE", "Net is not declared.", name)
 
     def grid(value: Decimal) -> None:
-        if value % board.units.quantum:
+        from decimal import localcontext
+
+        with localcontext() as ctx:
+            ctx.prec = max(ctx.prec, 200)
+            off_grid = bool(value % board.units.quantum)
+        if off_grid:
             raise PlainEDAError(
                 "BOARD_OFF_GRID",
                 "A physical dimension is not representable at the declared accuracy.",

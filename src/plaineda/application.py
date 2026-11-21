@@ -854,7 +854,9 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
                 continue
             ref = occ_refdes_map.get(pin.occurrence, pin.instance)
             connected.add(f"{ref}.{pin.number}")
-        if connected:
+        if connected and (
+            len(connected) >= 2 or flat_net.names or flat_net.global_names
+        ):
             sch_entries.append((primary_name, allowed_names, connected))
 
     brd_nets = {net.name: set(net.pins) for net in board.logical.nets if net.pins}

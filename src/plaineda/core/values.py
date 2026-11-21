@@ -88,8 +88,10 @@ class Units:
         return Decimal(1).scaleb(-self.accuracy)
 
     def convert(self, value: Decimal, target: Units) -> Decimal:
+        if self.name == target.name:
+            return number(value)
         with localcontext() as context:
-            context.prec = 100
+            context.prec = max(context.prec, 200)
             return number(value * self.millimeters / target.millimeters)
 
 

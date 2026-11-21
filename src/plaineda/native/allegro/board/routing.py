@@ -517,23 +517,32 @@ def read_dynamic_fillet(path: NativeObject) -> m.DynamicFilletPolicy | None:
 
 
 def _taper_path(geometry: Line | Arc, length: Decimal | None, units: Units) -> Path:
-    if isinstance(geometry, Line) and length is not None:
-        dx = geometry.end.x - geometry.start.x
-        dy = geometry.end.y - geometry.start.y
-        total = (dx * dx + dy * dy).sqrt()
-        if total > 0 and length > total:
-            raise unsupported(
-                "Taper length exceeds segment length.",
-                "routing.routes.segments.taper.length",
-            )
-        if total > 0 and length < total:
-            ratio = length / total
-            quantum = units.quantum
-            end = Point(
-                (geometry.start.x + dx * ratio).quantize(quantum),
-                (geometry.start.y + dy * ratio).quantize(quantum),
-            )
-            return Path((Line(geometry.start, end),))
+    from decimal import localcontext
+
+    if not isinstance(geometry, Line):
+        raise unsupported(
+            "Taper on an Arc route segment requires a characterized native representation.",
+            "routing.routes.segments.taper",
+        )
+    if length is not None:
+        with localcontext() as ctx:
+            ctx.prec = max(ctx.prec, 200)
+            dx = geometry.end.x - geometry.start.x
+            dy = geometry.end.y - geometry.start.y
+            total = (dx * dx + dy * dy).sqrt()
+            if total > 0 and length > total:
+                raise unsupported(
+                    "Taper length exceeds segment length.",
+                    "routing.routes.segments.taper.length",
+                )
+            if total > 0 and length < total:
+                ratio = length / total
+                quantum = units.quantum
+                end = Point(
+                    (geometry.start.x + dx * ratio).quantize(quantum),
+                    (geometry.start.y + dy * ratio).quantize(quantum),
+                )
+                return Path((Line(geometry.start, end),))
     return Path((Line(geometry.start, geometry.end),))
 
 

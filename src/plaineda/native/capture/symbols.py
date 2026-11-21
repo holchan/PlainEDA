@@ -308,14 +308,18 @@ def write_graphic(parent: ET.Element, graphic: Graphic) -> None:
             )
         return
     elif len(geometry.segments) == 1 and isinstance(geometry.segments[0], Arc):
+        from decimal import localcontext
+
         require_hollow_open()
         arc = geometry.segments[0]
-        radius = ((arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2).sqrt()
-        tag = "Arc"
-        first, second = graphic.arc_bounds or (
-            Point(arc.center.x - radius, arc.center.y - radius),
-            Point(arc.center.x + radius, arc.center.y + radius),
-        )
+        with localcontext() as ctx:
+            ctx.prec = max(ctx.prec, 200)
+            radius = ((arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2).sqrt()
+            tag = "Arc"
+            first, second = graphic.arc_bounds or (
+                Point(arc.center.x - radius, arc.center.y - radius),
+                Point(arc.center.x + radius, arc.center.y + radius),
+            )
     elif all(isinstance(segment, Cubic) for segment in geometry.segments):
         if graphic.stroke.fill != "hollow" or graphic.stroke.hatch:
             raise PlainEDAError(
