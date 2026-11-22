@@ -82,6 +82,14 @@ def validate(
             "copper.shapes",
         )
 
+    for hole in shape.voids:
+        if not _void_contained(shape.boundary, hole):
+            raise PlainEDAError(
+                "BOARD_INVALID_COPPER_VOID",
+                "A copper void must be strictly contained within its parent boundary.",
+                "copper.shapes.voids",
+            )
+
     definitions = {item.name.casefold(): item for item in property_definitions}
     for prop in shape.properties:
         definition = definitions.get(prop.name.casefold())
@@ -422,6 +430,35 @@ def connects(point: Point, shape: m.CopperShape) -> bool:
     return contains(point, shape.boundary) and not any(
         contains(point, hole) for hole in shape.voids
     )
+
+
+def _void_contained(parent: Circle | Path, hole: Circle | Path) -> bool:
+    if isinstance(parent, Circle) and isinstance(hole, Circle):
+        rp = _fraction(parent.radius)
+        rv = _fraction(hole.radius)
+        if rv >= rp:
+            return False
+        dx = _fraction(hole.center.x) - _fraction(parent.center.x)
+        dy = _fraction(hole.center.y) - _fraction(parent.center.y)
+        return dx * dx + dy * dy <= (rp - rv) * (rp - rv)
+    if isinstance(hole, Circle):
+        if not contains(hole.center, parent):
+            return False
+        for dx, dy in (
+            (hole.radius, Decimal(0)),
+            (-hole.radius, Decimal(0)),
+            (Decimal(0), hole.radius),
+            (Decimal(0), -hole.radius),
+        ):
+            if not contains(Point(hole.center.x + dx, hole.center.y + dy), parent):
+                return False
+        return True
+    if isinstance(hole, Path):
+        for seg in hole.segments:
+            if not contains(seg.start, parent) or not contains(seg.end, parent):
+                return False
+        return True
+    return False
 
 
 def _parse_decimal(value: NativeValue) -> Decimal | None:
