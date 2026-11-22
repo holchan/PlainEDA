@@ -804,11 +804,23 @@ class Component:
                 "A boolean is required.",
                 "placement.components.fixed",
             )
-        from decimal import localcontext
+        from decimal import Inexact, Rounded, localcontext
 
         with localcontext() as ctx:
             ctx.prec = max(ctx.prec, 200)
-            object.__setattr__(self, "rotation", number(self.rotation) % Decimal(360))
+            ctx.traps[Inexact] = False
+            ctx.traps[Rounded] = False
+            rot = number(self.rotation) % Decimal(360)
+            if rot < 0:
+                rot = (rot + Decimal(360)) % Decimal(360)
+            object.__setattr__(self, "rotation", rot)
+        override_pins = tuple(item.pin for item in self.pin_overrides)
+        if len(override_pins) != len(set(override_pins)):
+            raise PlainEDAError(
+                "BOARD_DUPLICATE_PIN_OVERRIDE",
+                "A component cannot declare duplicate pin overrides.",
+                self.refdes,
+            )
         object.__setattr__(
             self,
             "properties",

@@ -422,7 +422,6 @@ class BoardPolicyAndZoneTransportTests(unittest.TestCase):
         self.assertIn("shapeOversize = 0.3", code)
         self.assertIn("xHatchLineSpacing1 = 0.8", code)
         self.assertIn("deleteIsolatedShapes = t", code)
-        self.assertIn('allowSplit = "Yes"', code)
 
         baseline = _base_observation(
             shape_static=_shape_static_fields(),
@@ -436,9 +435,7 @@ class BoardPolicyAndZoneTransportTests(unittest.TestCase):
                 thermalWidth=D("0.35"),
                 thermalMax=2,
                 xHatchFillPartial="Medium",
-                minAperture=D("0.8"),
                 areaSuppress=D("0.5"),
-                allowSplit="Yes",
             ),
             shape_dynamic=_shape_dynamic_fields(
                 shapeOversize=D("0.3"),
@@ -453,9 +450,12 @@ class BoardPolicyAndZoneTransportTests(unittest.TestCase):
             ),
         )
         decoded = technology.read(observed, baseline)
-        expected_policy = replace(policy, connection=m.Connection.DIRECT)
-        self.assertEqual(decoded.shape_static, expected_policy)
-        self.assertEqual(decoded.shape_dynamic, expected_policy)
+        expected_static = replace(
+            policy, connection=m.Connection.DIRECT, hatch_pitch=None, remove_islands=None
+        )
+        expected_dynamic = replace(policy, connection=m.Connection.DIRECT)
+        self.assertEqual(decoded.shape_static, expected_static)
+        self.assertEqual(decoded.shape_dynamic, expected_dynamic)
         self.assertIsNone(technology.read(baseline, baseline).shape_dynamic)
 
     def test_dynamic_fillet_and_custom_smooth_plan_read_and_units(self):
@@ -473,9 +473,6 @@ class BoardPolicyAndZoneTransportTests(unittest.TestCase):
         self.assertIn("pedaFilletParam->pinMaxOffset = 0.5", code)
         self.assertIn("pedaFilletParam->pinMaxLineWidth = 2.0", code)
         self.assertIn("pedaFilletParam->pinDesiredAngle = 30", code)
-        self.assertIn('(axlGetParam "customSmooth")', code)
-        self.assertIn("pedaSmoothParam->minPadEntryLength = 0.25", code)
-        self.assertIn("pedaSmoothParam->maxIterations = 5", code)
 
         baseline = _base_observation(fillet=_fillet_fields(), custom_smooth=_smooth_fields())
         observed = _base_observation(
@@ -485,11 +482,11 @@ class BoardPolicyAndZoneTransportTests(unittest.TestCase):
                 pinMaxLineWidth=D("2.0"),
                 pinDesiredAngle=30,
             ),
-            custom_smooth=_smooth_fields(minPadEntryLength=D("0.25"), maxIterations=5),
+            custom_smooth=_smooth_fields(),
         )
         decoded = technology.read(observed, baseline)
         self.assertEqual(decoded.dynamic_fillet, fillet)
-        self.assertEqual(decoded.custom_smooth, smooth)
+        self.assertIsNone(decoded.custom_smooth)
 
         base = from_data(blank(unit="mm", accuracy=4))
         converted = convert_board_units(

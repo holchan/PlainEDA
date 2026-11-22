@@ -65,7 +65,10 @@ def validate(
         or not supported(shape.boundary)
         or any(not supported(hole) for hole in shape.voids)
         or shape.layer not in allowed_layers
-        or (shape.kind == m.ShapeKind.STATIC and shape.priority is not None)
+        or (
+            shape.kind == m.ShapeKind.STATIC
+            and (shape.priority is not None or shape.parameters is not None)
+        )
         or (
             shape.kind == m.ShapeKind.DYNAMIC
             and shape.priority is not None
@@ -444,36 +447,93 @@ def _decode_dynamic_policy(raw_props: NativeValue) -> tuple[m.ShapePolicy | None
             and isinstance(row[0], str)
             and row[0] in _DYN_PROP_KEYS
         ):
-            dyn[row[0]] = row[1]
+            key, val = row[0], row[1]
+            if key in dyn and dyn[key] != val:
+                raise PlainEDAError(
+                    "BOARD_CONFLICTING_DYNAMIC_POLICY_PROPERTY",
+                    "Duplicate conflicting dynamic shape policy property.",
+                    key,
+                )
+            dyn[key] = val
             continue
         remaining.append(row)
     if not dyn:
         return None, raw_props
-    conn_raw = dyn.get("DYN_THERMAL_CON_TYPE")
-    connection = (
-        m.Connection(conn_raw)
-        if isinstance(conn_raw, str) and conn_raw in {c.value for c in m.Connection}
-        else None
-    )
-    fill_raw = dyn.get("DYN_FILL_STYLE")
-    fill = (
-        m.Fill(fill_raw)
-        if isinstance(fill_raw, str) and fill_raw in {f.value for f in m.Fill}
-        else None
-    )
-    spokes_raw = dyn.get("DYN_MAX_THERMAL_CONNS")
-    spokes = spokes_raw if type(spokes_raw) is int and 1 <= spokes_raw <= 64 else None
-    rem_raw = dyn.get("DYN_DELETE_ISLANDS")
-    remove_islands = rem_raw if isinstance(rem_raw, bool) else None
+
+    def req_decimal(key: str) -> Decimal | None:
+        if key not in dyn:
+            return None
+        val = dyn[key]
+        if isinstance(val, int | Decimal) and not isinstance(val, bool):
+            return number(val)
+        if isinstance(val, str) and val.strip():
+            try:
+                return number(Decimal(val.strip()))
+            except (InvalidOperation, PlainEDAError) as exc:
+                raise PlainEDAError(
+                    "BOARD_INVALID_DYNAMIC_POLICY_VALUE",
+                    f"Invalid decimal value for dynamic policy property {key}.",
+                    str(val),
+                ) from exc
+        raise PlainEDAError(
+            "BOARD_INVALID_DYNAMIC_POLICY_VALUE",
+            f"Invalid decimal value for dynamic policy property {key}.",
+            str(val),
+        )
+
+    connection: m.Connection | None = None
+    if "DYN_THERMAL_CON_TYPE" in dyn:
+        conn_raw = dyn["DYN_THERMAL_CON_TYPE"]
+        if not isinstance(conn_raw, str) or conn_raw not in {c.value for c in m.Connection}:
+            raise PlainEDAError(
+                "BOARD_INVALID_DYNAMIC_POLICY_VALUE",
+                "Invalid connection type for dynamic policy.",
+                str(conn_raw),
+            )
+        connection = m.Connection(conn_raw)
+
+    fill: m.Fill | None = None
+    if "DYN_FILL_STYLE" in dyn:
+        fill_raw = dyn["DYN_FILL_STYLE"]
+        if not isinstance(fill_raw, str) or fill_raw not in {f.value for f in m.Fill}:
+            raise PlainEDAError(
+                "BOARD_INVALID_DYNAMIC_POLICY_VALUE",
+                "Invalid fill style for dynamic policy.",
+                str(fill_raw),
+            )
+        fill = m.Fill(fill_raw)
+
+    spokes: int | None = None
+    if "DYN_MAX_THERMAL_CONNS" in dyn:
+        spokes_raw = dyn["DYN_MAX_THERMAL_CONNS"]
+        if type(spokes_raw) is not int or not (1 <= spokes_raw <= 64):
+            raise PlainEDAError(
+                "BOARD_INVALID_DYNAMIC_POLICY_VALUE",
+                "Thermal spokes count must be an integer between 1 and 64.",
+                str(spokes_raw),
+            )
+        spokes = spokes_raw
+
+    remove_islands: bool | None = None
+    if "DYN_DELETE_ISLANDS" in dyn:
+        rem_raw = dyn["DYN_DELETE_ISLANDS"]
+        if not isinstance(rem_raw, bool):
+            raise PlainEDAError(
+                "BOARD_INVALID_DYNAMIC_POLICY_VALUE",
+                "delete_islands flag must be a boolean.",
+                str(rem_raw),
+            )
+        remove_islands = rem_raw
+
     policy = m.ShapePolicy(
-        clearance=_parse_decimal(dyn.get("DYN_CLEARANCE_OVERSIZE")),
+        clearance=req_decimal("DYN_CLEARANCE_OVERSIZE"),
         connection=connection,
-        thermal_gap=_parse_decimal(dyn.get("DYN_THERMAL_GAP")),
-        thermal_width=_parse_decimal(dyn.get("DYN_FIXED_THERMAL_WIDTH")),
+        thermal_gap=req_decimal("DYN_THERMAL_GAP"),
+        thermal_width=req_decimal("DYN_FIXED_THERMAL_WIDTH"),
         thermal_spokes=spokes,
         fill=fill,
-        hatch_pitch=_parse_decimal(dyn.get("DYN_HATCH_PITCH")),
-        minimum_island_area=_parse_decimal(dyn.get("DYN_ISLAND_AREA_SUPPRESS")),
+        hatch_pitch=req_decimal("DYN_HATCH_PITCH"),
+        minimum_island_area=req_decimal("DYN_ISLAND_AREA_SUPPRESS"),
         remove_islands=remove_islands,
     )
     return (

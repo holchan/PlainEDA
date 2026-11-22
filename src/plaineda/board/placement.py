@@ -14,8 +14,12 @@ _PI = Decimal(
 
 def _sin_cos_degrees(degrees: Decimal) -> tuple[Decimal, Decimal]:
     """Evaluate rotation with Decimal precision beyond the native Board grid."""
+    from decimal import Inexact, Rounded
+
     with localcontext() as context:
         context.prec = 120
+        context.traps[Inexact] = False
+        context.traps[Rounded] = False
         angle = (degrees % Decimal(360)) * _PI / Decimal(180)
         if angle > _PI:
             angle -= Decimal(2) * _PI
@@ -33,11 +37,17 @@ def _sin_cos_degrees(degrees: Decimal) -> tuple[Decimal, Decimal]:
 
 def _native_grid(value: Decimal, quantum: Decimal) -> Decimal | None:
     """Round to the native grid, refusing exact half-grid ties."""
-    scaled = value / quantum
-    lower = scaled.to_integral_value(rounding=ROUND_FLOOR)
-    if scaled - lower == Decimal("0.5"):
-        return None
-    return scaled.to_integral_value(rounding=ROUND_HALF_UP) * quantum
+    from decimal import Inexact, Rounded
+
+    with localcontext() as context:
+        context.prec = 160
+        context.traps[Inexact] = False
+        context.traps[Rounded] = False
+        scaled = value / quantum
+        lower = scaled.to_integral_value(rounding=ROUND_FLOOR)
+        if scaled - lower == Decimal("0.5"):
+            return None
+        return scaled.to_integral_value(rounding=ROUND_HALF_UP) * quantum
 
 
 def component_pin_position(
@@ -49,6 +59,8 @@ def component_pin_position(
     characterized native grid; a coordinate exactly between grid points is
     unresolved because native tie-breaking has not been characterized.
     """
+    from decimal import Inexact, Rounded
+
     x = footprint.units.convert(pin.position.x, board.units)
     y = footprint.units.convert(pin.position.y, board.units)
     if component.side == m.Side.BOTTOM:
@@ -57,6 +69,8 @@ def component_pin_position(
         sine, cosine = _sin_cos_degrees(component.rotation)
         with localcontext() as context:
             context.prec = 160
+            context.traps[Inexact] = False
+            context.traps[Rounded] = False
             native_x = _native_grid(component.at.x + x * cosine - y * sine, board.units.quantum)
             native_y = _native_grid(component.at.y + x * sine + y * cosine, board.units.quantum)
             if native_x is None or native_y is None:
@@ -64,6 +78,8 @@ def component_pin_position(
             return Point(native_x, native_y)
     with localcontext() as context:
         context.prec = max(context.prec, 200)
+        context.traps[Inexact] = False
+        context.traps[Rounded] = False
         for _ in range(int(component.rotation / 90) % 4):
             x, y = -y, x
         return Point(component.at.x + x, component.at.y + y)

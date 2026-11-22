@@ -44,11 +44,13 @@ def default_assignments(units: Units) -> tuple[Assignment, ...]:
     for assignment in Assignment.read_all(document):
         value = assignment.value
         if types.get(assignment.property) == "DESIGN_UNITS" and isinstance(value, Decimal):
-            from decimal import ROUND_HALF_EVEN, localcontext
+            from decimal import ROUND_HALF_EVEN, Inexact, Rounded, localcontext
 
             with localcontext() as ctx:
                 ctx.prec = 100
                 ctx.rounding = ROUND_HALF_EVEN
+                ctx.traps[Inexact] = False
+                ctx.traps[Rounded] = False
                 value = Units("mil", 1).convert(value, units).quantize(units.quantum)
         result.append(replace(assignment, value=value))
     return tuple(result)

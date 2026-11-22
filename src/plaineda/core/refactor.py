@@ -246,16 +246,28 @@ class Index:
         prefix: str = "",
         suffix: str = "",
         casefold: bool = False,
+        renderer: Callable[[str], str] | None = None,
     ) -> None:
         value = document.require(field)
         before = text(sequence(value)[offset] if offset is not None else value)
-        expected = prefix + self.keys[key].value + suffix
+        expected = (
+            renderer(self.keys[key].value)
+            if renderer is not None
+            else prefix + self.keys[key].value + suffix
+        )
         matches = before.casefold() == expected.casefold() if casefold else before == expected
         if not matches:
             raise PlainEDAError(
                 "REFACTOR_BINDING_MISMATCH", "A typed reference disagrees with its key.", field
             )
-        use = Use(key, self.location(document, field, offset), before, prefix, suffix)
+        use = Use(
+            key,
+            self.location(document, field, offset),
+            before,
+            prefix,
+            suffix,
+            renderer=renderer,
+        )
         if use not in self.uses:
             self.uses.append(use)
 

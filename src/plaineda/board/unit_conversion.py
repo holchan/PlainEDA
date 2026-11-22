@@ -786,8 +786,13 @@ def _convert_routing(conversion: _Conversion, routing: m.BoardRouting) -> m.Boar
     return replace(routing, routes=routes, vias=vias, via_arrays=arrays)
 
 
-def _convert_copper(conversion: _Conversion, copper: m.BoardCopper) -> m.BoardCopper:
+def _convert_copper(
+    conversion: _Conversion,
+    copper: m.BoardCopper,
+    properties_by_name: dict[str, m.PropertyDefinition] | None = None,
+) -> m.BoardCopper:
     """Convert copper shape boundaries, voids, and parameters, enforcing circular arcs."""
+    props_map = properties_by_name or {}
 
     def copper_geometry(value: Geometry, owner: str, field: str) -> Geometry:
         location = f"{owner}.{field}"
@@ -819,6 +824,15 @@ def _convert_copper(conversion: _Conversion, copper: m.BoardCopper) -> m.BoardCo
                     shape.parameters,
                     f"copper.shapes[index={index},net={shape.net}]",
                     "parameters",
+                ),
+                properties=tuple(
+                    _convert_property_value(
+                        conversion,
+                        prop,
+                        f"copper.shapes[index={index},net={shape.net}]",
+                        props_map,
+                    )
+                    for prop in shape.properties
                 ),
             )
             for index, shape in enumerate(copper.shapes)
@@ -1182,7 +1196,8 @@ def convert_board_units(
     logical = _convert_logical(conversion, board.logical)
     placement = _convert_placement(conversion, board.placement)
     routing = _convert_routing(conversion, board.routing)
-    copper = _convert_copper(conversion, board.copper)
+    properties_by_name = {item.name.casefold(): item for item in board.properties.definitions}
+    copper = _convert_copper(conversion, board.copper, properties_by_name)
     drawing = _convert_drawing(conversion, board.drawing)
     manufacturing = _convert_manufacturing(conversion, board.manufacturing)
     properties, logical, placement, routing = _convert_properties_and_owners(

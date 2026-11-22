@@ -160,8 +160,8 @@ def _to_footprint_library(materials: tuple[m.Material, ...]) -> fp_materials.Lib
                             Decimal(1000),
                             mat.dielectric_constant
                             if mat.dielectric_constant is not None
-                            else Decimal(1),
-                            mat.loss_tangent if mat.loss_tangent is not None else Decimal(0),
+                            else Decimal(0),
+                            mat.loss_tangent if mat.loss_tangent is not None else Decimal(-1),
                         ),
                     ),
                 )
@@ -360,13 +360,10 @@ def _plan_shape_policy(
             updates.append(("fillStyle", string(_FILL_DYNAMIC[policy.fill])))
         else:
             updates.append(("xHatchFillPartial", string(_FILL_STATIC[policy.fill])))
-    if policy.hatch_pitch is not None:
+    if policy.hatch_pitch is not None and dynamic:
         encoded = _encode_decimal(policy.hatch_pitch)
-        if dynamic:
-            updates.append(("xHatchLineSpacing1", encoded))
-            updates.append(("xHatchLineSpacing2", encoded))
-        else:
-            updates.append(("minAperture", encoded))
+        updates.append(("xHatchLineSpacing1", encoded))
+        updates.append(("xHatchLineSpacing2", encoded))
     if policy.minimum_island_area is not None:
         if units is None:
             raise invalid(
@@ -374,11 +371,8 @@ def _plan_shape_policy(
             )
         length = area_suppress_length(policy.minimum_island_area, units)
         updates.append(("areaSuppress", _encode_decimal(length)))
-    if policy.remove_islands is not None:
-        if dynamic:
-            updates.append(("deleteIsolatedShapes", "t" if policy.remove_islands else "nil"))
-        else:
-            updates.append(("allowSplit", string("Yes" if policy.remove_islands else "No")))
+    if policy.remove_islands is not None and dynamic:
+        updates.append(("deleteIsolatedShapes", "t" if policy.remove_islands else "nil"))
     if not updates:
         return []
     label = "DYNAMIC" if dynamic else "STATIC"
@@ -480,12 +474,7 @@ def plan(
             )
         )
     if technology.custom_smooth is not None:
-        smooth = technology.custom_smooth
         smooth_updates: list[tuple[str, str]] = []
-        if smooth.radius is not None:
-            smooth_updates.append(("minPadEntryLength", _encode_decimal(smooth.radius)))
-        if smooth.minimum_angle is not None:
-            smooth_updates.append(("maxIterations", str(int(smooth.minimum_angle))))
         if smooth_updates:
             lines.extend(
                 (
@@ -506,7 +495,11 @@ def _decode_frequency(raw: str | None) -> Decimal | None:
     try:
         return number(Decimal(token))
     except (InvalidOperation, PlainEDAError):
-        return None
+        raise PlainEDAError(
+            "BOARD_UNSUPPORTED_FREQUENCY_DEPENDENT_TABLE",
+            "Frequency-dependent table file references require further routes.",
+            raw,
+        )
 
 
 def layers(observed: Observation) -> m.BoardTechnology:
@@ -710,7 +703,7 @@ def _decode_shape_policy(
         rev_fill = {v: k for k, v in (_FILL_DYNAMIC if dynamic else _FILL_STATIC).items()}
         fill = rev_fill.get(ov_fill)
 
-    hatch_pitch = diff_num("xHatchLineSpacing1" if dynamic else "minAperture")
+    hatch_pitch = diff_num("xHatchLineSpacing1") if dynamic else None
 
     minimum_island_area: Decimal | None = None
     ov_area, bv_area = _opt_get(obs_rec, "areaSuppress"), _opt_get(base_rec, "areaSuppress")
@@ -733,10 +726,6 @@ def _decode_shape_policy(
         )
         if ov_rem != bv_rem and ov_rem in (True, None):
             remove_islands = ov_rem is True
-    else:
-        ov_rem, bv_rem = _opt_get(obs_rec, "allowSplit"), _opt_get(base_rec, "allowSplit")
-        if isinstance(ov_rem, str) and ov_rem != bv_rem and ov_rem in {"Yes", "No"}:
-            remove_islands = ov_rem == "Yes"
 
     policy = m.ShapePolicy(
         clearance=clearance,
@@ -808,25 +797,7 @@ def _decode_custom_smooth(
         return None
     if obs_rec.get("objType") != "customSmooth" or base_rec.get("objType") != "customSmooth":
         raise invalid("Missing or unclassified customSmooth parameter owner.")
-    obs_entries = dict(obs_rec.entries)
-    base_entries = dict(base_rec.entries)
-    radius: Decimal | None = None
-    if (
-        obs_entries.get("minPadEntryLength") is not None
-        and obs_entries.get("minPadEntryLength") != base_entries.get("minPadEntryLength")
-    ):
-        val = numeric(obs_entries["minPadEntryLength"], units)
-        if val >= 0:
-            radius = val
-    minimum_angle: Decimal | None = None
-    if (
-        type(obs_entries.get("maxIterations")) is int
-        and obs_entries.get("maxIterations") != base_entries.get("maxIterations")
-    ):
-        minimum_angle = Decimal(int(obs_entries["maxIterations"]))  # type: ignore[arg-type]
-    if radius is None and minimum_angle is None:
-        return None
-    return m.SmoothSettings(radius=radius, minimum_angle=minimum_angle)
+    return None
 
 
 def read(observed: Observation, bootstrap: Observation) -> m.BoardTechnology:
