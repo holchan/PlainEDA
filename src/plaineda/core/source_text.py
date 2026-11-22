@@ -120,7 +120,7 @@ def patch_strings(text: str, before: Table, after: Table) -> str:
 
         # Changed strings use a valid basic literal. Unchanged spelling, including
         # literal/multiline strings, escapes and exact numeric spelling, is retained.
-        edits.append((*span, json.dumps(new, ensure_ascii=False)))
+        edits.append((*span, json.dumps(new, ensure_ascii=False).replace("\x7f", "\\u007f")))
 
     visit(before, after, positioned)
     output = _replace(text, edits)

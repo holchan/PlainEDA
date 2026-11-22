@@ -40,7 +40,7 @@ def load_project(path: Path) -> Project:
         )
     try:
         parsed = tomllib.loads(selected.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, tomllib.TOMLDecodeError, ValueError) as exc:
         raise PlainEDAError(
             "PROJECT_READ_FAILED", f"Cannot read Project TOML: {exc}", str(selected)
         ) from exc
@@ -116,12 +116,19 @@ def resolve_project(explicit: Path | None, workspace: Workspace | None) -> Proje
         return load_project(explicit)
     if workspace is None:
         return None
-    directory = (workspace.root / workspace.paths.project).resolve()
+    raw_directory = workspace.root / workspace.paths.project
+    if raw_directory.is_symlink() or raw_directory.is_junction():
+        raise PlainEDAError(
+            "PROJECT_DIRECTORY_INVALID",
+            "Workspace Project location must be a regular directory.",
+            str(raw_directory),
+        )
+    directory = raw_directory.resolve()
     if not directory.is_relative_to(workspace.root.resolve()):
         raise PlainEDAError(
             "PROJECT_PATH_INVALID", "Workspace Project path escapes the Workspace.", str(directory)
         )
-    if not directory.exists():
+    if not raw_directory.exists():
         return None
     if directory.is_symlink() or directory.is_junction() or not directory.is_dir():
         raise PlainEDAError(
@@ -132,8 +139,9 @@ def resolve_project(explicit: Path | None, workspace: Workspace | None) -> Proje
     candidates: list[Path] = sorted(
         [
             path
-            for path in directory.iterdir()
-            if path.suffix.casefold() == ".toml" and (path.is_file() or path.is_symlink())
+            for path in raw_directory.iterdir()
+            if path.suffix.casefold() == ".toml"
+            and (path.is_file() or path.is_symlink() or path.is_junction())
         ],
         key=lambda path: path.name.casefold(),
     )

@@ -132,8 +132,24 @@ def canonical_json(value: Value) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
+def _has_surrogates(value: Value) -> bool:
+    if isinstance(value, str):
+        return any(0xD800 <= ord(char) <= 0xDFFF for char in value)
+    if isinstance(value, Table):
+        return any(_has_surrogates(k) or _has_surrogates(v) for k, v in value.entries)
+    if isinstance(value, tuple):
+        return any(_has_surrogates(item) for item in value)
+    return False
+
+
 def digest(value: Value) -> str:
-    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+    if _has_surrogates(value):
+        raise PlainEDAError("INVALID_DOCUMENT", "Surrogate characters are not permitted.")
+    try:
+        encoded = canonical_json(value).encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise PlainEDAError("INVALID_DOCUMENT", "Surrogate characters are not permitted.") from exc
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def equal(left: Value | None, right: Value | None) -> bool:
@@ -237,7 +253,9 @@ def _ordered_entries(entries: tuple[tuple[str, Value], ...]) -> tuple[tuple[str,
 
 
 def _key(key: str) -> str:
-    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key, ensure_ascii=False)
+    if re.fullmatch(r"[A-Za-z0-9_-]+", key):
+        return key
+    return json.dumps(key, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def _inline(value: Value) -> str:
@@ -253,6 +271,8 @@ def _inline(value: Value) -> str:
         return "[" + ", ".join(_inline(item) for item in value) + "]"
     if isinstance(value, Decimal):
         return decimal_text(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False, allow_nan=False).replace("\x7f", "\\u007f")
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
