@@ -530,10 +530,10 @@ class Publication(AbstractContextManager["Publication"]):
         self.verify_inputs((*relocations, (self.destination, self.backup)))
         self._journal("committed")
         self._guard_destination_bindings()
-        if not self.keep_previous:
-            self._discard_previous_after_commit()
+        if not self.keep_previous and self.group is None:
+            self.discard_previous()
 
-    def _discard_previous_after_commit(self) -> None:
+    def discard_previous(self) -> None:
         self._guard_destination_bindings()
         if not self.backup.exists():
             return

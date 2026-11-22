@@ -72,6 +72,9 @@ class PublicationGroup(AbstractContextManager["PublicationGroup"]):
         for publication in self.publications:
             publication.guard_destination_bindings()
         self._journal("committed")
+        for publication in self.publications:
+            if not publication.keep_previous:
+                publication.discard_previous()
 
     def __exit__(
         self,

@@ -94,6 +94,25 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(same, workspace)
         self.assertEqual(manifest.read_bytes(), before)
 
+    def test_initialization_failure_does_not_leave_manifest_and_retry_repairs(self):
+        target = self.base / "failing_ws"
+        orig_mkdir = Path.mkdir
+
+        def injection(path_self, *args, **kwargs):
+            if path_self == target / "project":
+                raise OSError("simulated directory creation failure")
+            return orig_mkdir(path_self, *args, **kwargs)
+
+        with patch.object(Path, "mkdir", injection), self.assertRaises(OSError):
+            initialize_workspace(target, "fail_test")
+
+        self.assertFalse((target / "plaineda.toml").exists())
+        ws, created = initialize_workspace(target, "fail_test")
+        self.assertTrue(created)
+        self.assertTrue((target / "project").is_dir())
+        self.assertTrue((target / "analysis").is_dir())
+        self.assertTrue((target / "plaineda.toml").is_file())
+
     def test_malformed_legacy_identity_is_rejected_without_rewriting_source(self):
         self.root.mkdir()
         manifest = self.root / "plaineda.toml"
@@ -180,6 +199,12 @@ class WorkspaceTests(unittest.TestCase):
             "a/./b",
             "NUL",
             "COM1.txt",
+            "CONIN$",
+            "CONOUT$.txt",
+            "COM¹",
+            "library/LPT²",
+            "path\ud800",
+            "path\udc80",
             "folder.",
             "folder ",
             "a:stream",

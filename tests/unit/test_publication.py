@@ -264,6 +264,26 @@ class PublicationTests(unittest.TestCase):
         self.assertTrue(all(member.staged.exists() for member in publications))
         self.assertTrue(all(not member.lock.exists() for member in publications))
 
+    def test_group_post_publish_failure_restores_members_even_without_retention(self):
+        f1 = self.root / "item1.toml"
+        f2 = self.root / "item2.toml"
+        f1.write_bytes(b"previous1")
+        f2.write_bytes(b"previous2")
+        publications = (
+            Publication(f1, self.state, replace=True, keep_previous=False),
+            Publication(f2, self.state, replace=True, keep_previous=False),
+        )
+
+        def verify_fail():
+            raise ValueError("semantic check failed")
+
+        with self.assertRaises(ValueError), PublicationGroup(publications) as group:
+            publications[0].staged.write_bytes(b"new1")
+            publications[1].staged.write_bytes(b"new2")
+            group.commit(verify_fail)
+        self.assertEqual(f1.read_bytes(), b"previous1")
+        self.assertEqual(f2.read_bytes(), b"previous2")
+
     def test_group_rejects_equal_or_nested_destinations_before_creating_state(self):
         parent = self.root / "output"
         child = parent / "child"

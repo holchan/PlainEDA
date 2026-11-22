@@ -277,3 +277,11 @@ class LibraryTests(unittest.TestCase):
                 )
             self.assertEqual(result, 0, stream.getvalue())
             self.assertTrue(json.loads(stream.getvalue())["valid"])
+
+    def test_canonical_index_sorting_and_digest(self):
+        from plaineda.core.document import digest
+        from plaineda.core.library import Entry
+        a = Index((Entry("symbol:A", "A.toml"), Entry("symbol:B", "B.toml")))
+        b = Index((Entry("symbol:B", "B.toml"), Entry("symbol:A", "A.toml")))
+        self.assertEqual(dumps(a.document()), dumps(b.document()))
+        self.assertEqual(digest(a.document()), digest(b.document()))
