@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, localcontext
 from fractions import Fraction
@@ -20,8 +21,8 @@ _WINDOWS_RESERVED_PATH_STEMS = frozenset(
         "CONOUT$",
         *(f"COM{i}" for i in range(1, 10)),
         *(f"LPT{i}" for i in range(1, 10)),
-        *(f"COM{digit}" for digit in "¹²³"),
-        *(f"LPT{digit}" for digit in "¹²³"),
+        *(f"COM{digit}" for digit in "¹²³⁴⁵⁶⁷⁸⁹"),
+        *(f"LPT{digit}" for digit in "¹²³⁴⁵⁶⁷⁸⁹"),
     }
 )
 
@@ -298,6 +299,12 @@ class CanonicalPath:
     def __post_init__(self) -> None:
         path = PurePosixPath(self.value)
         parts = self.value.split("/")
+
+        def _is_reserved(p: str) -> bool:
+            stem = p.split(".", 1)[0].rstrip(" ").upper()
+            norm_stem = unicodedata.normalize("NFKD", stem)
+            return stem in _WINDOWS_RESERVED_PATH_STEMS or norm_stem in _WINDOWS_RESERVED_PATH_STEMS
+
         if (
             not self.value
             or path.is_absolute()
@@ -305,7 +312,7 @@ class CanonicalPath:
             or any(
                 not _portable_path_component(p)
                 or p.endswith((".", " "))
-                or p.split(".", 1)[0].rstrip(" ").upper() in _WINDOWS_RESERVED_PATH_STEMS
+                or _is_reserved(p)
                 for p in parts
             )
         ):
@@ -319,5 +326,9 @@ def _portable_path_component(value: str) -> bool:
     except UnicodeEncodeError:
         return False
     return len(encoded) <= 255 and not any(
-        ord(char) < 32 or ord(char) == 127 or char in '\\:*?"<>|' for char in value
+        ord(char) < 32
+        or ord(char) == 127
+        or (0xD800 <= ord(char) <= 0xDFFF)
+        or char in '\\:*?"<>|'
+        for char in value
     )

@@ -37,6 +37,11 @@ class Index:
     def __post_init__(self) -> None:
         if len({entry.identity for entry in self.entries}) != len(self.entries):
             raise PlainEDAError("REFERENCE_AMBIGUOUS", "Duplicate declared library identity.")
+        object.__setattr__(
+            self,
+            "entries",
+            tuple(sorted(self.entries, key=lambda entry: (entry.identity, entry.locator))),
+        )
 
     @classmethod
     def read(cls, document: Table) -> Index:

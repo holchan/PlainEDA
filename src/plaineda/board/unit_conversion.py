@@ -1132,11 +1132,13 @@ def _item_touches(
     if isinstance(g1, m.CopperShape) and isinstance(g2, m.CopperShape):
         return _elements_touch(g1.boundary, Decimal(0), g2.boundary, Decimal(0))
     if isinstance(g1, m.CopperShape):
-        assert isinstance(g2, (Line, Arc, Circle, Path))
-        return _element_touches_copper_shape(g2, w2, g1)
+        if isinstance(g2, (Line, Arc, Circle, Path)):
+            return _element_touches_copper_shape(g2, w2, g1)
+        return False
     if isinstance(g2, m.CopperShape):
-        assert isinstance(g1, (Line, Arc, Circle, Path))
-        return _element_touches_copper_shape(g1, w1, g2)
+        if isinstance(g1, (Line, Arc, Circle, Path)):
+            return _element_touches_copper_shape(g1, w1, g2)
+        return False
     return _elements_touch(g1, w1, g2, w2)
 
 

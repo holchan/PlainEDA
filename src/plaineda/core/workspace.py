@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tomllib
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -13,7 +14,7 @@ from uuid import UUID
 
 MANIFEST = "plaineda.toml"
 SCHEMA = "plaineda/workspace/1"
-_RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.I)
+_RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]|CONIN\$|CONOUT\$)(?:\.|$)", re.I)
 
 
 class WorkspaceError(ValueError):
@@ -74,9 +75,18 @@ def portable_path(root: Path, value: str) -> Path:
     if not value or any(part in ("", ".", "..") for part in parts):
         raise WorkspaceError(f"Invalid relative path: {value!r}")
     for part in parts:
-        if any(ord(char) < 32 or ord(char) == 127 or char in '\\:*?"<>|' for char in part):
+        if any(
+            ord(char) < 32
+            or ord(char) == 127
+            or (0xD800 <= ord(char) <= 0xDFFF)
+            or char in '\\:*?"<>|'
+            for char in part
+        ):
             raise WorkspaceError(f"Nonportable path: {value!r}")
-        if part.endswith((" ", ".")) or _RESERVED.match(part):
+        if part.endswith((" ", ".")):
+            raise WorkspaceError(f"Nonportable path component: {part!r}")
+        normalized = unicodedata.normalize("NFKD", part)
+        if _RESERVED.match(part) or _RESERVED.match(normalized):
             raise WorkspaceError(f"Nonportable path component: {part!r}")
     result = (root / value).resolve()
     if not result.is_relative_to(root.resolve()):
@@ -112,7 +122,7 @@ def load_workspace(root: Path) -> Workspace:
         raise WorkspaceError("The workspace manifest points outside its workspace.")
     try:
         parsed = tomllib.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, tomllib.TOMLDecodeError, ValueError) as exc:
         raise WorkspaceError(f"Cannot read {manifest}: {exc}") from exc
     required = {"schema", "name", "paths"}
     allowed = required | {"id", "mounts"}
@@ -203,12 +213,35 @@ def discover_workspace(
 def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace, bool]:
     """Initialize an empty location; preserve existing manifests and unrelated files."""
     root = root.resolve()
-    if (root / MANIFEST).exists():
-        return load_workspace(root), False
     name = _string(name if name is not None else root.name, "name")
-    if root.exists() and (not root.is_dir() or any(root.iterdir())):
-        raise WorkspaceError(f"Initialization requires an empty directory: {root}")
-    root.mkdir(parents=True, exist_ok=True)
+    standard_names = {
+        "library",
+        "design",
+        "project",
+        "analysis",
+        "native",
+        ".plaineda",
+        ".gitignore",
+        MANIFEST,
+    }
+    if root.exists():
+        if not root.is_dir():
+            raise WorkspaceError(f"Initialization requires an empty directory: {root}")
+        for child in root.iterdir():
+            if child.name not in standard_names:
+                raise WorkspaceError(f"Initialization requires an empty directory: {root}")
+
+    directories = (
+        "library/symbol",
+        "library/footprint",
+        "design/schematic",
+        "design/board",
+        "project",
+        "analysis",
+    )
+    for relative in directories:
+        (root / relative).mkdir(parents=True, exist_ok=True)
+
     contents = (
         f'schema = "{SCHEMA}"\n'
         f"name = {json.dumps(name, ensure_ascii=False)}\n\n"
@@ -216,29 +249,25 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
         'analysis = "analysis"\nnative = "native"\nstate = ".plaineda"\n'
     )
     created: list[Path] = []
-    try:
-        for filename, text in (
-            (".gitignore", "/native/\n/.plaineda/\n"),
-            (MANIFEST, contents),
-        ):
-            target = root / filename
-            with target.open("x", encoding="utf-8", newline="\n") as stream:
-                created.append(target)
-                stream.write(text)
-                stream.flush()
-                os.fsync(stream.fileno())
-        workspace = load_workspace(root)
-    except (OSError, WorkspaceError):
-        for path in reversed(created):
-            path.unlink(missing_ok=True)
-        raise
-    for relative in (
-        "library/symbol",
-        "library/footprint",
-        "design/schematic",
-        "design/board",
-        "project",
-        "analysis",
-    ):
-        (root / relative).mkdir(parents=True, exist_ok=True)
-    return workspace, True
+    manifest_created = False
+    if not (root / MANIFEST).exists():
+        try:
+            for filename, text in (
+                (".gitignore", "/native/\n/.plaineda/\n"),
+                (MANIFEST, contents),
+            ):
+                target = root / filename
+                if not target.exists():
+                    with target.open("x", encoding="utf-8", newline="\n") as stream:
+                        created.append(target)
+                        stream.write(text)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+            manifest_created = True
+        except (OSError, WorkspaceError):
+            for path in reversed(created):
+                path.unlink(missing_ok=True)
+            raise
+
+    workspace = load_workspace(root)
+    return workspace, manifest_created
