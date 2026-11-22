@@ -322,6 +322,18 @@ class Wire:
             )
         if self.style not in LINE_STYLES or self.width not in range(4):
             raise PlainEDAError("INVALID_WIRE_STYLE", "Unknown native wire presentation.")
+        for j in self.junctions:
+            on_wire = any(
+                (p2.x - p1.x) * (j.y - p1.y) == (p2.y - p1.y) * (j.x - p1.x)
+                and min(p1.x, p2.x) <= j.x <= max(p1.x, p2.x)
+                and min(p1.y, p2.y) <= j.y <= max(p1.y, p2.y)
+                for p1, p2 in zip(self.points, self.points[1:], strict=False)
+            )
+            if not on_wire:
+                raise PlainEDAError(
+                    "INVALID_WIRE_JUNCTION",
+                    f"Wire junction {j} does not lie on any wire segment.",
+                )
         properties(self.properties)
 
 
