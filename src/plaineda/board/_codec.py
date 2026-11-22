@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import MISSING, Field, fields, is_dataclass, replace
 from decimal import Decimal
 from enum import Enum
+from fractions import Fraction
 from functools import cache
 from types import UnionType
 from typing import Union, cast, get_args, get_origin, get_type_hints
@@ -241,10 +242,13 @@ def mergeable(first: m.RouteSegment, second: m.RouteSegment) -> bool:
     ):
         return False
     a, b, c = first.geometry.start, first.geometry.end, second.geometry.end
+    ax, ay = Fraction(a.x), Fraction(a.y)
+    bx, by = Fraction(b.x), Fraction(b.y)
+    cx, cy = Fraction(c.x), Fraction(c.y)
     return (
         b == second.geometry.start
-        and (b.x - a.x) * (c.y - b.y) == (b.y - a.y) * (c.x - b.x)
-        and (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) > 0
+        and (bx - ax) * (cy - by) == (by - ay) * (cx - bx)
+        and (bx - ax) * (cx - bx) + (by - ay) * (cy - by) > 0
     )
 
 

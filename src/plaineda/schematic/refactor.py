@@ -23,18 +23,24 @@ def collect(index: Index, path: Path) -> None:
     if not standalone:
         index.key(root, "id", "schematic", "schematic")
     definitions: dict[str, SymbolKeys] = {}
+    page_definitions: dict[str, dict[str, SymbolKeys]] = {}
     definition_documents: list[tuple[Table, Path]] = []
     scenes: dict[str, int] = {}
     pages: dict[str, int] = {}
     instances: dict[tuple[str, str], InstanceKeys] = {}
 
-    def define(relationship: Table, owner: Path) -> SymbolKeys:
+    def define(
+        relationship: Table,
+        owner: Path,
+        target: dict[str, SymbolKeys] = definitions,
+        def_scope: str = scope,
+    ) -> SymbolKeys:
         context = index.graph.owner(relationship, owner)
         document = index.graph.resolve_table(source(relationship), owner=context)
         identity = text(document.require("id"))
-        bound = symbol(index, document, context, scope, definitions.get(identity))
+        bound = symbol(index, document, context, def_scope, target.get(identity))
         index.links(bound.key, relationship, context)
-        definitions[identity] = bound
+        target[identity] = bound
         definition_documents.append((document, context))
         return bound
 
@@ -46,10 +52,12 @@ def collect(index: Index, path: Path) -> None:
         page = index.graph.resolve_table(source(relationship), owner=owner)
         key = index.key(page, "id", "page", scope)
         index.links(key, relationship, owner)
-        pages[text(page.require("id"))] = key
+        page_id = text(page.require("id"))
+        pages[page_id] = key
         selected_pages.append((page, owner))
+        local_defs = page_definitions.setdefault(page_id, {})
         for definition in rows(page, "symbols"):
-            define(definition, owner)
+            define(definition, owner, local_defs, f"{scope}/{page_id}")
     for scene in rows(root, "scenes"):
         name = text(scene.require("name"))
         scenes[name] = index.key(scene, "name", "scene", scope)
@@ -83,7 +91,8 @@ def collect(index: Index, path: Path) -> None:
                     bound_symbol = define(selected, owner)
                     bound_unit = bound_symbol.units[text(instance.require("unit"))]
             else:
-                bound_symbol = definitions[text(selected)]
+                local_defs = page_definitions.get(page_key, {})
+                bound_symbol = local_defs.get(text(selected)) or definitions[text(selected)]
                 index.use(bound_symbol.key, instance, "definition")
                 bound_unit = bound_symbol.units[text(instance.require("unit"))]
             index.use(bound_unit.key, instance, "unit")
@@ -106,9 +115,16 @@ def collect(index: Index, path: Path) -> None:
         for connection in rows(page, "connections"):
             selected = connection.require("definition")
             if isinstance(selected, Table):
-                define(selected, owner)
+                define(
+                    selected,
+                    owner,
+                    page_definitions.setdefault(page_key, {}),
+                    f"{scope}/{page_key}",
+                )
             else:
-                index.use(definitions[text(selected)].key, connection, "definition")
+                local_defs = page_definitions.get(page_key, {})
+                bound_symbol = local_defs.get(text(selected)) or definitions[text(selected)]
+                index.use(bound_symbol.key, connection, "definition")
     # View contents can supply a hierarchy target when the instance omits one.
     for page, owner in selected_pages:
         for instance in rows(page, "instances"):
@@ -139,6 +155,8 @@ def collect(index: Index, path: Path) -> None:
             bound_instance = instances[occurrence[-2], occurrence[-1]]
             for terminal in rows(override, "pins"):
                 index.use(bound_instance.pins[text(terminal.require("pin"))], terminal, "pin")
+        for tb in rows(override, "titleblocks"):
+            index.use(pages[text(tb.require("page"))], tb, "page")
 
 
 def _view_contents(index: Index, document: Table, scenes: dict[str, int], owner: Path) -> None:

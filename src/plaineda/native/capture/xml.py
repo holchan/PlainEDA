@@ -75,6 +75,12 @@ class Reader:
         self.children = [item for item in self.children if item.tag != tag]
         return result
 
+    def take_any(self, *tags: str) -> list[ET.Element]:
+        wanted = set(tags)
+        result = [item for item in self.children if item.tag in wanted]
+        self.children = [item for item in self.children if item.tag not in wanted]
+        return result
+
     def one(self, tag: str) -> ET.Element | None:
         result = self.take(tag)
         if len(result) > 1:

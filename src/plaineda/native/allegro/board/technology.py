@@ -126,7 +126,12 @@ def area_suppress_length(area: Decimal, units: Units) -> Decimal:
             "design grid.",
             "technology.shape_static.minimum_island_area",
         )
-    return Decimal(native_steps.numerator) * units.quantum
+    from decimal import ROUND_HALF_EVEN, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = max(100, len(str(native_steps.numerator)) + units.accuracy + 16)
+        ctx.rounding = ROUND_HALF_EVEN
+        return Decimal(native_steps.numerator) * units.quantum
 
 
 def area_suppress(observed: Observation, units: Units) -> Decimal:
@@ -713,7 +718,12 @@ def _decode_shape_policy(
         actual_suppress = numeric(ov_area, units)
         default_suppress = numeric(bv_area, units)
         if actual_suppress != default_suppress:
-            minimum_island_area = actual_suppress * actual_suppress
+            from decimal import ROUND_HALF_EVEN, localcontext
+
+            with localcontext() as ctx:
+                ctx.prec = max(100, len(actual_suppress.as_tuple().digits) * 2 + 16)
+                ctx.rounding = ROUND_HALF_EVEN
+                minimum_island_area = actual_suppress * actual_suppress
 
     remove_islands: bool | None = None
     if dynamic:

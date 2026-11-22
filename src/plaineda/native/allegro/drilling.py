@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from decimal import Decimal
+from fractions import Fraction
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units, decimal_text
@@ -19,7 +20,7 @@ from plaineda.native.allegro.skill import string
 
 
 def dimension(value: Decimal, units: Units) -> str:
-    if value != value.quantize(units.quantum):
+    if Fraction(value) % Fraction(units.quantum) != 0:
         raise PlainEDAError("OFF_NATIVE_GRID", "A manufacturing dimension is outside its grid.")
     return decimal_text(value)
 

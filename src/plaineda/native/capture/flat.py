@@ -11,7 +11,6 @@ from plaineda.native.capture.runtime import Runtime, quoted
 from plaineda.schematic.connectivity import compile as compile_connectivity
 from plaineda.schematic.hierarchy import occurrence_paths
 from plaineda.schematic.model import Schematic, primitive_for, symbol_for
-from plaineda.symbol.model import Unit
 
 
 @dataclass(frozen=True)
@@ -144,12 +143,7 @@ def verify(value: Schematic, actual: Observation) -> None:
             if v.name == instance.view
         )
         definition = next(
-            (
-                p
-                for p in view.pins
-                if p.position == pin.position
-                and (not isinstance(instance.definition, Unit) or p.name == pin.name)
-            ),
+            (p for p in view.pins if p.position == pin.position),
             None,
         )
         if definition is None:
@@ -178,10 +172,14 @@ def verify(value: Schematic, actual: Observation) -> None:
         raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native leaf inventory differs.")
     for selected, pin in target_pins.items():
         observed = inventory[selected]
-        if (observed.member or observed.name, observed.number, observed.no_connect) != (
-            pin.name,
-            pin.number,
-            pin.no_connect,
+        is_bus_pin = "/member-" in selected[1] and bool(observed.member)
+        name_ok = observed.name == pin.name or (
+            is_bus_pin and pin.name == observed.member
+        )
+        if (
+            (not is_bus_pin and observed.member)
+            or not name_ok
+            or (observed.number, observed.no_connect) != (pin.number, pin.no_connect)
         ):
             raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native leaf name, number or NC differs.")
     joins: dict[tuple[tuple[str, ...], str], str] = {}
@@ -225,7 +223,13 @@ def verify(value: Schematic, actual: Observation) -> None:
     }
     groups: dict[object, set[tuple[tuple[str, ...], str]]] = {}
     for selected, pin in inventory.items():
-        if not pin.no_connect:
+        if pin.no_connect:
+            if selected in joins:
+                raise PlainEDAError(
+                    "NATIVE_FLAT_MISMATCH",
+                    "NoConnect terminal cannot join a FlatNet.",
+                )
+        else:
             group = joins.get(selected)
             if group is None and selected in expected_net_pins:
                 raise PlainEDAError(

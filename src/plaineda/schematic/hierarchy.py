@@ -98,7 +98,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
     pages = {page.id: page for page in value.pages}
     scope = {page: scene.name for scene in value.memberships for page in scene.pages}
     union = Union()
-    selected: dict[tuple[tuple[str, ...], str], tuple[str, ...]] = {}
+    selected: dict[tuple[tuple[str, ...], object], tuple[str, ...]] = {}
     source_names: dict[tuple[str, ...], tuple[str, ...]] = {}
     global_names: dict[tuple[str, ...], tuple[str, ...]] = {}
     globals_: dict[str, tuple[str, ...]] = {}
@@ -118,7 +118,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
             if connection.role == ConnectionRole.PORT:
                 interfaces[scope[page.id]].update(name.casefold() for name in names)
 
-    def node(path: tuple[str, ...], net: str) -> tuple[str, ...]:
+    def node(path: tuple[str, ...], net: object) -> tuple[str, ...]:
         key = path, net
         if key not in selected:
             selected[key] = (f"flat-{len(selected) + 1}",)
@@ -129,7 +129,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
         for net in base.nets:
             if net.scope != scene:
                 continue
-            owner = node(path, net.id)
+            owner = node(path, ("net", net.id))
             source_names[owner] = net.names
             # A Port or OffPage connector isolates its whole scoped net from
             # global joining, including power objects on other Pages of that
@@ -148,32 +148,10 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
     pin_nets = {(pin.page, pin.instance, pin.pin): net for net in base.nets for pin in net.pins}
     def named_net(scene: str, name: str):
         # Only a net that owns a ConnectionRole.PORT interface in `scene` can satisfy a child Port.
-        return next(
-            (
-                net
-                for net in base.nets
-                if net.scope == scene
-                and not net.bus_members
-                and name.casefold() in {n.casefold() for n in net.names}
-                and any(
-                    scope[page.id] == scene
-                    and conn.role == ConnectionRole.PORT
-                    and name.casefold()
-                    in {
-                        m.casefold()
-                        for m in (
-                            Bus.parse(conn.name).members
-                            if Bus.recognize(conn.name)
-                            else (conn.name,)
-                        )
-                    }
-                    and page.id in ({p_id for p_id, _ in net.wires} | {p.page for p in net.pins})
-                    for page in value.pages
-                    for conn in page.connections
-                )
-            ),
-            None,
-        )
+        port_net_id = base.port_nets.get((scene, name.casefold()))
+        if port_net_id is not None:
+            return net_by_id.get(port_net_id)
+        return None
 
     unbound: list[tuple[tuple[str, ...], str]] = []
     no_connect: list[ResolvedPin] = []
@@ -188,11 +166,15 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
         page_defs = value.page_definitions(page)
         child_scene = contents_for(instance, page_defs)
         override = overrides.get(path)
-        for pin in resolve_pins(page, instance, symbol_for(instance, page_defs)):
+        inst_pins = resolve_pins(page, instance, symbol_for(instance, page_defs))
+        authored_pin_ids = {p.pin for p in inst_pins if not p.bus}
+        used_pin_ids: set[str] = set()
+        for pin in inst_pins:
             names = Bus.parse(pin.name).members if pin.bus else (pin.name,)
             for index, name in enumerate(names):
-                terminal = (
-                    next(
+                terminal = None
+                if override:
+                    terminal = next(
                         (
                             p
                             for p in override.pins
@@ -200,13 +182,25 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                         ),
                         None,
                     )
-                    if override
-                    else None
-                )
+                    if terminal is None and pin.bus:
+                        terminal = next(
+                            (p for p in override.pins if p.pin == pin.pin and p.member is None),
+                            None,
+                        )
+                if pin.bus:
+                    candidate = f"{pin.pin}/member-{index}"
+                    suffix = 1
+                    while candidate in authored_pin_ids or candidate in used_pin_ids:
+                        candidate = f"{pin.pin}/member-{index}#{suffix}"
+                        suffix += 1
+                    pin_key = candidate
+                else:
+                    pin_key = pin.pin
+                used_pin_ids.add(pin_key)
                 resolved = replace(
                     pin,
                     occurrence=path,
-                    pin=pin.pin + f"/member-{index}" if pin.bus else pin.pin,
+                    pin=pin_key,
                     name=terminal.name
                     if terminal is not None and terminal.name is not None
                     else name,
@@ -228,7 +222,9 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                 )
                 owner = node(
                     parent_path,
-                    net.id if net is not None else "/".join((page_key, instance.key, resolved.pin)),
+                    ("net", net.id)
+                    if net is not None
+                    else ("dangling", page_key, instance.key, resolved.pin),
                 )
                 if primitive:
                     pins.setdefault(owner, []).append(resolved)
@@ -237,7 +233,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                 else:
                     target = named_net(child_scene, name)
                     if target is not None:
-                        union.join(owner, node(path, target.id))
+                        union.join(owner, node(path, ("net", target.id)))
 
     groups: dict[tuple[str, ...], list[tuple[str, ...]]] = {}
     for item in union.parents:

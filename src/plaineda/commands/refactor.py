@@ -152,6 +152,20 @@ def prepare(
                 "INVALID_RENAME",
                 "Keep the artifact domain and use an unqualified complete library key.",
             )
+    if kind.startswith("board-cset-") and (
+        old.casefold() == "default" or new.casefold() == "default"
+    ):
+        raise PlainEDAError(
+            "INVALID_RENAME",
+            "Cannot rename to or from the reserved DEFAULT CSet.",
+        )
+    if kind == "board-layer" and (
+        old.upper() in {"TOP", "BOTTOM"} or new.upper() in {"TOP", "BOTTOM"}
+    ):
+        raise PlainEDAError(
+            "INVALID_RENAME",
+            "Outer physical layers TOP and BOTTOM cannot be renamed.",
+        )
     plan = index.plan(selected, kind, old, new, scope, roots)
 
     def validate(locations: tuple[tuple[Path, Path], ...]) -> None:

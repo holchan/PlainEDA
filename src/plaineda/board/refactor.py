@@ -47,6 +47,7 @@ def collect(index: Index, path: Path) -> None:
     net_classes = keys(constraints, "net_classes", "name", "board-net-class")
     regions = keys(constraints, "regions", "name", "board-region")
     definitions: dict[str, int] = {}
+    footprint_pins: dict[str, dict[str, int]] = {}
     padstacks: dict[str, int] = {}
     for relationship in rows(root, "padstacks"):
         owner = index.graph.owner(relationship, path)
@@ -60,36 +61,85 @@ def collect(index: Index, path: Path) -> None:
     for relation in rows(root, "footprints"):
         owner = index.graph.owner(relation, path)
         definition = index.graph.resolve_table(source(relation), owner=owner)
+        fp_id = text(definition.require("id"))
         key = index.key(definition, "id", "board-footprint", scope)
         index.links(key, relation, owner)
-        definitions[text(definition.require("id"))] = key
+        definitions[fp_id] = key
+        fp_loc = index.keys[key].location
+        fp_path = fp_loc.file if fp_loc is not None else owner
+        fp_pins_map: dict[str, int] = {}
+        domains = table(definition.require("domains"))
+        if domains.get("pins") is not None:
+            raw_pins = domains.require("pins")
+            pins_rel = (
+                raw_pins
+                if isinstance(raw_pins, Table)
+                else Table((("file", text(raw_pins)),))
+            )
+            pins_owner = index.graph.owner(pins_rel, fp_path)
+            pins_doc = index.graph.resolve_table(source(pins_rel), owner=pins_owner)
+            for pin_row in rows(pins_doc, "pins"):
+                if (
+                    pin_row.get("number") is not None
+                    and pin_row.get("kind", "NUMBERED") == "NUMBERED"
+                ):
+                    num = text(pin_row.require("number"))
+                    fp_pins_map[num] = index.key(pin_row, "number", "pin-number", fp_id)
+        footprint_pins[fp_id] = fp_pins_map
 
     def scalar(document: Table, field: str, catalog: dict[str, int]) -> None:
         selected = document.get(field)
         if isinstance(selected, str) and selected in catalog:
             index.use(catalog[selected], document, field)
 
+    def layer_ref(document: Table, field: str) -> None:
+        selected = document.get(field)
+        if not isinstance(selected, str):
+            return
+        if selected in layers:
+            index.use(layers[selected], document, field)
+        elif "/" in selected:
+            class_prefix, layer_name = selected.split("/", 1)
+            if layer_name in layers:
+                index.use(layers[layer_name], document, field, prefix=class_prefix + "/")
+
     def members(document: Table, field: str, catalog: dict[str, int]) -> None:
         for ordinal, selected in enumerate(sequence(document.get(field, ()))):
             if isinstance(selected, str) and selected in catalog:
                 index.use(catalog[selected], document, field, offset=ordinal)
+
+    component_fp = {
+        text(component.require("refdes")): text(component.require("footprint"))
+        for component in rows(placement, "components")
+    }
 
     def pin(document: Table, field: str, ordinal: int | None = None) -> None:
         raw = document.get(field)
         selected = sequence(raw)[ordinal] if ordinal is not None else raw
         if not isinstance(selected, str):
             return
-        matches = [name for name in components if selected.startswith(name + ".")]
+        matches = [
+            name
+            for name in components
+            if selected.startswith(name + ".")
+            and selected[len(name) + 1 :] in footprint_pins.get(component_fp.get(name, ""), {})
+        ]
         if len(matches) == 1:
             name = matches[0]
+            pin_num = selected[len(name) + 1 :]
             index.use(
                 components[name], document, field, offset=ordinal, suffix=selected[len(name) :]
             )
+            pin_key = footprint_pins.get(component_fp.get(name, ""), {}).get(pin_num)
+            if pin_key is not None:
+                index.use(pin_key, document, field, offset=ordinal, prefix=name + ".")
 
     for component in rows(placement, "components"):
         scalar(component, "footprint", definitions)
+        fp_pins_map = footprint_pins.get(text(component.require("footprint")), {})
         for override in rows(component, "pin_overrides"):
             scalar(override, "padstack", padstacks)
+            scalar(override, "pin", fp_pins_map)
     for stackup in rows(technology, "stackups"):
         members(stackup, "layers", layers)
     for net in rows(logical, "nets"):
@@ -224,7 +274,7 @@ def collect(index: Index, path: Path) -> None:
                     scalar(locator, "padstack", padstacks)
     for shape in rows(copper, "shapes"):
         scalar(shape, "net", nets)
-        scalar(shape, "layer", layers)
+        layer_ref(shape, "layer")
     for row in rows(constraints, "regions"):
         for rule in rows(row, "class_rules"):
             scalar(rule, "class", net_classes)
@@ -245,19 +295,35 @@ def collect(index: Index, path: Path) -> None:
     for cset in rows(constraints, "csets"):
         for layer_group in rows(cset, "layers"):
             members(layer_group, "names", layers)
+    def bind_assignment_cset(assignment: Table) -> None:
+        selected = assignment.get("set")
+        if not isinstance(selected, str) or not selected:
+            return
+        if assignment.get("family") is not None:
+            family = text(assignment.require("family")).replace("-", "_")
+            if selected in csets.get(family, {}):
+                index.use(csets[family][selected], assignment, "set")
+        else:
+            candidates = tuple(
+                family for family, mapping in csets.items() if selected in mapping
+            )
+            if len(candidates) == 1:
+                index.use(csets[candidates[0]][selected], assignment, "set")
+
     for collection in ("assignments", "overrides"):
         for assignment in rows(constraints, collection):
             target = table(assignment.require("target"))
             scalar(target, "net", nets)
-            scalar(target, "layer", layers)
+            layer_ref(target, "layer")
             scalar(target, "component", components)
             scalar(target, "net_class", net_classes)
             scalar(target, "region", regions)
             pin(target, "pin")
+            bind_assignment_cset(assignment)
 
     def target_uses(target: Table) -> None:
         scalar(target, "net", nets)
-        scalar(target, "layer", layers)
+        layer_ref(target, "layer")
         scalar(target, "component", components)
         scalar(target, "net_class", net_classes)
         scalar(target, "region", regions)
@@ -271,7 +337,7 @@ def collect(index: Index, path: Path) -> None:
     def drawing_layers(document: Table) -> None:
         for collection in ("geometry", "texts"):
             for row in rows(document, collection):
-                scalar(row, "layer", layers)
+                layer_ref(row, "layer")
 
     drawing_layers(section("drawing"))
     for array in rows(routing, "via_arrays"):
@@ -286,6 +352,7 @@ def collect(index: Index, path: Path) -> None:
     for class_table in rows(constraints, "class_tables"):
         for assignment in rows(class_table, "assignments"):
             target_uses(table(assignment.require("target")))
+            bind_assignment_cset(assignment)
     manufacturing = section("manufacturing")
     test_preparation = table(manufacturing.get("test_preparation", Table()))
     probes = table(test_preparation.get("probes", Table()))

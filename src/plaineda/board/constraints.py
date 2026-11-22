@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from decimal import Decimal
+from fractions import Fraction
 
 from plaineda.board import model as m
 from plaineda.core.constraints import RuleCatalog, RuleScope
@@ -438,8 +439,12 @@ def characterized_region_arc_sector(boundary: object) -> bool:
     if len(arcs) != 1 or len(lines) != 2:
         return False
     arc = arcs[0]
-    start_radius = (arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2
-    end_radius = (arc.end.x - arc.center.x) ** 2 + (arc.end.y - arc.center.y) ** 2
+    start_dx = Fraction(arc.start.x) - Fraction(arc.center.x)
+    start_dy = Fraction(arc.start.y) - Fraction(arc.center.y)
+    end_dx = Fraction(arc.end.x) - Fraction(arc.center.x)
+    end_dy = Fraction(arc.end.y) - Fraction(arc.center.y)
+    start_radius = start_dx * start_dx + start_dy * start_dy
+    end_radius = end_dx * end_dx + end_dy * end_dy
     if start_radius == 0 or start_radius != end_radius:
         return False
     expected_radii = {
@@ -490,18 +495,20 @@ def normalize_region_arc_sector(boundary: Geometry) -> Geometry:
     return replace(boundary, segments=canonical)
 
 
-def _polygon_area_twice(points: tuple[Point, ...]) -> Decimal:
+def _polygon_area_twice(points: tuple[Point, ...]) -> Fraction:
     return sum(
         (
-            first.x * second.y - second.x * first.y
+            Fraction(first.x) * Fraction(second.y) - Fraction(second.x) * Fraction(first.y)
             for first, second in zip(points, (*points[1:], points[0]), strict=True)
         ),
-        Decimal(0),
+        Fraction(0),
     )
 
 
 def _orientation(first: Point, second: Point, third: Point) -> int:
-    cross = (second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x)
+    cross = (Fraction(second.x) - Fraction(first.x)) * (
+        Fraction(third.y) - Fraction(first.y)
+    ) - (Fraction(second.y) - Fraction(first.y)) * (Fraction(third.x) - Fraction(first.x))
     return (cross > 0) - (cross < 0)
 
 

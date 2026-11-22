@@ -1011,5 +1011,169 @@ class AuditRounds29To35Tests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code, "CAPTURE_GRAPHIC_NAME_COLLISION")
 
 
+class Rounds36To45RegressionTests(unittest.TestCase):
+    """Permanent regressions for systemic root causes from audit rounds 36-45."""
+
+    def test_a36_blank_global_and_redundant_split_and_dotted_refdes(self) -> None:
+        from tempfile import TemporaryDirectory
+
+        from plaineda.board import engine as be
+        from plaineda.board import model as bm
+        from plaineda.schematic.connectivity import split_wires
+        from plaineda.schematic.model import Connection, ConnectionRole
+        from plaineda.symbol.model import Role
+        from tests.fixtures.board_component import component_board
+
+        p = lambda x, y: Point(D(x), D(y))  # noqa: E731
+        view = View("normal", (Pin("p", "P", 0, p(0, 0), p(0, 0)),))
+        term = Symbol("term", "Term", (Unit("main", (view,)),))
+        glob = Symbol("glob", "Glob", (Unit("main", (view,)),), role=Role.GLOBAL)
+        pages = tuple(
+            Page(
+                f"p{i}",
+                f"Page{i}",
+                (Instance(f"U{i}", "term", "main", p(0, 0)),),
+                (Wire((p(0, 0), p(10, 0)), name=f"NET{i}"),),
+                (Connection(ConnectionRole.GLOBAL, "   ", "glob", p(10, 0)),),
+            )
+            for i in (1, 2)
+        )
+        schem = Schematic("g", "G", pages, (term, glob))
+        self.assertEqual(len(compile_connectivity(schem).flat.nets), 2)
+
+        a = Wire((p(0, 0), p(10, 0), p(20, 10)), name="SIG")
+        b = Wire((p(20, 10), p(10, 20), p(10, 0)), name="SIG")
+        self.assertGreater(len(split_wires(Page("p", "P", wires=(a, b)), ())), 0)
+
+        with TemporaryDirectory() as tmp:
+            orig = component_board(Path(tmp), count=1)
+            comp = replace(orig.placement.components[0], refdes="R.1")
+            board = replace(
+                orig,
+                placement=bm.BoardPlacement((comp,)),
+                logical=bm.BoardLogical((bm.Net("NET_A", ("R.1.1",)),)),
+            )
+            reasons = be._debug_placement_and_routing_reasons(
+                board, {"net_a": board.logical.nets[0]}, False
+            )
+            self.assertFalse([r for r in reasons if r.startswith("pin_membership=")])
+
+    def test_a38_to_a42_numeric_and_capture_contracts(self) -> None:
+        from decimal import localcontext
+        from tempfile import TemporaryDirectory
+        from xml.etree import ElementTree as ET
+
+        from plaineda.board import model as bm
+        from plaineda.board._codec import mergeable
+        from plaineda.core.geometry import Ellipse, Line
+        from plaineda.native.capture import flat, symbols
+        from plaineda.native.capture.schematics import read_design, write_design
+        from plaineda.symbol.model import Graphic
+
+        p = lambda x, y: Point(D(x), D(y))  # noqa: E731
+        s1 = bm.RouteSegment(Line(p(0, 0), p(10000, 10000)))
+        s2 = bm.RouteSegment(Line(p(10000, 10000), p(20000, 20001)))
+        with localcontext() as ctx:
+            ctx.prec = 3
+            self.assertFalse(mergeable(s1, s2))
+
+        # A42-05: Ellipse read invariance under low Decimal precision
+        g = Graphic(Ellipse(p(20000, 30000), D(12345), D(23456)))
+        root = ET.Element("root")
+        symbols.write_graphic(root, g)
+        raw = ET.tostring(root[0], encoding="unicode")
+        with localcontext() as ctx:
+            ctx.prec = 3
+            self.assertEqual(symbols.read_graphic(ET.fromstring(raw)).geometry, g.geometry)
+
+        # A42-01: DrawnInst preserves Bus-before-Scalar pin order across XML roundtrip
+        pins = (
+            Pin(
+                "B",
+                "D[1..0]",
+                0,
+                p(0, 0),
+                p(0, 0),
+                bus=True,
+                left_pointing=True,
+                right_pointing=True,
+            ),
+            Pin("S", "S", 1, p(10, 0), p(10, 0), left_pointing=True, right_pointing=True),
+        )
+        u = Unit("local", (View("normal", pins, bounds=(p(0, 0), p(100, 100))),))
+        schem = Schematic("c", "C", (Page("p", "P", (Instance("U1", u, "local", p(0, 0)),)),))
+        with TemporaryDirectory() as tmp:
+            xml = Path(tmp) / "s.xml"
+            write_design(schem, xml)
+            rt = read_design(xml)
+            self.assertEqual(
+                {
+                    pin.name: pin.position
+                    for pin in rt.pages[0].instances[0].definition.views[0].pins
+                },
+                {"D[1..0]": 0, "S": 1},
+            )
+
+        # A38-C01: NC pin cannot carry a FlatNet JOIN
+        leaf = Symbol(
+            "leaf",
+            "Leaf",
+            (
+                Unit(
+                    "main",
+                    (View("normal", (Pin("P", "P", 0, p(0, 0), p(0, 0), no_connect=True),)),),
+                ),
+            ),
+        )
+        nc_schem = Schematic(
+            "nc", "NC", (Page("p", "P", (Instance("U1", "leaf", "main", p(0, 0)),)),), (leaf,)
+        )
+        obs = flat.Observation(
+            (
+                flat.Occurrence("root", "", "main", "", "", "", False),
+                flat.Occurrence("u1", "root", "main", "P", "U1", "", True),
+            ),
+            (flat.Pin("u1", 0, "P", "", "", True),),
+            (flat.Pin("u1", 0, "P", "", "", True, "G"),),
+        )
+        with self.assertRaises(PlainEDAError):
+            flat.verify(nc_schem, obs)
+
+    def test_a43_to_a45_refactor_and_area_determinism(self) -> None:
+        from decimal import localcontext
+        from tempfile import TemporaryDirectory
+
+        from plaineda.board import model as bm
+        from plaineda.board import source as bsrc
+        from plaineda.commands.refactor import prepare
+        from plaineda.core.constraints import CSet
+        from plaineda.core.resolution import EMPTY_RESOLVER
+        from plaineda.core.values import EntityId, Units
+        from plaineda.native.allegro.board import technology
+
+        # A45-03: area_suppress_length deterministic at prec=3
+        root = D("0.1234")
+        exact = root * root
+        with localcontext() as ctx:
+            ctx.prec = 3
+            self.assertEqual(technology.area_suppress_length(exact, Units("mm", 4)), root)
+
+        # A44-01 & A45-01: DEFAULT CSet promotion and TOP/BOTTOM rename refused
+        with TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            board = bm.Board(
+                EntityId("b"),
+                "B",
+                Units("mm", 4),
+                technology=bm.BoardTechnology(layers=(bm.Layer("TOP", thickness=D("0.035")),)),
+                constraints=bm.BoardConstraints(csets=(CSet("WIDE", "physical"),)),
+            )
+            p = bsrc.write_source(board, d / "board.toml")
+            with self.assertRaises(PlainEDAError):
+                prepare(p, "board-cset-physical", "WIDE", "DEFAULT", EMPTY_RESOLVER)
+            with self.assertRaises(PlainEDAError):
+                prepare(p, "board-layer", "TOP", "COPPER_NEW", EMPTY_RESOLVER)
+
+
 if __name__ == "__main__":
     unittest.main()

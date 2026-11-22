@@ -338,10 +338,18 @@ def write(
                     element(child, "OccUserProp", name=name, val=content, useredit=0)
         if override is not None and titleblock_locators is not None:
             for tb_override in override.titleblocks:
+                locator = titleblock_locators.get((tb_override.page, tb_override.index))
+                if locator is None:
+                    raise PlainEDAError(
+                        "TITLEBLOCK_NOT_FOUND",
+                        "A TitleBlock occurrence override targets an unknown page or "
+                        "titleblock index.",
+                        f"{tb_override.page}[{tb_override.index}]",
+                    )
                 tb_child = element(
                     node,
                     "TitleBlockOccurrence",
-                    refInstId=titleblock_locators[(tb_override.page, tb_override.index)],
+                    refInstId=locator,
                 )
                 for name, content in tb_override.properties.entries:
                     element(tb_child, "OccUserProp", name=name, val=content, useredit=0)
