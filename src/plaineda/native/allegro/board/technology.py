@@ -85,6 +85,8 @@ def _native_value(name: str, value: str | Decimal | bool) -> str:
             raise invalid("Layer conductivity must be an exact decimal value.")
         return literal(f"{decimal_text(value)} mho/cm")
     if name == "embedded":
+        if value == "BODY_DOWN":
+            return string("BODY_DOWN")
         return string("BODY_UP" if value else "NOT_EMBEDDED")
     if name == "coupling":
         if not isinstance(value, Decimal):
@@ -233,6 +235,21 @@ def _validate_shape_policy(
         if units is None:
             raise invalid(f"Board design units are required for {owner}.minimum_island_area.")
         area_suppress_length(policy.minimum_island_area, units)
+    if "shape_static" in owner:
+        if policy.thermal_spokes is not None and not (1 <= policy.thermal_spokes <= 8):
+            raise invalid(
+                f"Static shape thermal_spokes must be between 1 and 8: {policy.thermal_spokes}"
+            )
+    elif "shape_dynamic" in owner:
+        if policy.thermal_spokes is not None:
+            if not (1 <= policy.thermal_spokes <= 8):
+                raise invalid(
+                    f"Dynamic shape thermal_spokes must be between 1 and 8: {policy.thermal_spokes}"
+                )
+            if policy.connection in (None, m.Connection.THERMAL) and policy.thermal_spokes > 4:
+                raise invalid(
+                    f"Dynamic orthogonal thermal_spokes cannot exceed 4: {policy.thermal_spokes}"
+                )
 
 
 def validate(
@@ -530,14 +547,20 @@ def layers(observed: Observation) -> m.BoardTechnology:
             if layer.kind == "DIELECTRIC"
             else m.LayerFunction.SIGNAL
         )
-        embedded = layer.embedded not in {None, "NOT_EMBEDDED"}
-        coupling = (
-            Decimal(1)
-            if layer.differential_coupling == "EDGE"
-            else Decimal(0)
-            if layer.differential_coupling is None
-            else None
-        )
+        if layer.embedded in (None, "NOT_EMBEDDED"):
+            embedded = False
+        elif layer.embedded == "BODY_UP":
+            embedded = True
+        elif layer.embedded == "BODY_DOWN":
+            embedded = "BODY_DOWN"
+        else:
+            raise invalid(f"Unknown embedded enum: {layer.embedded}")
+        if layer.differential_coupling == "EDGE":
+            coupling = Decimal(1)
+        elif layer.differential_coupling is None:
+            coupling = Decimal(0)
+        else:
+            raise invalid(f"Unknown diffCouplingType: {layer.differential_coupling}")
         selected_layers.append(
             m.Layer(
                 layer.name,
@@ -597,13 +620,17 @@ def _decode_materials(observed: Observation, bootstrap: Observation) -> tuple[m.
             if mat is not None:
                 baseline_by_name[mat.name.casefold()] = mat
     result = []
-    seen = set()
+    seen: dict[str, m.Material] = {}
     for entry in raw:
         mat = _decode_axl_material_entry(entry)
         if mat is not None:
             key = mat.name.casefold()
-            if key not in seen and baseline_by_name.get(key) != mat:
-                seen.add(key)
+            if key in seen:
+                if seen[key] != mat:
+                    raise invalid(f"Conflicting material definitions for '{mat.name}'")
+                continue
+            if baseline_by_name.get(key) != mat:
+                seen[key] = mat
                 result.append(mat)
     return tuple(result)
 
@@ -617,7 +644,23 @@ def _decode_axl_material_entry(entry: NativeValue) -> m.Material | None:
     if not isinstance(name, str) or not name.strip():
         return None
     dielectric = entries.get("dielectric")
+    if dielectric is not None:
+        if not isinstance(dielectric, int | Decimal) or isinstance(dielectric, bool):
+            try:
+                dielectric = Decimal(str(dielectric))
+            except (InvalidOperation, ValueError):
+                raise invalid(f"Invalid dielectric constant: {dielectric}")
+        if dielectric < 0:
+            raise invalid(f"Negative dielectric constant: {dielectric}")
     loss = entries.get("lossTangent")
+    if loss is not None:
+        if not isinstance(loss, int | Decimal) or isinstance(loss, bool):
+            try:
+                loss = Decimal(str(loss))
+            except (InvalidOperation, ValueError):
+                raise invalid(f"Non-numeric loss tangent: {loss}")
+        if loss < 0:
+            raise invalid(f"Negative loss tangent: {loss}")
     cond = entries.get("electricalConductivity")
     therm = entries.get("thermalConductivity")
     return m.Material(
@@ -644,12 +687,14 @@ def _parse_unit_string(value: NativeValue, expected_unit: str) -> Decimal | None
         return None
     num_text, _, unit = value.strip().partition(" ")
     if unit and unit != expected_unit:
-        return None
+        raise invalid(f"Expected unit '{expected_unit}', got '{unit}'")
     try:
         parsed = number(Decimal(num_text))
-        return parsed if parsed > 0 else None
+        if parsed < 0:
+            raise invalid(f"Negative value in unit string: {parsed}")
+        return parsed
     except (InvalidOperation, PlainEDAError):
-        return None
+        raise invalid(f"Invalid number in unit string: {value}")
 
 
 def _opt_get(record: Fields, key: str) -> NativeValue | None:
@@ -676,7 +721,9 @@ def _decode_shape_policy(
         if ov is None or bv is None or ov == bv:
             return None
         val = numeric(ov, units)
-        return val if val >= 0 else None
+        if val < 0:
+            raise invalid(f"Negative {field} value is not supported: {val}")
+        return val
 
     clearance = diff_num("shapeOversize" if dynamic else "shapeDefault")
     thermal_gap = diff_num("pinOversize" if dynamic else "pinDefault")
@@ -684,24 +731,43 @@ def _decode_shape_policy(
 
     connection: m.Connection | None = None
     ov_conn, bv_conn = _opt_get(obs_rec, "pinThermalType"), _opt_get(base_rec, "pinThermalType")
-    if isinstance(ov_conn, str) and ov_conn != bv_conn:
-        rev_conn = {
-            v: k for k, v in (_CONNECTION_DYNAMIC if dynamic else _CONNECTION_STATIC).items()
-        }
-        connection = rev_conn.get(ov_conn)
+    valid_therms = {
+        "Full contact": m.Connection.DIRECT,
+        "Orthogonal": m.Connection.THERMAL,
+        "Diagonal": m.Connection.THERMAL,
+        "8 way connect": m.Connection.THERMAL,
+        "None": m.Connection.NONE,
+    }
+    if ov_conn is not None:
+        if ov_conn not in valid_therms:
+            raise invalid(f"Unknown pinThermalType: {ov_conn}")
+        if ov_conn != bv_conn:
+            connection = valid_therms[ov_conn]
 
     thermal_spokes: int | None = None
     spokes_key = "pinMaxTherms" if dynamic else "thermalMax"
     ov_spokes, bv_spokes = _opt_get(obs_rec, spokes_key), _opt_get(base_rec, spokes_key)
-    if type(ov_spokes) is int and ov_spokes != bv_spokes and 1 <= ov_spokes <= 64:
-        thermal_spokes = ov_spokes
+    if ov_spokes is not None:
+        if type(ov_spokes) is not int or not (1 <= ov_spokes <= 8):
+            raise invalid(f"Out of range {spokes_key}: {ov_spokes}")
+        if ov_spokes != bv_spokes:
+            thermal_spokes = ov_spokes
 
     fill: m.Fill | None = None
-    fill_key = "fillStyle" if dynamic else "xHatchFillPartial"
-    ov_fill, bv_fill = _opt_get(obs_rec, fill_key), _opt_get(base_rec, fill_key)
-    if isinstance(ov_fill, str) and ov_fill != bv_fill:
-        rev_fill = {v: k for k, v in (_FILL_DYNAMIC if dynamic else _FILL_STATIC).items()}
-        fill = rev_fill.get(ov_fill)
+    if not dynamic:
+        ov_fill, bv_fill = _opt_get(obs_rec, "xHatchFillPartial"), _opt_get(base_rec, "xHatchFillPartial")
+        if ov_fill is not None:
+            if ov_fill not in {"Off", "Low", "Medium", "High"}:
+                raise invalid(f"Invalid xHatchFillPartial enum: {ov_fill}")
+            if ov_fill != bv_fill:
+                fill = m.Fill.SOLID if ov_fill == "Off" else m.Fill.HATCHED
+    else:
+        ov_fill, bv_fill = _opt_get(obs_rec, "fillStyle"), _opt_get(base_rec, "fillStyle")
+        if ov_fill is not None:
+            if ov_fill not in {"Solid", "XHatch"}:
+                raise invalid(f"Invalid fillStyle enum: {ov_fill}")
+            if ov_fill != bv_fill:
+                fill = m.Fill.SOLID if ov_fill == "Solid" else m.Fill.HATCHED
 
     hatch_pitch = diff_num("xHatchLineSpacing1") if dynamic else None
 
@@ -710,6 +776,8 @@ def _decode_shape_policy(
     if ov_area is not None and bv_area is not None:
         actual_suppress = numeric(ov_area, units)
         default_suppress = numeric(bv_area, units)
+        if actual_suppress < 0:
+            raise invalid(f"Negative areaSuppress value is not supported: {actual_suppress}")
         if actual_suppress != default_suppress:
             from decimal import ROUND_HALF_EVEN, localcontext
 
@@ -726,6 +794,13 @@ def _decode_shape_policy(
         )
         if ov_rem != bv_rem and ov_rem in (True, None):
             remove_islands = ov_rem is True
+    else:
+        ov_split, bv_split = _opt_get(obs_rec, "allowSplit"), _opt_get(base_rec, "allowSplit")
+        if ov_split is not None:
+            if ov_split not in {"Yes", "No", "Confirm"}:
+                raise invalid(f"Invalid allowSplit enum: {ov_split}")
+            if ov_split != bv_split:
+                remove_islands = ov_split in ("Yes", "Confirm")
 
     policy = m.ShapePolicy(
         clearance=clearance,

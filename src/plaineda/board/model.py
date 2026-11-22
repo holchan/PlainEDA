@@ -181,7 +181,7 @@ class Layer:
     width: Decimal | None = None
     conductivity: Decimal | None = None
     si_ignore: bool | None = None
-    embedded: bool | None = None
+    embedded: bool | str | None = None
     etch_factor: Decimal | None = None
     coupling: Decimal | None = None
     spacing: Decimal | None = None
