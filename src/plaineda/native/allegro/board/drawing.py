@@ -64,6 +64,14 @@ def unsupported(message: str, location: str = "drawing") -> PlainEDAError:
     )
 
 
+def unclassified(message: str, location: str = "drawing") -> PlainEDAError:
+    return PlainEDAError(
+        "BOARD_NATIVE_DRAWING_UNCLASSIFIED",
+        message,
+        location,
+    )
+
+
 def is_supported_layer(layer: str) -> bool:
     if layer in _STANDARD_LAYERS:
         return True
@@ -385,6 +393,11 @@ def read(
                 or fields.get("net") is not None
             ):
                 continue
+            fixed = fields.get("fixed")
+            if fixed is not False and fixed is not None:
+                raise unclassified("Drawing shape fixed state is not supported.")
+            if item.properties is not None and item.properties != ():
+                raise unclassified("Drawing shape properties are not supported.")
             geom = read_geometry(item, observed, units)
             drawings.append(m.Drawing(_role_from_layer(layer, "shape"), geom, layer))
         elif obj_type == "circle":
@@ -399,18 +412,27 @@ def read(
                 continue
             text_val = fields.get("text")
             if not isinstance(text_val, str) or not text_val:
-                continue
+                raise unclassified("Drawing text value must be a non-empty string.")
             at = native_point(fields.get("xy"), units)
             rot_raw = fields.get("rotation")
-            rotation = (
-                Decimal(str(rot_raw)) % Decimal(360)
-                if isinstance(rot_raw, Decimal | int | float) and not isinstance(rot_raw, bool)
-                else Decimal(0)
-            )
+            if rot_raw is not None:
+                if not isinstance(rot_raw, Decimal | int | float) or isinstance(rot_raw, bool):
+                    raise unclassified(f"Drawing text rotation must be numeric, got {rot_raw!r}.")
+                rotation = Decimal(str(rot_raw)) % Decimal(360)
+            else:
+                rotation = Decimal(0)
             height_raw = fields.get("height")
             height = numeric(height_raw, units) if height_raw is not None else Decimal("1")
-            mirrored = bool(fields.get("isMirrored") is True)
-            texts.append(m.Text(text_val, at, layer, height, rotation=rotation, mirrored=mirrored))
+            mirrored_raw = fields.get("isMirrored")
+            if mirrored_raw is not None:
+                if not isinstance(mirrored_raw, bool):
+                    raise unclassified(f"Drawing text isMirrored must be a boolean, got {mirrored_raw!r}.")
+                mirrored = mirrored_raw
+            else:
+                mirrored = False
+            width_raw = fields.get("width")
+            width = numeric(width_raw, units) if width_raw is not None else Decimal("0")
+            texts.append(m.Text(text_val, at, layer, height, rotation=rotation, width=width, mirrored=mirrored))
     if not drawings and not texts:
         return m.BoardDrawing()
     return m.BoardDrawing(geometry=tuple(drawings), texts=tuple(texts))
