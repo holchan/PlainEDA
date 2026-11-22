@@ -16,6 +16,12 @@ class InstanceKeys:
     pins: dict[str, int]
 
 
+def _canonical_instance_key(reference: str, device: str = "") -> str:
+    if "." in reference or "." in device or reference.startswith("#"):
+        return f"#{len(reference)}:{reference}.{device}"
+    return reference + ("." + device if device else "")
+
+
 def collect(index: Index, path: Path) -> None:
     root = index.graph.resolve_table(path)
     standalone = root.get("schema") == "plaineda/schematic-page/1"
@@ -107,8 +113,8 @@ def collect(index: Index, path: Path) -> None:
                 instance_key = index.key(instance, "reference", "instance", scope + "/" + page_key)
                 references[reference] = instance_key
             device = text(instance.get("device", ""))
-            qualified = reference + ("." + device if device else "")
-            instances[page_key, qualified] = InstanceKeys(instance_key, device, pins)
+            can_key = _canonical_instance_key(reference, device)
+            instances[page_key, can_key] = InstanceKeys(instance_key, device, pins)
             contents = text(instance.get("contents", ""))
             if contents in scenes:
                 index.use(scenes[contents], instance, "contents")
@@ -144,12 +150,13 @@ def collect(index: Index, path: Path) -> None:
             page_key, instance_key = occurrence[ordinal : ordinal + 2]
             index.use(pages[page_key], override, "path", offset=ordinal)
             bound_instance = instances[page_key, instance_key]
+            dev = bound_instance.device
             index.use(
                 bound_instance.key,
                 override,
                 "path",
                 offset=ordinal + 1,
-                suffix="." + bound_instance.device if bound_instance.device else "",
+                renderer=lambda new, d=dev: _canonical_instance_key(new, d),
             )
         if occurrence:
             bound_instance = instances[occurrence[-2], occurrence[-1]]

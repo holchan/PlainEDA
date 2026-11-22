@@ -881,7 +881,25 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         if connected and (len(connected) >= 2 or has_wired_or_global):
             sch_entries.append((primary_name, allowed_names, connected))
 
-    brd_nets = {net.name: set(net.pins) for net in board.logical.nets if net.pins}
+    physical_metal_nets = set()
+    for shape in board.copper.shapes:
+        if shape.net:
+            physical_metal_nets.add(shape.net)
+    for route in board.routing.routes:
+        if route.net:
+            physical_metal_nets.add(route.net)
+    for via in board.routing.vias:
+        if via.net:
+            physical_metal_nets.add(via.net)
+    for array in board.routing.via_arrays:
+        if array.net:
+            physical_metal_nets.add(array.net)
+
+    brd_nets = {
+        net.name: set(net.pins)
+        for net in board.logical.nets
+        if net.pins or net.name in physical_metal_nets
+    }
     matched_indices: dict[int, str] = {}
     brd_only_nets: list[str] = []
     pin_mismatches: list[tuple[str, set[str], set[str]]] = []

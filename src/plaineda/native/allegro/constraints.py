@@ -114,11 +114,13 @@ def default_values(family: str, layer: str, units: Units) -> dict[str, Scalar]:
         if name in top_only and layer != "TOP":
             continue
         if isinstance(value, int | Decimal) and not isinstance(value, bool):
-            from decimal import ROUND_HALF_EVEN
+            from decimal import ROUND_HALF_EVEN, Inexact, Rounded
 
             with localcontext() as ctx:
                 ctx.prec = 100
                 ctx.rounding = ROUND_HALF_EVEN
+                ctx.traps[Inexact] = False
+                ctx.traps[Rounded] = False
                 value = Units("mm", 4).convert(Decimal(value), units).quantize(units.quantum)
         if isinstance(value, Table | tuple):
             raise PlainEDAError("INVALID_NATIVE_CONSTRAINT_PROFILE", "Invalid profile coefficient.")

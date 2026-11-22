@@ -99,7 +99,11 @@ class Units:
         while den % 5 == 0:
             den //= 5
         with localcontext() as context:
+            from decimal import Inexact, Rounded
+
             context.prec = 128 if den == 1 else 100
+            context.traps[Inexact] = False
+            context.traps[Rounded] = False
             return number(Decimal(exact.numerator) / Decimal(exact.denominator))
 
 

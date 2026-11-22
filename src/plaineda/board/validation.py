@@ -171,6 +171,7 @@ def _validate_components_and_pins(
             position = component_pin_position(board, component, footprint, terminal)
             if position is not None:
                 terminal_positions[selector] = position
+        m.unique(tuple(override.pin for override in component.pin_overrides), "pin override")
         for override in component.pin_overrides:
             if component.refdes + "." + override.pin not in terminals:
                 raise PlainEDAError(
@@ -242,6 +243,7 @@ def _validate_logical_relations(
             xnet_net_owners.add(name)
     bridge_pins = {selector for xnet in board.logical.xnets for selector in xnet.bridge_pins}
     for component in board.placement.components:
+        m.unique(tuple(override.pin for override in component.pin_overrides), "pin override")
         for override in component.pin_overrides:
             if override.no_connect is True:
                 selector = f"{component.refdes}.{override.pin}"
@@ -266,13 +268,17 @@ def _validate_logical_relations(
             )
         for selector in pair.pins:
             pin(selector)
-        direct_owners = {membership.get(selector) for selector in pair.pins}
-        direct_owners.discard(None)
         pair_net_owners = tuple(membership.get(selector) for selector in pair.pins)
-        shared_xnet = all(pair_net_owners) and any(
+        if not all(pair_net_owners):
+            raise PlainEDAError(
+                "BOARD_INVALID_PIN_PAIR",
+                "PinPair terminals must each belong to an assigned net.",
+                pair.name,
+            )
+        shared_xnet = any(
             set(pair_net_owners).issubset(set(xnet.nets)) for xnet in board.logical.xnets
         )
-        if len(direct_owners) != 1 and not shared_xnet:
+        if len(set(pair_net_owners)) != 1 and not shared_xnet:
             raise PlainEDAError(
                 "BOARD_INVALID_PIN_PAIR",
                 "PinPair terminals must belong to the same native net or authored XNet.",

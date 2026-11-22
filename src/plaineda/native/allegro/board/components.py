@@ -155,11 +155,16 @@ def validate(board: m.Board) -> None:
             raise refuse(
                 "Component rotation must be canonical in the range [0, 360).", component.refdes
             )
-        if component.rotation != component.rotation.quantize(Decimal("0.001")):
-            raise refuse(
-                "Allegro 25.1 preserves component rotations in 0.001-degree increments.",
-                component.refdes,
-            )
+        from decimal import Inexact, Rounded, localcontext
+
+        with localcontext(prec=100) as ctx:
+            ctx.traps[Inexact] = False
+            ctx.traps[Rounded] = False
+            if component.rotation != component.rotation.quantize(Decimal("0.001")):
+                raise refuse(
+                    "Allegro 25.1 preserves component rotations in 0.001-degree increments.",
+                    component.refdes,
+                )
     _validate_pin_memberships(board)
 
 
