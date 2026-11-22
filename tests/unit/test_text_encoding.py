@@ -85,3 +85,24 @@ class TextEncodingTests(unittest.TestCase):
             document = Table((("schema", "plaineda/footprint-text/1"), ("texts", (row,))))
             with self.subTest(value=value), self.assertRaises(PlainEDAError):
                 Text.read_all(document)
+
+    def test_document_del_character_and_surrogate_contracts(self):
+        from plaineda.core.document import digest, dumps, equal, freeze, loads, table
+        from plaineda.core.source_text import patch_strings
+
+        # DEL character escaping in TOML serialization and patch_strings
+        src = table(freeze({"name": "A\x7fB"}))
+        dumped = dumps(src)
+        self.assertIn("\\u007f", dumped)
+        self.assertTrue(equal(src, loads(dumped)))
+
+        raw = 'name="A"\n'
+        before = loads(raw)
+        after = before.with_field("name", "A\x7fB")
+        patched = patch_strings(raw, before, after)
+        self.assertTrue(equal(loads(patched), after))
+
+        # Unpaired surrogates in digest
+        surrogate_doc = table(freeze({"name": "prefix\ud800suffix"}))
+        with self.assertRaises(PlainEDAError):
+            digest(surrogate_doc)

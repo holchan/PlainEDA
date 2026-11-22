@@ -136,6 +136,50 @@ class ProjectTests(unittest.TestCase):
 
                 self.assertEqual(raised.exception.diagnostic.code, expected)
 
+    def test_project_invalid_utf8_and_extreme_integer_raise_typed_error(self):
+        with temporary_directory() as root:
+            p_utf8 = root / "bad_utf8.toml"
+            p_utf8.write_bytes(b"\xff\xfe\x00")
+            with self.assertRaises(PlainEDAError) as caught:
+                load_project(p_utf8)
+            self.assertEqual(caught.exception.diagnostic.code, "PROJECT_READ_FAILED")
+
+            p_int = root / "bad_int.toml"
+            payload = b'schema="plaineda/project/1"\nname="Test"\nacc=' + b"9" * 4500 + b"\n"
+            p_int.write_bytes(payload)
+            with self.assertRaises(PlainEDAError) as caught:
+                load_project(p_int)
+            self.assertEqual(caught.exception.diagnostic.code, "PROJECT_READ_FAILED")
+
+    def test_symlinked_project_directory_and_file_are_rejected(self):
+        from unittest.mock import patch
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            p_dir = workspace.root / workspace.paths.project
+            (p_dir / "chosen.toml").write_text(
+                'schema="plaineda/project/1"\nname="Valid"\n', encoding="utf-8"
+            )
+
+            # Test directory symlink rejection
+            def symlink_dir(path_obj: Path) -> bool:
+                return path_obj == p_dir
+
+            with patch.object(Path, "is_symlink", symlink_dir):
+                with self.assertRaises(PlainEDAError) as caught:
+                    resolve_project(None, workspace)
+                self.assertEqual(caught.exception.diagnostic.code, "PROJECT_DIRECTORY_INVALID")
+
+            # Test file symlink rejection
+            chosen = p_dir / "chosen.toml"
+
+            def symlink_file(path_obj: Path) -> bool:
+                return path_obj == chosen
+
+            with patch.object(Path, "is_symlink", symlink_file):
+                with self.assertRaises(PlainEDAError) as caught:
+                    resolve_project(None, workspace)
+                self.assertEqual(caught.exception.diagnostic.code, "PROJECT_FILE_INVALID")
+
 
 if __name__ == "__main__":
     unittest.main()
