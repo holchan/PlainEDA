@@ -6,7 +6,6 @@ import json
 import os
 import re
 import tomllib
-import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -14,7 +13,7 @@ from uuid import UUID
 
 MANIFEST = "plaineda.toml"
 SCHEMA = "plaineda/workspace/1"
-_RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]|CONIN\$|CONOUT\$)(?:\.|$)", re.I)
+_RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)(?:\.|$)", re.I)
 
 
 class WorkspaceError(ValueError):
@@ -83,10 +82,7 @@ def portable_path(root: Path, value: str) -> Path:
             for char in part
         ):
             raise WorkspaceError(f"Nonportable path: {value!r}")
-        if part.endswith((" ", ".")):
-            raise WorkspaceError(f"Nonportable path component: {part!r}")
-        normalized = unicodedata.normalize("NFKD", part)
-        if _RESERVED.match(part) or _RESERVED.match(normalized):
+        if part.endswith((" ", ".")) or _RESERVED.match(part):
             raise WorkspaceError(f"Nonportable path component: {part!r}")
     result = (root / value).resolve()
     if not result.is_relative_to(root.resolve()):
