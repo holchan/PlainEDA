@@ -6027,7 +6027,7 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |Boolean
 |inherit if absent.
 |`embedded`
-|Boolean
+|Boolean / String
 |inherit if absent.
 |`etch_factor`
 |Decimal

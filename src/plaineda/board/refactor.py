@@ -261,8 +261,8 @@ def collect(index: Index, path: Path) -> None:
                     components[right_comp],
                     loc,
                     raw_name,
-                    renderer=lambda new, l=left, rp=right_pin: m.PinPair(
-                        (l, f"{new}.{rp}")
+                    renderer=lambda new, left_val=left, rp=right_pin: m.PinPair(
+                        (left_val, f"{new}.{rp}")
                     ).name,
                 )
                 if use_r not in index.uses:
@@ -297,8 +297,8 @@ def collect(index: Index, path: Path) -> None:
                         right_pin_key,
                         loc,
                         raw_name,
-                        renderer=lambda new, l=left, rc=right_comp: m.PinPair(
-                            (l, f"{rc}.{new}")
+                        renderer=lambda new, left_val=left, rc=right_comp: m.PinPair(
+                            (left_val, f"{rc}.{new}")
                         ).name,
                     )
                     if use_rpad not in index.uses:
@@ -452,21 +452,26 @@ def collect(index: Index, path: Path) -> None:
                     scalar(override, "padstack", padstacks)
                     scalar(override, "pin", fp_pins_map)
 
-            def mod_pin(document: Table, field: str, ordinal: int | None = None) -> None:
+            def mod_pin(
+                document: Table,
+                field: str,
+                ordinal: int | None = None,
+                comp_fp: dict[str, str] = mod_comp_fp,
+            ) -> None:
                 raw = document.get(field)
                 selected = sequence(raw)[ordinal] if ordinal is not None else raw
                 if not isinstance(selected, str):
                     return
                 matches = [
                     name
-                    for name in mod_comp_fp
+                    for name in comp_fp
                     if selected.startswith(name + ".")
-                    and selected[len(name) + 1 :] in footprint_pins.get(mod_comp_fp[name], {})
+                    and selected[len(name) + 1 :] in footprint_pins.get(comp_fp[name], {})
                 ]
                 if len(matches) == 1:
                     name = matches[0]
                     pin_num = selected[len(name) + 1 :]
-                    pin_key = footprint_pins.get(mod_comp_fp[name], {}).get(pin_num)
+                    pin_key = footprint_pins.get(comp_fp[name], {}).get(pin_num)
                     if pin_key is not None:
                         index.use(pin_key, document, field, offset=ordinal, prefix=name + ".")
 

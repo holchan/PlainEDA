@@ -881,7 +881,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         if connected and (len(connected) >= 2 or has_wired_or_global):
             sch_entries.append((primary_name, allowed_names, connected))
 
-    physical_metal_nets = set()
+    physical_metal_nets: set[str] = set()
     for shape in board.copper.shapes:
         if shape.net:
             physical_metal_nets.add(shape.net)

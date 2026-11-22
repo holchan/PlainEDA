@@ -767,11 +767,10 @@ def _segments_intersect(p1: Point, p2: Point, q1: Point, q2: Point) -> bool:
     d2 = ccw(p1, p2, q2)
     d3 = ccw(q1, q2, p1)
     d4 = ccw(q1, q2, p2)
-    if ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and (
-        (d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0)
-    ):
-        return True
-    return False
+    return bool(
+        ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0))
+        and ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0))
+    )
 
 
 def _segment_distance_sq(p1: Point, p2: Point, q1: Point, q2: Point) -> Decimal:
@@ -829,14 +828,13 @@ def _convert_routing(conversion: _Conversion, routing: m.BoardRouting) -> m.Boar
             orig_r2 = routing.routes[j]
             if r1.layer != r2.layer or r1.net == r2.net:
                 continue
-            if _routes_collide(r1, r2):
-                if not _routes_collide(orig_r1, orig_r2):
-                    raise PlainEDAError(
-                        "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
-                        f"Unit quantization caused distinct-net tracks '{r1.net}' and '{r2.net}' "
-                        f"to collide on layer '{r1.layer}'.",
-                        f"routing.routes[index={i},net={r1.net}]",
-                    )
+            if _routes_collide(r1, r2) and not _routes_collide(orig_r1, orig_r2):
+                raise PlainEDAError(
+                    "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
+                    f"Unit quantization caused distinct-net tracks '{r1.net}' and '{r2.net}' "
+                    f"to collide on layer '{r1.layer}'.",
+                    f"routing.routes[index={i},net={r1.net}]",
+                )
     vias = tuple(
         replace(via, at=conversion.point(via.at, f"routing.vias[index={index},net={via.net}]"))
         for index, via in enumerate(routing.vias)

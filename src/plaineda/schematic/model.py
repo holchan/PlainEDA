@@ -90,7 +90,7 @@ class Bus:
         try:
             first, last = int(first_text), int(last_text)
         except ValueError:
-            raise PlainEDAError("BUS_LIMIT", "A bus index exceeds numeric bounds.", name)
+            raise PlainEDAError("BUS_LIMIT", "A bus index exceeds numeric bounds.", name) from None
         if abs(first - last) > 65535:
             raise PlainEDAError("BUS_LIMIT", "A bus may contain at most 65,536 members.", name)
         return cls(
