@@ -75,6 +75,66 @@ class BoardUnitConversionTopologyContracts(unittest.TestCase):
         original = _board(a, shape=shape)
         self.assert_conversion_rejects_new_inter_net_contact(original)
 
+    def test_new_short_concentric_arcs_of_different_radii(self) -> None:
+        a = m.Route("A", "TOP", D("0.006"), (m.RouteSegment(Arc(
+            _point("0.9951", "0"), _point("-0.9951", "0"), _point("0", "0")
+        )),))
+        b = m.Route("B", "TOP", D("0.006"), (m.RouteSegment(Arc(
+            _point("1.0049", "0"), _point("-1.0049", "0"), _point("0", "0")
+        )),))
+        original = _board(a, b)
+        self.assert_conversion_rejects_new_inter_net_contact(original)
+
+    def test_new_short_on_curved_path_boundary_outside_endpoints_bbox(self) -> None:
+        from plaineda.core.geometry import Path as GeomPath
+        boundary = GeomPath((
+            Arc(_point("-0.9951", "0"), _point("0.9951", "0"), _point("0", "0")),
+            Arc(_point("0.9951", "0"), _point("-0.9951", "0"), _point("0", "0")),
+        ), closed=True)
+        shape = m.CopperShape("B", "TOP", boundary)
+        route = m.Route("A", "TOP", D("0.01"), (m.RouteSegment(
+            Line(_point("-0.5", "1.0049"), _point("0.5", "1.0049"))
+        ),))
+        original = _board(route, shape=shape)
+        self.assert_conversion_rejects_new_inter_net_contact(original)
+
+    def test_new_short_as_track_leaves_void_after_quantization(self) -> None:
+        route = m.Route("A", "TOP", D("0.01"), (m.RouteSegment(
+            Line(_point("-0.05", "0.9951"), _point("0.05", "0.9951"))
+        ),))
+        hole = Circle(_point("0", "0.0049"), D("1"))
+        shape = m.CopperShape("B", "TOP", Circle(_point("0", "0"), D("2")), voids=(hole,))
+        original = _board(route, shape=shape)
+        self.assert_conversion_rejects_new_inter_net_contact(original)
+
+    def test_oracle_line_arc_secant_intersection(self) -> None:
+        from plaineda.board.unit_conversion import _line_touches_arc
+        chord = Line(_point("-2", "0.6"), _point("2", "0.6"))
+        upper = Arc(_point("1", "0"), _point("-1", "0"), _point("0", "0"))
+        self.assertTrue(_line_touches_arc(chord, D("0.01"), upper, D("0.01")))
+
+    def test_oracle_arc_arc_secant_intersection(self) -> None:
+        from plaineda.board.unit_conversion import _arc_touches_arc
+        a = Arc(_point("1", "0"), _point("-1", "0"), _point("0", "0"))
+        b = Arc(_point("2", "0"), _point("0", "0"), _point("1", "0"))
+        self.assertTrue(_arc_touches_arc(a, D("0.01"), b, D("0.01")))
+
+    def test_decimal_inexact_trap_must_not_escape_topology_check(self) -> None:
+        import decimal
+        from decimal import localcontext
+        a = m.Route("A", "TOP", D("0.01"), (
+            m.RouteSegment(Arc(_point("1", "1"), _point("-1", "1"), _point("0", "0"))),
+        ))
+        b = m.Route("B", "TOP", D("0.01"), (
+            m.RouteSegment(Arc(_point("11", "1"), _point("9", "1"), _point("10", "0"))),
+        ))
+        original = _board(a, b)
+        with localcontext() as ctx:
+            ctx.traps[decimal.Inexact] = True
+            ctx.traps[decimal.Rounded] = True
+            converted = convert_board_units(original, Units("mm", 2))
+        self.assertEqual(len(converted.board.routing.routes), 2)
+
     def test_preexisting_contact_remains_admitted(self) -> None:
         # Two tracks of different nets touching at origin before conversion
         r1 = m.Route(
