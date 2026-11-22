@@ -320,6 +320,15 @@ def _point_on_arc(point: Point, arc: Arc) -> bool:
     )
 
 
+def point_in_arc_sector(point: Point, arc: Arc) -> bool:
+    """Return True if point lies within the angular sector of the arc."""
+    x = _fraction(point.x) - _fraction(arc.center.x)
+    y = _fraction(point.y) - _fraction(arc.center.y)
+    if x == 0 and y == 0:
+        return True
+    return _arc_contains_vector(arc, ((x, Fraction(0), Fraction(0)), y))
+
+
 def _same_arc_point(arc: Arc, x: _Radical, y: Fraction, endpoint: Point) -> bool:
     return y == _fraction(endpoint.y) - _fraction(arc.center.y) and _radical_equal(
         x, _fraction(endpoint.x) - _fraction(arc.center.x)

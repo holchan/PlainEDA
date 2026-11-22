@@ -38,6 +38,7 @@ from plaineda.footprint.constraints import cset_catalog
 from plaineda.footprint.contacts import convert_contact_units
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
+from plaineda.native.allegro.board import copper as allegro_copper
 
 POLICY_A = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
 
@@ -784,35 +785,320 @@ def _segment_distance_sq(p1: Point, p2: Point, q1: Point, q2: Point) -> Decimal:
     )
 
 
-def _segments_collide(
-    s1: m.RouteSegment, w1: Decimal, s2: m.RouteSegment, w2: Decimal
-) -> bool:
-    g1, g2 = s1.geometry, s2.geometry
-    if isinstance(g1, Line) and isinstance(g2, Line):
-        threshold = (w1 + w2) / Decimal(2)
-        min_x1 = min(g1.start.x, g1.end.x) - threshold
-        max_x1 = max(g1.start.x, g1.end.x) + threshold
-        min_y1 = min(g1.start.y, g1.end.y) - threshold
-        max_y1 = max(g1.start.y, g1.end.y) + threshold
-        min_x2 = min(g2.start.x, g2.end.x)
-        max_x2 = max(g2.start.x, g2.end.x)
-        min_y2 = min(g2.start.y, g2.end.y)
-        max_y2 = max(g2.start.y, g2.end.y)
-        if max_x2 < min_x1 or min_x2 > max_x1 or max_y2 < min_y1 or min_y2 > max_y1:
-            return False
-        dist_sq = _segment_distance_sq(g1.start, g1.end, g2.start, g2.end)
-        return dist_sq <= threshold * threshold
-    return False
+def _dist_sq(p1: Point, p2: Point) -> Decimal:
+    dx = p1.x - p2.x
+    dy = p1.y - p2.y
+    return dx * dx + dy * dy
 
 
-def _routes_collide(route_a: m.Route, route_b: m.Route) -> bool:
-    for s1 in route_a.segments:
-        w1 = s1.width or route_a.width
-        for s2 in route_b.segments:
-            w2 = s2.width or route_b.width
-            if _segments_collide(s1, w1, s2, w2):
+def _arc_radius(arc: Arc) -> Decimal:
+    dx = arc.start.x - arc.center.x
+    dy = arc.start.y - arc.center.y
+    return (dx * dx + dy * dy).sqrt()
+
+
+def _point_touches_arc(p: Point, r: Decimal, arc: Arc, arc_w: Decimal) -> bool:
+    threshold = r + arc_w / Decimal(2)
+    r_arc = _arc_radius(arc)
+    d_c_sq = _dist_sq(p, arc.center)
+    if allegro_copper.point_in_arc_sector(p, arc):
+        d_c = d_c_sq.sqrt()
+        if abs(d_c - r_arc) <= threshold:
+            return True
+    if _dist_sq(p, arc.start) <= threshold * threshold:
+        return True
+    return _dist_sq(p, arc.end) <= threshold * threshold
+
+
+def _line_touches_line(l1: Line, w1: Decimal, l2: Line, w2: Decimal) -> bool:
+    threshold = (w1 + w2) / Decimal(2)
+    min_x1 = min(l1.start.x, l1.end.x) - threshold
+    max_x1 = max(l1.start.x, l1.end.x) + threshold
+    min_y1 = min(l1.start.y, l1.end.y) - threshold
+    max_y1 = max(l1.start.y, l1.end.y) + threshold
+    min_x2 = min(l2.start.x, l2.end.x)
+    max_x2 = max(l2.start.x, l2.end.x)
+    min_y2 = min(l2.start.y, l2.end.y)
+    max_y2 = max(l2.start.y, l2.end.y)
+    if max_x2 < min_x1 or min_x2 > max_x1 or max_y2 < min_y1 or min_y2 > max_y1:
+        return False
+    return _segment_distance_sq(l1.start, l1.end, l2.start, l2.end) <= threshold * threshold
+
+
+def _line_touches_arc(line: Line, line_w: Decimal, arc: Arc, arc_w: Decimal) -> bool:
+    threshold = (line_w + arc_w) / Decimal(2)
+    r_arc = _arc_radius(arc)
+    for p in (line.start, line.end):
+        d_sq = _dist_sq(p, arc.center)
+        if allegro_copper.point_in_arc_sector(p, arc):
+            d = d_sq.sqrt()
+            if abs(d - r_arc) <= threshold:
                 return True
+        if (
+            _dist_sq(p, arc.start) <= threshold * threshold
+            or _dist_sq(p, arc.end) <= threshold * threshold
+        ):
+            return True
+    if _dist_point_to_segment_sq(arc.start, line.start, line.end) <= threshold * threshold:
+        return True
+    if _dist_point_to_segment_sq(arc.end, line.start, line.end) <= threshold * threshold:
+        return True
+    dx = line.end.x - line.start.x
+    dy = line.end.y - line.start.y
+    l_sq = dx * dx + dy * dy
+    if l_sq > 0:
+        t = ((arc.center.x - line.start.x) * dx + (arc.center.y - line.start.y) * dy) / l_sq
+        t_clamped = max(Decimal(0), min(Decimal(1), t))
+        proj = Point(line.start.x + t_clamped * dx, line.start.y + t_clamped * dy)
+        d_proj = _dist_sq(proj, arc.center).sqrt()
+        if abs(d_proj - r_arc) <= threshold and allegro_copper.point_in_arc_sector(proj, arc):
+            return True
     return False
+
+
+def _arc_touches_arc(a1: Arc, w1: Decimal, a2: Arc, w2: Decimal) -> bool:
+    threshold = (w1 + w2) / Decimal(2)
+    r1, r2 = _arc_radius(a1), _arc_radius(a2)
+    dist_c = _dist_sq(a1.center, a2.center).sqrt()
+    if dist_c <= Decimal("1e-12") or (abs(r1 - r2) <= threshold and dist_c <= threshold):
+        if (
+            allegro_copper.point_in_arc_sector(a1.start, a2)
+            or allegro_copper.point_in_arc_sector(a1.end, a2)
+            or allegro_copper.point_in_arc_sector(a2.start, a1)
+            or allegro_copper.point_in_arc_sector(a2.end, a1)
+        ):
+            return True
+        m1 = Point(
+            a1.center.x + (a1.start.x - a1.center.x + a1.end.x - a1.center.x) / Decimal(2),
+            a1.center.y + (a1.start.y - a1.center.y + a1.end.y - a1.center.y) / Decimal(2),
+        )
+        if allegro_copper.point_in_arc_sector(m1, a2):
+            return True
+        m2 = Point(
+            a2.center.x + (a2.start.x - a2.center.x + a2.end.x - a2.center.x) / Decimal(2),
+            a2.center.y + (a2.start.y - a2.center.y + a2.end.y - a2.center.y) / Decimal(2),
+        )
+        if allegro_copper.point_in_arc_sector(m2, a1):
+            return True
+    if dist_c > 0 and abs(dist_c - (r1 + r2)) <= threshold:
+        ux = (a2.center.x - a1.center.x) / dist_c
+        uy = (a2.center.y - a1.center.y) / dist_c
+        p1 = Point(a1.center.x + r1 * ux, a1.center.y + r1 * uy)
+        p2 = Point(a2.center.x - r2 * ux, a2.center.y - r2 * uy)
+        if (
+            allegro_copper.point_in_arc_sector(p1, a1)
+            and allegro_copper.point_in_arc_sector(p2, a2)
+        ):
+            return True
+    return False
+
+
+def _line_touches_circle(line: Line, line_w: Decimal, circle: Circle) -> bool:
+    threshold = circle.radius + line_w / Decimal(2)
+    return _dist_point_to_segment_sq(circle.center, line.start, line.end) <= threshold * threshold
+
+
+def _arc_touches_circle(arc: Arc, arc_w: Decimal, circle: Circle) -> bool:
+    return _point_touches_arc(circle.center, circle.radius, arc, arc_w)
+
+
+def _circle_touches_circle(c1: Circle, c2: Circle) -> bool:
+    threshold = c1.radius + c2.radius
+    return _dist_sq(c1.center, c2.center) <= threshold * threshold
+
+
+def _element_touches_path(g: Line | Arc | Circle | Path, w: Decimal, p: Path) -> bool:
+    for seg in p.segments:
+        if isinstance(seg, (Line, Arc)) and _elements_touch(g, w, seg, Decimal(0)):
+            return True
+    if isinstance(g, (Line, Arc)):
+        if allegro_copper.contains(g.start, p) or allegro_copper.contains(g.end, p):
+            return True
+    elif isinstance(g, Circle) and allegro_copper.contains(g.center, p):
+        return True
+    return False
+
+
+def _elements_touch(
+    g1: Line | Arc | Circle | Path,
+    w1: Decimal,
+    g2: Line | Arc | Circle | Path,
+    w2: Decimal,
+) -> bool:
+    if isinstance(g1, Line) and isinstance(g2, Line):
+        return _line_touches_line(g1, w1, g2, w2)
+    if isinstance(g1, Line) and isinstance(g2, Arc):
+        return _line_touches_arc(g1, w1, g2, w2)
+    if isinstance(g1, Arc) and isinstance(g2, Line):
+        return _line_touches_arc(g2, w2, g1, w1)
+    if isinstance(g1, Arc) and isinstance(g2, Arc):
+        return _arc_touches_arc(g1, w1, g2, w2)
+    if isinstance(g1, Line) and isinstance(g2, Circle):
+        return _line_touches_circle(g1, w1, g2)
+    if isinstance(g1, Circle) and isinstance(g2, Line):
+        return _line_touches_circle(g2, w2, g1)
+    if isinstance(g1, Arc) and isinstance(g2, Circle):
+        return _arc_touches_circle(g1, w1, g2)
+    if isinstance(g1, Circle) and isinstance(g2, Arc):
+        return _arc_touches_circle(g2, w2, g1)
+    if isinstance(g1, Circle) and isinstance(g2, Circle):
+        return _circle_touches_circle(g1, g2)
+    if isinstance(g1, Path) and isinstance(g2, Path):
+        for s1 in g1.segments:
+            for s2 in g2.segments:
+                if (
+                    isinstance(s1, (Line, Arc))
+                    and isinstance(s2, (Line, Arc))
+                    and _elements_touch(s1, Decimal(0), s2, Decimal(0))
+                ):
+                    return True
+        for s1 in g1.segments:
+            if allegro_copper.contains(s1.start, g2):
+                return True
+        return any(allegro_copper.contains(s2.start, g1) for s2 in g2.segments)
+    if isinstance(g1, Path):
+        return _element_touches_path(g2, w2, g1)
+    if isinstance(g2, Path):
+        return _element_touches_path(g1, w1, g2)
+    return False
+
+
+def _element_bounds(
+    g: Line | Arc | Circle | Path, w: Decimal
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    r = w / Decimal(2)
+    if isinstance(g, Line):
+        return (
+            min(g.start.x, g.end.x) - r,
+            max(g.start.x, g.end.x) + r,
+            min(g.start.y, g.end.y) - r,
+            max(g.start.y, g.end.y) + r,
+        )
+    if isinstance(g, Arc):
+        rad = _arc_radius(g)
+        return (
+            g.center.x - (rad + r),
+            g.center.x + (rad + r),
+            g.center.y - (rad + r),
+            g.center.y + (rad + r),
+        )
+    if isinstance(g, Circle):
+        return (
+            g.center.x - g.radius,
+            g.center.x + g.radius,
+            g.center.y - g.radius,
+            g.center.y + g.radius,
+        )
+    min_x = min(min(s.start.x, s.end.x) for s in g.segments)
+    max_x = max(max(s.start.x, s.end.x) for s in g.segments)
+    min_y = min(min(s.start.y, s.end.y) for s in g.segments)
+    max_y = max(max(s.start.y, s.end.y) for s in g.segments)
+    return (min_x, max_x, min_y, max_y)
+
+
+def _verify_converted_topology(orig_board: m.Board, conv_board: m.Board) -> None:
+    layers: set[str] = set()
+    for r in conv_board.routing.routes:
+        layers.add(r.layer)
+    for s in conv_board.copper.shapes:
+        layers.add(s.layer)
+
+    for layer in sorted(layers):
+        conv_items: list[
+            tuple[Decimal, Decimal, Decimal, Decimal, str, Line | Arc | Circle | Path, Decimal, str]
+        ] = []
+        orig_items: list[tuple[Line | Arc | Circle | Path, Decimal]] = []
+
+        for r_idx, r in enumerate(conv_board.routing.routes):
+            if r.layer != layer:
+                continue
+            orig_r = orig_board.routing.routes[r_idx]
+            for s_idx, s in enumerate(r.segments):
+                orig_s = orig_r.segments[s_idx]
+                w = s.width or r.width
+                orig_w = orig_s.width or orig_r.width
+                b = _element_bounds(s.geometry, w)
+                conv_items.append((
+                    b[0],
+                    b[1],
+                    b[2],
+                    b[3],
+                    r.net,
+                    s.geometry,
+                    w,
+                    f"routing.routes[index={r_idx},net={r.net}]",
+                ))
+                orig_items.append((orig_s.geometry, orig_w))
+
+        for s_idx, shape in enumerate(conv_board.copper.shapes):
+            if shape.layer != layer or not shape.net:
+                continue
+            orig_shape = orig_board.copper.shapes[s_idx]
+            b = _element_bounds(shape.boundary, Decimal(0))
+            conv_items.append((
+                b[0],
+                b[1],
+                b[2],
+                b[3],
+                shape.net,
+                shape.boundary,
+                Decimal(0),
+                f"copper.shapes[index={s_idx},net={shape.net}]",
+            ))
+            orig_items.append((orig_shape.boundary, Decimal(0)))
+
+        if len(conv_items) <= 1:
+            continue
+
+        cell_size = Decimal("5.0")
+        grid: dict[tuple[int, int], list[int]] = {}
+        for idx, item in enumerate(conv_items):
+            gx0 = int(item[0] // cell_size)
+            gx1 = int(item[1] // cell_size)
+            gy0 = int(item[2] // cell_size)
+            gy1 = int(item[3] // cell_size)
+            for gx in range(gx0, gx1 + 1):
+                for gy in range(gy0, gy1 + 1):
+                    k = (gx, gy)
+                    if k not in grid:
+                        grid[k] = []
+                    grid[k].append(idx)
+
+        seen_pairs: set[tuple[int, int]] = set()
+        for cell in grid.values():
+            if len(cell) <= 1:
+                continue
+            for i in range(len(cell)):
+                idx1 = cell[i]
+                c1 = conv_items[idx1]
+                net1 = c1[4]
+                for j in range(i + 1, len(cell)):
+                    idx2 = cell[j]
+                    c2 = conv_items[idx2]
+                    net2 = c2[4]
+                    if net1 == net2:
+                        continue
+                    pair = (min(idx1, idx2), max(idx1, idx2))
+                    if pair in seen_pairs:
+                        continue
+                    seen_pairs.add(pair)
+
+                    if c2[1] < c1[0] or c2[0] > c1[1] or c2[3] < c1[2] or c2[2] > c1[3]:
+                        continue
+
+                    if _elements_touch(c1[5], c1[6], c2[5], c2[6]):
+                        o1 = orig_items[idx1]
+                        o2 = orig_items[idx2]
+                        if not _elements_touch(o1[0], o1[1], o2[0], o2[1]):
+                            msg = (
+                                f"Unit quantization caused distinct-net tracks '{net1}' "
+                                f"and '{net2}' to collide on layer '{layer}'."
+                            )
+                            raise PlainEDAError(
+                                "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
+                                msg,
+                                c1[7],
+                            )
 
 
 def _convert_routing(conversion: _Conversion, routing: m.BoardRouting) -> m.BoardRouting:
@@ -821,20 +1107,6 @@ def _convert_routing(conversion: _Conversion, routing: m.BoardRouting) -> m.Boar
         _convert_route(conversion, route, route_index)
         for route_index, route in enumerate(routing.routes)
     )
-    for i, r1 in enumerate(routes):
-        orig_r1 = routing.routes[i]
-        for j in range(i + 1, len(routes)):
-            r2 = routes[j]
-            orig_r2 = routing.routes[j]
-            if r1.layer != r2.layer or r1.net == r2.net:
-                continue
-            if _routes_collide(r1, r2) and not _routes_collide(orig_r1, orig_r2):
-                raise PlainEDAError(
-                    "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
-                    f"Unit quantization caused distinct-net tracks '{r1.net}' and '{r2.net}' "
-                    f"to collide on layer '{r1.layer}'.",
-                    f"routing.routes[index={i},net={r1.net}]",
-                )
     vias = tuple(
         replace(via, at=conversion.point(via.at, f"routing.vias[index={index},net={via.net}]"))
         for index, via in enumerate(routing.vias)
@@ -1319,4 +1591,5 @@ def convert_board_units(
         module_definitions=module_definitions,
         via_structure_definitions=via_structure_definitions,
     )
+    _verify_converted_topology(board, result)
     return ConvertedBoard(result, tuple(conversion.report))
