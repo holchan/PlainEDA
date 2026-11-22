@@ -505,15 +505,25 @@ def read_dynamic_fillet(path: NativeObject) -> m.DynamicFilletPolicy | None:
     raw = path.properties
     if not isinstance(raw, tuple):
         return None
+    found: bool | None = None
     for row in raw:
-        if (
-            isinstance(row, tuple)
-            and len(row) == 2
-            and row[0] == "DYNAMIC_FILLET"
-            and isinstance(row[1], bool)
-        ):
-            return m.DynamicFilletPolicy(enabled=row[1])
-    return None
+        if not isinstance(row, tuple) or not row:
+            continue
+        if row[0] == "DYNAMIC_FILLET":
+            if len(row) != 2 or not isinstance(row[1], bool):
+                raise PlainEDAError(
+                    "BOARD_INVALID_DYNAMIC_FILLET",
+                    "DYNAMIC_FILLET property requires a single boolean value.",
+                    path.locator,
+                )
+            if found is not None:
+                raise PlainEDAError(
+                    "BOARD_DUPLICATE_DYNAMIC_FILLET",
+                    "Multiple DYNAMIC_FILLET properties declared on route path.",
+                    path.locator,
+                )
+            found = row[1]
+    return m.DynamicFilletPolicy(enabled=found) if found is not None else None
 
 
 def _taper_path(geometry: Line | Arc, length: Decimal | None, units: Units) -> Path:
@@ -603,9 +613,15 @@ def read(
     for item in observed.objects:
         fields = dict(item.attributes.entries)
         kind, layer = fields.get("objType"), fields.get("layer")
-        if not isinstance(layer, str) or not layer.startswith("ETCH/"):
+        if not isinstance(layer, str) or not (
+            layer.startswith("ETCH/") or layer.startswith("BOUNDARY/")
+        ):
             continue
-        if kind == "shape" and item.locator not in holes and fields.get("net") is not None:
+        if kind == "shape" and item.locator not in holes:
+            if fields.get("net") is None:
+                raise unsupported(
+                    "Observed etch has no explicit native named-net membership.", item.locator
+                )
             shapes.append(
                 copper.read(
                     item,

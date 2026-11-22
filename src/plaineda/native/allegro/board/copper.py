@@ -606,11 +606,22 @@ def read(
     else:
         raise PlainEDAError("BOARD_UNSUPPORTED_NATIVE_SLICE", "Copper layer is unclassified.")
     raw_priority = entries.get("priority")
-    priority = (
-        raw_priority
-        if kind == m.ShapeKind.DYNAMIC and type(raw_priority) is int and raw_priority >= 0
-        else None
-    )
+    if raw_priority is not None:
+        if type(raw_priority) is not int or raw_priority < 0 or isinstance(raw_priority, bool):
+            raise PlainEDAError(
+                "BOARD_NATIVE_PRIORITY_INVALID",
+                f"Dynamic shape priority must be a non-negative integer, got {raw_priority!r}.",
+                item.locator,
+            )
+        if kind == m.ShapeKind.STATIC:
+            raise PlainEDAError(
+                "BOARD_UNSUPPORTED_NATIVE_SLICE",
+                "Static shape cannot declare priority.",
+                item.locator,
+            )
+        priority = raw_priority
+    else:
+        priority = None
     parameters, user_props = (
         _decode_dynamic_policy(item.properties)
         if kind == m.ShapeKind.DYNAMIC
