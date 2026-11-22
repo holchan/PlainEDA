@@ -6,8 +6,6 @@ from dataclasses import replace
 from decimal import Decimal as D
 from uuid import uuid4
 
-from plaineda.native.allegro.identities import entity_identity
-
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
 from plaineda.core.values import EntityId, Units
@@ -20,6 +18,7 @@ from plaineda.native.allegro.build import build
 from plaineda.native.allegro.observation import Fields, read
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_reader import read as read_sources
+from tests.fixtures.native_identities import entity_identity
 from tests.native.test_allegro_build import ROOT
 
 

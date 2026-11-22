@@ -75,24 +75,26 @@ def _matched_schematic(
     return Schematic("sch-1", "Matched Schematic", (page,), symbols=(symbol,))
 
 
+def write_project(
+    root: Path,
+    schematic: Schematic,
+    board: bm.Board,
+) -> Path:
+    sch_path = write_schematic(schematic, root / "schematic" / "design.toml")
+    brd_path = write_board(board, root / "board" / "board.toml")
+    project_path = root / "project.toml"
+    project_path.write_text(
+        'schema = "plaineda/project/1"\n'
+        'name = "Cross Domain"\n'
+        f'schematic = "{sch_path.relative_to(root).as_posix()}"\n'
+        f'board = "{brd_path.relative_to(root).as_posix()}"\n',
+        encoding="utf-8",
+    )
+    return project_path
+
+
 class ProjectCrossDomainValidationTests(unittest.TestCase):
-    def _write_project(
-        self,
-        root: Path,
-        schematic: Schematic,
-        board: bm.Board,
-    ) -> Path:
-        sch_path = write_schematic(schematic, root / "schematic" / "design.toml")
-        brd_path = write_board(board, root / "board" / "board.toml")
-        project_path = root / "project.toml"
-        project_path.write_text(
-            'schema = "plaineda/project/1"\n'
-            'name = "Cross Domain"\n'
-            f'schematic = "{sch_path.relative_to(root).as_posix()}"\n'
-            f'board = "{brd_path.relative_to(root).as_posix()}"\n',
-            encoding="utf-8",
-        )
-        return project_path
+    _write_project = staticmethod(write_project)
 
     def test_project_loads_optional_schematic_and_board_paths(self):
         with temporary_directory() as root:

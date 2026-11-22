@@ -11,8 +11,6 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from plaineda.native.allegro.identities import entity_identity
-
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, load, sequence, table
 from plaineda.core.values import EntityId, Units
@@ -29,12 +27,12 @@ from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.extraction import extract
-from plaineda.native.allegro.metadata import read as read_metadata
 from plaineda.native.allegro.observation import observe
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_comparator import artwork as compare_artwork
 from plaineda.native.allegro.source_comparator import verify
 from plaineda.native.allegro.source_reader import read as read_native_sources
+from tests.fixtures.native_identities import entity_identity, read_metadata
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro gate.")
