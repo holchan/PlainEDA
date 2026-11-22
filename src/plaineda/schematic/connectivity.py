@@ -220,6 +220,34 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
                 )
             ):
                 wire_union.join((str(i),), (str(j),))
+    electrical_contacts: dict[bool, set[Point]] = {False: set(), True: set()}
+    for instance in page.instances:
+        for pin in resolve_pins(page, instance, symbol_for(instance, symbols)):
+            if pin.physical and not pin.no_connect:
+                electrical_contacts[pin.bus].add(pin.at)
+    for connection in page.connections:
+        if connection.role not in (
+            ConnectionRole.GLOBAL,
+            ConnectionRole.OFFPAGE,
+            ConnectionRole.PORT,
+        ):
+            continue
+        definition = definitions[connection.definition]
+        view = definition.units[0].views[0]
+        is_bus = Bus.recognize(connection.name) is not None
+        electrical_contacts[is_bus].update(
+            transform(
+                pin.hotspot, connection.at, connection.rotation, connection.mirror, view.bounds
+            )
+            for pin in view.pins
+        )
+    for is_bus, pts in electrical_contacts.items():
+        for pt in pts:
+            touching = [
+                i for i, wire in enumerate(page.wires) if wire.bus == is_bus and on_wire(wire, pt)
+            ]
+            for other_idx in touching[1:]:
+                wire_union.join((str(touching[0]),), (str(other_idx),))
     for i, wire in enumerate(page.wires):
         for j, other in enumerate(page.wires):
             if (

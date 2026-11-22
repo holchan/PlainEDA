@@ -159,20 +159,26 @@ def prepare(
             "INVALID_RENAME",
             "Cannot rename to or from the reserved DEFAULT CSet.",
         )
-    if kind == "board-layer" and (
-        old.upper() in {"TOP", "BOTTOM"} or new.upper() in {"TOP", "BOTTOM"}
-    ):
-        raise PlainEDAError(
-            "INVALID_RENAME",
-            "Outer physical layers TOP and BOTTOM cannot be renamed.",
-        )
     plan = index.plan(selected, kind, old, new, scope, roots)
 
     def validate(locations: tuple[tuple[Path, Path], ...]) -> None:
-        candidate = Index(resolver.source_graph(locations=locations))
+        graph = resolver.source_graph(locations=locations)
+        candidate = Index(graph)
         for path in roots:
             _collect(candidate, path, resolver)
         candidate.graph.snapshot().verify()
+        if kind == "board-layer":
+            from plaineda.board.source import load as load_board
+            from plaineda.board.validation import validate as validate_board
+            from plaineda.native.allegro.board import technology as board_technology
+
+            for path in roots:
+                if graph.resolve_table(path).get("schema") == "plaineda/board/1":
+                    board_val = load_board(path, graph=graph).value
+                    validate_board(board_val)
+                    board_technology.plan(
+                        board_val.technology, geometry=False, units=board_val.units
+                    )
 
     plan.validate(validate, state_directory(None, roots[0]))
     return plan, validate

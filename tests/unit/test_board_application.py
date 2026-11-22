@@ -111,7 +111,7 @@ class BoardApplicationTests(unittest.TestCase):
     def test_natural_key_rename_updates_declared_consumers(self):
         for kind, old, new in (
             ("board-net", "SIGNAL", "DATA"),
-            ("board-layer", "TOP", "FRONT"),
+            ("board-layer", "INNER", "FRONT"),
             ("board-component", "R1", "R9"),
             ("board-footprint", "r0402", "resistor-0402"),
         ):
@@ -121,14 +121,18 @@ class BoardApplicationTests(unittest.TestCase):
                 if kind == "board-layer":
                     # This test renames an authored declaration. The sparse
                     # bootstrap itself has no source field to rename.
-                    document = load(path).with_field(
-                        "technology",
-                        source.section_data(
-                            "technology",
-                            m.BoardTechnology(layers=(m.Layer("TOP", width=Decimal(".18")),)),
+                    base_board = source.load(path).value
+                    doc_board = replace(
+                        base_board,
+                        technology=m.BoardTechnology(
+                            layers=(m.Layer("INNER", width=Decimal(".18")),),
+                            stackups=(m.Stackup("PRIMARY", ("TOP", "INNER", "BOTTOM")),),
+                        ),
+                        routing=m.BoardRouting(
+                            routes=(replace(base_board.routing.routes[0], layer="INNER"),)
                         ),
                     )
-                    path.write_text(dumps(document), encoding="utf-8")
+                    path = source.write_source(doc_board, root / "layer-board.toml")
                 plan, validate = prepare(path, kind, old, new, EMPTY_RESOLVER)
                 self.assertGreater(len(plan.changes), 1)
                 plan.apply(root / "state", validate)
@@ -241,34 +245,36 @@ class BoardApplicationTests(unittest.TestCase):
                 base,
                 technology=replace(
                     base.technology,
-                    layers=tuple(
-                        replace(layer, width=Decimal(".18")) if layer.name == "TOP" else layer
-                        for layer in base.technology.effective_layers
-                    ),
+                    layers=(m.Layer("INNER", width=Decimal(".18")),),
+                    stackups=(m.Stackup("PRIMARY", ("TOP", "INNER", "BOTTOM")),),
                 ),
-                drawing=m.BoardDrawing(texts=(m.Text("TOP", Point(0, 0), "TOP", Decimal(1)),)),
+                drawing=m.BoardDrawing(texts=(m.Text("INNER", Point(0, 0), "INNER", Decimal(1)),)),
                 manufacturing=m.BoardManufacturing(
                     films=(
-                        m.Film("top", (m.FilmLayer("ETCH", "TOP"), m.FilmLayer("OTHER", "TOP"))),
+                        m.Film(
+                            "inner", (m.FilmLayer("ETCH", "INNER"), m.FilmLayer("OTHER", "INNER"))
+                        ),
                     ),
-                    backdrill=m.Backdrill(layer_pairs=(m.BackdrillLayerPair("TOP", "BOTTOM"),)),
-                    waivers=(m.Waiver("rule", (m.Target(layer="TOP"),), "TOP"),),
+                    backdrill=m.Backdrill(layer_pairs=(m.BackdrillLayerPair("INNER", "BOTTOM"),)),
+                    waivers=(m.Waiver("rule", (m.Target(layer="INNER"),), "INNER"),),
                 ),
                 properties=m.BoardProperties(
                     assignments=(
-                        m.PropertyAssignment(m.Target(layer="TOP"), (m.Property("label", "TOP"),)),
+                        m.PropertyAssignment(
+                            m.Target(layer="INNER"), (m.Property("label", "INNER"),)
+                        ),
                     )
                 ),
             )
             path = source.write_source(board, root / "board.toml")
-            plan, validate = prepare(path, "board-layer", "TOP", "FRONT", EMPTY_RESOLVER)
+            plan, validate = prepare(path, "board-layer", "INNER", "FRONT", EMPTY_RESOLVER)
             plan.apply(root / "state", validate)
             result = source.load(path).value
             self.assertEqual(result.drawing.texts[0].layer, "FRONT")
-            self.assertEqual(result.drawing.texts[0].text, "TOP")
+            self.assertEqual(result.drawing.texts[0].text, "INNER")
             self.assertEqual(result.manufacturing.backdrill.layer_pairs[0].start, "FRONT")
             self.assertEqual(result.manufacturing.films[0].layers[0].subclass, "FRONT")
-            self.assertEqual(result.manufacturing.films[0].layers[1].subclass, "TOP")
+            self.assertEqual(result.manufacturing.films[0].layers[1].subclass, "INNER")
             self.assertEqual(result.properties.assignments[0].target.layer, "FRONT")
 
     def test_inspect_summary_and_provenance_report_counts_and_derived_fields(self):
