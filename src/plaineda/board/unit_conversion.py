@@ -746,12 +746,97 @@ def _convert_route(conversion: _Conversion, route: m.Route, route_index: int) ->
     )
 
 
+def _dist_point_to_segment_sq(p: Point, a: Point, b: Point) -> Decimal:
+    dx = b.x - a.x
+    dy = b.y - a.y
+    length_sq = dx * dx + dy * dy
+    if length_sq == 0:
+        return (p.x - a.x) * (p.x - a.x) + (p.y - a.y) * (p.y - a.y)
+    t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / length_sq
+    t = max(Decimal(0), min(Decimal(1), t))
+    proj_x = a.x + t * dx
+    proj_y = a.y + t * dy
+    return (p.x - proj_x) * (p.x - proj_x) + (p.y - proj_y) * (p.y - proj_y)
+
+
+def _segments_intersect(p1: Point, p2: Point, q1: Point, q2: Point) -> bool:
+    def ccw(a: Point, b: Point, c: Point) -> Decimal:
+        return (c.y - a.y) * (b.x - a.x) - (b.y - a.y) * (c.x - a.x)
+
+    d1 = ccw(p1, p2, q1)
+    d2 = ccw(p1, p2, q2)
+    d3 = ccw(q1, q2, p1)
+    d4 = ccw(q1, q2, p2)
+    if ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and (
+        (d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0)
+    ):
+        return True
+    return False
+
+
+def _segment_distance_sq(p1: Point, p2: Point, q1: Point, q2: Point) -> Decimal:
+    if _segments_intersect(p1, p2, q1, q2):
+        return Decimal(0)
+    return min(
+        _dist_point_to_segment_sq(p1, q1, q2),
+        _dist_point_to_segment_sq(p2, q1, q2),
+        _dist_point_to_segment_sq(q1, p1, p2),
+        _dist_point_to_segment_sq(q2, p1, p2),
+    )
+
+
+def _segments_collide(
+    s1: m.RouteSegment, w1: Decimal, s2: m.RouteSegment, w2: Decimal
+) -> bool:
+    g1, g2 = s1.geometry, s2.geometry
+    if isinstance(g1, Line) and isinstance(g2, Line):
+        threshold = (w1 + w2) / Decimal(2)
+        min_x1 = min(g1.start.x, g1.end.x) - threshold
+        max_x1 = max(g1.start.x, g1.end.x) + threshold
+        min_y1 = min(g1.start.y, g1.end.y) - threshold
+        max_y1 = max(g1.start.y, g1.end.y) + threshold
+        min_x2 = min(g2.start.x, g2.end.x)
+        max_x2 = max(g2.start.x, g2.end.x)
+        min_y2 = min(g2.start.y, g2.end.y)
+        max_y2 = max(g2.start.y, g2.end.y)
+        if max_x2 < min_x1 or min_x2 > max_x1 or max_y2 < min_y1 or min_y2 > max_y1:
+            return False
+        dist_sq = _segment_distance_sq(g1.start, g1.end, g2.start, g2.end)
+        return dist_sq <= threshold * threshold
+    return False
+
+
+def _routes_collide(route_a: m.Route, route_b: m.Route) -> bool:
+    for s1 in route_a.segments:
+        w1 = s1.width or route_a.width
+        for s2 in route_b.segments:
+            w2 = s2.width or route_b.width
+            if _segments_collide(s1, w1, s2, w2):
+                return True
+    return False
+
+
 def _convert_routing(conversion: _Conversion, routing: m.BoardRouting) -> m.BoardRouting:
     """Convert Board routes, vias, and via arrays."""
     routes = tuple(
         _convert_route(conversion, route, route_index)
         for route_index, route in enumerate(routing.routes)
     )
+    for i, r1 in enumerate(routes):
+        orig_r1 = routing.routes[i]
+        for j in range(i + 1, len(routes)):
+            r2 = routes[j]
+            orig_r2 = routing.routes[j]
+            if r1.layer != r2.layer or r1.net == r2.net:
+                continue
+            if _routes_collide(r1, r2):
+                if not _routes_collide(orig_r1, orig_r2):
+                    raise PlainEDAError(
+                        "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
+                        f"Unit quantization caused distinct-net tracks '{r1.net}' and '{r2.net}' "
+                        f"to collide on layer '{r1.layer}'.",
+                        f"routing.routes[index={i},net={r1.net}]",
+                    )
     vias = tuple(
         replace(via, at=conversion.point(via.at, f"routing.vias[index={index},net={via.net}]"))
         for index, via in enumerate(routing.vias)

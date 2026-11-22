@@ -83,7 +83,14 @@ class Bus:
                 "INVALID_BUS_EXPRESSION", "Use an ordered range such as DATA[7..0].", name
             )
         base, first_text, last_text = match.groups()
-        first, last = int(first_text), int(last_text)
+        first_clean = first_text.lstrip("-").lstrip("0")
+        last_clean = last_text.lstrip("-").lstrip("0")
+        if len(first_clean) > 5 or len(last_clean) > 5:
+            raise PlainEDAError("BUS_LIMIT", "A bus may contain at most 65,536 members.", name)
+        try:
+            first, last = int(first_text), int(last_text)
+        except ValueError:
+            raise PlainEDAError("BUS_LIMIT", "A bus index exceeds numeric bounds.", name)
         if abs(first - last) > 65535:
             raise PlainEDAError("BUS_LIMIT", "A bus may contain at most 65,536 members.", name)
         return cls(
