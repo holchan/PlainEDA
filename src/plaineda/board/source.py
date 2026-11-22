@@ -317,6 +317,30 @@ def from_data(
         attachments=attachments,
         **kwargs,
     )
+    declared_by_name = {d.name.casefold(): d for d in value.properties.definitions}
+    builtin_net_props = {"max_via_count"}
+    for net in value.logical.nets:
+        for prop in net.properties:
+            k = prop.name.casefold()
+            if k in builtin_net_props:
+                continue
+            decl = declared_by_name.get(k)
+            if decl is None or "nets" not in decl.objects:
+                raise PlainEDAError(
+                    "BOARD_UNDECLARED_PROPERTY",
+                    f"Net property '{prop.name}' is not declared for nets in properties.definitions.",
+                    f"logical.nets[{net.name}].properties[{prop.name}]",
+                )
+    for shape in value.copper.shapes:
+        for prop in shape.properties:
+            k = prop.name.casefold()
+            decl = declared_by_name.get(k)
+            if decl is None or "shapes" not in decl.objects:
+                raise PlainEDAError(
+                    "BOARD_UNDECLARED_PROPERTY",
+                    f"Shape property '{prop.name}' is not declared for shapes in properties.definitions.",
+                    f"copper.shapes.properties[{prop.name}]",
+                )
     return _padstack_names(
         value,
         registry=padstack_registry(

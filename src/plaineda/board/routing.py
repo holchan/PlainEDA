@@ -18,6 +18,34 @@ def _point(at: Point) -> tuple[Decimal, Decimal]:
     return at.x, at.y
 
 
+def _split_segment_at_barriers(
+    segment: m.RouteSegment, barriers: frozenset[Point]
+) -> list[m.RouteSegment]:
+    geom = segment.geometry
+    if not isinstance(geom, Line) or not barriers:
+        return [segment]
+    start, end = geom.start, geom.end
+    pts_on_seg: list[Point] = []
+    for b in barriers:
+        if b == start or b == end:
+            continue
+        cross = (end.x - start.x) * (b.y - start.y) - (end.y - start.y) * (b.x - start.x)
+        if (
+            cross == 0
+            and min(start.x, end.x) <= b.x <= max(start.x, end.x)
+            and min(start.y, end.y) <= b.y <= max(start.y, end.y)
+        ):
+            pts_on_seg.append(b)
+    if not pts_on_seg:
+        return [segment]
+    pts_on_seg.sort(key=lambda p: (p.x - start.x) ** 2 + (p.y - start.y) ** 2)
+    chain_pts = [start, *pts_on_seg, end]
+    res: list[m.RouteSegment] = []
+    for p1, p2 in zip(chain_pts, chain_pts[1:], strict=False):
+        res.append(replace(segment, geometry=Line(p1, p2)))
+    return res
+
+
 def _reverse(segment: m.RouteSegment) -> m.RouteSegment:
     geometry = segment.geometry
     reversed_geometry = (
@@ -57,11 +85,12 @@ def normalize(
             preserved.append(route)
             continue
         bucket = buckets.setdefault((route.net, route.layer), [])
-        for segment in route.segments:
-            selected = replace(segment, width=segment.width or route.width)
-            if _point(selected.geometry.end) < _point(selected.geometry.start):
-                selected = _reverse(selected)
-            bucket.append(selected)
+        for raw_segment in route.segments:
+            for segment in _split_segment_at_barriers(raw_segment, barriers):
+                selected = replace(segment, width=segment.width or route.width)
+                if _point(selected.geometry.end) < _point(selected.geometry.start):
+                    selected = _reverse(selected)
+                bucket.append(selected)
 
     for (net, layer), edges in sorted(buckets.items()):
         edges.sort(key=lambda segment: canonical_json(encode(segment)))
@@ -75,6 +104,7 @@ def normalize(
             start: Point,
             first: int,
             *,
+            is_cycle: bool = False,
             edges: list[m.RouteSegment] = edges,
             adjacent: dict[Point, list[int]] = adjacent,
             visited: set[int] = visited,
@@ -102,6 +132,20 @@ def normalize(
                 if not following:
                     break
                 at, index = next_point, following[0]
+            if is_cycle and len(chain) > 1 and chain[0].geometry.start not in barriers and mergeable(chain[-1], chain[0]):
+                chain[0] = replace(
+                    chain[0], geometry=Line(chain[-1].geometry.start, chain[0].geometry.end)
+                )
+                chain.pop()
+            if is_cycle and len(chain) > 1:
+                k = len(chain)
+                candidates: list[list[m.RouteSegment]] = []
+                for i in range(k):
+                    candidates.append(chain[i:] + chain[:i])
+                rev_chain = [_reverse(seg) for seg in reversed(chain)]
+                for i in range(k):
+                    candidates.append(rev_chain[i:] + rev_chain[:i])
+                chain = min(candidates, key=lambda c: tuple(canonical_json(encode(s)) for s in c))
             width = chain[0].width
             if width is None:
                 raise PlainEDAError(
@@ -122,5 +166,5 @@ def normalize(
         # the selected start deterministic without adding a ring/path identity.
         for index, edge in enumerate(edges):
             if index not in visited:
-                preserved.append(walk(edge.geometry.start, index))
+                preserved.append(walk(edge.geometry.start, index, is_cycle=True))
     return tuple(sorted(preserved, key=lambda route: canonical_json(encode(route))))
