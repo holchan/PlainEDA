@@ -453,23 +453,10 @@ def _void_contained(parent: Circle | Path, hole: Circle | Path) -> bool:
             if not contains(Point(hole.center.x + dx, hole.center.y + dy), parent):
                 return False
         return True
-    if isinstance(hole, Path):
-        for seg in hole.segments:
-            if not contains(seg.start, parent) or not contains(seg.end, parent):
-                return False
-        return True
-    return False
-
-
-def _parse_decimal(value: NativeValue) -> Decimal | None:
-    if isinstance(value, int | Decimal) and not isinstance(value, bool):
-        return number(Decimal(value))
-    if isinstance(value, str) and value.strip():
-        try:
-            return number(Decimal(value.strip()))
-        except (InvalidOperation, PlainEDAError):
-            return None
-    return None
+    for seg in hole.segments:
+        if not contains(seg.start, parent) or not contains(seg.end, parent):
+            return False
+    return True
 
 
 def _decode_dynamic_policy(raw_props: NativeValue) -> tuple[m.ShapePolicy | None, NativeValue]:

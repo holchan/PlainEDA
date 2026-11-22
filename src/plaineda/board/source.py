@@ -318,7 +318,7 @@ def from_data(
         **kwargs,
     )
     declared_by_name = {d.name.casefold(): d for d in value.properties.definitions}
-    builtin_net_props = {"max_via_count"}
+    builtin_net_props = {"max_via_count", "min_line_width", "max_line_width"}
     for net in value.logical.nets:
         for prop in net.properties:
             k = prop.name.casefold()
@@ -328,7 +328,8 @@ def from_data(
             if decl is None or "nets" not in decl.objects:
                 raise PlainEDAError(
                     "BOARD_UNDECLARED_PROPERTY",
-                    f"Net property '{prop.name}' is not declared for nets in properties.definitions.",
+                    f"Net property '{prop.name}' is not declared for nets in "
+                    "properties.definitions.",
                     f"logical.nets[{net.name}].properties[{prop.name}]",
                 )
     for shape in value.copper.shapes:
@@ -338,7 +339,8 @@ def from_data(
             if decl is None or "shapes" not in decl.objects:
                 raise PlainEDAError(
                     "BOARD_UNDECLARED_PROPERTY",
-                    f"Shape property '{prop.name}' is not declared for shapes in properties.definitions.",
+                    f"Shape property '{prop.name}' is not declared for shapes in "
+                    "properties.definitions.",
                     f"copper.shapes.properties[{prop.name}]",
                 )
     return _padstack_names(

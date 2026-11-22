@@ -426,13 +426,25 @@ def read(
             mirrored_raw = fields.get("isMirrored")
             if mirrored_raw is not None:
                 if not isinstance(mirrored_raw, bool):
-                    raise unclassified(f"Drawing text isMirrored must be a boolean, got {mirrored_raw!r}.")
+                    raise unclassified(
+                        f"Drawing text isMirrored must be a boolean, got {mirrored_raw!r}."
+                    )
                 mirrored = mirrored_raw
             else:
                 mirrored = False
             width_raw = fields.get("width")
             width = numeric(width_raw, units) if width_raw is not None else Decimal("0")
-            texts.append(m.Text(text_val, at, layer, height, rotation=rotation, width=width, mirrored=mirrored))
+            texts.append(
+                m.Text(
+                    text_val,
+                    at,
+                    layer,
+                    height,
+                    rotation=rotation,
+                    width=width,
+                    mirrored=mirrored,
+                )
+            )
     if not drawings and not texts:
         return m.BoardDrawing()
     return m.BoardDrawing(geometry=tuple(drawings), texts=tuple(texts))

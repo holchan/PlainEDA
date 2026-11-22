@@ -27,7 +27,7 @@ def _split_segment_at_barriers(
     start, end = geom.start, geom.end
     pts_on_seg: list[Point] = []
     for b in barriers:
-        if b == start or b == end:
+        if b in (start, end):
             continue
         cross = (end.x - start.x) * (b.y - start.y) - (end.y - start.y) * (b.x - start.x)
         if (
@@ -132,7 +132,12 @@ def normalize(
                 if not following:
                     break
                 at, index = next_point, following[0]
-            if is_cycle and len(chain) > 1 and chain[0].geometry.start not in barriers and mergeable(chain[-1], chain[0]):
+            if (
+                is_cycle
+                and len(chain) > 1
+                and chain[0].geometry.start not in barriers
+                and mergeable(chain[-1], chain[0])
+            ):
                 chain[0] = replace(
                     chain[0], geometry=Line(chain[-1].geometry.start, chain[0].geometry.end)
                 )

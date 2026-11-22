@@ -240,16 +240,15 @@ def _validate_shape_policy(
             raise invalid(
                 f"Static shape thermal_spokes must be between 1 and 8: {policy.thermal_spokes}"
             )
-    elif "shape_dynamic" in owner:
-        if policy.thermal_spokes is not None:
-            if not (1 <= policy.thermal_spokes <= 8):
-                raise invalid(
-                    f"Dynamic shape thermal_spokes must be between 1 and 8: {policy.thermal_spokes}"
-                )
-            if policy.connection in (None, m.Connection.THERMAL) and policy.thermal_spokes > 4:
-                raise invalid(
-                    f"Dynamic orthogonal thermal_spokes cannot exceed 4: {policy.thermal_spokes}"
-                )
+    elif "shape_dynamic" in owner and policy.thermal_spokes is not None:
+        if not (1 <= policy.thermal_spokes <= 8):
+            raise invalid(
+                f"Dynamic shape thermal_spokes must be between 1 and 8: {policy.thermal_spokes}"
+            )
+        if policy.connection in (None, m.Connection.THERMAL) and policy.thermal_spokes > 4:
+            raise invalid(
+                f"Dynamic orthogonal thermal_spokes cannot exceed 4: {policy.thermal_spokes}"
+            )
 
 
 def validate(
@@ -516,7 +515,7 @@ def _decode_frequency(raw: str | None) -> Decimal | None:
             "BOARD_UNSUPPORTED_FREQUENCY_DEPENDENT_TABLE",
             "Frequency-dependent table file references require further routes.",
             raw,
-        )
+        ) from None
 
 
 def layers(observed: Observation) -> m.BoardTechnology:
@@ -601,12 +600,12 @@ def _decode_materials(observed: Observation, bootstrap: Observation) -> tuple[m.
                 converted = _from_footprint_material(item)
                 base_names[converted.name.casefold()] = converted
         result: list[m.Material] = []
-        seen: set[str] = set()
+        seen_keys: set[str] = set()
         for item in lib.materials:
             converted = _from_footprint_material(item)
             key = converted.name.casefold()
-            if key not in seen and base_names.get(key) != converted:
-                seen.add(key)
+            if key not in seen_keys and base_names.get(key) != converted:
+                seen_keys.add(key)
                 result.append(converted)
         return tuple(result)
     raw = obs_inv.get("board_materials")
@@ -620,17 +619,17 @@ def _decode_materials(observed: Observation, bootstrap: Observation) -> tuple[m.
             if mat is not None:
                 baseline_by_name[mat.name.casefold()] = mat
     result = []
-    seen: dict[str, m.Material] = {}
+    seen_by_name: dict[str, m.Material] = {}
     for entry in raw:
         mat = _decode_axl_material_entry(entry)
         if mat is not None:
             key = mat.name.casefold()
-            if key in seen:
-                if seen[key] != mat:
+            if key in seen_by_name:
+                if seen_by_name[key] != mat:
                     raise invalid(f"Conflicting material definitions for '{mat.name}'")
                 continue
             if baseline_by_name.get(key) != mat:
-                seen[key] = mat
+                seen_by_name[key] = mat
                 result.append(mat)
     return tuple(result)
 
@@ -649,7 +648,7 @@ def _decode_axl_material_entry(entry: NativeValue) -> m.Material | None:
             try:
                 dielectric = Decimal(str(dielectric))
             except (InvalidOperation, ValueError):
-                raise invalid(f"Invalid dielectric constant: {dielectric}")
+                raise invalid(f"Invalid dielectric constant: {dielectric}") from None
         if dielectric < 0:
             raise invalid(f"Negative dielectric constant: {dielectric}")
     loss = entries.get("lossTangent")
@@ -658,7 +657,7 @@ def _decode_axl_material_entry(entry: NativeValue) -> m.Material | None:
             try:
                 loss = Decimal(str(loss))
             except (InvalidOperation, ValueError):
-                raise invalid(f"Non-numeric loss tangent: {loss}")
+                raise invalid(f"Non-numeric loss tangent: {loss}") from None
         if loss < 0:
             raise invalid(f"Negative loss tangent: {loss}")
     cond = entries.get("electricalConductivity")
@@ -694,7 +693,7 @@ def _parse_unit_string(value: NativeValue, expected_unit: str) -> Decimal | None
             raise invalid(f"Negative value in unit string: {parsed}")
         return parsed
     except (InvalidOperation, PlainEDAError):
-        raise invalid(f"Invalid number in unit string: {value}")
+        raise invalid(f"Invalid number in unit string: {value}") from None
 
 
 def _opt_get(record: Fields, key: str) -> NativeValue | None:
@@ -739,7 +738,7 @@ def _decode_shape_policy(
         "None": m.Connection.NONE,
     }
     if ov_conn is not None:
-        if ov_conn not in valid_therms:
+        if not isinstance(ov_conn, str) or ov_conn not in valid_therms:
             raise invalid(f"Unknown pinThermalType: {ov_conn}")
         if ov_conn != bv_conn:
             connection = valid_therms[ov_conn]
@@ -755,7 +754,8 @@ def _decode_shape_policy(
 
     fill: m.Fill | None = None
     if not dynamic:
-        ov_fill, bv_fill = _opt_get(obs_rec, "xHatchFillPartial"), _opt_get(base_rec, "xHatchFillPartial")
+        ov_fill = _opt_get(obs_rec, "xHatchFillPartial")
+        bv_fill = _opt_get(base_rec, "xHatchFillPartial")
         if ov_fill is not None:
             if ov_fill not in {"Off", "Low", "Medium", "High"}:
                 raise invalid(f"Invalid xHatchFillPartial enum: {ov_fill}")
