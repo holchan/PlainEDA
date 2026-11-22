@@ -11,8 +11,6 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from plaineda.native.allegro.identities import entity_identity
-
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Point
@@ -20,11 +18,11 @@ from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.text import Text
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.contacts import related
-from plaineda.native.allegro.metadata import read as read_metadata
 from plaineda.native.allegro.observation import Fields, Foreign, observe
 from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_reader import read as read_sources
 from plaineda.native.allegro.text import verify
+from tests.fixtures.native_identities import entity_identity, read_metadata
 from tests.fixtures.pad_masters import sources
 
 

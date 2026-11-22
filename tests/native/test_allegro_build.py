@@ -12,8 +12,6 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from plaineda.native.allegro.identities import entity_identity
-
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, load, table
 from plaineda.core.transactions import content_digest
@@ -77,6 +75,7 @@ from plaineda.native.allegro.source_comparator import verify as verify_sources
 from plaineda.native.allegro.techfile_properties import parse_user_property_definitions
 from tests.fixtures.board_component import component_sources
 from tests.fixtures.legacy_footprint import create
+from tests.fixtures.native_identities import entity_identity
 
 
 def p(x, y):

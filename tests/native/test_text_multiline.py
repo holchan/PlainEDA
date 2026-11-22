@@ -15,8 +15,6 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from plaineda.native.allegro.identities import entity_identity
-
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
 from plaineda.core.values import EntityId
@@ -30,6 +28,7 @@ from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.skill import byte_string
 from plaineda.native.allegro.source_comparator import verify as verify_sources
 from plaineda.native.allegro.source_reader import read as read_native
+from tests.fixtures.native_identities import entity_identity
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro test.")

@@ -55,9 +55,9 @@ from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View
 from tests.fixtures.board_connections import routed_component_board
 from tests.support import temporary_directory
 from tests.unit.test_project_cross_domain import (
-    ProjectCrossDomainValidationTests,
     _matched_schematic,
     _resistor_symbol,
+    write_project,
 )
 
 
@@ -308,7 +308,7 @@ class AuditRound20AndPostHandoffTests(unittest.TestCase):
                 ),
                 (source, other),
             )
-            proj = ProjectCrossDomainValidationTests()._write_project(root / "dup", dup_sch, board)
+            proj = write_project(root / "dup", dup_sch, board)
             with self.assertRaises(PlainEDAError) as caught:
                 application.validate_project(proj, application.Context(Resolver(())))
             self.assertEqual(caught.exception.diagnostic.code, "PROJECT_COMPONENT_DUPLICATE")
@@ -349,9 +349,7 @@ class AuditRound20AndPostHandoffTests(unittest.TestCase):
                 ),
                 copper=replace(board.copper, shapes=tuple(map(rename, board.copper.shapes))),
             )
-            proj_ok = ProjectCrossDomainValidationTests()._write_project(
-                root / "alias", alias_sch, alias_brd
-            )
+            proj_ok = write_project(root / "alias", alias_sch, alias_brd)
             self.assertTrue(
                 application.validate_project(proj_ok, application.Context(Resolver(()))).require(
                     "valid"
