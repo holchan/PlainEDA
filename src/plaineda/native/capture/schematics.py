@@ -586,20 +586,20 @@ def read_local_instance(node: ET.Element) -> tuple[Instance, str]:
             "CAPTURE_LOCAL_CONTENTS_UNSUPPORTED", "Resolve local hierarchy explicitly."
         )
     pin_nodes: list[ET.Element] = []
-    for tag in ("PortInstScalar", "PortInstBus"):
-        for pin in reader.take(tag):
-            projected = deepcopy(pin)
-            projected.tag = "SymbolPinBus" if tag == "PortInstBus" else "SymbolPinScalar"
-            definition = require_definition(projected)
-            definition.attrib.pop("dbId", None)
-            definition.attrib.pop("IsPlacedInstPin", None)
-            definition.set("position", str(len(pin_nodes)))
-            for child in projected:
-                if child.tag == "PortInstUserProp":
-                    child.tag = "PinUserProp"
-                elif child.tag == "PortInstDisplayProp":
-                    child.tag = "PinDisplayProp"
-            pin_nodes.append(projected)
+    for pin in reader.take_any("PortInstScalar", "PortInstBus"):
+        tag = pin.tag
+        projected = deepcopy(pin)
+        projected.tag = "SymbolPinBus" if tag == "PortInstBus" else "SymbolPinScalar"
+        definition = require_definition(projected)
+        definition.attrib.pop("dbId", None)
+        definition.attrib.pop("IsPlacedInstPin", None)
+        definition.set("position", str(len(pin_nodes)))
+        for child in projected:
+            if child.tag == "PortInstUserProp":
+                child.tag = "PinUserProp"
+            elif child.tag == "PortInstDisplayProp":
+                child.tag = "PinDisplayProp"
+        pin_nodes.append(projected)
     reader.finish()
     pins = read_pins(tuple(pin_nodes))
     unit = Unit("local", (View("normal", tuple(pins), bounds=bounds),))
@@ -637,6 +637,24 @@ def write_local_instance(parent: ET.Element, instance: Instance, dbid: int) -> i
             "A local block owns its rectangular frame and terminal interface.",
             instance.reference,
         )
+    if (
+        view.properties.entries
+        or view.displays
+        or view.color != 48
+        or not view.numbers_visible
+        or not view.names_visible
+        or not view.names_rotated
+        or view.value
+        or view.reference != "U"
+        or view.contents_library
+        or view.contents_type != 5
+        or view.groups
+    ):
+        raise PlainEDAError(
+            "CAPTURE_LOCAL_VIEW_UNSUPPORTED",
+            "Local DrawnInst views only support default View metadata.",
+            instance.reference,
+        )
     if instance.pins or instance.device or instance.power_pins_visible:
         raise PlainEDAError("INVALID_LOCAL_INSTANCE", "Edit local pins in their owning Unit.")
     node = element(
@@ -660,13 +678,20 @@ def write_local_instance(parent: ET.Element, instance: Instance, dbid: int) -> i
     write_properties(node, "DrawnInstUserProp", instance.properties.without("Value"))
     write_displays(node, "DrawnInstDisplayProp", instance.displays)
     element(node, "ContentsLibName", name="")
-    element(node, "ContentsViewName", name=instance.contents)
-    element(node, "ContentsViewType", type=1 if instance.contents else 0)
+    contents_name = instance.contents or view.contents
+    element(node, "ContentsViewName", name=contents_name)
+    element(node, "ContentsViewType", type=1 if contents_name else 0)
     element(
         node, "IsPrimitiveProp", type=2 if instance.primitive is None else int(instance.primitive)
     )
     element(node, "PartValue", name=instance.properties.get("Value", ""))
     element(node, "Reference", name=instance.reference)
+    if tuple(pin.position for pin in view.pins) != tuple(range(len(view.pins))):
+        raise PlainEDAError(
+            "CAPTURE_LOCAL_PIN_POSITION_UNSUPPORTED",
+            "Local instance pins require sequential 0-based positions.",
+            instance.reference,
+        )
     for pin in view.pins:
         temporary = ET.Element("Pin")
         write_pin(temporary, pin)

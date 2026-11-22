@@ -202,8 +202,13 @@ def read_graphic(node: ET.Element) -> Graphic:
     elif node.tag == "Rect":
         geometry = Rectangle(first, second)
     elif node.tag == "Ellipse":
-        center = first.midpoint(second)
-        geometry = Ellipse(center, (second.x - first.x) / 2, (second.y - first.y) / 2)
+        from decimal import ROUND_HALF_EVEN, localcontext
+
+        with localcontext() as ctx:
+            ctx.prec = max(ctx.prec, 200)
+            ctx.rounding = ROUND_HALF_EVEN
+            center = first.midpoint(second)
+            geometry = Ellipse(center, (second.x - first.x) / 2, (second.y - first.y) / 2)
     elif node.tag == "Arc":
         start, end = reader.point("startX", "startY"), reader.point("endX", "endY")
         geometry = DrawingArc(start, end, (first, second))

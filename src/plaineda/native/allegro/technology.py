@@ -225,9 +225,14 @@ def _budget(scale: Decimal) -> Decimal:
 
 
 def _dimension(value: NativeValue, units: Units, scale: Decimal) -> Decimal:
-    raw = _numeric(value)
-    concise = raw.quantize(Decimal(1).scaleb(-units.accuracy - 6))
-    return concise if abs(raw - concise) <= _budget(scale) else raw
+    from decimal import ROUND_HALF_EVEN, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = 100
+        ctx.rounding = ROUND_HALF_EVEN
+        raw = _numeric(value)
+        concise = raw.quantize(Decimal(1).scaleb(-units.accuracy - 6))
+        return concise if abs(raw - concise) <= _budget(scale) else raw
 
 
 def read(observation: Observation, units: Units, artifact: EntityId) -> Technology:

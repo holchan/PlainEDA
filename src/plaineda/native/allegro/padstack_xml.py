@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from dataclasses import replace
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from xml.etree.ElementTree import Element, SubElement, tostring
 
@@ -94,7 +95,10 @@ def validate(recipe: Padstack, units: Units, context: PadContext) -> None:
                 or not isinstance(pad.detail, PlainFigure)
             ):
                 refuse("This no-hole BBVIA route supports centered circular pads and side masks.")
-            if any(value != value.quantize(units.quantum) for value in (pad.width, pad.height)):
+            if any(
+            Fraction(value) % Fraction(units.quantum) != 0
+            for value in (pad.width, pad.height)
+        ):
                 raise PlainEDAError("OFF_NATIVE_GRID", "A pad amount is outside its native grid.")
         return
     if recipe.usage != "THROUGH_PIN" or recipe.drill.kind != "CIRCLE_DRILL":
@@ -130,7 +134,7 @@ def validate(recipe: Padstack, units: Units, context: PadContext) -> None:
         ):
             refuse("This zero-drill route requires centered circular regular conductor pads.")
         if any(
-            value != value.quantize(units.quantum)
+            Fraction(value) % Fraction(units.quantum) != 0
             for pad in recipe.pads
             for value in (pad.width, pad.height)
         ):
@@ -162,7 +166,7 @@ def validate(recipe: Padstack, units: Units, context: PadContext) -> None:
     ]
     if symbol is not None:
         dimensions.extend((symbol.width, symbol.height))
-    if any(value != value.quantize(units.quantum) for value in dimensions):
+    if any(Fraction(value) % Fraction(units.quantum) != 0 for value in dimensions):
         raise PlainEDAError(
             "OFF_NATIVE_GRID", "A padstack amount is outside its native grid.", recipe.id.value
         )

@@ -793,3 +793,23 @@ def validate(board: m.Board) -> None:
     for assignment in board.properties.assignments:
         target(assignment.target)
     _validate_groups_properties_and_nested(board, target, via)
+
+
+def pin_selector_map(board: m.Board) -> dict[str, tuple[str, str]]:
+    """Map every `refdes.pin` selector on `board` to its unambiguous `(refdes, pin_number)`."""
+    definitions = {definition.id.value: definition.footprint for definition in board.footprints}
+    mapping: dict[str, tuple[str, str]] = {}
+    for component in board.placement.components:
+        footprint = definitions.get(component.footprint)
+        if footprint is None:
+            continue
+        for pin in Pin.read_all(footprint.section("pins")):
+            selector = f"{component.refdes}.{pin.number}"
+            if selector in mapping and mapping[selector] != (component.refdes, pin.number):
+                raise PlainEDAError(
+                    "BOARD_AMBIGUOUS_PIN_SELECTOR",
+                    "Multiple component/pin pairs share the same selector.",
+                    selector,
+                )
+            mapping[selector] = (component.refdes, pin.number)
+    return mapping

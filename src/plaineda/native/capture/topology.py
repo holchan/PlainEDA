@@ -336,11 +336,17 @@ def verify(value: Schematic, observed: Observation) -> None:
             pin,
         )
 
-    target = {
+    def wire_label(page_id: str, wire: str) -> tuple[str, str, str]:
+        return ("wire", page_id, wire)
+
+    def member_label(page_id: str, wire: str, index: int) -> tuple[str, str, str, str]:
+        return ("member", page_id, wire, str(index))
+
+    target: set[frozenset[tuple[str, str, str, str] | tuple[str, str, str]]] = {
         frozenset(
             (
                 *[label(pin.page, pin.instance, pin.pin) for pin in net.pins],
-                *[label(page, "@wire", wire) for page, wire in net.wires],
+                *[wire_label(page, wire) for page, wire in net.wires],
             )
         )
         for net in expected.nets
@@ -348,7 +354,7 @@ def verify(value: Schematic, observed: Observation) -> None:
     }
     dangling_labels = {label(pin.page, pin.instance, pin.pin) for pin in expected.dangling}
     target.update(frozenset((item,)) for item in dangling_labels)
-    native_groups: dict[object, set[tuple[str, str, str, str]]] = {}
+    native_groups: dict[object, set[tuple[str, str, str, str] | tuple[str, str, str]]] = {}
     for key, pin in facts.items():
         if pin.no_connect or pin.excluded:
             continue
@@ -393,7 +399,7 @@ def verify(value: Schematic, observed: Observation) -> None:
                     end=clipped[1],
                 )
             )
-            key = label(page.id, "@wire", selector)
+            key = wire_label(page.id, selector)
             native_groups.setdefault(fact.group or key, set()).add(key)
     for page in value.pages:
         for index, wire in enumerate(page.wires):
@@ -515,12 +521,13 @@ def verify(value: Schematic, observed: Observation) -> None:
             ):
                 raise PlainEDAError("NATIVE_TOPOLOGY_MISMATCH", "Split bus member facts disagree.")
             bucket.append(fact)
-    member_targets: dict[str, set[tuple[str, str, str, str]]] = {}
+    member_targets: dict[str, set[tuple[str, str, str, str] | tuple[str, str, str]]] = {}
     authored_wires = {
         (page.id, wire_selector(index)): wire
         for page in value.pages
         for index, wire in enumerate(page.wires)
     }
+    nets_by_id = {net.id: net for net in expected.nets}
     for net in expected.nets:
         for page_key, wire_key in net.wires:
             wire = authored_wires[page_key, wire_key]
@@ -534,7 +541,8 @@ def verify(value: Schematic, observed: Observation) -> None:
                     f"{page_key}/{wire_key}: {len(selected)} != {len(net.bus_members)}",
                 )
             for index, member in enumerate(net.bus_members):
-                scalar = next(
+                scalar_id = expected.bus_wire_nets.get((page_key, wire_key, index))
+                scalar = nets_by_id[scalar_id] if scalar_id is not None else next(
                     n
                     for n in expected.nets
                     if member in n.names and not n.bus_members and n.scope == net.scope
@@ -556,19 +564,19 @@ def verify(value: Schematic, observed: Observation) -> None:
                         "Native bus member name differs.",
                         repr((page_key, wire_key, index, scalar.names, fact)),
                     )
-                key = label(page_key, "@member/" + wire_key, str(index))
+                key = member_label(page_key, wire_key, index)
                 member_targets.setdefault(scalar.id, set()).add(key)
                 native_groups.setdefault(fact.group or key, set()).add(key)
     for scalar_id, keys in member_targets.items():
-        scalar = next(net for net in expected.nets if net.id == scalar_id)
+        scalar = nets_by_id[scalar_id]
         attached = next(
             (
                 group
                 for group in target
                 if any(label(p.page, p.instance, p.pin) in group for p in scalar.pins)
-                or any(label(p, "@wire", w) in group for p, w in scalar.wires)
+                or any(wire_label(p, w) in group for p, w in scalar.wires)
             ),
-            frozenset[tuple[str, str, str, str]](),
+            frozenset[tuple[str, str, str, str] | tuple[str, str, str]](),
         )
         target.discard(attached)
         target.add(attached | keys)

@@ -6,7 +6,7 @@ from typing import cast
 
 from plaineda.board import constraints as board_constraints
 from plaineda.board import model as m
-from plaineda.board.validation import net_class_cset_family
+from plaineda.board.validation import net_class_cset_family, pin_selector_map
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Circle, Path
 from plaineda.core.values import Units, decimal_text
@@ -73,11 +73,10 @@ def plan(board: m.Board) -> tuple[str, ...]:
     if not any(net.pins for net in board.logical.nets) and not pin_overrides:
         return ()
     lines: list[str] = [LOOKUP]
+    pin_map = pin_selector_map(board)
     for net in sorted(board.logical.nets, key=lambda item: item.name):
         for selector in sorted(net.pins):
-            # The typed Board validator resolved this selector; the bounded
-            # package route permits uppercase refdes and numbered pins 1/2.
-            refdes, number = selector.rsplit(".", 1)
+            refdes, number = pin_map.get(selector) or selector.rsplit(".", 1)
             lines.append(
                 f"(unless (axlDBAssignNet (pedaBoardPin {string(refdes)} {string(number)}) "
                 f'{string(net.name)}) (error "BOARD_PIN_NET_FAILED"))'
@@ -1205,8 +1204,9 @@ def pin_pairs_plan(board: m.Board) -> tuple[str, ...]:
                 pair.name,
             )
         first, second = pair.pins
-        first_refdes, first_number = first.rsplit(".", 1)
-        second_refdes, second_number = second.rsplit(".", 1)
+        pin_map = pin_selector_map(board)
+        first_refdes, first_number = pin_map.get(first) or first.rsplit(".", 1)
+        second_refdes, second_number = pin_map.get(second) or second.rsplit(".", 1)
         lines.append(
             f"(setq pedaPinPair{index} (axlPinPair "
             f"{string(first_refdes + '.' + first_number)} "
@@ -1897,8 +1897,9 @@ def xnets_plan(board: m.Board) -> tuple[str, ...]:
             f'(unless (axlDBCreateGroup {string(xnet.name)} "xnet" (list {members})) '
             '(error "BOARD_XNET_CREATE_FAILED"))'
         )
+        pin_map = pin_selector_map(board)
         for selector in sorted(xnet.bridge_pins):
-            refdes, number = selector.rsplit(".", 1)
+            refdes, number = pin_map.get(selector) or selector.rsplit(".", 1)
             lines.append(
                 f"(unless (axlDBAddProp (list (pedaBoardPin {string(refdes)} {string(number)})) "
                 f'(list (list "SIGNAL_MODEL" {string(xnet.name)}))) '

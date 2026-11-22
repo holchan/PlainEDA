@@ -63,6 +63,12 @@ class Connectivity:
     bus_pin_nets: dict[tuple[str, str, str, int], str] = field(
         default_factory=lambda: dict[tuple[str, str, str, int], str]()
     )
+    bus_wire_nets: dict[tuple[str, str, int], str] = field(
+        default_factory=lambda: dict[tuple[str, str, int], str]()
+    )
+    port_nets: dict[tuple[str, str], str] = field(
+        default_factory=lambda: dict[tuple[str, str], str]()
+    )
 
 
 def transform(
@@ -188,15 +194,64 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
             )
             for pin in view.pins
         )
+    wire_union = Union()
+    wire_names: dict[tuple[bool, str], _Node] = {}
+    for idx, wire in enumerate(page.wires):
+        w_node: _Node = (str(idx),)
+        wire_union.root(w_node)
+        for label_name in (wire.name, *(alias.name for alias in wire.aliases)):
+            if label_name.strip():
+                key = (wire.bus, label_name.casefold())
+                if key in wire_names:
+                    wire_union.join(w_node, wire_names[key])
+                else:
+                    wire_names[key] = w_node
+    for i, wire in enumerate(page.wires):
+        for j in range(i + 1, len(page.wires)):
+            other = page.wires[j]
+            if wire.bus != other.bus:
+                continue
+            if (
+                any(on_wire(other, pt) for pt in (wire.points[0], wire.points[-1]))
+                or any(on_wire(wire, pt) for pt in (other.points[0], other.points[-1]))
+                or any(
+                    on_wire(wire, pt) and on_wire(other, pt)
+                    for pt in (*wire.junctions, *other.junctions)
+                )
+            ):
+                wire_union.join((str(i),), (str(j),))
     for i, wire in enumerate(page.wires):
         for j, other in enumerate(page.wires):
-            if i == j or wire.bus != other.bus:
+            if (
+                i == j
+                or wire.bus != other.bus
+                or wire_union.root((str(i),)) == wire_union.root((str(j),))
+            ):
                 continue
             for pt in wire.points[1:-1]:
                 if on_wire(other, pt) and pt not in wire.junctions and pt not in other.junctions:
                     raise PlainEDAError(
                         "CAPTURE_UNJUNCTIONED_CROSSING_UNSUPPORTED",
                         "Splitting polylines at a shared un-junctioned vertex would merge nets.",
+                        f"{page.id}: {pt}",
+                    )
+    for is_bus in (False, True):
+        for pt in cuts[is_bus]:
+            interior_wires = [
+                i
+                for i, wire in enumerate(page.wires)
+                if wire.bus == is_bus
+                and on_wire(wire, pt)
+                and pt != wire.points[0]
+                and pt != wire.points[-1]
+                and pt not in wire.junctions
+            ]
+            if len(interior_wires) > 1:
+                roots = {wire_union.root((str(i),)) for i in interior_wires}
+                if len(roots) > 1:
+                    raise PlainEDAError(
+                        "CAPTURE_UNJUNCTIONED_CROSSING_UNSUPPORTED",
+                        "Splitting polylines at an un-junctioned crossing would merge nets.",
                         f"{page.id}: {pt}",
                     )
     result: list[Wire] = []
@@ -262,6 +317,7 @@ def compile(schematic: Schematic) -> Connectivity:
     bus_entry_links: list[tuple[_Node, tuple[_Node, ...], str]] = []
     no_connect: list[ResolvedPin] = []
     connection_pages: dict[_Node, str] = {}
+    port_conns: list[tuple[str, _Node, bool, str]] = []
     isolated_nodes: set[_Node] = set()
     global_pins: list[tuple[_Node, ResolvedPin]] = []
     global_names: dict[_Node, set[str]] = {}
@@ -349,8 +405,8 @@ def compile(schematic: Schematic) -> Connectivity:
                     pins_by_point.setdefault((pin.at, pin.bus), []).append(node)
                 if pin.global_:
                     global_pins.append((node, pin))
-                elif pin.bus:
-                    named_join(node, pin.name, page.id, bus=True)
+                elif pin.bus and pin.name.strip():
+                    names.setdefault(node, set()).add(pin.name)
                 if pin.bus:
                     buses[node] = Bus.parse(pin.name).members
         page_physical_pins.sort(key=lambda item: item[0])
@@ -426,8 +482,10 @@ def compile(schematic: Schematic) -> Connectivity:
                     union.join(node, typed_connections[typed_key])
                 else:
                     typed_connections[typed_key] = node
-            if connection.role == ConnectionRole.GLOBAL:
+            if connection.role == ConnectionRole.GLOBAL and connection.name.strip():
                 global_names.setdefault(node, set()).add(connection.name)
+            if connection.role == ConnectionRole.PORT and connection.name.strip():
+                port_conns.append((page_groups[page.id], node, is_bus, connection.name))
 
         for index, entry in enumerate(page.bus_entries):
             scalar = [
@@ -565,9 +623,31 @@ def compile(schematic: Schematic) -> Connectivity:
         }
         for node in nodes:
             member_order[node] = anchors
+        if any(node in isolated_nodes for node in nodes):
+            isolated_nodes.update(anchors)
         for node, member in zip(anchors, ordered_members, strict=True):
+            names.setdefault(node, set()).add(member)
+            # Only wire/alias/connection/global bus names join scalar nets by name on a Page;
+            # non-global bus pin names alone must not short separate conductors.
+            root_anchor = union.root(node)
+            conductor_members = [
+                m
+                for bus in expressions
+                if any(
+                    bus.name in names.get(n, ())
+                    for n in nodes
+                    if (
+                        n in wire_nodes
+                        or n in connection_pages
+                        or any(gn == n for gn, _ in global_pins)
+                    )
+                )
+                for m in bus.members
+                if union.root(member_node(m)) == root_anchor
+            ]
             for page_id in group_pages:
-                named_join(node, member, page_id)
+                for cond_member in dict.fromkeys(conductor_members):
+                    named_join(node, cond_member, page_id)
 
     for scalar_node, bus_nodes, name in bus_entry_links:
         for bus_node in bus_nodes:
@@ -596,7 +676,7 @@ def compile(schematic: Schematic) -> Connectivity:
         connected_wires = tuple(wire_nodes[node] for node in sorted(group) if node in wire_nodes)
         net_names = tuple(sorted({name for node in group for name in names.get(node, ())}))
         order = next((member_order[node] for node in group if node in member_order), ())
-        members = tuple(member_names[union.root(node)][0] for node in order)
+        members = tuple(dict.fromkeys(member_names[union.root(node)][0] for node in order))
         if not connected_wires and not net_names and len(connected_pins) <= 1:
             dangling.extend(connected_pins)
             continue
@@ -642,8 +722,35 @@ def compile(schematic: Schematic) -> Connectivity:
                     bus_pin_nets[
                         (resolved_pin.page, resolved_pin.instance, resolved_pin.pin, idx)
                     ] = net_id
+    bus_wire_nets: dict[tuple[str, str, int], str] = {}
+    for wire_node, (page_id, selector) in wire_nodes.items():
+        if wire_node not in bus_root_by_node:
+            continue
+        for idx, anchor in enumerate(member_order.get(wire_node, ())):
+            net_id = net_by_root.get(union.root(anchor))
+            if net_id is not None:
+                bus_wire_nets[(page_id, selector, idx)] = net_id
+    port_nets: dict[tuple[str, str], str] = {}
+    for scene_name, conn_node, is_bus, conn_name in port_conns:
+        if is_bus:
+            anchors_map = member_anchors_by_root.get(bus_root_by_node.get(conn_node, ()), {})
+            for member in Bus.parse(conn_name).members:
+                anchor = anchors_map.get(member.casefold())
+                if anchor is not None:
+                    net_id = net_by_root.get(union.root(anchor))
+                    if net_id is not None:
+                        port_nets[(scene_name, member.casefold())] = net_id
+        else:
+            net_id = net_by_root.get(union.root(conn_node))
+            if net_id is not None:
+                port_nets[(scene_name, conn_name.casefold())] = net_id
     result = Connectivity(
-        tuple(nets), tuple(dangling), tuple(no_connect), bus_pin_nets=bus_pin_nets
+        tuple(nets),
+        tuple(dangling),
+        tuple(no_connect),
+        bus_pin_nets=bus_pin_nets,
+        bus_wire_nets=bus_wire_nets,
+        port_nets=port_nets,
     )
     from plaineda.schematic.hierarchy import resolve
 

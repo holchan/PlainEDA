@@ -12,6 +12,7 @@ from typing import Literal
 from uuid import uuid4
 
 from plaineda.board import constraints as board_constraints
+from plaineda.board import validation
 from plaineda.board.capabilities import Feature
 from plaineda.board.comparison import compare
 from plaineda.board.model import Board, Net, NetClass, ShapePolicy
@@ -672,13 +673,17 @@ def _debug_placement_and_routing_reasons(
                 break
 
     assigned_pins: set[tuple[str, str]] = set()
+    pin_map = validation.pin_selector_map(board)
     for net in board.logical.nets:
         for selector in net.pins:
-            refdes, separator, number = selector.partition(".")
+            resolved = pin_map.get(selector)
+            if resolved is None:
+                reasons.append(f"pin_membership={net.name}:{selector}:unresolved")
+                continue
+            refdes, number = resolved
             refdes_key = refdes.casefold()
             if (
-                not separator
-                or refdes_key not in components_by_refdes
+                refdes_key not in components_by_refdes
                 or number not in numbered_pins.get(refdes_key, set())
             ):
                 reasons.append(f"pin_membership={net.name}:{selector}:unresolved")
