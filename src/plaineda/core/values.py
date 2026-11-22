@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, localcontext
 from fractions import Fraction
@@ -21,8 +20,8 @@ _WINDOWS_RESERVED_PATH_STEMS = frozenset(
         "CONOUT$",
         *(f"COM{i}" for i in range(1, 10)),
         *(f"LPT{i}" for i in range(1, 10)),
-        *(f"COM{digit}" for digit in "¹²³⁴⁵⁶⁷⁸⁹"),
-        *(f"LPT{digit}" for digit in "¹²³⁴⁵⁶⁷⁸⁹"),
+        *(f"COM{digit}" for digit in "¹²³"),
+        *(f"LPT{digit}" for digit in "¹²³"),
     }
 )
 
@@ -299,12 +298,6 @@ class CanonicalPath:
     def __post_init__(self) -> None:
         path = PurePosixPath(self.value)
         parts = self.value.split("/")
-
-        def _is_reserved(p: str) -> bool:
-            stem = p.split(".", 1)[0].rstrip(" ").upper()
-            norm_stem = unicodedata.normalize("NFKD", stem)
-            return stem in _WINDOWS_RESERVED_PATH_STEMS or norm_stem in _WINDOWS_RESERVED_PATH_STEMS
-
         if (
             not self.value
             or path.is_absolute()
@@ -312,7 +305,7 @@ class CanonicalPath:
             or any(
                 not _portable_path_component(p)
                 or p.endswith((".", " "))
-                or _is_reserved(p)
+                or p.split(".", 1)[0].rstrip(" ").upper() in _WINDOWS_RESERVED_PATH_STEMS
                 for p in parts
             )
         ):
