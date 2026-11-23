@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tomllib
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -229,6 +230,7 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
         ".gitignore",
         MANIFEST,
     }
+    root_created = not root.exists()
     if root.exists():
         if not root.is_dir():
             raise WorkspaceError(f"Initialization requires an empty directory: {root}")
@@ -260,8 +262,8 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
     created: list[Path] = []
     try:
         for filename, text in (
-            (".gitignore", "/native/\n/.plaineda/\n"),
             (MANIFEST, contents),
+            (".gitignore", "/native/\n/.plaineda/\n"),
         ):
             target = root / filename
             if not target.exists():
@@ -275,4 +277,14 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
     except (OSError, WorkspaceError):
         for path in reversed(created):
             path.unlink(missing_ok=True)
+        if not (root / MANIFEST).exists():
+            for d in reversed(created_dirs):
+                with suppress(OSError):
+                    d.rmdir()
+            for parent_rel in ("library", "design"):
+                with suppress(OSError):
+                    (root / parent_rel).rmdir()
+            if root_created:
+                with suppress(OSError):
+                    root.rmdir()
         raise

@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import replace
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, Inexact, Rounded, localcontext
 from pathlib import Path
 
 from plaineda.board import model as m
@@ -628,12 +628,15 @@ def read_placement(
             or not Decimal(0) <= rotation < Decimal(360)
         ):
             raise refuse("Native component angle is not canonical in the range [0, 360).")
-        native_angle = rotation.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
-        if abs(rotation - native_angle) > Decimal("0.000001"):
-            raise refuse(
-                "Native component angle exceeds the characterized 0.001-degree resolution."
-            )
-        rotation = native_angle % Decimal(360)
+        with localcontext() as ctx:
+            ctx.traps[Inexact] = False
+            ctx.traps[Rounded] = False
+            native_angle = rotation.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+            if abs(rotation - native_angle) > Decimal("0.000001"):
+                raise refuse(
+                    "Native component angle exceeds the characterized 0.001-degree resolution."
+                )
+            rotation = native_angle % Decimal(360)
         overrides: list[m.PinOverride] = []
         prefix = refdes + "."
         component_pins = tuple(

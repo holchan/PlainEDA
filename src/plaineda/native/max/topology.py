@@ -139,7 +139,11 @@ def _match_baseline(baseline: Artwork, candidate: Artwork) -> tuple[dict[int, in
 
 def _quantize(value: Decimal, units: Units) -> Decimal:
     with localcontext() as context:
+        from decimal import Inexact, Rounded
+
         context.prec = 1024
+        context.traps[Inexact] = False
+        context.traps[Rounded] = False
         return number(value).quantize(units.quantum)
 
 

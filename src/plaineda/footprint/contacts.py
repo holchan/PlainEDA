@@ -287,6 +287,15 @@ class Padstack:
             raise PlainEDAError("INVALID_PADSTACK_FLAG", "Padstack controls must be Boolean.")
         if self.plural_via and self.usage not in {"THROUGH", "THROUGH_PIN", "THROUGH_VIA"}:
             raise PlainEDAError("INVALID_PLURAL_VIA", "Plural vias need through contact usage.")
+        seen: set[tuple[str, str]] = set()
+        for pad in self.pads:
+            key = (pad.selector.casefold(), pad.category)
+            if key in seen:
+                raise PlainEDAError(
+                    "DUPLICATE_PAD_SELECTOR",
+                    f"Duplicate pad selector/category: {pad.selector}/{pad.category}",
+                )
+            seen.add(key)
 
     def document(self, *, compact: bool = True) -> Table:
         values: dict[str, object] = {
@@ -450,6 +459,15 @@ def pad_slots(recipe: Padstack, context: PadContext) -> tuple[tuple[str, str, Pa
     Special selectors remain separate from physical-layer views.
     """
     categories = ("REGULAR", "ANTIPAD", "THERMAL", "KEEPOUT")
+    seen: set[tuple[str, str]] = set()
+    for pad in recipe.pads:
+        key = (pad.selector.casefold(), pad.category)
+        if key in seen:
+            raise PlainEDAError(
+                "DUPLICATE_PAD_SELECTOR",
+                f"Duplicate pad selector/category: {pad.selector}/{pad.category}",
+            )
+        seen.add(key)
     authored = {(pad.selector.upper(), pad.category): pad for pad in recipe.pads}
     positions = [
         index

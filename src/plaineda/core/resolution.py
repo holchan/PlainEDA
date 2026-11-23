@@ -136,7 +136,8 @@ class Resolver:
         selected = tuple(
             provider
             for provider in self.providers
-            if not reference.provider or provider.name == reference.provider
+            if not reference.provider
+            or provider.name.casefold() == reference.provider.casefold()
         )
         if reference.provider and not selected:
             raise PlainEDAError(

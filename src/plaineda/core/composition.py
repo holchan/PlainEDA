@@ -58,19 +58,45 @@ Operation = Edit | Source
 def field_path(value: str) -> tuple[str, ...]:
     """Read dotted fields with optional stable-ID selectors, including dots inside IDs."""
     result: list[str] = []
-    start, depth = 0, 0
-    for index, char in enumerate(value):
+    start = 0
+    in_quote = False
+    escape = False
+    in_selector = False
+    bracket_depth = 0
+
+    for i, char in enumerate(value):
+        if in_quote:
+            if escape:
+                escape = False
+            elif char == "\\":
+                escape = True
+            elif char == '"':
+                in_quote = False
+            continue
+        if char == '"' and in_selector:
+            in_quote = True
+            continue
+
         if char == "[":
-            depth += 1
+            in_selector = True
+            bracket_depth += 1
         elif char == "]":
-            depth -= 1
-        elif char == "." and not depth:
-            result.append(value[start:index])
-            start = index + 1
-        if depth not in {0, 1}:
-            raise PlainEDAError("INVALID_EDIT_PATH", "Unbalanced or nested entity selector.")
+            if bracket_depth > 0:
+                # Only decrement to 0 if this ']' is followed by '.' or end-of-string
+                if bracket_depth == 1:
+                    if i == len(value) - 1 or value[i + 1] == ".":
+                        bracket_depth = 0
+                        in_selector = False
+                else:
+                    bracket_depth -= 1
+        elif char == "." and not in_selector and bracket_depth == 0:
+            result.append(value[start:i])
+            start = i + 1
+
+    if in_selector or bracket_depth != 0 or in_quote:
+        raise PlainEDAError("INVALID_EDIT_PATH", "Unbalanced or nested entity selector.")
     result.append(value[start:])
-    if depth or any(not part for part in result):
+    if any(not part for part in result):
         raise PlainEDAError("INVALID_EDIT_PATH", "Invalid field path.")
     for part in result:
         _part(part)
@@ -78,18 +104,35 @@ def field_path(value: str) -> tuple[str, ...]:
 
 
 def _part(value: str) -> tuple[str, str]:
-    queried = re.fullmatch(
-        r"([A-Za-z_][A-Za-z0-9_-]*)\[([A-Za-z_][A-Za-z0-9_-]*=[^\[\]\r\n]+)\]", value
-    )
-    if queried:
-        return queried.group(1), queried.group(2)
-    match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_-]*)\[([A-Za-z0-9_][A-Za-z0-9_.:/-]*)\]", value)
-    if match:
-        return match.group(1), match.group(2)
-    if "[" in value or "]" in value:
+    if "[" in value:
+        field, _, rest = value.partition("[")
+        if not rest.endswith("]") or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", field):
+            raise PlainEDAError(
+                "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
+            )
+        selector = rest[:-1]
+        if not selector:
+            raise PlainEDAError(
+                "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
+            )
+        if "=" in selector:
+            key, _, val = selector.partition("=")
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", key) or not val:
+                raise PlainEDAError(
+                    "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
+                )
+            return field, selector
+        if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]*", selector):
+            return field, selector
         raise PlainEDAError(
             "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
         )
+    if "]" in value:
+        raise PlainEDAError(
+            "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
+        )
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", value):
+        raise PlainEDAError("INVALID_EDIT_PATH", "Invalid field name.")
     return value, ""
 
 
@@ -176,11 +219,12 @@ def _projection(
         if len(path) > 1:
             if "=" in identity:
                 key, _, val = identity.partition("=")
-                stub = (
-                    Table(((key, val),))
-                    if key not in ("facts", "layer")
-                    else Table((("id", identity),))
-                )
+                if key == "facts":
+                    stub = Table()
+                elif name == "documents":
+                    stub = Table((("id", identity), (key, val)))
+                else:
+                    stub = Table(((key, val),))
             else:
                 stub = Table((("id", identity),))
             value = (merge(stub, _projection(row, path[1:], observer)),)

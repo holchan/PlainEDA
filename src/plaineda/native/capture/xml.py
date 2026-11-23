@@ -67,7 +67,14 @@ class Reader:
             )
         return bool(value)
 
-    def point(self, x: str, y: str) -> Point:
+    def point(self, x: str, y: str, *, required: bool = False) -> Point:
+        if required and (x not in self.attributes or y not in self.attributes):
+            missing = x if x not in self.attributes else y
+            raise PlainEDAError(
+                "CAPTURE_MISSING_COORDINATE",
+                f"Required coordinate '{missing}' is missing.",
+                f"{self.node.tag}.{missing}",
+            )
         return Point(number(self.text(x, "0")), number(self.text(y, "0")))
 
     def take(self, tag: str) -> list[ET.Element]:

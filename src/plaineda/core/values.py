@@ -88,11 +88,14 @@ class Units:
         return Decimal(1).scaleb(-self.accuracy)
 
     def convert(self, value: Decimal, target: Units) -> Decimal:
+        val = number(value)
+        if abs(val.adjusted()) > 100:
+            raise PlainEDAError("INVALID_NUMBER", "A finite, bounded decimal is required.")
         if self.name == target.name:
-            return number(value)
+            return val
         from fractions import Fraction
 
-        exact = Fraction(value) * Fraction(self.millimeters) / Fraction(target.millimeters)
+        exact = Fraction(val) * Fraction(self.millimeters) / Fraction(target.millimeters)
         den = exact.denominator
         while den % 2 == 0:
             den //= 2
@@ -186,6 +189,8 @@ def convert_length(
     policy only for an owner and field whose native conversion was characterized.
     """
     observed = number(value)
+    if abs(observed.adjusted()) > 100:
+        raise PlainEDAError("INVALID_NUMBER", "A finite, bounded decimal is required.")
     if not owner.strip() or not field.strip():
         raise PlainEDAError("INVALID_LENGTH_OWNER", "A length needs an owner and field.")
 

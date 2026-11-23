@@ -58,11 +58,13 @@ def _presentation(value: Value) -> Value:
                 and len(geometry.segments) == 1
                 and isinstance(geometry.segments[0], Arc)
             ):
-                from decimal import localcontext
+                from decimal import Inexact, Rounded, localcontext
 
                 arc = geometry.segments[0]
                 with localcontext() as ctx:
                     ctx.prec = max(ctx.prec, 200)
+                    ctx.traps[Inexact] = False
+                    ctx.traps[Rounded] = False
                     radius = (
                         (arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2
                     ).sqrt()

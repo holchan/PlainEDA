@@ -160,6 +160,17 @@ def state(board: Board, technology_defaults: BoardTechnology | None = None) -> T
         )
     # Net pin membership is unordered natively. Canonicalize only its sequence
     # representation; retain duplicate entries so cardinality errors stay visible.
+    if board.routing.routes:
+        from plaineda.board.routing import normalize as normalize_routes
+
+        vias_barriers = frozenset(v.at for v in board.routing.vias)
+        board = replace(
+            board,
+            routing=replace(
+                board.routing,
+                routes=normalize_routes(board.routing.routes, barriers=vias_barriers),
+            ),
+        )
     board = replace(
         board,
         logical=replace(

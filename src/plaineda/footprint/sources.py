@@ -153,9 +153,14 @@ class Sources:
         object.__setattr__(
             self,
             "font_styles",
-            tuple(sorted(self.font_styles, key=lambda item: item.name.casefold())),
+            tuple(
+                sorted(
+                    self.font_styles,
+                    key=lambda item: (item.name.casefold(), item.name, item.font),
+                )
+            ),
         )
-        style_names = tuple(item.name for item in self.font_styles)
+        style_names = tuple(item.name.casefold() for item in self.font_styles)
         if len(style_names) != len(set(style_names)):
             raise PlainEDAError("DUPLICATE_FONT_STYLE_NAME", "Font Style names must be unique.")
         validate_font_style_references(self.texts, self.font_styles)
@@ -187,6 +192,23 @@ class Sources:
                     "Text Block reference and its native number disagree.",
                     item.id.value,
                 )
+        if self.assignments:
+            all_entity_ids: list[str] = [
+                entity.id.value
+                for artwork in (*self.artworks, *(master.artwork for master in self.masters))
+                for entity in artwork.entities
+                if entity.id is not None
+            ]
+            for assignment in self.assignments:
+                target = assignment.target
+                count = all_entity_ids.count(target)
+                if count > 1:
+                    raise PlainEDAError(
+                        "AMBIGUOUS_ASSIGNMENT_TARGET",
+                        f"Assignment target '{target}' matches multiple entities "
+                        f"({count} owners) across artworks.",
+                    )
+
         owners: dict[str, list[Assignment]] = {}
         artwork_ids = {
             entity.id.value
@@ -202,6 +224,16 @@ class Sources:
             def bind(artwork: Artwork) -> Artwork:
                 entities: list[Entity] = []
                 for entity in artwork.entities:
+                    seen_prop_names: set[str] = set()
+                    for name, _ in entity.properties.entries:
+                        cf = name.casefold()
+                        if cf in seen_prop_names:
+                            raise PlainEDAError(
+                                "ARTWORK_PROPERTY_COLLISION",
+                                f"Casefold colliding inline property '{name}' "
+                                f"in entity {entity.id}.",
+                            )
+                        seen_prop_names.add(cf)
                     rows = {
                         name.casefold(): (name, value) for name, value in entity.properties.entries
                     }
@@ -310,6 +342,17 @@ class Sources:
         )
 
     def documents(self) -> tuple[tuple[str, Table], ...]:
+        text_id_counts: dict[str, int] = {}
+        for item in self.texts:
+            text_id_counts[item.id.value] = text_id_counts.get(item.id.value, 0) + 1
+        for assignment in self.assignments:
+            if text_id_counts.get(assignment.target, 0) > 1:
+                raise PlainEDAError(
+                    "AMBIGUOUS_TEXT_OWNER_REFERENCE",
+                    f"Duplicate text ID '{assignment.target}' "
+                    "cannot be targeted uniquely by assignment.",
+                    assignment.target,
+                )
         padstacks = tuple(self.padstacks)
         owner_references: dict[str, str] = {}
         reference_counts: dict[str, int] = {}
@@ -572,6 +615,17 @@ class Sources:
             raise PlainEDAError("INVALID_NAME", "A Footprint requires a display name.")
         if any(artwork.units != self.units for artwork in self.artworks):
             raise PlainEDAError("ARTWORK_UNITS_MISMATCH", "Artwork units differ from the design.")
+        for art in self.artworks:
+            for ent in art.entities:
+                seen_props: set[str] = set()
+                for name, _ in ent.properties.entries:
+                    cf = name.casefold()
+                    if cf in seen_props:
+                        raise PlainEDAError(
+                            "ARTWORK_PROPERTY_COLLISION",
+                            f"Casefold colliding inline property '{name}' in entity {ent.id}.",
+                        )
+                    seen_props.add(cf)
         assets = {asset.id: asset for asset in self.assets}
         if len(assets) != len(self.assets) or set(assets) != {
             model.id.value for model in self.step.models

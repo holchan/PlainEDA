@@ -38,10 +38,14 @@ class Model:
                 "INVALID_STEP_MAPPING", "Choose the primary or alternative STEP mapping."
             )
         for values in (self.offset, self.rotation):
-            if len(values) != 3 or any(not value.is_finite() for value in values):
+            if len(values) != 3 or any(
+                type(value) is not Decimal or not value.is_finite() for value in values
+            ):
                 raise PlainEDAError(
                     "INVALID_STEP_PLACEMENT", "STEP placement needs three finite exact values."
                 )
+            for value in values:
+                number(value)
         if self.color is not None and (type(self.color) is not int or not 0 <= self.color <= 255):
             raise PlainEDAError("INVALID_STEP_COLOR", "STEP color must be an indexed native color.")
 

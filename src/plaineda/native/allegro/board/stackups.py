@@ -153,7 +153,17 @@ def _internal_layer_attrs(layer: m.Layer) -> str:
     if layer.si_ignore is not None:
         attrs.append(f"?siIgnore {literal(layer.si_ignore)}")
     if layer.embedded is not None:
-        attrs.append(f"?embedded {string('BODY_UP' if layer.embedded else 'NOT_EMBEDDED')}")
+        if layer.embedded not in (False, True, "NOT_EMBEDDED", "BODY_UP", "BODY_DOWN"):
+            raise PlainEDAError(
+                "BOARD_INVALID_TECHNOLOGY", f"Unknown embedded enum: {layer.embedded}"
+            )
+        if layer.embedded == "BODY_DOWN":
+            val = "BODY_DOWN"
+        elif layer.embedded in (True, "BODY_UP"):
+            val = "BODY_UP"
+        else:
+            val = "NOT_EMBEDDED"
+        attrs.append(f"?embedded {string(val)}")
     if layer.etch_factor is not None:
         attrs.append(f"?etchFactor {literal(layer.etch_factor)}")
     if layer.coupling is not None:
