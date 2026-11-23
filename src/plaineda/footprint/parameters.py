@@ -95,7 +95,7 @@ def convert_parameter_units(
     used: set[tuple[str, str]] = set()
     reports: list[LengthConversion] = []
 
-    def convert(value: Decimal, path: str) -> Decimal:
+    def convert(value: Decimal, path: str, field_name: str = "") -> Decimal:
         key = ("parameters", path)
         policy = selected.get(key)
         if key in selected:
@@ -108,14 +108,18 @@ def convert_parameter_units(
             field=key[1],
             quantization=policy or default_quantization,
         )
+        emitted = result.emitted
+        if field_name == "minimum_aperture" and value > 0 and emitted <= 0:
+            emitted = target.quantum
+            result = replace(result, emitted=emitted)
         reports.append(result)
-        return result.emitted
+        return emitted
 
     def walk(value: Any, path: str, field_name: str = "") -> Any:
         if isinstance(value, Decimal):
             if field_name not in _LENGTH_FIELDS:
                 return value
-            return convert(value, path)
+            return convert(value, path, field_name)
         if isinstance(value, Point):
             return Point(
                 convert(value.x, path + ".x"),

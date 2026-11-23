@@ -1912,16 +1912,35 @@ def read_xnets(observed: Observation) -> tuple[m.XNet, ...]:
     """Read XNets from native xnet objects or xnet-typed groups."""
     root = observed.object(observed.root)
     groups = related(dict(root.attributes.entries).get("groups"), observed)
-    result: list[m.XNet] = []
-    seen_names: set[str] = set()
+    result_by_name: dict[str, m.XNet] = {}
     for group in groups:
         fields = dict(group.attributes.entries)
         if str(fields.get("type", "")).upper() != "XNET":
             continue
         name = fields.get("name")
-        if not isinstance(name, str) or not name or name.casefold() in seen_names:
-            continue
-        members = related(fields.get("groupMembers"), observed)
+        if not isinstance(name, str) or not name.strip():
+            raise PlainEDAError("NATIVE_INVALID_XNET", "XNet group must have a non-empty name.")
+        norm_name = name.casefold()
+        if norm_name in result_by_name:
+            raise PlainEDAError("NATIVE_DUPLICATE_XNET", f"Duplicate XNet name '{name}'.")
+        raw_members = fields.get("groupMembers")
+        if not raw_members:
+            raise PlainEDAError("NATIVE_EMPTY_XNET", f"XNet group '{name}' has no members.")
+        members = related(raw_members, observed)
+        if not members:
+            raise PlainEDAError("NATIVE_EMPTY_XNET", f"XNet group '{name}' has no members.")
+        member_locators = [m.locator for m in members]
+        if len(member_locators) != len(set(member_locators)):
+            raise PlainEDAError(
+                "NATIVE_DUPLICATE_XNET_MEMBER", f"Duplicate member in XNet group '{name}'."
+            )
+        for member in members:
+            obj_type = member.attributes.get("objType")
+            if obj_type not in ("net", "pin"):
+                raise PlainEDAError(
+                    "NATIVE_INVALID_XNET_MEMBER",
+                    f"Invalid object type '{obj_type}' in XNet member.",
+                )
         net_names = tuple(
             sorted(
                 str(member.attributes.get("name"))
@@ -1929,8 +1948,6 @@ def read_xnets(observed: Observation) -> tuple[m.XNet, ...]:
                 if member.attributes.get("objType") == "net" and member.attributes.get("name")
             )
         )
-        if not net_names:
-            continue
         bridge_pins = tuple(
             sorted(
                 str(member.attributes.get("selector"))
@@ -1938,16 +1955,24 @@ def read_xnets(observed: Observation) -> tuple[m.XNet, ...]:
                 if member.attributes.get("objType") == "pin" and member.attributes.get("selector")
             )
         )
-        seen_names.add(name.casefold())
-        result.append(m.XNet(name, net_names, bridge_pins))
+        result_by_name[norm_name] = m.XNet(name, net_names, bridge_pins)
+
+    seen_native_objects: set[str] = set()
     for item in observed.objects:
         fields = dict(item.attributes.entries)
         if fields.get("objType") != "xnet":
             continue
         name = fields.get("name")
-        if not isinstance(name, str) or not name or name.casefold() in seen_names:
-            continue
-        members = related(fields.get("nets"), observed)
+        if not isinstance(name, str) or not name.strip():
+            raise PlainEDAError("NATIVE_INVALID_XNET", "Native XNet must have a non-empty name.")
+        norm_name = name.casefold()
+        if norm_name in seen_native_objects:
+            raise PlainEDAError(
+                "NATIVE_DUPLICATE_XNET", f"Duplicate native XNet object '{name}'."
+            )
+        seen_native_objects.add(norm_name)
+        raw_members = fields.get("nets")
+        members = related(raw_members, observed) if raw_members else ()
         net_names = tuple(
             sorted(
                 str(member.attributes.get("name"))
@@ -1955,14 +1980,19 @@ def read_xnets(observed: Observation) -> tuple[m.XNet, ...]:
                 if member.attributes.get("objType") == "net" and member.attributes.get("name")
             )
         )
-        if len(net_names) < 2 and not fields.get("bridgePins"):
-            continue
         raw_bridges = fields.get("bridgePins")
         bridge_pins = (
             tuple(sorted(str(p) for p in raw_bridges if isinstance(p, str)))
             if isinstance(raw_bridges, tuple)
             else ()
         )
-        seen_names.add(name.casefold())
-        result.append(m.XNet(name, net_names, bridge_pins))
-    return tuple(sorted(result, key=lambda item: item.name.casefold()))
+        existing = result_by_name.get(norm_name)
+        if existing is not None:
+            if existing.nets != net_names or existing.bridge_pins != bridge_pins:
+                raise PlainEDAError(
+                    "NATIVE_CONFLICTING_XNET",
+                    f"Conflicting definitions for XNet '{name}' between native views.",
+                )
+        else:
+            result_by_name[norm_name] = m.XNet(name, net_names, bridge_pins)
+    return tuple(sorted(result_by_name.values(), key=lambda item: item.name.casefold()))

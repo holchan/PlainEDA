@@ -178,10 +178,18 @@ def read_wire(node: ET.Element) -> Wire:
     reader = Reader(node)
     locator(reader)
     name = reader.text("name")
-    start, end = reader.point("startX", "startY"), reader.point("endX", "endY")
-    color = int(read_scalar(reader, "WireColor", default="48"))
-    style = line_style(int(read_scalar(reader, "WireLineStyle", default="5")))
-    width = int(read_scalar(reader, "WireLineWidth", default="3"))
+    start, end = (
+        reader.point("startX", "startY", required=True),
+        reader.point("endX", "endY", required=True),
+    )
+    try:
+        color = int(read_scalar(reader, "WireColor", default="48"))
+        style = line_style(int(read_scalar(reader, "WireLineStyle", default="5")))
+        width = int(read_scalar(reader, "WireLineWidth", default="3"))
+    except ValueError as exc:
+        raise PlainEDAError(
+            "INVALID_NATIVE_VALUE", f"Malformed wire attribute: {exc}", "Wire"
+        ) from exc
     bbox = reader.one("WireBBox")
     if bbox is not None:
         box_reader = Reader(bbox)

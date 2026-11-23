@@ -12,7 +12,8 @@ def normalize_graphic_rows(rows: tuple[Value, ...]) -> tuple[Table, ...]:
     for raw in rows:
         graphic = table(raw)
         geom = table(graphic.require("geometry"))
-        if geom.get("type") == "circle":
+        geom_type = geom.get("type")
+        if geom_type == "circle":
             radius = geom.require("radius")
             geom = Table(
                 (
@@ -20,6 +21,28 @@ def normalize_graphic_rows(rows: tuple[Value, ...]) -> tuple[Table, ...]:
                     ("radius_x", radius),
                     ("radius_y", radius),
                     ("rotation", Decimal(0)),
+                    ("type", "ellipse"),
+                )
+            )
+            graphic = graphic.with_field("geometry", geom)
+        elif geom_type == "ellipse":
+            center = geom.require("center")
+            rx = Decimal(str(geom.require("radius_x")))
+            ry = Decimal(str(geom.require("radius_y")))
+            rot = Decimal(str(geom.get("rotation", 0))) % Decimal(180)
+            if rot < 0:
+                rot += Decimal(180)
+            if rx == ry:
+                rot = Decimal(0)
+            elif rx < ry:
+                rx, ry = ry, rx
+                rot = (rot + Decimal(90)) % Decimal(180)
+            geom = Table(
+                (
+                    ("center", center),
+                    ("radius_x", rx),
+                    ("radius_y", ry),
+                    ("rotation", rot),
                     ("type", "ellipse"),
                 )
             )

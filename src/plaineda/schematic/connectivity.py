@@ -206,10 +206,23 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
                     wire_union.join(w_node, wire_names[key])
                 else:
                     wire_names[key] = w_node
-    for i, wire in enumerate(page.wires):
-        for j in range(i + 1, len(page.wires)):
-            other = page.wires[j]
-            if wire.bus != other.bus:
+    wire_bounds = [
+        (
+            min(p.x for p in w.points),
+            max(p.x for p in w.points),
+            min(p.y for p in w.points),
+            max(p.y for p in w.points),
+            idx,
+            w,
+        )
+        for idx, w in enumerate(page.wires)
+    ]
+    wire_bounds.sort(key=lambda item: item[0])
+    for idx, (_min_x, max_x, min_y, max_y, i, wire) in enumerate(wire_bounds):
+        for o_min_x, _o_max_x, o_min_y, o_max_y, j, other in wire_bounds[idx + 1 :]:
+            if o_min_x > max_x:
+                break
+            if o_max_y < min_y or o_min_y > max_y or wire.bus != other.bus:
                 continue
             if (
                 any(on_wire(other, pt) for pt in (wire.points[0], wire.points[-1]))
@@ -241,20 +254,27 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
             )
             for pin in view.pins
         )
+    wire_xs = [item[0] for item in wire_bounds]
     for is_bus, pts in electrical_contacts.items():
         for pt in pts:
+            start = bisect_right(wire_xs, pt.x)
             touching = [
-                i for i, wire in enumerate(page.wires) if wire.bus == is_bus and on_wire(wire, pt)
+                i
+                for min_x, max_x, min_y, max_y, i, wire in wire_bounds[:start]
+                if min_x <= pt.x <= max_x
+                and min_y <= pt.y <= max_y
+                and wire.bus == is_bus
+                and on_wire(wire, pt)
             ]
             for other_idx in touching[1:]:
                 wire_union.join((str(touching[0]),), (str(other_idx),))
-    for i, wire in enumerate(page.wires):
-        for j, other in enumerate(page.wires):
-            if (
-                i == j
-                or wire.bus != other.bus
-                or wire_union.root((str(i),)) == wire_union.root((str(j),))
-            ):
+    for idx, (_min_x, max_x, min_y, max_y, i, wire) in enumerate(wire_bounds):
+        for o_min_x, _o_max_x, o_min_y, o_max_y, j, other in wire_bounds[idx + 1 :]:
+            if o_min_x > max_x:
+                break
+            if o_max_y < min_y or o_min_y > max_y or wire.bus != other.bus:
+                continue
+            if wire_union.root((str(i),)) == wire_union.root((str(j),)):
                 continue
             for pt in wire.points[1:-1]:
                 if on_wire(other, pt) and pt not in wire.junctions and pt not in other.junctions:
@@ -263,33 +283,37 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
                         "Splitting polylines at a shared un-junctioned vertex would merge nets.",
                         f"{page.id}: {pt}",
                     )
-    for is_bus in (False, True):
-        for pt in cuts[is_bus]:
-            interior_wires = [
-                i
-                for i, wire in enumerate(page.wires)
-                if wire.bus == is_bus
-                and on_wire(wire, pt)
-                and pt != wire.points[0]
-                and pt != wire.points[-1]
-                and pt not in wire.junctions
-            ]
-            if len(interior_wires) > 1:
-                roots = {wire_union.root((str(i),)) for i in interior_wires}
-                if len(roots) > 1:
+            for pt in other.points[1:-1]:
+                if on_wire(wire, pt) and pt not in wire.junctions and pt not in other.junctions:
                     raise PlainEDAError(
                         "CAPTURE_UNJUNCTIONED_CROSSING_UNSUPPORTED",
-                        "Splitting polylines at an un-junctioned crossing would merge nets.",
+                        "Splitting polylines at a shared un-junctioned vertex would merge nets.",
                         f"{page.id}: {pt}",
                     )
+    cuts_by_bus = {
+        is_bus: sorted(cuts[is_bus], key=lambda p: (p.x, p.y)) for is_bus in (False, True)
+    }
+    cuts_x_by_bus = {is_bus: [p.x for p in cuts_by_bus[is_bus]] for is_bus in (False, True)}
+    interior_cuts_map: dict[tuple[bool, Point], set[int]] = {}
     result: list[Wire] = []
-    for wire in page.wires:
+    for wire_idx, wire in enumerate(page.wires):
         spans: list[tuple[Point, Point]] = []
+        bus_cuts = cuts_by_bus[wire.bus]
+        bus_cut_xs = cuts_x_by_bus[wire.bus]
         for first, last in zip(wire.points, wire.points[1:], strict=False):
-            points = sorted(
-                (p for p in cuts[wire.bus] if contains(first, last, p)),
-                key=lambda p: (p.x, p.y),
-            )
+            min_x, max_x = (first.x, last.x) if first.x <= last.x else (last.x, first.x)
+            min_y, max_y = (first.y, last.y) if first.y <= last.y else (last.y, first.y)
+            start_idx = bisect_left(bus_cut_xs, min_x)
+            end_idx = bisect_right(bus_cut_xs, max_x)
+            candidate_points = [
+                p
+                for p in bus_cuts[start_idx:end_idx]
+                if min_y <= p.y <= max_y and contains(first, last, p)
+            ]
+            for p in candidate_points:
+                if p != wire.points[0] and p != wire.points[-1] and p not in wire.junctions:
+                    interior_cuts_map.setdefault((wire.bus, p), set()).add(wire_idx)
+            points = sorted(candidate_points, key=lambda p: (p.x, p.y))
             spans.extend(zip(points, points[1:], strict=False))
         spans.sort(key=lambda pair: tuple((p.x, p.y) for p in pair))
         for index, span in enumerate(spans):
@@ -307,6 +331,15 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
                     junctions=tuple(p for p in wire.junctions if p in span),
                 )
             )
+    for (_is_bus, pt), interior_wires in interior_cuts_map.items():
+        if len(interior_wires) > 1:
+            roots = {wire_union.root((str(i),)) for i in interior_wires}
+            if len(roots) > 1:
+                raise PlainEDAError(
+                    "CAPTURE_UNJUNCTIONED_CROSSING_UNSUPPORTED",
+                    "Splitting polylines at an un-junctioned crossing would merge nets.",
+                    f"{page.id}: {pt}",
+                )
     return tuple(result)
 
 

@@ -85,9 +85,13 @@ def _native_value(name: str, value: str | Decimal | bool) -> str:
             raise invalid("Layer conductivity must be an exact decimal value.")
         return literal(f"{decimal_text(value)} mho/cm")
     if name == "embedded":
+        if value not in (None, False, True, "NOT_EMBEDDED", "BODY_UP", "BODY_DOWN"):
+            raise invalid(f"Unknown embedded enum: {value}")
         if value == "BODY_DOWN":
             return string("BODY_DOWN")
-        return string("BODY_UP" if value else "NOT_EMBEDDED")
+        if value in (True, "BODY_UP"):
+            return string("BODY_UP")
+        return string("NOT_EMBEDDED")
     if name == "coupling":
         if not isinstance(value, Decimal):
             raise invalid("Layer coupling must be a decimal value.")
@@ -491,14 +495,20 @@ def plan(
         )
     if technology.custom_smooth is not None:
         smooth_updates: list[tuple[str, str]] = []
+        if technology.custom_smooth.radius is not None:
+            smooth_updates.append(("radius", literal(technology.custom_smooth.radius)))
+        if technology.custom_smooth.minimum_angle is not None:
+            smooth_updates.append(("minAngle", literal(technology.custom_smooth.minimum_angle)))
         if smooth_updates:
             lines.extend(
                 (
                     '(setq pedaSmoothParam (axlGetParam "customSmooth"))',
                     '(unless pedaSmoothParam (error "SMOOTH_PARAMETER_MISSING"))',
                     *(f"pedaSmoothParam->{field} = {val}" for field, val in smooth_updates),
-                    '(unless (axlSetParam pedaSmoothParam) '
-                    '(error "SMOOTH_PARAMETER_WRITE_FAILED"))',
+                    (
+                        '(unless (axlSetParam pedaSmoothParam) '
+                        '(error "SMOOTH_PARAMETER_WRITE_FAILED"))'
+                    ),
                 )
             )
     return tuple(lines)
@@ -872,6 +882,16 @@ def _decode_custom_smooth(
         return None
     if obs_rec.get("objType") != "customSmooth" or base_rec.get("objType") != "customSmooth":
         raise invalid("Missing or unclassified customSmooth parameter owner.")
+    diff_keys = {
+        k
+        for k in set(dict(obs_rec.entries).keys()) | set(dict(base_rec.entries).keys())
+        if dict(obs_rec.entries).get(k) != dict(base_rec.entries).get(k)
+    }
+    if diff_keys:
+        raise PlainEDAError(
+            "BOARD_UNSUPPORTED_SMOOTH_SETTINGS",
+            f"Unsupported native customSmooth delta in fields: {', '.join(sorted(diff_keys))}",
+        )
     return None
 
 

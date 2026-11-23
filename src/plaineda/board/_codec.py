@@ -226,8 +226,6 @@ def route(document: Table) -> m.Route:
 
 
 def mergeable(first: m.RouteSegment, second: m.RouteSegment) -> bool:
-    if not isinstance(first.geometry, Line) or not isinstance(second.geometry, Line):
-        return False
     if first.width != second.width or any(
         (
             first.taper,
@@ -241,15 +239,40 @@ def mergeable(first: m.RouteSegment, second: m.RouteSegment) -> bool:
         )
     ):
         return False
-    a, b, c = first.geometry.start, first.geometry.end, second.geometry.end
-    ax, ay = Fraction(a.x), Fraction(a.y)
-    bx, by = Fraction(b.x), Fraction(b.y)
-    cx, cy = Fraction(c.x), Fraction(c.y)
-    return (
-        b == second.geometry.start
-        and (bx - ax) * (cy - by) == (by - ay) * (cx - bx)
-        and (bx - ax) * (cx - bx) + (by - ay) * (cy - by) > 0
-    )
+    if isinstance(first.geometry, Line) and isinstance(second.geometry, Line):
+        a, b, c = first.geometry.start, first.geometry.end, second.geometry.end
+        ax, ay = Fraction(a.x), Fraction(a.y)
+        bx, by = Fraction(b.x), Fraction(b.y)
+        cx, cy = Fraction(c.x), Fraction(c.y)
+        return (
+            b == second.geometry.start
+            and (bx - ax) * (cy - by) == (by - ay) * (cx - bx)
+            and (bx - ax) * (cx - bx) + (by - ay) * (cy - by) > 0
+        )
+    if isinstance(first.geometry, Arc) and isinstance(second.geometry, Arc):
+        if first.geometry.end != second.geometry.start:
+            return False
+        if first.geometry.center != second.geometry.center:
+            return False
+        if first.geometry.clockwise != second.geometry.clockwise:
+            return False
+        import math
+
+        cx, cy = float(first.geometry.center.x), float(first.geometry.center.y)
+        th_a = math.atan2(float(first.geometry.start.y) - cy, float(first.geometry.start.x) - cx)
+        th_b = math.atan2(float(first.geometry.end.y) - cy, float(first.geometry.end.x) - cx)
+        th_d = math.atan2(float(second.geometry.end.y) - cy, float(second.geometry.end.x) - cx)
+        two_pi = 2 * math.pi
+        if first.geometry.clockwise:
+            sweep1 = (th_a - th_b) % two_pi
+            sweep2 = (th_b - th_d) % two_pi
+        else:
+            sweep1 = (th_b - th_a) % two_pi
+            sweep2 = (th_d - th_b) % two_pi
+        if sweep1 <= 0 or sweep2 <= 0:
+            return False
+        return (sweep1 + sweep2) < two_pi - 1e-9
+    return False
 
 
 def route_data(route: m.Route) -> Table:

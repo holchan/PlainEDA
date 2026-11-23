@@ -100,6 +100,7 @@ class Font:
     default: bool = False
 
     def __post_init__(self) -> None:
+        integer(self.weight)
         if self.default or not self.name:
             object.__setattr__(self, "default", True)
             for field, value in (
@@ -175,6 +176,7 @@ class Display:
 
     def __post_init__(self) -> None:
         key(self.property)
+        integer(self.color)
         if self.rotation not in QUARTER_TURNS:
             raise PlainEDAError("INVALID_ROTATION", "Display rotation is a quarter turn.")
         if self.mode not in DISPLAY_MODES:
@@ -233,11 +235,13 @@ LINE_STYLES = ("solid", "dash", "dot", "dash-dot", "dash-dot-dot", "default", "u
 @dataclass(frozen=True)
 class Stroke:
     style: str = "solid"
-    width: int = 0
+    width: int | Decimal = 0
     fill: str = "hollow"
     hatch: int = 0
 
     def __post_init__(self) -> None:
+        if type(self.width) not in (int, Decimal) or self.width % 1 != 0:
+            raise PlainEDAError("EXPECTED_INTEGER", "Expected an integer.")
         if self.style not in LINE_STYLES:
             raise PlainEDAError("INVALID_LINE_STYLE", "Unknown Capture line style.")
         if self.fill not in ("solid", "hollow", "hatched") or self.width < 0:
@@ -256,6 +260,7 @@ class Graphic:
     locked: bool = False
 
     def __post_init__(self) -> None:
+        integer(self.color)
         if self.rotation not in QUARTER_TURNS:
             raise PlainEDAError("INVALID_ROTATION", "Drawing placement requires quarter turns.")
         if self.arc_bounds is not None:
@@ -399,6 +404,9 @@ class Label:
     color: int = 48
     bounds: tuple[Point, Point] | None = None
 
+    def __post_init__(self) -> None:
+        integer(self.color)
+
 
 def label_data(value: Label) -> Table:
     result = Table(
@@ -462,8 +470,10 @@ class Pin:
 
     def __post_init__(self) -> None:
         key(self.id)
+        integer(self.position)
         if self.position < 0:
             raise PlainEDAError("INVALID_PIN", "Pin position must be nonnegative.")
+        boolean(self.bus)
         properties(self.properties)
 
 

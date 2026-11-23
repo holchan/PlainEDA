@@ -130,7 +130,7 @@ class FontStyle:
                     **attributes,
                 )
             )
-        keys = [item.name for item in result]
+        keys = [item.name.casefold() for item in result]
         if len(keys) != len(set(keys)):
             raise PlainEDAError("DUPLICATE_FONT_STYLE_NAME", "Font Style names must be unique.")
         return tuple(sorted(result, key=lambda item: item.name.casefold()))
@@ -152,6 +152,10 @@ class Text:
     font_style: str | None = None
 
     def __post_init__(self) -> None:
+        if type(self.mirrored) is not bool:
+            raise PlainEDAError("INVALID_TEXT_MIRROR", "Text mirrored must be Boolean.")
+        if len(self.layer.split("/")) != 2 or not all(self.layer.split("/")):
+            raise PlainEDAError("INVALID_LAYER", "Text requires a class/subclass layer.")
         if self.block is None and self.block_number is not None:
             raise PlainEDAError(
                 "INVALID_TEXT_PRESENTATION",

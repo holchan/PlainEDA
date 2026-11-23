@@ -118,7 +118,10 @@ def read_pin(
     if identity in identities:
         raise PlainEDAError("DUPLICATE_ID", "Native pin interface is ambiguous.", identity)
     identities.add(identity)
-    start, hotspot = reader.point("startX", "startY"), reader.point("hotptX", "hotptY")
+    start, hotspot = (
+        reader.point("startX", "startY", required=True),
+        reader.point("hotptX", "hotptY", required=True),
+    )
     electrical = ElectricalType(
         enumeration(tuple(str(t) for t in PIN_TYPES), reader.integer("type", 4), "pin type")
     )
@@ -325,12 +328,14 @@ def write_graphic(parent: ET.Element, graphic: Graphic) -> None:
             )
         return
     elif len(geometry.segments) == 1 and isinstance(geometry.segments[0], Arc):
-        from decimal import localcontext
+        from decimal import Inexact, Rounded, localcontext
 
         require_hollow_open()
         arc = geometry.segments[0]
         with localcontext() as ctx:
             ctx.prec = max(ctx.prec, 200)
+            ctx.traps[Inexact] = False
+            ctx.traps[Rounded] = False
             radius = ((arc.start.x - arc.center.x) ** 2 + (arc.start.y - arc.center.y) ** 2).sqrt()
             tag = "Arc"
             first, second = graphic.arc_bounds or (

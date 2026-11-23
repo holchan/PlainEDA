@@ -111,6 +111,8 @@ class PinOverride:
 
     def __post_init__(self) -> None:
         key(self.pin)
+        if self.no_connect is not None:
+            boolean(self.no_connect)
         properties(self.properties)
         if {name for name, _ in self.properties.entries} & {"Name", "Number"}:
             raise PlainEDAError("DUPLICATE_PROPERTY", "Use the terminal name/number selections.")
@@ -179,6 +181,7 @@ class Instance:
 
     def __post_init__(self) -> None:
         key(self.reference)
+        boolean(self.mirror)
         if isinstance(self.definition, str):
             key(self.definition)
         elif self.unit != self.definition.id:
@@ -321,6 +324,9 @@ class Wire:
     width: int = 3
 
     def __post_init__(self) -> None:
+        boolean(self.bus)
+        integer(self.color)
+        integer(self.width)
         if len(self.points) < 2 or any(
             a == b for a, b in zip(self.points, self.points[1:], strict=False)
         ):
@@ -516,6 +522,13 @@ def connection_from_data(value: Table) -> Connection:
         role = ConnectionRole(text(value.require("role")))
     except ValueError as exc:
         raise PlainEDAError("INVALID_CONNECTION_ROLE", "Unknown semantic connection role.") from exc
+    raw_electrical = text(value.get("electrical", "passive"))
+    try:
+        electrical = ElectricalType(raw_electrical)
+    except ValueError as exc:
+        raise PlainEDAError(
+            "INVALID_ELECTRICAL_TYPE", f"Unknown electrical type '{raw_electrical}'."
+        ) from exc
     return Connection(
         role,
         text(value.require("name")),
@@ -526,7 +539,7 @@ def connection_from_data(value: Table) -> Connection:
         properties(table(value.get("properties", Table()))),
         tuple(display_from_data(table(item)) for item in sequence(value.get("displays", ()))),
         integer(value.get("color", 48)),
-        ElectricalType(text(value.get("electrical", "passive"))),
+        electrical,
         boolean(value.get("keep_lower_right", False)),
         integer(value.get("page_count", 0)),
         integer(value.get("page_number", 0)),

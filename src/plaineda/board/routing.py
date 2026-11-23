@@ -22,28 +22,64 @@ def _split_segment_at_barriers(
     segment: m.RouteSegment, barriers: frozenset[Point]
 ) -> list[m.RouteSegment]:
     geom = segment.geometry
-    if not isinstance(geom, Line) or not barriers:
+    if not barriers:
         return [segment]
     start, end = geom.start, geom.end
-    pts_on_seg: list[Point] = []
+    if isinstance(geom, Line):
+        pts_on_seg: list[Point] = []
+        for b in barriers:
+            if b in (start, end):
+                continue
+            cross = (end.x - start.x) * (b.y - start.y) - (end.y - start.y) * (b.x - start.x)
+            if (
+                cross == 0
+                and min(start.x, end.x) <= b.x <= max(start.x, end.x)
+                and min(start.y, end.y) <= b.y <= max(start.y, end.y)
+            ):
+                pts_on_seg.append(b)
+        if not pts_on_seg:
+            return [segment]
+        pts_on_seg.sort(key=lambda p: (p.x - start.x) ** 2 + (p.y - start.y) ** 2)
+        chain_pts = [start, *pts_on_seg, end]
+        res: list[m.RouteSegment] = []
+        for p1, p2 in zip(chain_pts, chain_pts[1:], strict=False):
+            res.append(replace(segment, geometry=Line(p1, p2)))
+        return res
+
+    center = geom.center
+    cw = geom.clockwise
+    r_sq = (start.x - center.x) ** 2 + (start.y - center.y) ** 2
+    import math
+
+    cx, cy = float(center.x), float(center.y)
+    th_s = math.atan2(float(start.y) - cy, float(start.x) - cx)
+    th_e = math.atan2(float(end.y) - cy, float(end.x) - cx)
+    two_pi = 2 * math.pi
+    sweep_total = (th_s - th_e) % two_pi if cw else (th_e - th_s) % two_pi
+    if sweep_total <= 0:
+        sweep_total = two_pi
+
+    pts_on_arc: list[tuple[float, Point]] = []
     for b in barriers:
         if b in (start, end):
             continue
-        cross = (end.x - start.x) * (b.y - start.y) - (end.y - start.y) * (b.x - start.x)
-        if (
-            cross == 0
-            and min(start.x, end.x) <= b.x <= max(start.x, end.x)
-            and min(start.y, end.y) <= b.y <= max(start.y, end.y)
-        ):
-            pts_on_seg.append(b)
-    if not pts_on_seg:
+        b_r_sq = (b.x - center.x) ** 2 + (b.y - center.y) ** 2
+        if b_r_sq != r_sq:
+            continue
+        th_b = math.atan2(float(b.y) - cy, float(b.x) - cx)
+        sweep_b = (th_s - th_b) % two_pi if cw else (th_b - th_s) % two_pi
+        if 1e-9 < sweep_b < sweep_total - 1e-9:
+            pts_on_arc.append((sweep_b, b))
+
+    if not pts_on_arc:
         return [segment]
-    pts_on_seg.sort(key=lambda p: (p.x - start.x) ** 2 + (p.y - start.y) ** 2)
-    chain_pts = [start, *pts_on_seg, end]
-    res: list[m.RouteSegment] = []
+
+    pts_on_arc.sort(key=lambda item: item[0])
+    chain_pts = [start] + [p for _, p in pts_on_arc] + [end]
+    res_arc: list[m.RouteSegment] = []
     for p1, p2 in zip(chain_pts, chain_pts[1:], strict=False):
-        res.append(replace(segment, geometry=Line(p1, p2)))
-    return res
+        res_arc.append(replace(segment, geometry=Arc(p1, p2, center, cw)))
+    return res_arc
 
 
 def _reverse(segment: m.RouteSegment) -> m.RouteSegment:
@@ -121,9 +157,16 @@ def normalize(
                 next_point = edge.geometry.end
                 if chain and at not in barriers and mergeable(chain[-1], edge):
                     previous = chain[-1]
-                    chain[-1] = replace(
-                        previous, geometry=Line(previous.geometry.start, next_point)
-                    )
+                    if isinstance(previous.geometry, Line):
+                        new_geom = Line(previous.geometry.start, next_point)
+                    else:
+                        new_geom = Arc(
+                            previous.geometry.start,
+                            next_point,
+                            previous.geometry.center,
+                            previous.geometry.clockwise,
+                        )
+                    chain[-1] = replace(previous, geometry=new_geom)
                 else:
                     chain.append(edge)
                 if len(adjacent[next_point]) != 2 or next_point in barriers:
@@ -138,9 +181,16 @@ def normalize(
                 and chain[0].geometry.start not in barriers
                 and mergeable(chain[-1], chain[0])
             ):
-                chain[0] = replace(
-                    chain[0], geometry=Line(chain[-1].geometry.start, chain[0].geometry.end)
-                )
+                if isinstance(chain[0].geometry, Line):
+                    new_geom = Line(chain[-1].geometry.start, chain[0].geometry.end)
+                else:
+                    new_geom = Arc(
+                        chain[-1].geometry.start,
+                        chain[0].geometry.end,
+                        chain[0].geometry.center,
+                        chain[0].geometry.clockwise,
+                    )
+                chain[0] = replace(chain[0], geometry=new_geom)
                 chain.pop()
             if is_cycle and len(chain) > 1:
                 k = len(chain)

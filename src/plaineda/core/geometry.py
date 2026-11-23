@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import ROUND_HALF_EVEN, Decimal, localcontext
+from decimal import ROUND_HALF_EVEN, Decimal, Inexact, Rounded, localcontext
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table, text
@@ -490,6 +490,8 @@ def compile_curve(
         # inherit a caller's Decimal context: ROUND_UP can move each endpoint
         # by a full grid step and invalidate that bound.
         context.rounding = ROUND_HALF_EVEN
+        context.traps[Inexact] = False
+        context.traps[Rounded] = False
         tolerance, quantum = number(tolerance), number(quantum)
         if type(max_segments) is not int or not 1 <= max_segments <= 100_000:
             raise PlainEDAError("CURVE_SEGMENT_LIMIT", "Select a segment budget from 1 to 100000.")

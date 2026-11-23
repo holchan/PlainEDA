@@ -273,7 +273,12 @@ def _preflight_board(board: Board, profile: Profile) -> None:
             profile.gate(Feature.CONSTRAINT_VIA_LIST).status is Status.SUPPORTED
         ),
     )
-    bootstrap(board.units, (*routing_plan(board), *drawing_code, *constraint_code))
+    tech_code = technology.plan(board.technology, geometry=False, units=board.units)
+    stackup_code = stackups.plan(board.technology, board.units)
+    bootstrap(
+        board.units,
+        (*tech_code, *stackup_code, *routing_plan(board), *drawing_code, *constraint_code),
+    )
 
 
 def _require_supported_electrical_netclass_profile(board: Board) -> None:

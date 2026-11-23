@@ -36,7 +36,7 @@ from plaineda.core.values import (
     number,
 )
 from plaineda.footprint.constraints import cset_catalog
-from plaineda.footprint.contacts import convert_contact_units
+from plaineda.footprint.contacts import Padstack, convert_contact_units
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro.board import copper as allegro_copper
@@ -892,13 +892,6 @@ def _arc_touches_arc(a1: Arc, w1: Decimal, a2: Arc, w2: Decimal) -> bool:
     r1, r2 = _arc_radius(a1), _arc_radius(a2)
     dist_c = _safe_sqrt(_dist_sq(a1.center, a2.center))
 
-    # 1. Arc endpoints touching other arc endpoints
-    for p1 in (a1.start, a1.end):
-        for p2 in (a2.start, a2.end):
-            if _dist_sq(p1, p2) <= threshold * threshold:
-                return True
-
-    # 2. Concentric or nearly concentric arcs
     if dist_c <= threshold and abs(r1 - r2) <= threshold:
         if (
             allegro_copper.point_in_arc_sector(a1.start, a2)
@@ -920,19 +913,34 @@ def _arc_touches_arc(a1: Arc, w1: Decimal, a2: Arc, w2: Decimal) -> bool:
         if allegro_copper.point_in_arc_sector(m2, a1):
             return True
 
-    # 3. Tangent points along line of centers
-    if dist_c > 0 and abs(dist_c - (r1 + r2)) <= threshold:
+    if dist_c > 0:
         ux = (a2.center.x - a1.center.x) / dist_c
         uy = (a2.center.y - a1.center.y) / dist_c
-        p1 = Point(a1.center.x + r1 * ux, a1.center.y + r1 * uy)
-        p2 = Point(a2.center.x - r2 * ux, a2.center.y - r2 * uy)
-        if (
-            allegro_copper.point_in_arc_sector(p1, a1)
-            and allegro_copper.point_in_arc_sector(p2, a2)
-        ):
-            return True
+        if abs(dist_c - (r1 + r2)) <= threshold:
+            p1 = Point(a1.center.x + r1 * ux, a1.center.y + r1 * uy)
+            p2 = Point(a2.center.x - r2 * ux, a2.center.y - r2 * uy)
+            if (
+                allegro_copper.point_in_arc_sector(p1, a1)
+                and allegro_copper.point_in_arc_sector(p2, a2)
+            ):
+                return True
+        if abs(r1 - r2 - dist_c) <= threshold:
+            p1 = Point(a1.center.x + r1 * ux, a1.center.y + r1 * uy)
+            p2 = Point(a2.center.x + r2 * ux, a2.center.y + r2 * uy)
+            if (
+                allegro_copper.point_in_arc_sector(p1, a1)
+                and allegro_copper.point_in_arc_sector(p2, a2)
+            ):
+                return True
+        if abs(r2 - r1 - dist_c) <= threshold:
+            p1 = Point(a1.center.x - r1 * ux, a1.center.y - r1 * uy)
+            p2 = Point(a2.center.x - r2 * ux, a2.center.y - r2 * uy)
+            if (
+                allegro_copper.point_in_arc_sector(p1, a1)
+                and allegro_copper.point_in_arc_sector(p2, a2)
+            ):
+                return True
 
-    # 4. Secant intersections of two circles
     if dist_c > 0 and abs(r1 - r2) <= dist_c <= r1 + r2:
         a = (r1 * r1 - r2 * r2 + dist_c * dist_c) / (Decimal(2) * dist_c)
         h_sq = r1 * r1 - a * a
@@ -1211,12 +1219,66 @@ def _item_touches(
     return _elements_touch(g1, w1, g2, w2)
 
 
+def _via_radius_on_layer(
+    padstacks: tuple[Padstack, ...], padstack_name: str, layer: str
+) -> Decimal:
+    layer_upper = layer.upper()
+    for padstack in padstacks:
+        if padstack.name == padstack_name:
+            for pad in padstack.pads:
+                sel = pad.selector.upper()
+                if (
+                    sel in (layer_upper, "REGULAR", "DEFAULT_INTERNAL", "ALL")
+                    or (layer_upper == "TOP" and sel == "TOP")
+                    or (layer_upper == "BOTTOM" and sel == "BOTTOM")
+                ):
+                    return max(pad.width, pad.height) / Decimal(2)
+            if padstack.drill.kind != "NONE" and padstack.drill.width > 0:
+                return padstack.drill.width / Decimal(2)
+    return Decimal(0)
+
+
+def _via_spans_layer(via: m.Via, layer: str, stackup_layers: tuple[str, ...]) -> bool:
+    if not via.from_layer and not via.to_layer:
+        return True
+    if not stackup_layers:
+        return layer.upper() in (via.from_layer.upper(), via.to_layer.upper())
+    upper_layers = [lay.upper() for lay in stackup_layers]
+    l_up = layer.upper()
+    from_up = via.from_layer.upper()
+    to_up = via.to_layer.upper()
+    if from_up in upper_layers and to_up in upper_layers and l_up in upper_layers:
+        idx1 = upper_layers.index(from_up)
+        idx2 = upper_layers.index(to_up)
+        low, high = min(idx1, idx2), max(idx1, idx2)
+        return low <= upper_layers.index(l_up) <= high
+    return l_up in (from_up, to_up)
+
+
 def _verify_converted_topology(orig_board: m.Board, conv_board: m.Board) -> None:
     layers: set[str] = set()
     for r in conv_board.routing.routes:
         layers.add(r.layer)
     for s in conv_board.copper.shapes:
         layers.add(s.layer)
+
+    stackup_layers: list[str] = []
+    for s in conv_board.technology.effective_stackups:
+        stackup_layers.extend(s.layers)
+    if not stackup_layers:
+        for lay in conv_board.technology.effective_layers:
+            if lay.function in (m.LayerFunction.SIGNAL, m.LayerFunction.PLANE):
+                stackup_layers.append(lay.name)
+    if not stackup_layers:
+        stackup_layers = ["TOP", "BOTTOM"]
+    stackup_tuple = tuple(stackup_layers)
+
+    for via in conv_board.routing.vias:
+        if not via.net:
+            continue
+        for lay in stackup_tuple:
+            if _via_spans_layer(via, lay, stackup_tuple):
+                layers.add(lay)
 
     for layer in sorted(layers):
         conv_items: list[
@@ -1253,6 +1315,30 @@ def _verify_converted_topology(orig_board: m.Board, conv_board: m.Board) -> None
                     f"routing.routes[index={r_idx},net={r.net}]",
                 ))
                 orig_items.append((orig_s.geometry, orig_w))
+
+        for v_idx, via in enumerate(conv_board.routing.vias):
+            if not via.net or not _via_spans_layer(via, layer, stackup_tuple):
+                continue
+            orig_via = orig_board.routing.vias[v_idx]
+            r_conv = _via_radius_on_layer(conv_board.padstacks, via.padstack, layer)
+            r_orig = _via_radius_on_layer(orig_board.padstacks, orig_via.padstack, layer)
+            b = (
+                via.at.x - r_conv,
+                via.at.x + r_conv,
+                via.at.y - r_conv,
+                via.at.y + r_conv,
+            )
+            conv_items.append((
+                b[0],
+                b[1],
+                b[2],
+                b[3],
+                via.net,
+                Circle(via.at, r_conv),
+                Decimal(0),
+                f"routing.vias[index={v_idx},net={via.net}]",
+            ))
+            orig_items.append((Circle(orig_via.at, r_orig), Decimal(0)))
 
         for s_idx, shape in enumerate(conv_board.copper.shapes):
             if shape.layer != layer or not shape.net:

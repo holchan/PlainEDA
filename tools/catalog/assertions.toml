@@ -52,7 +52,7 @@ reason = "validate(document) proves highlight_color and smoothing field types; a
 file = "src/plaineda/footprint/parameters.py"
 scope = "convert_parameter_units"
 kind = "A"
-sha256 = "6ba6f1637be4f554c7a17ba80d13393bccb0f534e601e738e7cff7606c33deaf"
+sha256 = "c46c6ce3cf9c39ac9e9a6b2eb9667596bb0a7d564f6df1ae4eb3bbdb4636eb09"
 expressions = ["isinstance(converted_settings, Settings)"]
 reason = "The input is a typed immutable Settings value and recursive dataclass replacement preserves each concrete dataclass type; this assertion narrows the generic traversal result and performs no validation or required side effect."
 
@@ -316,7 +316,7 @@ reason = "compile_connectivity always returns replace(result, flat=hierarchy.res
 file = "src/plaineda/native/capture/symbols.py"
 scope = "write_graphic"
 kind = "A"
-sha256 = "2b0f5e61c066896bf88c87362505b87ef5d1a2a9f36ecdb0d3013cefa3822680"
+sha256 = "e9e8f5e7ffd8ec71002811238becbbf6d20742ebdc12daf6e0199cf8f7c3125d"
 expressions = ["isinstance(first, Cubic)", "isinstance(segment, Cubic)", "isinstance(geometry, GeometryPath) and isinstance(geometry.segments[0], Arc)"]
 reason = "The Bezier branch requires all immutable Path segments to be Cubic, and Path forbids empty segments. The Arc tag is assigned only by DrawingArc or a one-segment Path explicitly checked to contain Arc."
 
