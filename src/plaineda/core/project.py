@@ -117,12 +117,17 @@ def resolve_project(explicit: Path | None, workspace: Workspace | None) -> Proje
     if workspace is None:
         return None
     raw_directory = workspace.root / workspace.paths.project
-    if raw_directory.is_symlink() or raw_directory.is_junction():
-        raise PlainEDAError(
-            "PROJECT_DIRECTORY_INVALID",
-            "Workspace Project location must be a regular directory.",
-            str(raw_directory),
-        )
+    curr = raw_directory
+    while True:
+        if curr.is_symlink() or curr.is_junction():
+            raise PlainEDAError(
+                "PROJECT_DIRECTORY_INVALID",
+                "Workspace Project location must be a regular directory.",
+                str(raw_directory),
+            )
+        if curr == workspace.root or curr.parent == curr:
+            break
+        curr = curr.parent
     directory = raw_directory.resolve()
     if not directory.is_relative_to(workspace.root.resolve()):
         raise PlainEDAError(

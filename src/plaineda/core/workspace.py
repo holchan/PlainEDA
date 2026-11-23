@@ -104,7 +104,12 @@ def _string(value: object, label: str) -> str:
     if (
         not isinstance(value, str)
         or not value.strip()
-        or any(ord(c) < 32 or ord(c) == 127 for c in value)
+        or any(
+            ord(c) < 32
+            or ord(c) == 127
+            or (0xD800 <= ord(c) <= 0xDFFF)
+            for c in value
+        )
     ):
         raise WorkspaceError(f"{label} must be a nonempty single-line string.")
     return value
@@ -210,6 +215,10 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
     """Initialize an empty location; preserve existing manifests and unrelated files."""
     root = root.resolve()
     name = _string(name if name is not None else root.name, "name")
+
+    if (root / MANIFEST).exists():
+        return load_workspace(root), False
+
     standard_names = {
         "library",
         "design",
@@ -235,8 +244,12 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
         "project",
         "analysis",
     )
+    created_dirs: list[Path] = []
     for relative in directories:
-        (root / relative).mkdir(parents=True, exist_ok=True)
+        target_dir = root / relative
+        if not target_dir.exists():
+            target_dir.mkdir(parents=True, exist_ok=True)
+            created_dirs.append(target_dir)
 
     contents = (
         f'schema = "{SCHEMA}"\n'
@@ -245,25 +258,21 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
         'analysis = "analysis"\nnative = "native"\nstate = ".plaineda"\n'
     )
     created: list[Path] = []
-    manifest_created = False
-    if not (root / MANIFEST).exists():
-        try:
-            for filename, text in (
-                (".gitignore", "/native/\n/.plaineda/\n"),
-                (MANIFEST, contents),
-            ):
-                target = root / filename
-                if not target.exists():
-                    with target.open("x", encoding="utf-8", newline="\n") as stream:
-                        created.append(target)
-                        stream.write(text)
-                        stream.flush()
-                        os.fsync(stream.fileno())
-            manifest_created = True
-        except (OSError, WorkspaceError):
-            for path in reversed(created):
-                path.unlink(missing_ok=True)
-            raise
-
-    workspace = load_workspace(root)
-    return workspace, manifest_created
+    try:
+        for filename, text in (
+            (".gitignore", "/native/\n/.plaineda/\n"),
+            (MANIFEST, contents),
+        ):
+            target = root / filename
+            if not target.exists():
+                with target.open("x", encoding="utf-8", newline="\n") as stream:
+                    created.append(target)
+                    stream.write(text)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+        workspace = load_workspace(root)
+        return workspace, True
+    except (OSError, WorkspaceError):
+        for path in reversed(created):
+            path.unlink(missing_ok=True)
+        raise
