@@ -1109,8 +1109,68 @@ def _element_inside_void(
             ):
                 if allegro_copper.point_in_arc_sector(cardinal, g):
                     d_max = max(d_max, _safe_sqrt(_dist_sq(cardinal, void.center)))
+            dist_centers = _safe_sqrt(_dist_sq(g.center, void.center))
+            if dist_centers > 0:
+                ux = (g.center.x - void.center.x) / dist_centers
+                uy = (g.center.y - void.center.y) / dist_centers
+                p_far = Point(g.center.x + rad * ux, g.center.y + rad * uy)
+                if allegro_copper.point_in_arc_sector(p_far, g):
+                    d_max = max(d_max, dist_centers + rad)
             return d_max + r < void.radius
-    return False
+        if not all(
+            isinstance(seg, (Line, Arc)) and _element_inside_void(seg, w, void)
+            for seg in g.segments
+        ):
+            return False
+        void_edge_pt = Point(void.center.x + void.radius, void.center.y)
+        return not allegro_copper.contains(void_edge_pt, g)
+
+    if isinstance(g, Line):
+        if not (
+            allegro_copper.contains(g.start, void)
+            and allegro_copper.contains(g.end, void)
+        ):
+            return False
+        return not any(
+            isinstance(seg, (Line, Arc)) and _elements_touch(g, w, seg, Decimal(0))
+            for seg in void.segments
+        )
+    if isinstance(g, Circle):
+        effective_circle = Circle(g.center, g.radius + r) if r > 0 else g
+        if not allegro_copper.contains(g.center, void):
+            return False
+        return not any(
+            isinstance(seg, (Line, Arc))
+            and _elements_touch(effective_circle, Decimal(0), seg, Decimal(0))
+            for seg in void.segments
+        )
+    if isinstance(g, Arc):
+        if not (
+            allegro_copper.contains(g.start, void)
+            and allegro_copper.contains(g.end, void)
+        ):
+            return False
+        rad = _arc_radius(g)
+        chord_mid_x = (g.start.x + g.end.x) / Decimal(2) - g.center.x
+        chord_mid_y = (g.start.y + g.end.y) / Decimal(2) - g.center.y
+        chord_len = _safe_sqrt(chord_mid_x * chord_mid_x + chord_mid_y * chord_mid_y)
+        if chord_len > 0:
+            arc_mid = Point(
+                g.center.x + rad * chord_mid_x / chord_len,
+                g.center.y + rad * chord_mid_y / chord_len,
+            )
+            if not allegro_copper.contains(arc_mid, void):
+                return False
+        return not any(
+            isinstance(seg, (Line, Arc)) and _elements_touch(g, w, seg, Decimal(0))
+            for seg in void.segments
+        )
+    if not all(
+        isinstance(seg, (Line, Arc)) and _element_inside_void(seg, w, void)
+        for seg in g.segments
+    ):
+        return False
+    return not bool(void.segments and allegro_copper.contains(void.segments[0].start, g))
 
 
 def _element_touches_copper_shape(
@@ -1123,6 +1183,19 @@ def _element_touches_copper_shape(
     return not (shape.voids and any(_element_inside_void(g, w, v) for v in shape.voids))
 
 
+def _copper_shape_touches_copper_shape(
+    s1: m.CopperShape,
+    s2: m.CopperShape,
+) -> bool:
+    if not _elements_touch(s1.boundary, Decimal(0), s2.boundary, Decimal(0)):
+        return False
+    if s2.voids and any(_element_inside_void(s1.boundary, Decimal(0), v) for v in s2.voids):
+        return False
+    return not bool(
+        s1.voids and any(_element_inside_void(s2.boundary, Decimal(0), v) for v in s1.voids)
+    )
+
+
 def _item_touches(
     g1: Line | Arc | Circle | Path | m.CopperShape,
     w1: Decimal,
@@ -1131,7 +1204,7 @@ def _item_touches(
 ) -> bool:
     if isinstance(g1, m.CopperShape):
         if isinstance(g2, m.CopperShape):
-            return _elements_touch(g1.boundary, Decimal(0), g2.boundary, Decimal(0))
+            return _copper_shape_touches_copper_shape(g1, g2)
         return _element_touches_copper_shape(g2, w2, g1)
     if isinstance(g2, m.CopperShape):
         return _element_touches_copper_shape(g1, w1, g2)

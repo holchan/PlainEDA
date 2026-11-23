@@ -110,7 +110,7 @@ def loads(source: str, location: str = "") -> Table:
     """Parse one immutable text snapshot rather than reopening its source."""
     try:
         return table(freeze(tomllib.loads(source, parse_float=Decimal)))
-    except (tomllib.TOMLDecodeError, UnicodeError) as exc:
+    except (tomllib.TOMLDecodeError, UnicodeError, ValueError) as exc:
         raise PlainEDAError("INVALID_TOML", str(exc), location) from exc
 
 
@@ -278,6 +278,8 @@ def _inline(value: Value) -> str:
 
 def dumps(document: Table) -> str:
     """Write stable, readable TOML with arrays of tables for authoring entities."""
+    if _has_surrogates(document):
+        raise PlainEDAError("INVALID_DOCUMENT", "Surrogate characters are not permitted.")
     lines: list[str] = []
 
     def emit(current: Table, prefix: tuple[str, ...], header: str = "") -> None:
