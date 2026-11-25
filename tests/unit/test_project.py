@@ -206,6 +206,26 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(project.resolve_path(project.schematic).read_text(), "spaced\n")
             self.assertEqual(project.board, "board.toml ")
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows path anchors")
+    def test_rejects_source_paths_with_incomplete_windows_anchors(self):
+        for field_name in ("schematic", "board"):
+            for locator in ("/design.toml", "\\design.toml", "C:design.toml", "C:"):
+                with self.subTest(field=field_name, locator=locator), temporary_directory() as root:
+                    manifest = root / "project.toml"
+                    manifest.write_text(
+                        'schema = "plaineda/project/1"\nname = "Board"\n'
+                        f"{field_name} = '{locator}'\n",
+                        encoding="utf-8",
+                    )
+
+                    with self.assertRaises(PlainEDAError) as raised:
+                        load_project(manifest)
+
+                    self.assertEqual(
+                        raised.exception.diagnostic.code, "PROJECT_SOURCE_PATH_INVALID"
+                    )
+                    self.assertEqual(raised.exception.diagnostic.location, str(manifest))
+
     def test_rejects_noninteger_accuracy_and_unknown_schema(self):
         for content, expected in (
             (

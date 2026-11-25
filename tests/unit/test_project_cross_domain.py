@@ -131,6 +131,35 @@ def write_project(
 class ProjectCrossDomainValidationTests(unittest.TestCase):
     _write_project = staticmethod(write_project)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows path anchors")
+    def test_rooted_sources_cannot_bypass_portable_project_validation(self):
+        with temporary_directory() as root:
+            project_path = self._write_project(
+                root, _matched_schematic(), routed_component_board(root / "board_fixture")
+            )
+            original = project_path.read_text(encoding="utf-8")
+            for field, relative in (
+                ("schematic", "schematic/design.toml"),
+                ("board", "board/board.toml"),
+            ):
+                source = root / relative
+                rooted = source.as_posix()[len(source.drive) :]
+                self.assertFalse(Path(rooted).is_absolute())
+                project_path.write_text(
+                    original.replace(f'{field} = "{relative}"', f'{field} = "{rooted}"'),
+                    encoding="utf-8",
+                )
+                for portable in (False, True):
+                    with self.subTest(field=field, portable=portable):
+                        with self.assertRaises(PlainEDAError) as caught:
+                            application.validate_project(
+                                project_path, application.Context(Resolver(())), portable=portable
+                            )
+                        self.assertEqual(
+                            caught.exception.diagnostic.code, "PROJECT_SOURCE_PATH_INVALID"
+                        )
+                self.assertEqual(cli.main(["validate", str(project_path), "--portable"]), 1)
+
     def test_project_loads_optional_schematic_and_board_paths(self):
         with temporary_directory() as root:
             manifest = root / "project.toml"
@@ -151,6 +180,24 @@ class ProjectCrossDomainValidationTests(unittest.TestCase):
                     board="brd/board.toml",
                 ),
             )
+
+    def test_fully_absolute_sources_require_nonportable_validation(self):
+        with temporary_directory() as root:
+            project_path = self._write_project(
+                root, _matched_schematic(), routed_component_board(root / "board_fixture")
+            )
+            text = project_path.read_text(encoding="utf-8")
+            for relative in ("schematic/design.toml", "board/board.toml"):
+                text = text.replace(f'"{relative}"', f'"{(root / relative).as_posix()}"')
+            project_path.write_text(text, encoding="utf-8")
+
+            report = application.validate_project(project_path, application.Context(Resolver(())))
+            self.assertTrue(report.require("valid"))
+            with self.assertRaises(PlainEDAError) as caught:
+                application.validate_project(
+                    project_path, application.Context(Resolver(())), portable=True
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "PROJECT_PATH_NOT_PORTABLE")
 
     def test_valid_project_passes_application_and_cli_validation(self):
         with temporary_directory() as root:
