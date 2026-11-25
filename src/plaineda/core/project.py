@@ -147,15 +147,20 @@ def resolve_project(explicit: Path | None, workspace: Workspace | None) -> Proje
             "Workspace Project location must be a regular directory.",
             str(directory),
         )
-    candidates: list[Path] = sorted(
-        [
-            path
-            for path in raw_directory.iterdir()
-            if path.suffix.casefold() == ".toml"
-            and (path.is_file() or path.is_symlink() or path.is_junction())
-        ],
-        key=lambda path: path.name.casefold(),
-    )
+    try:
+        candidates: list[Path] = sorted(
+            [
+                path
+                for path in raw_directory.iterdir()
+                if path.suffix.casefold() == ".toml"
+                and (path.is_file() or path.is_symlink() or path.is_junction())
+            ],
+            key=lambda path: path.name.casefold(),
+        )
+    except OSError as exc:
+        raise PlainEDAError(
+            "PROJECT_READ_FAILED", f"Cannot list Workspace Projects: {exc}", str(directory)
+        ) from exc
     if not candidates:
         return None
     if len(candidates) > 1:
