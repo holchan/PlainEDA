@@ -19,6 +19,7 @@ from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.board import components
 from plaineda.native.allegro.board.port import PROFILE, preflight
 from tests.fixtures.board_component import component_sources
+from tests.fixtures.pad_masters import sources as master_sources
 from tests.support import temporary_directory
 from tests.unit.test_board_engine import FakePort
 
@@ -129,6 +130,91 @@ def shape_package_board(
         footprints=(m.FootprintDefinition(footprint.id, footprint),),
         placement=m.BoardPlacement(components=placements),
         logical=m.BoardLogical(nets=nets),
+    )
+
+
+def mixed_shape_flash_sources(
+    *,
+    shape_name: str = "SHAPE_TOP_REG_MM4",
+    flash_name: str = "PDM_FLASH",
+) -> Sources:
+    """Build a 2-pin mm/4 Footprint with a non-void TOP REGULAR SHAPE and a TOP THERMAL FLASH."""
+    base = component_sources()
+    pts = (
+        Point(D("-0.25"), D("-1.75")),
+        Point(D("2.75"), D("-1.75")),
+        Point(D("2.75"), D("0.25")),
+        Point(D("1.95"), D("0.25")),
+        Point(D("1.95"), D("-0.35")),
+        Point(D("0.55"), D("-0.35")),
+        Point(D("0.55"), D("0.25")),
+        Point(D("-0.25"), D("0.25")),
+    )
+    segs = tuple(Line(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts)))
+    shape_entity = Entity(
+        EntityId("entity:shape_mixed_mm4"),
+        Kind.SHAPE,
+        "ETCH/TOP",
+        Path(segs, True),
+        filled=True,
+    )
+    shape_master = PadMaster(
+        shape_name,
+        "SHAPE",
+        Artwork("master:shape_mixed_mm4", MM4, (shape_entity,)),
+    )
+    flash_base = next(item for item in master_sources(MM4).masters if item.kind == "FLASH")
+    flash_master = replace(flash_base, name=flash_name)
+    recipe = base.padstacks[0]
+    shape_pad = Pad(
+        "TOP",
+        "REGULAR",
+        "SHAPE",
+        D(0),
+        D(0),
+        Point(D("1.25"), D("-0.75")),
+        NamedFigure(shape_name),
+    )
+    thermal_pad = Pad(
+        "TOP",
+        "THERMAL",
+        "FLASH",
+        D(6),
+        D(6),
+        Point(D("1.25"), D("-0.75")),
+        NamedFigure(flash_name),
+        flash_name,
+    )
+    pads = tuple(
+        shape_pad if (p.selector, p.category) == ("TOP", "REGULAR") else p for p in recipe.pads
+    )
+    pads = (*pads, thermal_pad)
+    return replace(
+        base,
+        masters=(shape_master, flash_master),
+        padstacks=(replace(recipe, pads=pads),),
+    )
+
+
+def mixed_shape_flash_board(
+    root: FilePath,
+    *,
+    shape_name: str = "SHAPE_TOP_REG_MM4",
+    flash_name: str = "PDM_FLASH",
+    component: m.Component | None = None,
+) -> m.Board:
+    authored = mixed_shape_flash_sources(shape_name=shape_name, flash_name=flash_name)
+    footprint = authored.write(root / "footprint", root / "footprint-state")
+    placed = (
+        m.Component("R1", footprint.id.value, Point(D(20), D(20)), D(0), m.Side.TOP)
+        if component is None
+        else component
+    )
+    return replace(
+        source.from_data(source.blank()),
+        footprints=(m.FootprintDefinition(footprint.id, footprint),),
+        placement=m.BoardPlacement(components=(placed,)),
+        logical=m.BoardLogical(nets=(m.Net("NET_A", ("R1.1",)), m.Net("NET_B", ("R1.2",)))),
     )
 
 
@@ -257,6 +343,44 @@ class BoardExecutablePackageTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             shape_package_sources(include_void=True)
         self.assertEqual(caught.exception.diagnostic.code, "INVALID_MASTER_GEOMETRY")
+
+    def test_mixed_shape_and_flash_distinct_and_same_basename_admitted_while_poses_refuse(self):
+        with temporary_directory() as root:
+            for label, shape_name, flash_name in (
+                ("distinct", "SHAPE_TOP_REG_MM4", "PDM_FLASH"),
+                ("same", "PDM_COMMON", "PDM_COMMON"),
+            ):
+                with self.subTest(label=label):
+                    board = mixed_shape_flash_board(
+                        root / label, shape_name=shape_name, flash_name=flash_name
+                    )
+                    components.validate(board)
+                    port = SourcePort(board)
+                    engine._require_board_debug_scope(board, port)
+                    self.assertEqual(port.calls, ["preflight"])
+
+            for index, bad_component in enumerate((
+                m.Component("R1", "R0402", Point(D(20), D(20)), D(90), m.Side.TOP),
+                m.Component("R1", "R0402", Point(D(20), D(20)), D(0), m.Side.BOTTOM),
+                m.Component("R1", "R0402", Point(D(20), D(20)), D(0), m.Side.TOP, fixed=True),
+                m.Component(
+                    "R1",
+                    "R0402",
+                    Point(D(20), D(20)),
+                    D(0),
+                    m.Side.TOP,
+                    pin_overrides=(m.PinOverride("1", no_connect=False),),
+                ),
+            )):
+                with self.subTest(component=bad_component):
+                    bad_board = mixed_shape_flash_board(
+                        root / f"mixed_bad_{index}", component=bad_component
+                    )
+                    with self.assertRaises(PlainEDAError) as caught:
+                        components.validate(bad_board)
+                    self.assertEqual(
+                        caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT"
+                    )
 
 
 if __name__ == "__main__":
