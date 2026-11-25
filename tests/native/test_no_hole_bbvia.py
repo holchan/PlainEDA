@@ -87,7 +87,17 @@ class NativeNoHoleBbviaTests(unittest.TestCase):
         self.check_offset_literals(observed)
         actual = read(observed, expected.id, expected.name).sources
         self.assertEqual(tuple(item.document() for item in actual.padstacks), (recipe.document(),))
-        self.assertEqual(actual.pins, (pin,))
+        self.assertEqual(verify(replace(actual, pins=(pin,)), actual), ())
+        self.assertEqual(len(actual.pins), 1)
+        observed_pin = actual.pins[0]
+        self.assertEqual(
+            (observed_pin.kind, observed_pin.number, observed_pin.name, observed_pin.padstack),
+            ("NUMBERED", "A1", "", PadstackRef("OFFSET_BBVIA")),
+        )
+        self.assertEqual(observed_pin.position, Point(D("1.25"), D("-.75")))
+        self.assertEqual((observed_pin.rotation, observed_pin.mirrored), (D(0), False))
+        self.assertEqual(observed_pin.presentation, PinText(1, zero, D(0), False, "CENTER"))
+        self.assertFalse(observed_pin.empty_text)
         relocated = actual.write(root / "relocated/nested/source", root / "relocated/state")
         self.assertTrue(all(p.suffix == ".toml" for p in relocated.root.rglob("*") if p.is_file()))
         shutil.move(str(g1), str(root / "retired-g1"))
