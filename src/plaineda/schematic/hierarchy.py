@@ -212,7 +212,8 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                 if pin.no_connect:
                     if primitive:
                         no_connect.append(resolved)
-                    continue
+                    if not (primitive and pin.global_ and not pin.bus and pin.name.strip()):
+                        continue
                 net = (
                     net_by_id.get(
                         base.bus_pin_nets.get((pin.page, pin.instance, pin.pin, index), "")

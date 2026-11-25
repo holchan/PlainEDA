@@ -18,6 +18,7 @@ from plaineda.schematic.model import (
     contents_for,
     symbol_for,
 )
+from plaineda.symbol.model import Pin
 
 
 def terminal_properties(value: TerminalOccurrenceOverride) -> Table:
@@ -113,21 +114,35 @@ def read(
             for v in u.views
             if v.name == instance.view
         )
-        candidates = tuple(
-            p
-            for p in view.pins
-            if (
-                str(p.position) == key_
-                if key_type == "PinPosition"
-                else (member_name or port_name)
-                in (Bus.parse(p.name).members if p.bus else (p.name,))
-                if key_type == "PortName"
-                else p.name == (key_ or port_name)
-                if key_type in {"PinName", ""}
-                else False
+        if key_type not in {"PinPosition", "PortName", "PinName", ""}:
+            raise PlainEDAError(
+                "CAPTURE_OCCURRENCE_OVERRIDE_UNCHARACTERIZED",
+                "Occurrence terminal locator keyType needs a typed route.",
+                f"{instance.key}/{key_type}/{key_}/{port_name}",
             )
-        )
-        if len(candidates) != 1:
+        if key_type == "PinPosition":
+            candidates = tuple(p for p in view.pins if str(p.position) == key_)
+        elif key_type == "PortName":
+            target_name = member_name or port_name
+            candidates = (
+                tuple(
+                    p
+                    for p in view.pins
+                    if target_name in (Bus.parse(p.name).members if p.bus else (p.name,))
+                )
+                if target_name
+                else ()
+            )
+        else:
+            target_name = key_ or port_name
+            candidates = tuple(p for p in view.pins if p.name == target_name)
+        if len(candidates) > 1:
+            raise PlainEDAError(
+                "REFERENCE_AMBIGUOUS",
+                "An occurrence terminal locator is ambiguous.",
+                f"{instance.key}/{key_type}/{key_}/{port_name}",
+            )
+        if not candidates:
             raise PlainEDAError(
                 "REFERENCE_NOT_FOUND",
                 "An occurrence terminal locator is missing.",
@@ -286,6 +301,33 @@ def write(
     overrides = {override.path: override for override in value.occurrence_overrides}
     if any(path not in resolved for path in overrides):
         raise PlainEDAError("REFERENCE_NOT_FOUND", "An override targets an unknown occurrence.")
+    terminal_pins: dict[tuple[tuple[str, ...], str, int | None], tuple[Pin, str]] = {}
+    for path, override in overrides.items():
+        instance = resolved[path]
+        if instance is None:
+            continue
+        symbol = symbol_for(instance, value.definitions)
+        view = next(
+            v
+            for u in symbol.units
+            if u.id == instance.unit
+            for v in u.views
+            if v.name == instance.view
+        )
+        pins = {pin.id: pin for pin in view.pins}
+        for terminal in override.pins:
+            pin = pins.get(terminal.pin)
+            if pin is None or (
+                terminal.member is not None
+                and (not pin.bus or terminal.member >= len(Bus.parse(pin.name).members))
+            ):
+                raise PlainEDAError("REFERENCE_NOT_FOUND", "An occurrence terminal is missing.")
+            terminal_pins[(path, terminal.pin, terminal.member)] = (
+                pin,
+                Bus.parse(pin.name).members[terminal.member]
+                if terminal.member is not None
+                else "",
+            )
     root = element(parent, "Occurrences")
     nodes: dict[tuple[str, ...], ET.Element] = {}
     for path in resolved:
@@ -321,18 +363,14 @@ def write(
                 if v.name == instance.view
             )
             for terminal in override.pins:
-                pin = next(p for p in view.pins if p.id == terminal.pin)
+                pin, member = terminal_pins[(path, terminal.pin, terminal.member)]
                 child = element(
                     node,
                     "PortOccurrence",
                     keyType="PinPosition",
                     refKey=pin.position,
                     refPortName=pin.name,
-                    refBusMemberName=(
-                        Bus.parse(pin.name).members[terminal.member]
-                        if terminal.member is not None
-                        else ""
-                    ),
+                    refBusMemberName=member,
                 )
                 for name, content in terminal_properties(terminal).entries:
                     element(child, "OccUserProp", name=name, val=content, useredit=0)

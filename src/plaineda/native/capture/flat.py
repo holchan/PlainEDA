@@ -223,7 +223,7 @@ def verify(value: Schematic, actual: Observation) -> None:
     }
     groups: dict[object, set[tuple[tuple[str, ...], str]]] = {}
     for selected, pin in inventory.items():
-        if pin.no_connect:
+        if pin.no_connect and selected not in expected_net_pins:
             if selected in joins:
                 raise PlainEDAError(
                     "NATIVE_FLAT_MISMATCH",

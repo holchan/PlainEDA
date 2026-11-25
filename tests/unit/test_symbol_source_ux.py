@@ -18,7 +18,15 @@ from plaineda.schematic.model import Page, Schematic
 from plaineda.symbol.engine import load as load_symbol
 from plaineda.symbol.engine import write_source
 from plaineda.symbol.images import Bitmap, Image
-from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View, unit_data
+from plaineda.symbol.model import (
+    PhysicalMapping,
+    Pin,
+    Symbol,
+    Unit,
+    View,
+    select_mapping,
+    unit_data,
+)
 from tests.fixtures.capture_images import bitmap
 from tests.support import temporary_directory
 
@@ -213,6 +221,81 @@ class SymbolSourceUXTests(unittest.TestCase):
                 dumps(document.with_field("units", (unit_data(value().units[0]),))), encoding="utf8"
             )
             self.assertEqual(load_symbol(legacy).value, value())
+
+    def test_public_symbol_loader_rejects_legacy_and_compact_unit_mixture(self):
+        from plaineda.core.document import freeze
+
+        with temporary_directory() as root:
+            legacy = unit_data(value().units[0]).with_field("pins", ())
+            unit_path = root / "unit.toml"
+            unit_path.write_text(dumps(legacy), encoding="utf8")
+            owner = root / "symbol.toml"
+            owner.write_text(
+                dumps(
+                    freeze(
+                        {
+                            "schema": "plaineda/symbol/1",
+                            "id": "owner",
+                            "name": "Owner",
+                            "units": [{"id": "33", "file": unit_path.name}],
+                        }
+                    )
+                ),
+                encoding="utf8",
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                load_symbol(owner)
+            self.assertEqual(caught.exception.diagnostic.code, "UNKNOWN_AUTHORED_FIELD")
+            self.assertIn("pins", caught.exception.diagnostic.message)
+
+    def test_default_device_designators_are_scoped_by_unit(self):
+        from plaineda.native.capture.mapping import default_designator
+
+        pin = Pin("terminal", "P", 0, Point(0, 0), Point(1, 0))
+        left_convert = Pin("left-convert", "ALT", 5, Point(0, 0), Point(0, 1))
+        right_convert = Pin("right-convert", "ALT", 7, Point(0, 0), Point(0, 1))
+        units = (
+            Unit("left", (View("normal", (pin,)), View("convert", (left_convert,)))),
+            Unit("right", (View("normal", (pin,)), View("convert", (right_convert,)))),
+        )
+        for numbering in (0, 1):
+            with self.subTest(numbering=numbering):
+                expected = ("1", "2") if numbering == 0 else ("A", "B")
+                self.assertEqual(
+                    tuple(default_designator(index, 2, numbering) for index in range(2)),
+                    expected,
+                )
+                mappings = (
+                    PhysicalMapping("left", ((5, "L"),)),
+                    PhysicalMapping("right", ((7, "R"),)),
+                )
+                model = Symbol("parts", "Parts", units, mappings=mappings, numbering=numbering)
+                self.assertIs(select_mapping(model, "left"), mappings[0])
+                self.assertIs(select_mapping(model, "right"), mappings[1])
+                with temporary_directory() as root:
+                    path = root / "symbol.toml"
+                    write_source(model, path)
+                    self.assertEqual(load_symbol(path).value, model)
+
+        with self.assertRaises(PlainEDAError) as duplicate:
+            Symbol(
+                "parts",
+                "Parts",
+                units,
+                mappings=(
+                    PhysicalMapping("left", designator="A"),
+                    PhysicalMapping("right", designator="A"),
+                ),
+            )
+        self.assertEqual(duplicate.exception.diagnostic.code, "DUPLICATE_ID")
+        with self.assertRaises(PlainEDAError) as ambiguous:
+            Symbol(
+                "parts",
+                "Parts",
+                (units[0],),
+                mappings=(PhysicalMapping("left"), PhysicalMapping("left")),
+            )
+        self.assertEqual(ambiguous.exception.diagnostic.code, "INVALID_PHYSICAL_MAPPING")
 
     def test_standalone_convert_validates_and_describes_its_actual_representation(self):
         with temporary_directory() as root:

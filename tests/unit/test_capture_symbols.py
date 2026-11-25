@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps
 from plaineda.core.geometry import Point
-from plaineda.native.capture.mapping import cells, unit_for_device
+from plaineda.native.capture.mapping import cells, device_for, unit_for_device
 from plaineda.native.capture.materialize import _artwork, _display_properties
 from plaineda.native.capture.schematics import read_instance, write_instance
 from plaineda.native.capture.semantics import symbol_state
@@ -238,6 +238,129 @@ class LogicalPartTests(unittest.TestCase):
         for definition in node.findall("./LibPart/PhysicalPart/Defn"):
             definition.attrib.pop("designator")
         self.assertEqual(symbol_state(read_symbol(node)), symbol_state(self.symbol))
+
+    def test_default_numbered_multipart_xml_reconstructs_convert_device_selection(self):
+        pin = Pin("shared", "P", 0, Point(0, 0), Point(1, 0))
+        left_convert = Pin("left-convert", "LEFT", 5, Point(0, 0), Point(0, 1))
+        right_convert = Pin("right-convert", "RIGHT", 7, Point(0, 0), Point(0, 1))
+        units = (
+            Unit("left", (View("normal", (pin,)), View("convert", (left_convert,)))),
+            Unit("right", (View("normal", (pin,)), View("convert", (right_convert,)))),
+        )
+        for numbering, designators in ((0, ("1", "2")), (1, ("A", "B"))):
+            with self.subTest(numbering=numbering):
+                authored = Symbol(
+                    "defaults",
+                    "Defaults",
+                    units,
+                    mappings=(
+                        PhysicalMapping("left", ((5, "L"),)),
+                        PhysicalMapping("right", ((7, "R"),)),
+                    ),
+                    numbering=numbering,
+                )
+                library = ET.Element("Library")
+                write_symbol(library, authored)
+                package = library.find("Package")
+                if package is None:
+                    self.fail("The writer omitted the package.")
+                physical_parts = package.findall("./LibPart/PhysicalPart")
+                self.assertEqual(len(physical_parts), 2)
+                self.assertTrue(
+                    all("designator" not in node.find("Defn").attrib for node in physical_parts)
+                )
+
+                observed = read_symbol(package)
+                self.assertEqual(tuple(unit.id for unit in observed.units), designators)
+                self.assertEqual(symbol_state(observed), symbol_state(authored))
+                self.assertEqual(
+                    tuple(mapping.numbers for mapping in observed.mappings),
+                    (((5, "L"),), ((7, "R"),)),
+                )
+                for designator, pin_name, number in zip(
+                    designators,
+                    ("LEFT", "RIGHT"),
+                    ("L", "R"),
+                    strict=True,
+                ):
+                    selected = unit_for_device(observed, designator)
+                    self.assertEqual(selected.id, designator)
+                    self.assertEqual(device_for(observed, selected.id), designator)
+                    instance = Instance(
+                        "U1",
+                        observed.id,
+                        selected.id,
+                        Point(0, 0),
+                        view="convert",
+                        device=designator,
+                    )
+                    resolved = resolve_pins(Page("page", "Page"), instance, observed)
+                    self.assertEqual(
+                        tuple((pin.name, pin.number) for pin in resolved),
+                        ((pin_name, number),),
+                    )
+                    node = ET.Element("Page")
+                    write_instance(node, instance, (observed,), 1)
+                    reconstructed, _ = read_instance(node[0], (observed,))
+                    self.assertEqual(
+                        (reconstructed.unit, reconstructed.view, reconstructed.device),
+                        (designator, "convert", designator),
+                    )
+
+                changed_mapping = replace(
+                    authored.mappings[0], numbers=((5, "wrong"),)
+                )
+                changed = replace(
+                    authored, mappings=(changed_mapping, *authored.mappings[1:])
+                )
+                self.assertNotEqual(symbol_state(observed), symbol_state(changed))
+                changed_selector = replace(authored.mappings[0], designator="X")
+                wrong_device = replace(
+                    authored, mappings=(changed_selector, *authored.mappings[1:])
+                )
+                self.assertNotEqual(symbol_state(observed), symbol_state(wrong_device))
+
+    def test_default_numbering_2_still_requires_explicit_multipart_selectors(self):
+        mappings = tuple(
+            replace(mapping, designator="") for mapping in self.symbol.mappings
+        )
+        generated = replace(self.symbol, mappings=mappings, numbering=1)
+        library = ET.Element("Library")
+        write_symbol(library, generated)
+        package = library.find("Package")
+        if package is None:
+            self.fail("The writer omitted the package.")
+        package.find("Defn").set("alphabeticNumbering", "2")
+        with self.assertRaises(PlainEDAError) as reader_error:
+            read_symbol(package)
+        self.assertEqual(
+            reader_error.exception.diagnostic.code, "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED"
+        )
+
+        invalid = replace(self.symbol, mappings=mappings, numbering=2)
+        with self.assertRaises(PlainEDAError) as caught:
+            write_symbol(ET.Element("Library"), invalid)
+        self.assertEqual(
+            caught.exception.diagnostic.code, "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED"
+        )
+
+    def test_explicit_and_defaulted_device_selectors_cannot_collide(self):
+        for numbering, collision in ((0, "2"), (1, "B")):
+            with self.subTest(numbering=numbering):
+                ambiguous = replace(
+                    self.symbol,
+                    numbering=numbering,
+                    mappings=(
+                        replace(self.symbol.mappings[0], designator=collision),
+                        replace(self.symbol.mappings[1], designator=""),
+                        *self.symbol.mappings[2:],
+                    ),
+                )
+                with self.assertRaises(PlainEDAError) as caught:
+                    write_symbol(ET.Element("Library"), ambiguous)
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED"
+                )
 
     def test_uncharacterized_numbering_is_refused_before_package_write(self):
         for numbering in (False, True, -1, 3, 255):
