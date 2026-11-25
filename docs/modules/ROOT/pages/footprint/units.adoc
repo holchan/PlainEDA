@@ -34,7 +34,9 @@ It must not assume that a generic parameter setter changes database quantization
 
 The shared core converts typed lengths with exact rational unit ratios.
 For Footprint extraction, `--unit` and `--accuracy` override the observed native unit and accuracy independently; an omitted option keeps that native dimension.
-Workspace project preferences are not implemented yet.
+A Project selected with `--project PATH` can supply `units` and `accuracy` independently.
+When no Project is selected explicitly, a resolved Workspace uses its sole top-level Project TOML from the configured `project` directory; multiple files are ambiguous.
+Each explicit flag overrides only its dimension, and an omitted dimension keeps the observed native value when the Project does not supply it.
 
 PlainEDA Policy A quantizes values to the selected grid with `ROUND_HALF_EVEN`.
 An exactly representable result is unchanged.
@@ -45,6 +47,9 @@ Only converted values are written to the Footprint TOML; the source package carr
 Footprint conversion traverses design extents; classified stackup dimensions; pad recipes, drills, tolerances, pins and vias; Artwork and named pad-master geometry; text anchors and text-block metrics; classified Settings and grid values; STEP offsets; declared material thicknesses; catalog-classified CSet lengths; and numeric properties whose type declares a length.
 Angles, topology, connectivity, names, enums, non-length properties, material model coefficients and STEP rotations remain unchanged.
 Legacy numeric constraints without catalog unit classification refuse conversion instead of being guessed.
+For scalar pad figures, conversion evidence and the loss report identify the canonical authored field: `diameter` for `CIRCLE`, `OCTAGON`, `DONUT`, and `N_SIDED_POLY`, or `width` for `SQUARE`.
+Modeled `height` is derived and is not a second authored dimension.
+Legacy `width`/`height` policy keys that address the same scalar are accepted only when they agree.
 
 The native Footprint extraction pipeline validates the converted package, builds it into the selected target units, independently reopens it, compares its typed source state, and performs a second source-only generation before publication.
 Conversions involving placed vias or STEP mappings still refuse when the unit/accuracy pair changes because their full instance-geometry audits do not yet compare across different native grids.

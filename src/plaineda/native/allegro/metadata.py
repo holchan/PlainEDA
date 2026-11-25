@@ -406,16 +406,30 @@ class Catalog:
         ):
             raise PlainEDAError("INVALID_NATIVE_CATALOG", "Invalid property-definition names.")
         masters: list[MasterIdentity] = []
-        master_names: set[str] = set()
+        master_names: dict[str, set[str | None]] = {}
         for raw in sequence(data.get("masters", ())):
             row = table(raw)
             if {key for key, _ in row.entries} != {"id", "name", "entities"}:
                 raise PlainEDAError("INVALID_NATIVE_CATALOG", "Invalid master identity record.")
             master_name = text(row.require("name"))
-            if not master_name or master_name.casefold() in master_names:
-                raise PlainEDAError("INVALID_NATIVE_CATALOG", "Invalid master name or kind.")
-            master_names.add(master_name.casefold())
             master_id = identity(row.require("id"))
+            identity_parts = master_id.value.split(":", 2)
+            if not master_name:
+                raise PlainEDAError("INVALID_NATIVE_CATALOG", "Invalid master name or kind.")
+            role = (
+                identity_parts[1]
+                if len(identity_parts) == 3
+                and identity_parts[0] == "master"
+                and identity_parts[1] in {"shape", "flash"}
+                and identity_parts[2] == master_name.casefold()
+                else None
+            )
+            existing_roles = master_names.setdefault(master_name.casefold(), set())
+            if existing_roles and (
+                role is None or None in existing_roles or role in existing_roles
+            ):
+                raise PlainEDAError("INVALID_NATIVE_CATALOG", "Invalid master name or kind.")
+            existing_roles.add(role)
             members = []
             for raw_member in sequence(row.require("entities")):
                 member = sequence(raw_member)

@@ -804,20 +804,33 @@ def convert_contact_units(
     used_policies: set[tuple[str, str]] = set()
     reports: list[LengthConversion] = []
 
-    def length(owner: str, path: str, value: Decimal) -> Decimal:
-        key = (owner, path)
-        if key in selected_policies:
-            used_policies.add(key)
+    def converted(
+        owner: str,
+        path: str,
+        value: Decimal,
+        quantization: QuantizationPolicy | None,
+    ) -> Decimal:
         converted = convert_length(
             value,
             source,
             target,
             owner=owner,
             field=path,
-            quantization=selected_policies.get(key, default_quantization),
+            quantization=quantization,
         )
         reports.append(converted)
         return converted.emitted
+
+    def length(owner: str, path: str, value: Decimal) -> Decimal:
+        key = (owner, path)
+        if key in selected_policies:
+            used_policies.add(key)
+        return converted(
+            owner,
+            path,
+            value,
+            selected_policies.get(key, default_quantization),
+        )
 
     def point(owner: str, path: str, value: Point) -> Point:
         return Point(
@@ -889,6 +902,13 @@ def convert_contact_units(
         )
 
     converted_padstacks: list[Padstack] = []
+    scalar_fields = {
+        "CIRCLE": ("diameter", ("width", "height")),
+        "SQUARE": ("width", ("height",)),
+        "OCTAGON": ("diameter", ("width", "height")),
+        "DONUT": ("diameter", ("width", "height")),
+        "N_SIDED_POLY": ("diameter", ("width", "height")),
+    }
     for recipe in padstacks:
         owner = f"padstack[name={recipe.name}]"
         drill = recipe.drill
@@ -907,6 +927,42 @@ def convert_contact_units(
                 detail = replace(detail, radius=length(owner, f"{path}.radius", detail.radius))
             elif isinstance(detail, DonutFigure):
                 detail = replace(detail, inside=length(owner, f"{path}.inside", detail.inside))
+            scalar = scalar_fields.get(pad.shape)
+            if scalar is not None:
+                field, aliases = scalar
+                canonical = f"{path}.{field}"
+                supplied: list[QuantizationPolicy] = []
+                canonical_key = (owner, canonical)
+                if canonical_key in selected_policies:
+                    used_policies.add(canonical_key)
+                    supplied.append(selected_policies[canonical_key])
+                for alias in aliases:
+                    alias_key = (owner, f"{path}.{alias}")
+                    if alias_key in selected_policies:
+                        used_policies.add(alias_key)
+                        supplied.append(selected_policies[alias_key])
+                if any(policy != supplied[0] for policy in supplied[1:]):
+                    raise PlainEDAError(
+                        "DUPLICATE_QUANTIZATION_POLICY",
+                        "Duplicate quantization policy for one physical scalar pad dimension.",
+                        f"{owner}.{canonical}",
+                    )
+                dimension = converted(
+                    owner,
+                    canonical,
+                    pad.width,
+                    supplied[0] if supplied else default_quantization,
+                )
+                converted_pads.append(
+                    replace(
+                        pad,
+                        width=dimension,
+                        height=dimension,
+                        offset=point(owner, f"{path}.offset", pad.offset),
+                        detail=detail,
+                    )
+                )
+                continue
             converted_pads.append(
                 replace(
                     pad,

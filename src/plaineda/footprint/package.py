@@ -349,7 +349,17 @@ class Footprint:
             )
         )
         if self.masters:
-            fields.append(("pad_masters", tuple(master.semantic_state for master in self.masters)))
+            fields.append(
+                (
+                    "pad_masters",
+                    tuple(
+                        master.semantic_state
+                        for master in sorted(
+                            self.masters, key=lambda item: (item.kind, item.name.casefold())
+                        )
+                    ),
+                )
+            )
         hashes = {asset.id: asset.sha256 for asset in self.assets}
         step = self.section("step").without("schema", "source")
         models = tuple(
