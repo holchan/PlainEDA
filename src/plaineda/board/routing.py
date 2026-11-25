@@ -27,11 +27,13 @@ def _split_segment_at_barriers(
         return [segment]
     start, end = geom.start, geom.end
     if isinstance(geom, Line):
+        sx, sy = Fraction(start.x), Fraction(start.y)
+        dx, dy = Fraction(end.x) - sx, Fraction(end.y) - sy
         pts_on_seg: list[Point] = []
         for b in barriers:
             if b in (start, end):
                 continue
-            cross = (end.x - start.x) * (b.y - start.y) - (end.y - start.y) * (b.x - start.x)
+            cross = dx * (Fraction(b.y) - sy) - dy * (Fraction(b.x) - sx)
             if (
                 cross == 0
                 and min(start.x, end.x) <= b.x <= max(start.x, end.x)
@@ -40,7 +42,7 @@ def _split_segment_at_barriers(
                 pts_on_seg.append(b)
         if not pts_on_seg:
             return [segment]
-        pts_on_seg.sort(key=lambda p: (p.x - start.x) ** 2 + (p.y - start.y) ** 2)
+        pts_on_seg.sort(key=lambda p: dx * (Fraction(p.x) - sx) + dy * (Fraction(p.y) - sy))
         chain_pts = [start, *pts_on_seg, end]
         res: list[m.RouteSegment] = []
         for p1, p2 in zip(chain_pts, chain_pts[1:], strict=False):
