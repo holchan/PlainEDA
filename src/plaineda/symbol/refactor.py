@@ -70,6 +70,11 @@ def symbol(
         )
         for alternate in documents[1:]:
             bound = unit(index, alternate, scope + "/" + identity, bound)
+            alternate_path = index.graph.locator(
+                text(relationship.require("convert_file")),
+                index.graph.field_owner(relationship, "convert_file", context),
+            )
+            index.links(bound.key, index.graph.document(alternate_path), alternate_path)
         units[unit_id] = bound
     for mapping in rows(document, "mappings"):
         index.use(units[text(mapping.require("unit"))].key, mapping, "unit")
