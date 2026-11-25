@@ -55,6 +55,7 @@ from plaineda.symbol.model import (
 
 SCHEMA = SCHEMATIC.schema
 PAGE_SCHEMA = PAGE.schema
+_BUS_EXPRESSION = re.compile(r"([^\[\]\s]+)\[(?:(-?\d+)(?::|\.\.)(-?\d+)|(\d+)-(\d+))\]")
 
 
 @dataclass(frozen=True)
@@ -71,18 +72,21 @@ class Bus:
 
     @classmethod
     def recognize(cls, name: str) -> Bus | None:
-        if re.fullmatch(r"([^\[\]\s]+)\[(-?\d+)(?::|\.\.)(-?\d+)\]", name) is None:
+        if _BUS_EXPRESSION.fullmatch(name) is None:
             return None
         return cls.parse(name)
 
     @classmethod
     def parse(cls, name: str) -> Bus:
-        match = re.fullmatch(r"([^\[\]\s]+)\[(-?\d+)(?::|\.\.)(-?\d+)\]", name)
+        match = _BUS_EXPRESSION.fullmatch(name)
         if match is None:
             raise PlainEDAError(
                 "INVALID_BUS_EXPRESSION", "Use an ordered range such as DATA[7..0].", name
             )
-        base, first_text, last_text = match.groups()
+        base = match[1]
+        first_text, last_text = (
+            (match[2], match[3]) if match[2] is not None else (match[4], match[5])
+        )
         first_clean = first_text.lstrip("-").lstrip("0")
         last_clean = last_text.lstrip("-").lstrip("0")
         if len(first_clean) > 5 or len(last_clean) > 5:
