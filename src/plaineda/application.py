@@ -724,6 +724,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     overrides = {override.path: override for override in schematic.occurrence_overrides}
     sch_footprints: dict[str, str] = {}
     sch_pins: dict[str, set[str]] = {}
+    sch_unmapped_pins: dict[str, list[str]] = {}
     sch_symbols: dict[str, Symbol] = {}
     seen_units: dict[str, set[tuple[str, str]]] = {}
     occ_refdes_map: dict[tuple[str, ...], str] = {}
@@ -783,23 +784,32 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         inst_pin_ov = {p.pin: p for p in instance.pins}
         occ_pin_ov = {(p.pin, p.member): p for p in occ_override.pins} if occ_override else {}
         pins = sch_pins.setdefault(refdes, set())
+        unmapped_pins = sch_unmapped_pins.setdefault(refdes, [])
         for pin in view.pins:
             if pin.position in excluded_positions:
                 continue
+            inst_ov = inst_pin_ov.get(pin.id)
+            effective_name = (
+                inst_ov.name if inst_ov is not None and inst_ov.name is not None else pin.name
+            )
             member_indices: tuple[int | None, ...] = (
-                tuple(range(len(Bus.parse(pin.name).members))) if pin.bus else (None,)
+                tuple(range(len(Bus.parse(effective_name).members))) if pin.bus else (None,)
             )
             for member_idx in member_indices:
                 occ_ov = occ_pin_ov.get((pin.id, member_idx))
                 if occ_ov is None and member_idx is not None:
                     occ_ov = occ_pin_ov.get((pin.id, None))
-                inst_ov = inst_pin_ov.get(pin.id)
                 if occ_ov is not None and occ_ov.number is not None:
-                    pins.add(occ_ov.number)
+                    number: str | None = occ_ov.number
                 elif inst_ov is not None and inst_ov.number is not None:
-                    pins.add(inst_ov.number)
+                    number = inst_ov.number
                 else:
-                    pins.add(mapping_numbers.get(pin.position, pin.id))
+                    number = mapping_numbers.get(pin.position)
+                if number is None:
+                    label = f"{pin.id}[{member_idx}]" if member_idx is not None else pin.id
+                    unmapped_pins.append(label)
+                    continue
+                pins.add(number)
 
     brd_components = {comp.refdes: comp for comp in board.placement.components}
     missing_on_board = sorted(set(sch_pins) - set(brd_components))
@@ -834,30 +844,35 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             for pin in FootprintPin.read_all(defn.footprint.section("pins"))
             if pin.kind == "NUMBERED"
         }
-        if sch_pins[refdes] != brd_pin_set:
+        sch_numbered = sch_pins[refdes]
+        if sch_unmapped_pins[refdes]:
             raise PlainEDAError(
                 "PROJECT_PIN_MISMATCH",
-                f"Component {refdes} pin mismatch: schematic={sorted(sch_pins[refdes])}, "
+                f"Component {refdes} has unmapped non-excluded logical terminals: "
+                f"{sorted(sch_unmapped_pins[refdes])}.",
+                refdes,
+            )
+        if sch_numbered != brd_pin_set:
+            raise PlainEDAError(
+                "PROJECT_PIN_MISMATCH",
+                f"Component {refdes} pin mismatch: schematic={sorted(sch_numbered)}, "
                 f"board={sorted(brd_pin_set)}.",
                 refdes,
             )
 
     compiled = connectivity.compile(schematic)
     flat = hierarchy.resolve(schematic, compiled)
+    net_by_id = {net.id: net for net in compiled.nets}
     wired_or_named_pins = {
         (pin.page, pin.instance, pin.pin.split("/member-", 1)[0])
         for net in compiled.nets
         if net.wires or net.global_names or len(net.pins) >= 2
         for pin in net.pins
     } | {
-        (pin.page, pin.instance, pin.pin)
-        for (pin_page, pin_inst, _pin_id, _), net_id in compiled.bus_pin_nets.items()
-        for net in compiled.nets
-        if net.id == net_id and (net.wires or net.global_names or len(net.pins) >= 2)
-        for pin in (
-            next((p for p in net.pins if p.page == pin_page and p.instance == pin_inst), None),
-        )
-        if pin is not None
+        (pin_page, pin_inst, pin_id)
+        for (pin_page, pin_inst, pin_id, _), net_id in compiled.bus_pin_nets.items()
+        if (net := net_by_id.get(net_id)) is not None
+        and (net.wires or net.global_names or len(net.pins) >= 2)
     }
     sch_entries: list[tuple[str, frozenset[str], set[str]]] = []
     for flat_net in flat.nets:
@@ -872,7 +887,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         connected: set[str] = set()
         has_wired_or_global = bool(flat_net.global_names)
         for pin in flat_net.pins:
-            if pin.excluded or pin.no_connect or (not pin.physical and not pin.global_):
+            if pin.excluded or (not pin.physical and not pin.global_):
                 continue
             if (pin.page, pin.instance, pin.pin.split("/member-", 1)[0]) in wired_or_named_pins:
                 has_wired_or_global = True

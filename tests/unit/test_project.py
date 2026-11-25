@@ -116,6 +116,57 @@ class ProjectTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.diagnostic.code, "PROJECT_FILE_REQUIRED")
 
+    def test_rejects_empty_and_whitespace_units(self):
+        for units in ("", "   "):
+            with self.subTest(units=units), temporary_directory() as root:
+                manifest = root / "project.toml"
+                manifest.write_text(
+                    f'schema = "plaineda/project/1"\nname = "Board"\nunits = "{units}"\n',
+                    encoding="utf-8",
+                )
+
+                with self.assertRaises(PlainEDAError) as raised:
+                    load_project(manifest)
+
+                self.assertEqual(raised.exception.diagnostic.code, "PROJECT_UNITS_INVALID")
+
+    def test_rejects_control_characters_in_source_paths(self):
+        for field_name in ("schematic", "board"):
+            for escape in ("\\u0000", "\\u0001", "\\n", "\\u007f"):
+                with self.subTest(field=field_name, escape=escape), temporary_directory() as root:
+                    manifest = root / "project.toml"
+                    manifest.write_text(
+                        'schema = "plaineda/project/1"\n'
+                        'name = "Board"\n'
+                        f'{field_name} = "bad{escape}.toml"\n',
+                        encoding="utf-8",
+                    )
+
+                    with self.assertRaises(PlainEDAError) as raised:
+                        load_project(manifest)
+
+                    self.assertEqual(
+                        raised.exception.diagnostic.code, "PROJECT_SOURCE_PATH_INVALID"
+                    )
+
+    def test_source_paths_preserve_significant_whitespace(self):
+        with temporary_directory() as root:
+            spaced = root / " design.toml"
+            spaced.write_text("spaced\n", encoding="utf-8")
+            manifest = root / "project.toml"
+            manifest.write_text(
+                'schema = "plaineda/project/1"\nname = "Board"\n'
+                'schematic = " design.toml"\nboard = "board.toml "\n',
+                encoding="utf-8",
+            )
+
+            project = load_project(manifest)
+
+            self.assertEqual(project.schematic, " design.toml")
+            self.assertEqual(project.resolve_path(project.schematic), spaced.resolve())
+            self.assertEqual(project.resolve_path(project.schematic).read_text(), "spaced\n")
+            self.assertEqual(project.board, "board.toml ")
+
     def test_rejects_noninteger_accuracy_and_unknown_schema(self):
         for content, expected in (
             (

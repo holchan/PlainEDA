@@ -73,8 +73,10 @@ def load_project(path: Path) -> Project:
 
     units = parsed.get("units")
     accuracy = parsed.get("accuracy")
-    if units is not None and not isinstance(units, str):
-        raise PlainEDAError("PROJECT_UNITS_INVALID", "Project units must be text.", str(selected))
+    if units is not None and (not isinstance(units, str) or not units.strip()):
+        raise PlainEDAError(
+            "PROJECT_UNITS_INVALID", "Project units must be nonempty text.", str(selected)
+        )
     if accuracy is not None and type(accuracy) is not int:
         raise PlainEDAError(
             "PROJECT_ACCURACY_INVALID", "Project accuracy must be an integer.", str(selected)
@@ -88,10 +90,14 @@ def load_project(path: Path) -> Project:
     schematic = parsed.get("schematic")
     board = parsed.get("board")
     for field_name, raw_path in (("schematic", schematic), ("board", board)):
-        if raw_path is not None and (not isinstance(raw_path, str) or not raw_path.strip()):
+        if raw_path is not None and (
+            not isinstance(raw_path, str)
+            or not raw_path.strip()
+            or any(ord(character) < 32 or ord(character) == 127 for character in raw_path)
+        ):
             raise PlainEDAError(
                 "PROJECT_SOURCE_PATH_INVALID",
-                f"Project {field_name} path must be a nonempty string.",
+                f"Project {field_name} path must be a nonempty single-line string.",
                 str(selected),
             )
 
@@ -100,8 +106,8 @@ def load_project(path: Path) -> Project:
         name.strip(),
         units,
         accuracy,
-        schematic.strip() if isinstance(schematic, str) else None,
-        board.strip() if isinstance(board, str) else None,
+        schematic if isinstance(schematic, str) else None,
+        board if isinstance(board, str) else None,
     )
 
 
