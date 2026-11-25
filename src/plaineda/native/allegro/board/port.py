@@ -168,11 +168,12 @@ SUPPORTED = {
         "voids, without policy or property overrides."
     ),
     Feature.DRAWING: (
-        "One direct design-owned ordinary Drawing path on BOARD GEOMETRY/OUTLINE: one open "
-        "straight segment, positive on-grid width, no fixed state or text. Allegro 25.1 S010 "
-        "proves mm/4 at 0.2 mm through save, independent reopen, extraction and source-only "
-        "generation two. Multi-segment chains use the separate DRAWING_MULTI_SEGMENT gate; other "
-        "roles, layers, multiple Drawing objects and Text remain gated."
+        "Direct design-owned ordinary open Line drawings on BOARD GEOMETRY/OUTLINE with "
+        "positive on-grid widths, no fixed state or Text. Allegro 25.1 S010 proves one path "
+        "at 0.2 mm and two disjoint paths at independent 0.2/0.35 mm widths through save, "
+        "independent reopen, extraction and source-only generation two in mm/4. Multi-segment "
+        "chains use DRAWING_MULTI_SEGMENT; other roles/layers, touching or overlapping paths, "
+        "broader multiplicity and Text remain outside this qualification."
     ),
     Feature.DRAWING_MULTI_SEGMENT: (
         "One direct design-owned ordinary Drawing path on BOARD GEOMETRY/OUTLINE may contain a "
