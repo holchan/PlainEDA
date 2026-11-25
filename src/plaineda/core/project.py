@@ -100,6 +100,14 @@ def load_project(path: Path) -> Project:
                 f"Project {field_name} path must be a nonempty single-line string.",
                 str(selected),
             )
+        if isinstance(raw_path, str):
+            candidate = Path(raw_path)
+            if candidate.anchor and not candidate.is_absolute():
+                raise PlainEDAError(
+                    "PROJECT_SOURCE_PATH_INVALID",
+                    f"Project {field_name} path must be relative or fully absolute.",
+                    str(selected),
+                )
 
     return Project(
         selected,
