@@ -64,6 +64,14 @@ def collect(index: Index, path: Path) -> None:
         local_defs = page_definitions.setdefault(page_id, {})
         for definition in rows(page, "symbols"):
             define(definition, owner, local_defs, f"{scope}/{page_id}")
+        for collection in ("instances", "connections"):
+            for row in rows(page, collection):
+                selected = row.require("definition")
+                if isinstance(selected, Table):
+                    context = index.graph.owner(selected, owner)
+                    document = index.graph.resolve_table(source(selected), owner=context)
+                    if document.get("schema") != "plaineda/symbol-unit/1":
+                        define(selected, owner, local_defs, f"{scope}/{page_id}")
     for scene in rows(root, "scenes"):
         name = text(scene.require("name"))
         scenes[name] = index.key(scene, "name", "scene", scope)
@@ -94,7 +102,7 @@ def collect(index: Index, path: Path) -> None:
                     index.links(local.key, selected, context)
                     bound_unit = local
                 else:
-                    bound_symbol = define(selected, owner)
+                    bound_symbol = page_definitions[page_key][text(document.require("id"))]
                     bound_unit = bound_symbol.units[text(instance.require("unit"))]
             else:
                 local_defs = page_definitions.get(page_key, {})
@@ -120,14 +128,7 @@ def collect(index: Index, path: Path) -> None:
                 index.use(scenes[contents], instance, "contents")
         for connection in rows(page, "connections"):
             selected = connection.require("definition")
-            if isinstance(selected, Table):
-                define(
-                    selected,
-                    owner,
-                    page_definitions.setdefault(page_key, {}),
-                    f"{scope}/{page_key}",
-                )
-            else:
+            if not isinstance(selected, Table):
                 local_defs = page_definitions.get(page_key, {})
                 bound_symbol = local_defs.get(text(selected)) or definitions[text(selected)]
                 index.use(bound_symbol.key, connection, "definition")
