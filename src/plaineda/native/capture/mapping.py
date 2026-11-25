@@ -142,14 +142,20 @@ def cell_for(symbol: Symbol, unit: str) -> Cell:
 
 
 def unit_for_device(symbol: Symbol, designator: str) -> Unit:
-    mappings = [mapping for mapping in symbol.mappings if mapping.designator == designator]
+    if not symbol.mappings and len(symbol.units) == 1:
+        return symbol.units[0]
+    physical = tuple(mapping for cell in cells(symbol) for mapping in cell.mappings)
+    mappings = [
+        mapping
+        for index, mapping in enumerate(physical)
+        if (mapping.designator or default_designator(index, len(physical), symbol.numbering))
+        == designator
+    ]
     if len(mappings) == 1:
         return next(unit for unit in symbol.units if unit.id == mappings[0].unit)
     # A one-Unit Symbol may omit a physical mapping entirely. Once mappings
     # exist, however, an unknown native designator cannot safely select that
     # Unit by fallback: it may be a stale or foreign device reference.
-    if not mappings and not symbol.mappings and len(symbol.units) == 1:
-        return symbol.units[0]
     raise PlainEDAError(
         "REFERENCE_AMBIGUOUS", "The physical device does not select one logical part.", designator
     )
@@ -160,4 +166,70 @@ def device_for(symbol: Symbol, unit: str, selected: str = "") -> str:
     mapping = select_mapping(symbol, unit, selected)
     if mapping is None:
         return selected
-    return mapping.designator
+    physical = tuple(mapping for cell in cells(symbol) for mapping in cell.mappings)
+    for index, candidate in enumerate(physical):
+        if candidate is mapping:
+            return mapping.designator or default_designator(index, len(physical), symbol.numbering)
+    raise PlainEDAError(
+        "INVALID_PHYSICAL_MAPPING", "The selected mapping is absent from its render cell.", unit
+    )
+
+
+def native_device_for(symbol: Symbol, unit: str, selected: str = "") -> str:
+    """Encode a package mapping as Capture's internal device slot for numbering 0/1."""
+    mapping = select_mapping(symbol, unit, selected)
+    if mapping is None:
+        return selected
+    physical = tuple(mapping for cell in cells(symbol) for mapping in cell.mappings)
+    for index, candidate in enumerate(physical):
+        if candidate is mapping:
+            if symbol.numbering == 0:
+                return str(-(index + 1))
+            if mapping.designator:
+                return mapping.designator
+            return default_designator(index, len(physical), symbol.numbering)
+    raise PlainEDAError(
+        "INVALID_PHYSICAL_MAPPING", "The selected mapping is absent from its render cell.", unit
+    )
+
+
+def mapping_for_native_device(symbol: Symbol, selector: str) -> PhysicalMapping:
+    """Resolve Capture's negative package slot without treating it as a designator."""
+    if symbol.numbering != 0:
+        raise PlainEDAError(
+            "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED",
+            "Native negative device slots are characterized for numeric package numbering only.",
+            str(symbol.numbering),
+        )
+    try:
+        native_index = int(selector)
+    except ValueError as exc:
+        raise PlainEDAError(
+            "REFERENCE_AMBIGUOUS",
+            "The native package slot does not select a physical part.",
+            selector,
+        ) from exc
+    if str(native_index) != selector or native_index >= 0:
+        raise PlainEDAError(
+            "REFERENCE_AMBIGUOUS",
+            "The native package slot does not select a physical part.",
+            selector,
+        )
+    physical = tuple(mapping for cell in cells(symbol) for mapping in cell.mappings)
+    index = -native_index - 1
+    if index >= len(physical):
+        raise PlainEDAError(
+            "REFERENCE_AMBIGUOUS",
+            "The native package slot does not select a physical part.",
+            selector,
+        )
+    return physical[index]
+
+
+def resolve_native_device(symbol: Symbol, selector: str) -> tuple[PhysicalMapping, str]:
+    """Decode Capture's negative package slot to its physical mapping and semantic designator."""
+    mapping = mapping_for_native_device(symbol, selector)
+    physical = tuple(item for cell in cells(symbol) for item in cell.mappings)
+    index = next(index for index, candidate in enumerate(physical) if candidate is mapping)
+    semantic = mapping.designator or default_designator(index, len(physical), symbol.numbering)
+    return mapping, semantic

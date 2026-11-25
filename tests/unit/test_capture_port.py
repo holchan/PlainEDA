@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.capture.report import record_runtime_failure
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.native.capture.flat import Observation as FlatObservation
 from plaineda.native.capture.port import NativeCapture, SchematicObservation, connect
 from plaineda.schematic import engine as schematic
 from plaineda.symbol import engine as symbol
@@ -292,7 +293,10 @@ class CapturePortTests(unittest.TestCase):
                 capture.verify_topology(value, SchematicObservation(value, Mock()))
             self.assertIs(caught.exception, refusal)
         with (
-            patch("plaineda.native.capture.port.flat.observe", return_value=Mock()) as observe,
+            patch(
+                "plaineda.native.capture.port.flat.observe",
+                return_value=FlatObservation((), (), ()),
+            ) as observe,
             patch("plaineda.native.capture.port.flat.verify", side_effect=refusal),
         ):
             with self.assertRaises(PlainEDAError) as caught:
