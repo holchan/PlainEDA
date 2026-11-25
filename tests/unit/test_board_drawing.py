@@ -1,6 +1,7 @@
 """Adversarial tests for the bounded Board-owned drawing path."""
 
 import unittest
+from dataclasses import replace
 from decimal import Decimal as D
 
 from plaineda.board import model as m
@@ -116,6 +117,49 @@ def native_observation(
 
 
 class BoardDrawingTests(unittest.TestCase):
+    def test_multiple_ordinary_paths_preserve_cardinality_and_independent_widths(self):
+        first = drawing()
+        second = drawing(Path((Line(P("20", "15"), P("23", "17")),)), width=D("0.35"))
+        value = board(first, second)
+        preflight(value)
+        program = plan(value)
+        self.assertEqual(sum("axlDBCreatePath" in line for line in program), 2)
+        self.assertEqual(compare(value, board(second, first)), ())
+        self.assertEqual(compare(value, source.from_data(source.data(value))), ())
+        for changed in (
+            board(first),
+            board(first, second, second),
+            board(first, replace(second, width=D("0.2"))),
+        ):
+            with self.subTest(changed=changed):
+                self.assertTrue(compare(value, changed))
+
+    def test_multiple_native_paths_use_separate_membership_and_segment_widths(self):
+        first = native_observation()
+        second = native_observation(width=D("0.35"))
+        renamed = tuple(
+            replace(
+                item,
+                locator="second-" + item.locator,
+                attributes=Fields(tuple(
+                    (key, tuple(Foreign("second-" + ref.representation) for ref in value))
+                    if key == "segments" else (key, value)
+                    for key, value in item.attributes.entries
+                )),
+            )
+            for item in second.objects if item.locator != "design"
+        )
+        observed = replace(
+            first,
+            objects=(*first.objects, *renamed),
+            selected=(*first.selected, Foreign("second-path")),
+        )
+        recovered = read(observed, Units("mm", 4))
+        self.assertEqual(len(recovered.geometry), 2)
+        self.assertEqual(tuple(item.width for item in recovered.geometry), (D("0.2"), D("0.35")))
+        with self.assertRaises(PlainEDAError):
+            read(replace(observed, selected=first.selected), Units("mm", 4))
+
     def test_one_natural_layer_straight_path_is_planned_and_preflighted(self):
         value = board(drawing())
         self.assertEqual(source.required_features(value), (Feature.BLANK, Feature.DRAWING))
