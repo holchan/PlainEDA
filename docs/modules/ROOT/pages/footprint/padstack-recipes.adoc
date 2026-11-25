@@ -244,6 +244,9 @@ For a legacy no-hole BBVIA with one regular conductor pad, the source retains `u
 Current Pad Editor XML preserves that usage while deriving the deprecated compatibility type as `smd`.
 The reader reports an old `bbvia` compatibility cache as a native spelling normalization.
 Usage, hole absence, inactive tolerances, complete effective pads and consuming pins remain independently checked.
+Reconstruction supports a centered circular outer conductor with same-side circular soldermask and pastemask pads carrying signed offsets on the declared native grid.
+Native G1/G2 verification covers a TOP `mm/4` recipe with a `0.4` conductor, `0.52` soldermask at `(0.035, -0.025)` and `0.32` pastemask at `(-0.015, 0.045)`, including relocated TOML-only reconstruction.
+Conductor offsets, opposite-side masks, other figures and non-default controls remain unsupported by this route.
 
 An empty placeholder recipe preserves a reusable definition and the pins that reference it:
 
