@@ -18,6 +18,8 @@ from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, QuantizationPolicy, Units
 from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints
+from plaineda.footprint.contacts import Drill, NamedFigure, Pad, Padstack
+from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.package import blank
 from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Assignment, Definition
@@ -29,6 +31,97 @@ from tests.support import temporary_directory
 
 
 class FootprintUnitConversionTests(unittest.TestCase):
+    def test_named_master_rounding_preserves_void_owner_and_canonical_fixed_point(self):
+        source_units = Units("mil", 3)
+        target_units = Units("mm", 4)
+        boundary = Entity(
+            EntityId("boundary"),
+            Kind.SHAPE,
+            "ETCH/TOP",
+            Circle(Point(D("1.115"), D("-2")), D("0.5")),
+            filled=True,
+        )
+        void = Entity(
+            EntityId("hole"),
+            Kind.VOID,
+            "ETCH/TOP",
+            Circle(Point(D("1.115"), D("-2")), D("0.1")),
+            owner=boundary,
+        )
+        master = PadMaster(
+            "ring",
+            "FLASH",
+            Artwork("master:flash:ring", source_units, (boundary, void)),
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:master-unit-test"), "Master unit test", source_units),
+            masters=(master,),
+            padstacks=(
+                Padstack(
+                    EntityId("padstack:ring-reference"),
+                    "RING_PAD",
+                    "SMD",
+                    Drill("NONE", D(0), D(0), "", Point(D(0), D(0))),
+                    (
+                        Pad(
+                            "TOP",
+                            "REGULAR",
+                            "FLASH",
+                            D(1),
+                            D(1),
+                            Point(D("10"), D("-20")),
+                            NamedFigure("ring"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+        owner = "artwork[master:flash:ring]"
+        policies = {
+            (owner, "entities[id=boundary].geometry.center.x"): policy,
+            (owner, "entities[id=hole].geometry.center.x"): policy,
+            (owner, "entities[id=hole].geometry.radius"): policy,
+        }
+
+        converted = convert_sources_units(authored, target_units, policies=policies)
+        converted_master = converted.sources.masters[0]
+        converted_artwork = converted_master.artwork
+        converted_boundary, converted_void = converted_artwork.entities
+        self.assertEqual(authored.masters[0], master)
+        self.assertEqual(converted_master.name, "ring")
+        self.assertEqual(converted_master.kind, "FLASH")
+        self.assertEqual(converted_artwork.units, target_units)
+        converted_pad = converted.sources.padstacks[0].pads[0]
+        self.assertEqual(converted_pad.detail, NamedFigure("ring"))
+        self.assertEqual(converted_pad.offset, Point(D("0.254"), D("-0.508")))
+        self.assertEqual(converted_boundary.geometry.center.x, D("0.0283"))
+        self.assertEqual(converted_void.geometry.center.x, D("0.0283"))
+        self.assertEqual(converted_void.geometry.radius, D("0.0025"))
+        self.assertIs(converted_void.owner, converted_boundary)
+        self.assertEqual(
+            {
+                (row.owner, row.field, row.emitted, row.quantization_evidence)
+                for row in converted.report
+                if row.quantized
+            },
+            {
+                (owner, "entities[boundary].geometry.center.x", D("0.0283"), policy.evidence),
+                (owner, "entities[hole].geometry.center.x", D("0.0283"), policy.evidence),
+                (owner, "entities[hole].geometry.radius", D("0.0025"), policy.evidence),
+            },
+        )
+
+        with temporary_directory() as temporary:
+            package = converted.sources.write(temporary / "converted", temporary / "state")
+            reopened = Sources.resolved(package)
+            rewritten = reopened.write(temporary / "rewritten", temporary / "state")
+            self.assertEqual(package.semantic_digest, rewritten.semantic_digest)
+            self.assertEqual(reopened.padstacks[0].pads[0].detail, NamedFigure("ring"))
+        reopened_void = reopened.masters[0].artwork.entities[1]
+        reopened_boundary = reopened.masters[0].artwork.entities[0]
+        self.assertIs(reopened_void.owner, reopened_boundary)
+
     def test_text_owner_policy_rejects_duplicate_legacy_indices(self):
         source_units = Units("mil", 3)
         authored = replace(
