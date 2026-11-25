@@ -44,6 +44,8 @@ Unknown native state cannot be hidden in a generic metadata or XML field.
 Connectivity is compiled from authored endpoints, junctions, pin placements, names, bus syntax, hierarchy and applicable global connection rules.
 A crossing without a junction follows the domain's crossing rule; matching coordinates alone do not authorize joining every wire.
 Bus order and lexical member meaning remain explicit.
+Ranges accept two periods or a colon between signed endpoints, and a hyphen between unsigned endpoints, for example `DATA[3-0]` or `ADDR[0-3]`.
+The authored range spelling is retained; members follow the declared numeric order without leading zeroes.
 Named-net intent is distinct from a generated native net name.
 An effective `NoConnect` marker is recorded independently and keeps every marked terminal out of geometric wire contacts, wire splits and coincident pin joins.
 Ordinary `NoConnect` terminals remain outside electrical net membership, while an eligible named scalar primitive global terminal (`global_ = true`, non-bus, non-blank `name`) retains its scoped global electrical association alongside its marker.
