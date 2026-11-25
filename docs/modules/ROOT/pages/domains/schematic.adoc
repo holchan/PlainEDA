@@ -45,6 +45,8 @@ Connectivity is compiled from authored endpoints, junctions, pin placements, nam
 A crossing without a junction follows the domain's crossing rule; matching coordinates alone do not authorize joining every wire.
 Bus order and lexical member meaning remain explicit.
 Named-net intent is distinct from a generated native net name.
+An effective `NoConnect` marker is recorded independently and keeps every marked terminal out of geometric wire contacts, wire splits and coincident pin joins.
+Ordinary `NoConnect` terminals remain outside electrical net membership, while an eligible named scalar primitive global terminal (`global_ = true`, non-bus, non-blank `name`) retains its scoped global electrical association alongside its marker.
 
 The compiled graph is derived.
 Canonical source does not contain a redundant authoritative pin-to-net membership database.
@@ -67,5 +69,6 @@ Extraction writes explicit Page and private Symbol sources while preserving requ
 For a referenced/placed Symbol instance, an explicitly empty standard `Value` (`Value = ""`) is retained in source but Capture build refuses it with `CAPTURE_EMPTY_INSTANCE_VALUE_UNSUPPORTED`.
 In the characterized Allegro 25.1 S010 profile, the native script issued the Dbo setter and its process completed, but independent reopen restored the Symbol default; this is a known unsupported roundtrip, not a claim about other property owners.
 An omitted `Value` keeps its normal default behavior, and nonempty `Value` is unchanged.
+The bounded Capture package-backed scalar profile verifies default named-scalar global association (including marked globals without explicit wires or `Port`/`OffPage` isolation) through source-only G1/G2 with independent reopens; wired global `NoConnect` pins, `Port`/`OffPage`-isolated global `NoConnect` pins, global bus/member `NoConnect` pins and local `DrawnInst` global pins remain uncharacterized outside that proof.
 
 See xref:user/capture-workflow.adoc[Symbol and Schematic workflows], xref:reference/capture-sources.adoc[Capture source relationships] and xref:developer/support.adoc[execution coverage].

@@ -11,3 +11,4 @@
 *.pdf binary
 *.step -text
 *.stp -text
+tests/unit/test_board_copper.py text eol=crlf
