@@ -277,6 +277,318 @@ class FlatHierarchyTests(unittest.TestCase):
                     verify(self.value, contradictory)
                 self.assertEqual(join_err.exception.diagnostic.code, "NATIVE_FLAT_MISMATCH")
 
+    def test_global_no_connect_joins_matching_global_flatnet_while_ordinary_nc_refuses_join(self):
+        from plaineda.schematic.model import PinOverride
+
+        d1 = replace(self.value.pages[0].instances[0], pins=(PinOverride("GND", True),))
+        global_nc_value = replace(
+            self.value,
+            pages=(
+                replace(
+                    self.value.pages[0],
+                    instances=(d1, *self.value.pages[0].instances[1:]),
+                ),
+                self.value.pages[1],
+            ),
+        )
+        d1_gnd_pin = next(
+            p for p in self.actual.pins if p.owner == "d1" and p.position == 1
+        )
+        d1_gnd_join = next(
+            j for j in self.actual.joins if j.owner == "d1" and j.position == 1
+        )
+        global_nc_actual = replace(
+            self.actual,
+            pins=tuple(
+                replace(p, no_connect=True) if p == d1_gnd_pin else p for p in self.actual.pins
+            ),
+            joins=tuple(
+                replace(j, no_connect=True) if j == d1_gnd_join else j for j in self.actual.joins
+            ),
+        )
+        verify(global_nc_value, global_nc_actual)
+
+        # Negative control 1: global NC missing its native FlatNet JOIN must fail.
+        with self.assertRaises(PlainEDAError) as missing_join:
+            verify(
+                global_nc_value,
+                replace(
+                    global_nc_actual,
+                    joins=tuple(
+                        j
+                        for j in global_nc_actual.joins
+                        if j.owner != "d1" or j.position != 1
+                    ),
+                ),
+            )
+        self.assertEqual(missing_join.exception.diagnostic.code, "NATIVE_FLAT_MISMATCH")
+
+        # Negative control 2: global NC in the wrong FlatNet group must fail.
+        with self.assertRaises(PlainEDAError) as wrong_group:
+            verify(
+                global_nc_value,
+                replace(
+                    global_nc_actual,
+                    joins=tuple(
+                        replace(j, group="WRONG_GROUP")
+                        if j.owner == "d1" and j.position == 1
+                        else j
+                        for j in global_nc_actual.joins
+                    ),
+                ),
+            )
+        self.assertEqual(wrong_group.exception.diagnostic.code, "NATIVE_FLAT_MISMATCH")
+
+        # Negative control 3: ordinary (non-global) NC pin with a JOIN must still fail.
+        d1_p_nc = replace(self.value.pages[0].instances[0], pins=(PinOverride("P", True),))
+        ordinary_nc_value = replace(
+            self.value,
+            pages=(
+                replace(
+                    self.value.pages[0],
+                    instances=(d1_p_nc, *self.value.pages[0].instances[1:]),
+                ),
+                self.value.pages[1],
+            ),
+        )
+        d1_p_pin = next(p for p in self.actual.pins if p.owner == "d1" and p.position == 0)
+        d1_p_join = next(j for j in self.actual.joins if j.owner == "d1" and j.position == 0)
+        ordinary_nc_actual = replace(
+            self.actual,
+            pins=tuple(
+                replace(p, no_connect=True) if p == d1_p_pin else p for p in self.actual.pins
+            ),
+            joins=tuple(
+                replace(j, no_connect=True) if j == d1_p_join else j for j in self.actual.joins
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as ordinary_join:
+            verify(ordinary_nc_value, ordinary_nc_actual)
+        self.assertEqual(ordinary_join.exception.diagnostic.code, "NATIVE_FLAT_MISMATCH")
+
+    def test_global_only_nc_requires_source_derived_join_and_partition(self):
+        gnc_symbol = Symbol(
+            "gnc",
+            "GNC",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "GND",
+                                    "GND",
+                                    0,
+                                    p(0, 0),
+                                    p(0, 0),
+                                    visible=False,
+                                    global_=True,
+                                    no_connect=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"),)),),
+        )
+        # 1. Single global-only NC: must have JOIN; absent JOIN fails.
+        single_sch = Schematic(
+            "one",
+            "One",
+            (Page("p", "Page", (Instance("U1", "gnc", "main", p(100, 100)),)),),
+            (gnc_symbol,),
+        )
+        single_occs = (
+            Occurrence("root", "", "main", "", "", "", False),
+            Occurrence("u1", "root", "main", "Page", "U1", "", True),
+        )
+        single_pins = (NativePin("u1", 0, "GND", "1", "", True),)
+        single_join = (NativePin("u1", 0, "GND", "1", "", True, "_flat_gnd"),)
+        verify(single_sch, Observation(single_occs, single_pins, single_join))
+        with self.assertRaises(PlainEDAError) as missing_single:
+            verify(single_sch, Observation(single_occs, single_pins, ()))
+        self.assertEqual(missing_single.exception.diagnostic.code, "NATIVE_FLAT_MISMATCH")
+
+        # 2. Two same-name global NCs: must share one JOIN group; split or wrong-name fails.
+        two_sch = Schematic(
+            "two",
+            "Two",
+            (
+                Page(
+                    "p",
+                    "Page",
+                    (
+                        Instance("U1", "gnc", "main", p(100, 100)),
+                        Instance("U2", "gnc", "main", p(200, 100)),
+                    ),
+                ),
+            ),
+            (gnc_symbol,),
+        )
+        two_occs = (
+            *single_occs,
+            Occurrence("u2", "root", "main", "Page", "U2", "", True),
+        )
+        two_pins = (
+            NativePin("u1", 0, "GND", "1", "", True),
+            NativePin("u2", 0, "GND", "1", "", True),
+        )
+        two_joins = (
+            NativePin("u1", 0, "GND", "1", "", True, "_flat_gnd"),
+            NativePin("u2", 0, "GND", "1", "", True, "_flat_gnd"),
+        )
+        verify(two_sch, Observation(two_occs, two_pins, two_joins))
+        for bad_obs in (
+            Observation(two_occs, two_pins, two_joins[:1]),
+            Observation(
+                two_occs,
+                two_pins,
+                (
+                    two_joins[0],
+                    NativePin("u2", 0, "GND", "1", "", True, "_split_gnd"),
+                ),
+            ),
+            Observation(
+                two_occs,
+                (two_pins[0], NativePin("u2", 0, "VCC", "1", "", True)),
+                (two_joins[0], NativePin("u2", 0, "VCC", "1", "", True, "_flat_gnd")),
+            ),
+        ):
+            with self.subTest(bad_obs=bad_obs), self.assertRaises(PlainEDAError) as caught:
+                verify(two_sch, bad_obs)
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_FLAT_MISMATCH")
+
+    def test_global_nc_source_contract_distinct_clear_and_crossing_isolation(self):
+        from plaineda.schematic.model import Alias, PinOverride, Wire
+
+        # Distinct globals (GND vs VCC), mixed marked/unmarked, and clearing marker
+        sym = Symbol(
+            "dual",
+            "Dual",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "gnd",
+                                    "GND",
+                                    0,
+                                    p(0, 0),
+                                    p(0, 0),
+                                    visible=False,
+                                    global_=True,
+                                    no_connect=True,
+                                ),
+                                Pin(
+                                    "vcc",
+                                    "VCC",
+                                    1,
+                                    p(20, 0),
+                                    p(20, 0),
+                                    visible=False,
+                                    global_=True,
+                                    no_connect=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"), (1, "2"))),),
+        )
+        sch = Schematic(
+            "distinct",
+            "Distinct",
+            (
+                Page(
+                    "p",
+                    "Page",
+                    (
+                        Instance("U1", "dual", "main", p(0, 0)),
+                        Instance(
+                            "U2",
+                            "dual",
+                            "main",
+                            p(100, 0),
+                            pins=(PinOverride("gnd", False),),
+                        ),
+                    ),
+                ),
+            ),
+            (sym,),
+            scenes=(Scene("main", ("p",)),),
+        )
+        compiled = compile(sch)
+        assert compiled.flat is not None
+        self.assertEqual(
+            sorted(
+                (n.global_names, sorted(pin.instance for pin in n.pins))
+                for n in compiled.flat.nets
+            ),
+            [(("GND",), ["U1", "U2"]), (("VCC",), ["U1", "U2"])],
+        )
+        self.assertEqual(
+            sorted((pin.instance, pin.pin) for pin in compiled.flat.no_connect),
+            [("U1", "gnd"), ("U1", "vcc"), ("U2", "vcc")],
+        )
+        self.assertEqual(from_data(data(sch)), sch)
+
+        # Marked visible global at unjoined scalar crossing creates no wire split or contact
+        vis_sym = Symbol(
+            "vis",
+            "Vis",
+            (
+                Unit(
+                    "main",
+                    (
+                        View(
+                            "normal",
+                            (
+                                Pin(
+                                    "gnd",
+                                    "GND",
+                                    0,
+                                    p(20, 0),
+                                    p(20, 0),
+                                    visible=True,
+                                    global_=True,
+                                    no_connect=True,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"),)),),
+        )
+        cross_sch = Schematic(
+            "cross",
+            "Cross",
+            (
+                Page(
+                    "p",
+                    "Page",
+                    (Instance("U1", "vis", "main", p(0, 0)),),
+                    wires=(
+                        Wire((p(0, 0), p(40, 0)), aliases=(Alias("A", p(0, 0)),)),
+                        Wire((p(20, -20), p(20, 20)), aliases=(Alias("B", p(20, -20)),)),
+                    ),
+                ),
+            ),
+            (vis_sym,),
+        )
+        cross_compiled = compile(cross_sch)
+        self.assertEqual(
+            sorted(sorted(n.names) for n in cross_compiled.nets),
+            [["A"], ["B"], ["GND"]],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

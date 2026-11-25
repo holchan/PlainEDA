@@ -17,6 +17,7 @@ from plaineda.schematic.model import (
     Page,
     Schematic,
     Wire,
+    primitive_for,
     symbol_for,
     wire_selector,
 )
@@ -451,17 +452,21 @@ def compile(schematic: Schematic) -> Connectivity:
         page_physical_pins: list[tuple[Decimal, Decimal, _Node, ResolvedPin]] = []
         pins_by_point: dict[tuple[Point, bool], list[_Node]] = {}
         for instance in page.instances:
+            primitive = primitive_for(instance, schematic)
             for pin in resolve_pins(page, instance, symbol_for(instance, page_defs)):
                 node = ("pin", page.id, instance.key, pin.pin)
                 if pin.no_connect:
                     no_connect.append(pin)
                     # A native snapshot can retain a NoConnect marker where a
-                    # conductor passes. Preserve both authored facts; the
-                    # marked terminal remains outside electrical membership.
-                    continue
+                    # conductor passes. Preserve both authored facts; ordinary
+                    # marked terminals remain outside electrical membership,
+                    # while named scalar primitive globals keep their scoped
+                    # global association without geometric wire/pin contacts.
+                    if not (primitive and pin.global_ and not pin.bus and pin.name.strip()):
+                        continue
                 pin_nodes[node] = pin
                 union.root(node)
-                if pin.physical:
+                if pin.physical and not pin.no_connect:
                     page_physical_pins.append((pin.at.x, pin.at.y, node, pin))
                     pins_by_point.setdefault((pin.at, pin.bus), []).append(node)
                 if pin.global_:

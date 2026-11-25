@@ -791,7 +791,10 @@ class Symbol:
         unique(tuple(unit.id for unit in self.units), "units")
         if not self.units:
             raise PlainEDAError("INVALID_SYMBOL", "A Symbol requires a Unit.")
-        unique(tuple(mapping.designator for mapping in self.mappings), "device designators")
+        unique(
+            tuple(mapping.designator for mapping in self.mappings if mapping.designator),
+            "device designators",
+        )
         mapping_counts = {
             unit.id: sum(mapping.unit == unit.id for mapping in self.mappings)
             for unit in self.units

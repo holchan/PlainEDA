@@ -19,7 +19,7 @@ from plaineda.core.geometry import (
 )
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.values import number
-from plaineda.native.capture.mapping import device_for
+from plaineda.native.capture.mapping import cells, default_designator, device_for
 from plaineda.schematic.connectivity import split_wires
 from plaineda.schematic.model import (
     Page,
@@ -180,23 +180,35 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
     """Local selectors stay typed while vendor-generated text bounds stay contextual."""
     document = data(value).without("id")
 
-    def selectors(symbol: Symbol) -> dict[str, str | tuple[str, ...]]:
-        result: dict[str, str | tuple[str, ...]] = {}
-        for unit in symbol.units:
-            designators = tuple(
-                sorted(mapping.designator for mapping in symbol.mappings if mapping.unit == unit.id)
-            )
-            if len(designators) > 1:
-                result[unit.id] = ("physical-devices", *designators)
-            else:
-                result[unit.id] = designators[0] if designators and designators[0] else "main"
-        return result
+    def selectors(
+        symbol: Symbol,
+    ) -> tuple[dict[str, str | tuple[str, ...]], dict[int, str]]:
+        physical = tuple(mapping for cell in cells(symbol) for mapping in cell.mappings)
+        designators = tuple(
+            mapping.designator or default_designator(index, len(physical), symbol.numbering)
+            for index, mapping in enumerate(physical)
+        )
+        by_unit: dict[str, list[str]] = {unit.id: [] for unit in symbol.units}
+        by_mapping: dict[int, str] = {}
+        authored_mappings = {id(mapping) for mapping in symbol.mappings}
+        for mapping, designator in zip(physical, designators, strict=True):
+            by_unit[mapping.unit].append(designator)
+            if id(mapping) in authored_mappings:
+                by_mapping[id(mapping)] = designator
+        return (
+            {
+                unit: ("physical-devices", *sorted(values))
+                if len(values) > 1
+                else values[0] if values and values[0] else "main"
+                for unit, values in by_unit.items()
+            },
+            by_mapping,
+        )
 
-    selected = selectors(value)
+    selected, mapping_selectors = selectors(value)
+    expected_selectors = selectors(expected)[0] if expected is not None else {}
     expected_units = (
-        {selectors(expected)[unit.id]: unit for unit in expected.units}
-        if expected is not None
-        else {}
+        {expected_selectors[unit.id]: unit for unit in expected.units} if expected else {}
     )
     actual_units = {unit.id: unit for unit in value.units}
     units: list[Table] = []
@@ -262,8 +274,12 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
             document.with_field("units", tuple(units)).with_field(
                 "mappings",
                 tuple(
-                    table(row).with_field("unit", selected[str(table(row).require("unit"))])
-                    for row in sequence(document.require("mappings"))
+                    table(row)
+                    .with_field("unit", selected[str(table(row).require("unit"))])
+                    .with_field("designator", mapping_selectors[id(mapping)])
+                    for row, mapping in zip(
+                        sequence(document.require("mappings")), value.mappings, strict=True
+                    )
                 ),
             )
         )

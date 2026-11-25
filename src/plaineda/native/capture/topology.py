@@ -356,7 +356,15 @@ def verify(value: Schematic, observed: Observation) -> None:
     target.update(frozenset((item,)) for item in dangling_labels)
     native_groups: dict[object, set[tuple[str, str, str, str] | tuple[str, str, str]]] = {}
     for key, pin in facts.items():
-        if pin.no_connect or pin.excluded:
+        expected_pin = expected_pins[key]
+        is_global_nc = (
+            pin.no_connect
+            and expected_pin.global_
+            and not expected_pin.bus
+            and bool(expected_pin.name.strip())
+            and expected_primitives[(expected_pin.page, expected_pin.instance)]
+        )
+        if pin.excluded or (pin.no_connect and not is_global_nc):
             continue
         if key in dangling_labels and pin.group:
             raise PlainEDAError(
@@ -621,7 +629,6 @@ def verify(value: Schematic, observed: Observation) -> None:
         )
         for scene_name, page in ((memberships[p.id], p) for p in value.pages)
         for inst in page.instances
-        if not isinstance(inst.definition, Unit)
     }
     if seen_references != expected_references:
         raise PlainEDAError(

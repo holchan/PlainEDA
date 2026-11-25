@@ -23,6 +23,17 @@ def validate_device_numbering(numbering: int, designators: tuple[str, ...]) -> N
             "Multipart package numbering needs explicit designators or a characterized mode.",
             ", ".join(str(index + 1) for index, value in enumerate(designators) if not value),
         )
+    if len(designators) > 1 and numbering in {0, 1}:
+        effective = tuple(
+            value or default_designator(index, len(designators), numbering)
+            for index, value in enumerate(designators)
+        )
+        if len(set(effective)) != len(effective):
+            raise PlainEDAError(
+                "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED",
+                "Defaulted and explicit device designators must identify distinct physical parts.",
+                ", ".join(effective),
+            )
 
 
 def default_designator(index: int, count: int, numbering: int) -> str:

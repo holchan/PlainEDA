@@ -13,7 +13,14 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
 from plaineda.native.capture.schematics import read_design, write_design
-from plaineda.native.capture.topology import NativePin, NativeWire, Observation, decode, verify
+from plaineda.native.capture.topology import (
+    NativePin,
+    NativeReference,
+    NativeWire,
+    Observation,
+    decode,
+    verify,
+)
 from plaineda.schematic.connectivity import compile, resolve_pins, transform
 from plaineda.schematic.model import Alias, Instance, Page, Scene, Schematic, Wire
 from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View
@@ -205,6 +212,34 @@ class NativeTopologyTests(unittest.TestCase):
         with self.assertRaises(PlainEDAError) as caught:
             verify(self.schematic, contradictory)
         self.assertEqual(caught.exception.diagnostic.code, "NATIVE_TOPOLOGY_MISMATCH")
+
+    def test_local_unit_drawn_inst_reference_inventory_and_negative_controls(self):
+        local_pin = Pin("in", "IN", 0, Point(D(0), D(0)), Point(D(0), D(0)))
+        local_unit = Unit(
+            "local",
+            (View("normal", (local_pin,), bounds=(Point(D(0), D(0)), Point(D(20), D(20)))),),
+        )
+        local_inst = Instance("X1", local_unit, "local", Point(D(200), D(200)), primitive=True)
+        local_schematic = Schematic(
+            "s",
+            "S",
+            (Page("p", "Page", (local_inst,)),),
+        )
+        local_pin_fact = NativePin(
+            "main", "Page", "X1", 0, "IN", "", Point(D(200), D(200)), 0, False, True
+        )
+        local_ref = NativeReference("main", "Page", "X1", "", False)
+        verify(local_schematic, Observation((local_pin_fact,), (), (), (local_ref,)))
+
+        for bad_refs in (
+            (),
+            (local_ref, NativeReference("main", "Page", "X2", "", False)),
+            (NativeReference("main", "Page", "X1", "", True),),
+            (NativeReference("main", "Page", "X1", "A", False),),
+        ):
+            with self.subTest(bad_refs=bad_refs), self.assertRaises(PlainEDAError) as caught:
+                verify(local_schematic, Observation((local_pin_fact,), (), (), bad_refs))
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_TOPOLOGY_MISMATCH")
 
 
 if __name__ == "__main__":
