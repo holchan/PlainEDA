@@ -70,7 +70,7 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
     for row in rows(value.section("text"), "texts"):
         if row.get("id") is not None:
             claim(row, "text")
-        reference = row.require("text_block")
+        reference = row.get("text_block")
         if isinstance(reference, str):
             index.use(ids[text(reference)], row, "text_block")
     for collection in ("layers", "stackup"):
