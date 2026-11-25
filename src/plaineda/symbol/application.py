@@ -179,7 +179,17 @@ def inspect_summary(value: Loaded) -> tuple[tuple[str, str], ...]:
                 )
             ),
         ),
-        ("Labels", str(count("labels"))),
+        (
+            "Labels",
+            str(
+                count("labels")
+                + sum(
+                    len(sequence(table(group).get("labels", ())))
+                    for view in views
+                    for group in sequence(view.get("groups", ()))
+                )
+            ),
+        ),
         ("Images", str(count("images"))),
         (
             "Native target",
