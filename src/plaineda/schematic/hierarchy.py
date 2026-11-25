@@ -84,11 +84,17 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                 for v in u.views
                 if v.name == instance.view
             )
+            pin_names = {pin.pin: pin.name for pin in instance.pins if pin.name is not None}
             for terminal in override.pins:
                 pin = next((p for p in view.pins if p.id == terminal.pin), None)
                 if pin is None or (
                     terminal.member is not None
-                    and (not pin.bus or terminal.member >= len(Bus.parse(pin.name).members))
+                    and (
+                        not pin.bus
+                        or terminal.member >= len(
+                            Bus.parse(pin_names.get(pin.id, pin.name)).members
+                        )
+                    )
                 ):
                     raise PlainEDAError("REFERENCE_NOT_FOUND", "An occurrence terminal is missing.")
     levels: dict[tuple[str, ...], str] = {(): value.root}

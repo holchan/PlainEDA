@@ -957,6 +957,193 @@ class ProjectCrossDomainValidationTests(unittest.TestCase):
             report = application.validate_project(rev_path, application.Context(Resolver(())))
             self.assertTrue(report.require("valid"))
 
+    def test_widened_and_narrowed_bus_pin_override_with_member_occurrence_overrides(self):
+        from plaineda.schematic import connectivity
+        from plaineda.schematic.model import (
+            OccurrenceOverride,
+            PinOverride,
+            Scene,
+            TerminalOccurrenceOverride,
+        )
+        from tests.fixtures.board_component import component_board
+
+        pin = SymbolPin("bus", "D[1..0]", 0, Point(D(0), D(0)), Point(D(0), D(0)), bus=True)
+        sym = Symbol(
+            "bus-part",
+            "Bus Part",
+            (Unit("main", (View("normal", pins=(pin,)),)),),
+            mappings=(PhysicalMapping("main", ()),),
+            footprint="R0402",
+        )
+        block_sym = Symbol(
+            "blk",
+            "Block",
+            (Unit("main", (View("normal", pins=(), contents="sub"),)),),
+            footprint="",
+        )
+        rep_sch = Schematic(
+            "rep-bus",
+            "Rep Bus",
+            (
+                Page(
+                    "top",
+                    "Top",
+                    instances=(
+                        Instance("X1", "blk", "main", Point(D(0), D(0)), primitive=False),
+                        Instance("X2", "blk", "main", Point(D(50), D(0)), primitive=False),
+                    ),
+                ),
+                Page(
+                    "sub",
+                    "Sub",
+                    instances=(
+                        Instance(
+                            "R1",
+                            "bus-part",
+                            "main",
+                            Point(D(0), D(0)),
+                            pins=(PinOverride("bus", name="D[2..0]"),),
+                        ),
+                    ),
+                    wires=(
+                        Wire((Point(D(0), D(0)), Point(D(10), D(0))), bus=True, name="D[2..0]"),
+                    ),
+                ),
+            ),
+            symbols=(sym, block_sym),
+            scenes=(Scene("top", ("top",)), Scene("sub", ("sub",))),
+            root="top",
+            occurrence_overrides=(
+                OccurrenceOverride(
+                    ("top", "X1", "sub", "R1"),
+                    reference="U1",
+                    pins=(
+                        TerminalOccurrenceOverride("bus", member=0, name="ALT_D2", number="1"),
+                        TerminalOccurrenceOverride("bus", member=1, number="2"),
+                        TerminalOccurrenceOverride("bus", member=2, number="1"),
+                    ),
+                ),
+                OccurrenceOverride(
+                    ("top", "X2", "sub", "R1"),
+                    reference="U2",
+                    pins=(
+                        TerminalOccurrenceOverride("bus", member=0, number="1"),
+                        TerminalOccurrenceOverride("bus", member=1, number="2"),
+                        TerminalOccurrenceOverride("bus", member=2, number=""),
+                    ),
+                ),
+            ),
+        )
+        compiled = connectivity.compile(rep_sch)
+        assert compiled.flat is not None
+        u1_pins = {
+            pin.pin: (pin.name, pin.number)
+            for net in compiled.flat.nets
+            for pin in net.pins
+            if pin.occurrence == ("top", "X1", "sub", "R1")
+        }
+        self.assertEqual(
+            u1_pins,
+            {
+                "bus/member-0": ("ALT_D2", "1"),
+                "bus/member-1": ("D1", "2"),
+                "bus/member-2": ("D0", "1"),
+            },
+        )
+        with temporary_directory() as root:
+            from plaineda.schematic import engine as schematic_engine
+
+            sp = write_schematic(rep_sch, root / "rep" / "design.toml")
+            loaded_sch = schematic_engine.load(sp, Resolver(()).source_graph()).value
+            self.assertEqual(len(loaded_sch.occurrence_overrides), 2)
+
+            narrowed_sch = Schematic(
+                "narrow-bus",
+                "Narrow Bus",
+                (
+                    Page(
+                        "main",
+                        "Main",
+                        instances=(
+                            Instance(
+                                "R1",
+                                "bus-part",
+                                "main",
+                                Point(D(0), D(0)),
+                                pins=(PinOverride("bus", name="D[0..0]"),),
+                            ),
+                        ),
+                    ),
+                ),
+                symbols=(sym,),
+                occurrence_overrides=(
+                    OccurrenceOverride(
+                        ("main", "R1"),
+                        pins=(TerminalOccurrenceOverride("bus", member=1, number="2"),),
+                    ),
+                ),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                connectivity.compile(narrowed_sch)
+            self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+
+            board = replace(
+                component_board(root / "board_fixture"),
+                logical=bm.BoardLogical((bm.Net("D2", ("R1.1",)), bm.Net("D1", ("R1.2",)))),
+            )
+            widen_unwired = Schematic(
+                "widen-unwired",
+                "Widen Unwired",
+                (
+                    Page(
+                        "main",
+                        "Main",
+                        instances=(
+                            Instance(
+                                "R1",
+                                "bus-part",
+                                "main",
+                                Point(D(0), D(0)),
+                                pins=(PinOverride("bus", name="D[2..0]"),),
+                            ),
+                        ),
+                    ),
+                ),
+                symbols=(sym,),
+                occurrence_overrides=(
+                    OccurrenceOverride(
+                        ("main", "R1"),
+                        pins=(
+                            TerminalOccurrenceOverride("bus", member=0, name="DISP_D2", number="1"),
+                            TerminalOccurrenceOverride("bus", member=1, number="2"),
+                            TerminalOccurrenceOverride("bus", member=2, number="1"),
+                        ),
+                    ),
+                ),
+            )
+            unwired_board = replace(board, logical=bm.BoardLogical())
+            ok_path = self._write_project(root / "widen_ok", widen_unwired, unwired_board)
+            report = application.validate_project(ok_path, application.Context(Resolver(())))
+            self.assertTrue(report.require("valid"))
+
+            widen_wired = replace(
+                widen_unwired,
+                pages=(
+                    replace(
+                        widen_unwired.pages[0],
+                        wires=(
+                            Wire((Point(D(0), D(0)), Point(D(10), D(0))), bus=True, name="D[2..0]"),
+                        ),
+                    ),
+                ),
+            )
+            bad_path = self._write_project(root / "widen_wired", widen_wired, board)
+            with self.assertRaises(PlainEDAError) as caught_conn:
+                application.validate_project(bad_path, application.Context(Resolver(())))
+            self.assertEqual(
+                caught_conn.exception.diagnostic.code, "PROJECT_CONNECTIVITY_MISMATCH"
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
