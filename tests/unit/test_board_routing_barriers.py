@@ -3,16 +3,66 @@
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from decimal import localcontext
 
 from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.board.routing import normalize
-from plaineda.core.geometry import Arc, Point
+from plaineda.core.geometry import Arc, Line, Point
 from tests.fixtures.board_vias import via_board
 from tests.support import temporary_directory
 
 
 class BoardRoutingBarrierTests(unittest.TestCase):
+    def test_off_line_via_does_not_bend_route_during_source_normalization(self):
+        start = Point(D(0), D(0))
+        end = Point(D("1e30"), D("1e30"))
+        near = Point(D("500000000000000000000000000000"), D("500000000000000000000000000001"))
+        base = via_board()
+        route = m.Route("SIG_A", "TOP", D("0.2"), (m.RouteSegment(Line(start, end)),))
+        authored = replace(
+            base,
+            routing=m.BoardRouting(
+                routes=(route,),
+                vias=(m.Via("SIG_A", near, base.padstacks[0].name, "TOP", "BOTTOM"),),
+            ),
+        )
+        normalized = source.from_data(source.data(authored))
+        self.assertEqual(normalized.routing.routes, (route,))
+        self.assertEqual(normalized.routing.vias, authored.routing.vias)
+        with temporary_directory() as root:
+            path = source.write_source(authored, root / "board.toml")
+            loaded = source.load(path).value
+            self.assertEqual(loaded.routing.routes, (route,))
+            self.assertEqual(source.data(loaded), source.data(authored))
+
+    def test_line_barriers_preserve_exact_membership_and_order_at_any_precision(self):
+        points = tuple(
+            Point(D(value), D(value))
+            for value in (
+                "0",
+                "500000000000000000000000000000",
+                "500000000000000000000000000001",
+                "500000000000000000000000000002",
+                "1e30",
+            )
+        )
+        off_line = Point(points[1].x, points[2].y)
+        outside = Point(D("-1"), D("-1"))
+        barriers = frozenset((*points, off_line, outside))
+        expected = {Line(a, b) for a, b in zip(points, points[1:], strict=False)}
+        for precision in (6, 28, 80):
+            for reverse in (False, True):
+                with self.subTest(precision=precision, reverse=reverse), localcontext() as context:
+                    context.prec = precision
+                    ends = (points[-1], points[0]) if reverse else (points[0], points[-1])
+                    route = m.Route("N", "TOP", D("0.2"), (m.RouteSegment(Line(*ends)),))
+                    result = normalize((route,), barriers=barriers)
+                    self.assertEqual(
+                        {segment.geometry for item in result for segment in item.segments}, expected
+                    )
+                    self.assertEqual(normalize(result, barriers=barriers), result)
+
     def test_arc_barriers_follow_minor_major_and_wrapped_sweeps_exactly(self):
         ring = tuple(
             Point(D(x), D(y))
