@@ -17,7 +17,14 @@ from plaineda.core.values import (
     convert_length,
     number,
 )
-from plaineda.footprint.artwork import Artwork, Entity, convert_artwork_units
+from plaineda.footprint.artwork import (
+    Arc,
+    Artwork,
+    Circle,
+    Cubic,
+    Entity,
+    convert_artwork_units,
+)
 from plaineda.footprint.constraints import (
     Constraints,
     cset_catalog,
@@ -83,6 +90,44 @@ class ConvertedFootprint:
                 }
             )
         )
+
+
+def _artwork_length_fields(
+    artwork: Artwork, definitions: tuple[Definition, ...]
+) -> tuple[tuple[str, str], ...]:
+    dimension_types = {"DESIGN_UNITS", "ALTITUDE", "DISTANCE", "LAYER_THICKNESS"}
+    by_name = {item.name.casefold(): item for item in definitions}
+    fields: list[tuple[str, str]] = []
+    for occurrence, entity in enumerate(artwork.entities):
+        entity_key = entity.id.value if entity.id is not None else f"entities[{occurrence}]"
+        paths = {"width"}
+        if isinstance(entity.geometry, Circle):
+            paths.update(("geometry.center.x", "geometry.center.y", "geometry.radius"))
+        else:
+            for index, segment in enumerate(entity.geometry.segments):
+                prefix = f"geometry.segments[{index}]"
+                paths.update(
+                    f"{prefix}.{endpoint}.{axis}"
+                    for endpoint in ("start", "end")
+                    for axis in ("x", "y")
+                )
+                if isinstance(segment, Arc):
+                    paths.update(f"{prefix}.center.{axis}" for axis in ("x", "y"))
+                elif isinstance(segment, Cubic):
+                    paths.update(
+                        f"{prefix}.{control}.{axis}"
+                        for control in ("control1", "control2")
+                        for axis in ("x", "y")
+                    )
+            paths.update(f"segment_widths[{index}]" for index in range(len(entity.segment_widths)))
+        paths.update(
+            f"properties[{name}]"
+            for name, _ in entity.properties.entries
+            if (definition := by_name.get(name.casefold())) is not None
+            and definition.data_type in dimension_types
+        )
+        fields.extend((entity_key, path) for path in paths)
+    return tuple(fields)
 
 
 def convert_sources_units(
@@ -213,34 +258,51 @@ def convert_sources_units(
     report.extend(changes)
     use(set(font_style_policy_keys.values()))
 
-    artwork_policies: dict[tuple[str, str, str], QuantizationPolicy] = {}
-    artwork_property_policies: dict[tuple[str, str, str], QuantizationPolicy] = {}
-    artwork_policy_keys: dict[tuple[str, str, str], tuple[str, str]] = {}
-    artwork_property_policy_keys: dict[tuple[str, str, str], tuple[str, str]] = {}
-    for (owner, field), policy in selected.items():
-        match = re.fullmatch(r"artwork\[(.+)]\.entities\[id=(.+)]\.(.+)", owner + "." + field)
-        if match:
-            policy_key = (match.group(1), match.group(2), match.group(3))
-            if match.group(3).startswith("properties["):
-                artwork_property_policies[policy_key] = policy
-                artwork_property_policy_keys[policy_key] = (owner, field)
-            else:
-                artwork_policies[policy_key] = policy
-                artwork_policy_keys[policy_key] = (owner, field)
+    artwork_policies: dict[int, dict[tuple[str, str, str], QuantizationPolicy]] = {}
+    artwork_property_policies: dict[int, dict[tuple[str, str, str], QuantizationPolicy]] = {}
+    artwork_policy_keys: dict[tuple[int, tuple[str, str, str]], tuple[str, str]] = {}
+    artwork_property_policy_keys: dict[tuple[int, tuple[str, str, str]], tuple[str, str]] = {}
+    source_artworks = (*sources.artworks, *(master.artwork for master in sources.masters))
+    for address, policy in selected.items():
+        matches: list[tuple[int, tuple[str, str, str], bool]] = []
+        for artwork_index, artwork in enumerate(source_artworks):
+            if address[0] != f"artwork[{artwork.id}]":
+                continue
+            for entity_key, field_path in _artwork_length_fields(artwork, sources.definitions):
+                if address[1] != f"entities[id={entity_key}].{field_path}":
+                    continue
+                matches.append(
+                    (
+                        artwork_index,
+                        (artwork.id, entity_key, field_path),
+                        field_path.startswith("properties["),
+                    )
+                )
+        if len(matches) > 1:
+            raise PlainEDAError(
+                "AMBIGUOUS_QUANTIZATION_POLICY",
+                "An Artwork quantization address identifies more than one dimensional field.",
+                f"{address[0]}.{address[1]}",
+            )
+        if not matches:
+            continue
+        artwork_index, policy_key, is_property = matches[0]
+        if is_property:
+            artwork_property_policies.setdefault(artwork_index, {})[policy_key] = policy
+            artwork_property_policy_keys[(artwork_index, policy_key)] = address
+        else:
+            artwork_policies.setdefault(artwork_index, {})[policy_key] = policy
+            artwork_policy_keys[(artwork_index, policy_key)] = address
     converted_artworks: list[Artwork] = []
-    for artwork in sources.artworks:
-        owner_policies = {
-            key: value for key, value in artwork_policies.items() if key[0] == artwork.id
-        }
+    for artwork_index, artwork in enumerate(sources.artworks):
+        owner_policies = artwork_policies.get(artwork_index, {})
         converted, changes = convert_artwork_units(
             artwork,
             target,
             policies=owner_policies,
             default_quantization=default_quantization,
         )
-        property_policies = {
-            key: value for key, value in artwork_property_policies.items() if key[0] == artwork.id
-        }
+        property_policies = artwork_property_policies.get(artwork_index, {})
         converted, property_changes, used_property_policies = _convert_artwork_properties(
             converted,
             sources.definitions,
@@ -251,29 +313,32 @@ def convert_sources_units(
         )
         converted_artworks.append(converted)
         report.extend((*changes, *property_changes))
-        use({artwork_policy_keys[key] for key in owner_policies if key in artwork_policy_keys})
         use(
             {
-                artwork_property_policy_keys[key]
-                for key in used_property_policies
-                if key in artwork_property_policy_keys
+                address
+                for (index, key), address in artwork_policy_keys.items()
+                if index == artwork_index and key in owner_policies
+            }
+        )
+        use(
+            {
+                address
+                for (index, key), address in artwork_property_policy_keys.items()
+                if index == artwork_index and key in used_property_policies
             }
         )
     converted_masters: list[PadMaster] = []
-    for master in sources.masters:
+    artwork_index = len(sources.artworks)
+    for master_index, master in enumerate(sources.masters):
         artwork = master.artwork
-        owner_policies = {
-            key: value for key, value in artwork_policies.items() if key[0] == artwork.id
-        }
+        owner_policies = artwork_policies.get(artwork_index + master_index, {})
         converted, changes = convert_artwork_units(
             artwork,
             target,
             policies=owner_policies,
             default_quantization=default_quantization,
         )
-        property_policies = {
-            key: value for key, value in artwork_property_policies.items() if key[0] == artwork.id
-        }
+        property_policies = artwork_property_policies.get(artwork_index + master_index, {})
         converted, property_changes, used_property_policies = _convert_artwork_properties(
             converted,
             sources.definitions,
@@ -284,12 +349,18 @@ def convert_sources_units(
         )
         converted_masters.append(replace(master, artwork=converted))
         report.extend((*changes, *property_changes))
-        use({artwork_policy_keys[key] for key in owner_policies if key in artwork_policy_keys})
         use(
             {
-                artwork_property_policy_keys[key]
-                for key in used_property_policies
-                if key in artwork_property_policy_keys
+                address
+                for (index, key), address in artwork_policy_keys.items()
+                if index == artwork_index + master_index and key in owner_policies
+            }
+        )
+        use(
+            {
+                address
+                for (index, key), address in artwork_property_policy_keys.items()
+                if index == artwork_index + master_index and key in used_property_policies
             }
         )
 
@@ -447,7 +518,8 @@ def _convert_artwork_properties(
             definition = by_name.get(property_name.casefold())
             if definition is None or definition.data_type not in dimension_types:
                 continue
-            location = f"entities[{entity_key}].properties[{property_name}]"
+            entity_location = entity.id.value if entity.id is not None else str(occurrence)
+            location = f"entities[{entity_location}].properties[{property_name}]"
             if isinstance(value, bool) or not isinstance(value, int | Decimal):
                 raise PlainEDAError(
                     "PROPERTY_TYPE_MISMATCH",

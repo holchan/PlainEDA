@@ -6,6 +6,7 @@ import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from decimal import localcontext
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,7 +17,20 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, freeze, load, sequence, table
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, QuantizationPolicy, Units
-from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
+from plaineda.footprint.artwork import (
+    Arc,
+    Artwork,
+    Circle,
+    Cubic,
+    Entity,
+    Kind,
+    Line,
+    Point,
+    convert_artwork_units,
+)
+from plaineda.footprint.artwork import (
+    Path as ArtworkPath,
+)
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints
 from plaineda.footprint.contacts import Drill, NamedFigure, Pad, Padstack
 from plaineda.footprint.masters import PadMaster
@@ -31,6 +45,558 @@ from tests.support import temporary_directory
 
 
 class FootprintUnitConversionTests(unittest.TestCase):
+    def test_shared_artwork_property_policy_selects_only_its_actual_owner(self):
+        units = Units("mm", 4)
+        layer = "ETCH/TOP"
+        entity = Entity(None, Kind.SHAPE, layer, Circle(Point(D(0), D(0)), D(2)), filled=True)
+        artwork = Artwork("shared", units, (entity,))
+        property_entity = replace(entity, properties=table(freeze({"height": D("2.5")})))
+        authored = replace(
+            Sources.empty(EntityId("footprint:shared-property"), "Shared property", units),
+            masters=(
+                PadMaster("SHAPE_ONE", "SHAPE", artwork),
+                PadMaster("FLASH_ONE", "FLASH", replace(artwork, entities=(property_entity,))),
+            ),
+            definitions=(Definition("HEIGHT", "DESIGN_UNITS", ("shapes",), False, "", None, None),),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+        address = ("artwork[shared]", "entities[id=entities[0]].properties[height]")
+        converted = convert_sources_units(authored, Units("mm", 0), policies={address: policy})
+        self.assertEqual(converted.sources.masters[0].artwork.entities[0].properties.entries, ())
+        self.assertEqual(
+            converted.sources.masters[1].artwork.entities[0].properties.require("height"), D(2)
+        )
+        row = next(item for item in converted.report if item.field.endswith("properties[height]"))
+        self.assertEqual(row.field, "entities[0].properties[height]")
+        self.assertEqual(row.quantization_evidence, policy.evidence)
+
+        ambiguous = replace(
+            authored,
+            masters=tuple(
+                replace(master, artwork=replace(artwork, entities=(property_entity,)))
+                for master in authored.masters
+            ),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(ambiguous, Units("mm", 0), policies={address: policy})
+        self.assertEqual(caught.exception.diagnostic.code, "AMBIGUOUS_QUANTIZATION_POLICY")
+
+    def test_layer_and_master_policy_address_collision_is_ambiguous(self):
+        units = Units("mm", 4)
+        layer = "ETCH/TOP"
+        artwork = Artwork(
+            layer,
+            units,
+            (Entity(None, Kind.SHAPE, layer, Circle(Point(D(0), D(0)), D(2)), filled=True),),
+            layer,
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:layer-master-policy"), "Layer and master", units),
+            artworks=(artwork,),
+            masters=(PadMaster("SHAPE_ONE", "SHAPE", replace(artwork)),),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(
+                authored,
+                Units("mm", 0),
+                policies={(f"artwork[{layer}]", "entities[id=entities[0]].width"): policy},
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "AMBIGUOUS_QUANTIZATION_POLICY")
+        self.assertEqual(artwork.entities[0].width, D(0))
+
+    def test_legacy_id_cannot_alias_an_occurrence_policy_address(self):
+        units = Units("mm", 4)
+        layer = "ETCH/TOP"
+        entity = Entity(None, Kind.CIRCLE, layer, Circle(Point(D(0), D(0)), D(2)))
+        artwork = Artwork(
+            layer, units, (entity, replace(entity, id=EntityId("entities[0]"))), layer
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:occurrence-alias"), "Occurrence alias", units),
+            artworks=(artwork,),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(
+                authored,
+                Units("mm", 0),
+                policies={
+                    (f"artwork[{layer}]", "entities[id=entities[0]].geometry.radius"): policy
+                },
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "AMBIGUOUS_QUANTIZATION_POLICY")
+        with self.assertRaises(PlainEDAError) as direct_caught:
+            convert_artwork_units(
+                artwork,
+                Units("mm", 0),
+                policies={(layer, "entities[0]", "geometry.radius"): policy},
+            )
+        self.assertEqual(direct_caught.exception.diagnostic.code, "AMBIGUOUS_QUANTIZATION_POLICY")
+
+    def test_nested_cubic_and_segment_width_policies_keep_field_scope(self):
+        units = Units("mm", 4)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        geometry = ArtworkPath(
+            (
+                Cubic(
+                    Point(D(0), D(0)), Point(D("1.5"), D(1)), Point(D(2), D(1)), Point(D(3), D(0))
+                ),
+                Line(Point(D(3), D(0)), Point(D(4), D(0))),
+            )
+        )
+        artwork = Artwork(
+            layer,
+            units,
+            (
+                Entity(
+                    EntityId("curve]"),
+                    Kind.LINE,
+                    layer,
+                    geometry,
+                    D(1),
+                    segment_widths=(D(1), D("2.5")),
+                ),
+            ),
+            layer,
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:nested-fields"), "Nested fields", units),
+            artworks=(artwork,),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+        fields = ("geometry.segments[0].control1.x", "segment_widths[1]")
+        policies = {
+            (f"artwork[{layer}]", f"entities[id=curve]].{field}"): policy for field in fields
+        }
+        converted = convert_sources_units(authored, Units("mm", 0), policies=policies)
+        result = converted.sources.artworks[0].entities[0]
+        self.assertEqual(result.geometry.segments[0].control1.x, D(2))
+        self.assertEqual(result.segment_widths, (D(1), D(2)))
+        self.assertEqual(sum(item.quantized for item in converted.report), 2)
+        wrong_split = {(f"artwork[{layer}].entities[id=curve]]", fields[0]): policy}
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(
+                authored, Units("mm", 0), policies=wrong_split, default_quantization=policy
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "UNUSED_QUANTIZATION_POLICY")
+
+    def test_arc_conversion_preserves_exact_translated_cross_unit_geometry(self):
+        units = Units("in", 4)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        arc = Arc(Point(D(4), D(6)), Point(D(-2), D(6)), Point(D(1), D(2)), True)
+        artwork = Artwork(
+            layer, units, (Entity(None, Kind.ARC, layer, ArtworkPath((arc,))),), layer
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:cross-unit-arc"), "Cross unit arc", units),
+            artworks=(artwork,),
+        )
+        converted = convert_sources_units(authored, Units("mm", 4))
+        result = converted.sources.artworks[0].entities[0].geometry.segments[0]
+        self.assertEqual(result.start, Point(D("101.6"), D("152.4")))
+        self.assertEqual(result.end, Point(D("-50.8"), D("152.4")))
+        self.assertEqual(result.center, Point(D("25.4"), D("50.8")))
+        self.assertTrue(result.clockwise)
+        back = convert_sources_units(converted.sources, units)
+        self.assertEqual(
+            back.sources.artworks[0].entities[0].geometry, artwork.entities[0].geometry
+        )
+        self.assertFalse(any(item.quantized for item in (*converted.report, *back.report)))
+
+    def test_arc_radius_check_is_independent_of_decimal_context(self):
+        units = Units("mm", 4)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        origin = "1000000000000000000000000000000"
+        arc = Arc(
+            Point(D(origin + ".5"), D("2.5")),
+            Point(D(origin + ".5"), D("-2.5")),
+            Point(D(origin + ".5"), D(0)),
+        )
+        artwork = Artwork(
+            layer, units, (Entity(None, Kind.ARC, layer, ArtworkPath((arc,))),), layer
+        )
+        authored = replace(
+            Sources.empty(
+                EntityId("footprint:exact-radius-context"), "Exact radius context", units
+            ),
+            artworks=(artwork,),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+        with localcontext() as context:
+            context.prec = 6
+            converted = convert_sources_units(authored, Units("mm", 0), default_quantization=policy)
+        result = converted.sources.artworks[0].entities[0].geometry.segments[0]
+        self.assertEqual(result.start, Point(D(origin), D(2)))
+        self.assertEqual(result.end, Point(D(origin), D(-2)))
+        self.assertEqual(result.center, Point(D(origin), D(0)))
+
+    def test_large_arc_unequal_radii_are_not_hidden_by_decimal_rounding(self):
+        units = Units("mm", 4)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        radius = D("1000000000000000000000000000000.5")
+        arc = Arc(Point(radius, D(0)), Point(D(0), radius), Point(D(0), D(0)))
+        artwork = Artwork(
+            layer, units, (Entity(None, Kind.ARC, layer, ArtworkPath((arc,))),), layer
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:large-radius"), "Large radius", units),
+            artworks=(artwork,),
+        )
+        policies = {
+            (
+                f"artwork[{layer}]",
+                f"entities[id=entities[0]].geometry.segments[0].{field}",
+            ): QuantizationPolicy(rounding, "test:explicit-arc-rounding")
+            for field, rounding in (("start.x", "ROUND_DOWN"), ("end.y", "ROUND_UP"))
+        }
+        with localcontext() as context:
+            context.prec = 6
+            with self.assertRaises(PlainEDAError) as caught:
+                convert_sources_units(authored, Units("mm", 0), policies=policies)
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_ARC")
+
+    def test_preexisting_unequal_radius_arc_remains_exactly_convertible(self):
+        units = Units("mm", 4)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        arc = Arc(Point(D(2), D(0)), Point(D(0), D(3)), Point(D(0), D(0)))
+        artwork = Artwork(
+            layer, units, (Entity(None, Kind.ARC, layer, ArtworkPath((arc,))),), layer
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:existing-arc"), "Existing arc", units),
+            artworks=(artwork,),
+        )
+        converted = convert_sources_units(authored, Units("mm", 0))
+        self.assertEqual(converted.sources.artworks[0].entities[0].geometry.segments[0], arc)
+
+    def test_shared_master_artwork_id_converts_without_an_explicit_policy(self):
+        units = Units("mm", 4)
+        target = Units("mm", 0)
+        artwork = Artwork(
+            "shared-master-artwork",
+            units,
+            (
+                Entity(
+                    None,
+                    Kind.SHAPE,
+                    "ETCH/TOP",
+                    Circle(Point(D(0), D(0)), D(2)),
+                    filled=True,
+                ),
+            ),
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:shared-master-artwork"), "Shared artwork", units),
+            masters=(
+                PadMaster("SHAPE_ONE", "SHAPE", artwork),
+                PadMaster("FLASH_ONE", "FLASH", replace(artwork)),
+            ),
+        )
+        default_policy = QuantizationPolicy(
+            "ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even"
+        )
+
+        exact = convert_sources_units(authored, target)
+        with_default = convert_sources_units(authored, target, default_quantization=default_policy)
+
+        for converted in (exact, with_default):
+            self.assertEqual(
+                tuple((master.name, master.kind) for master in converted.sources.masters),
+                (("SHAPE_ONE", "SHAPE"), ("FLASH_ONE", "FLASH")),
+            )
+            self.assertEqual(
+                tuple(master.artwork.entities[0].geometry for master in converted.sources.masters),
+                (Circle(Point(D(0), D(0)), D(2)), Circle(Point(D(0), D(0)), D(2))),
+            )
+        with temporary_directory() as temporary:
+            package = exact.sources.write(temporary / "shared-masters", temporary / "state")
+            reopened = Sources.resolved(package)
+        self.assertEqual(
+            tuple((master.name, master.kind) for master in reopened.masters),
+            (("SHAPE_ONE", "SHAPE"), ("FLASH_ONE", "FLASH")),
+        )
+
+    def test_shared_master_artwork_address_refuses_an_explicit_ambiguity(self):
+        units = Units("mm", 4)
+        artwork = Artwork(
+            "shared-master-artwork",
+            units,
+            (
+                Entity(
+                    None,
+                    Kind.SHAPE,
+                    "ETCH/TOP",
+                    Circle(Point(D(0), D(0)), D("2.05")),
+                    filled=True,
+                ),
+            ),
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:ambiguous-shared-master"), "Ambiguous master", units),
+            masters=(
+                PadMaster("SHAPE_ONE", "SHAPE", artwork),
+                PadMaster("FLASH_ONE", "FLASH", replace(artwork)),
+            ),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(
+                authored,
+                Units("mm", 0),
+                policies={
+                    (
+                        "artwork[shared-master-artwork]",
+                        "entities[id=entities[0]].geometry.radius",
+                    ): policy
+                },
+            )
+
+        self.assertEqual(caught.exception.diagnostic.code, "AMBIGUOUS_QUANTIZATION_POLICY")
+
+    def test_shared_master_artwork_policy_routes_to_its_unique_field_owner(self):
+        units = Units("mm", 4)
+        layer = "ETCH/TOP"
+        shape_artwork = Artwork(
+            "shared-master-artwork",
+            units,
+            (
+                Entity(
+                    None,
+                    Kind.SHAPE,
+                    layer,
+                    Circle(Point(D(0), D(0)), D("2.05")),
+                    filled=True,
+                ),
+            ),
+        )
+        corners = (Point(D(0), D(0)), Point(D(1), D(0)), Point(D(1), D(1)), Point(D(0), D(1)))
+        square = Artwork(
+            "shared-master-artwork",
+            units,
+            (
+                Entity(
+                    None,
+                    Kind.SHAPE,
+                    layer,
+                    ArtworkPath(
+                        tuple(
+                            Line(corners[index], corners[(index + 1) % len(corners)])
+                            for index in range(len(corners))
+                        ),
+                        closed=True,
+                    ),
+                    filled=True,
+                ),
+            ),
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:unique-shared-field"), "Unique field", units),
+            masters=(
+                PadMaster("SHAPE_ONE", "SHAPE", shape_artwork),
+                PadMaster("FLASH_ONE", "FLASH", square),
+            ),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+
+        converted = convert_sources_units(
+            authored,
+            Units("mm", 0),
+            policies={
+                (
+                    "artwork[shared-master-artwork]",
+                    "entities[id=entities[0]].geometry.radius",
+                ): policy
+            },
+        )
+
+        self.assertEqual(converted.sources.masters[0].artwork.entities[0].geometry.radius, D(2))
+        self.assertEqual(
+            converted.sources.masters[1].artwork.entities[0].geometry,
+            square.entities[0].geometry,
+        )
+
+    def test_exact_and_authorized_arc_rounding_preserve_equal_radii(self):
+        units = Units("mil", 3)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        exact_arc = Arc(Point(D(1), D(0)), Point(D(0), D(1)), Point(D(0), D(0)))
+        rounded_arc = Arc(Point(D("2.5"), D(0)), Point(D(0), D("2.5")), Point(D(0), D(0)))
+        artwork = Artwork(
+            layer,
+            units,
+            (
+                Entity(EntityId("exact"), Kind.ARC, layer, ArtworkPath((exact_arc,))),
+                Entity(EntityId("rounded"), Kind.ARC, layer, ArtworkPath((rounded_arc,))),
+            ),
+            layer,
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:arc-preserving-rounding"), "Arc rounding", units),
+            artworks=(artwork,),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+        owner = f"artwork[{layer}]"
+        converted = convert_sources_units(
+            authored,
+            Units("mil", 0),
+            policies={
+                (owner, "entities[id=rounded].geometry.segments[0].start.x"): policy,
+                (owner, "entities[id=rounded].geometry.segments[0].end.y"): policy,
+            },
+        )
+
+        exact_result, rounded_result = (
+            entity.geometry.segments[0] for entity in converted.sources.artworks[0].entities
+        )
+        self.assertEqual(exact_result.start, Point(D(1), D(0)))
+        self.assertEqual(exact_result.end, Point(D(0), D(1)))
+        self.assertEqual(rounded_result.start, Point(D(2), D(0)))
+        self.assertEqual(rounded_result.end, Point(D(0), D(2)))
+        for result in (exact_result, rounded_result):
+            self.assertEqual(
+                (result.start.x - result.center.x) ** 2 + (result.start.y - result.center.y) ** 2,
+                (result.end.x - result.center.x) ** 2 + (result.end.y - result.center.y) ** 2,
+            )
+        with temporary_directory() as temporary:
+            package = converted.sources.write(temporary / "arcs", temporary / "state")
+            reopened = Sources.resolved(package)
+        self.assertEqual(
+            tuple(item.geometry for item in reopened.artworks[0].entities),
+            tuple(item.geometry for item in converted.sources.artworks[0].entities),
+        )
+
+    def test_nested_policy_address_supports_valid_delimiter_rich_entity_id(self):
+        units = Units("mil", 3)
+        target = Units("mil", 0)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        entity_id = "arc].geometry.segments[0"
+        path = ArtworkPath((Line(Point(D("2.5"), D(0)), Point(D(3), D(0))),))
+        artwork = Artwork(
+            layer,
+            units,
+            (Entity(EntityId(entity_id), Kind.LINE, layer, path),),
+            layer,
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:bracket-id-policy"), "Bracket policy", units),
+            artworks=(artwork,),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+        owner = f"artwork[{layer}]"
+        field = f"entities[id={entity_id}].geometry.segments[0].start.x"
+
+        converted = convert_sources_units(authored, target, policies={(owner, field): policy})
+
+        self.assertEqual(
+            converted.sources.artworks[0].entities[0].geometry.segments[0].start.x,
+            D(2),
+        )
+        report = next(row for row in converted.report if row.quantized and row.owner == owner)
+        self.assertEqual(report.field, f"entities[{entity_id}].geometry.segments[0].start.x")
+        self.assertEqual(report.emitted, D(2))
+        with temporary_directory() as temporary:
+            package = converted.sources.write(temporary / "bracket-id", temporary / "state")
+            reopened = Sources.resolved(package)
+        self.assertEqual(
+            reopened.artworks[0].entities[0].geometry.segments[0].start.x,
+            D(2),
+        )
+
+    def test_artwork_policy_with_wrong_entity_scope_is_refused(self):
+        units = Units("mil", 3)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        entity = Entity(
+            EntityId("real-arc"),
+            Kind.LINE,
+            layer,
+            ArtworkPath((Line(Point(D("2.5"), D(0)), Point(D(3), D(0))),)),
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:wrong-artwork-policy"), "Wrong policy", units),
+            artworks=(Artwork(layer, units, (entity,), layer),),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(
+                authored,
+                Units("mil", 0),
+                policies={
+                    (
+                        f"artwork[{layer}]",
+                        "entities[id=other-arc].geometry.segments[0].start.x",
+                    ): policy
+                },
+                default_quantization=policy,
+            )
+
+        self.assertEqual(caught.exception.diagnostic.code, "UNUSED_QUANTIZATION_POLICY")
+
+    def test_idless_arc_failure_uses_occurrence_in_location(self):
+        units = Units("mil", 3)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        arc = Arc(Point(D("2.5"), D(0)), Point(D("1.5"), D(2)), Point(D(0), D(0)))
+        artwork = Artwork(
+            layer,
+            units,
+            (Entity(None, Kind.ARC, layer, ArtworkPath((arc,))),),
+            layer,
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:idless-arc"), "Idless arc", units),
+            artworks=(artwork,),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(authored, Units("mil", 0), default_quantization=policy)
+
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_ARC")
+        self.assertEqual(
+            caught.exception.diagnostic.location,
+            f"artwork[{layer}].entities[0].geometry.segments[0]",
+        )
+
+    def test_authorized_arc_rounding_refuses_radius_change_at_the_segment_owner(self):
+        source_units = Units("mil", 3)
+        target_units = Units("mil", 0)
+        layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+        arc = Arc(Point(D("2.5"), D(0)), Point(D("1.5"), D(2)), Point(D(0), D(0)))
+        artwork = Artwork(
+            layer,
+            source_units,
+            (Entity(EntityId("arc"), Kind.ARC, layer, ArtworkPath((arc,))),),
+            layer,
+        )
+        authored = replace(
+            Sources.empty(EntityId("footprint:arc-rounding"), "Arc rounding", source_units),
+            artworks=(artwork,),
+        )
+        policy = QuantizationPolicy("ROUND_HALF_EVEN", "footprint/units.adoc#policy-a-half-even")
+        owner = f"artwork[{layer}]"
+        policies = {
+            (owner, f"entities[id=arc].geometry.segments[0].{point}.x"): policy
+            for point in ("start", "end")
+        }
+
+        source_arc = authored.artworks[0].entities[0].geometry.segments[0]
+        self.assertEqual(
+            (source_arc.start.x - source_arc.center.x) ** 2
+            + (source_arc.start.y - source_arc.center.y) ** 2,
+            (source_arc.end.x - source_arc.center.x) ** 2
+            + (source_arc.end.y - source_arc.center.y) ** 2,
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            convert_sources_units(authored, target_units, policies=policies)
+
+        self.assertEqual(caught.exception.diagnostic.code, "INVALID_ARC")
+        self.assertEqual(
+            caught.exception.diagnostic.location,
+            f"artwork[{layer}].entities[arc].geometry.segments[0]",
+        )
+        self.assertEqual(authored.artworks[0].entities[0].geometry.segments[0], arc)
+
     def test_named_master_rounding_preserves_void_owner_and_canonical_fixed_point(self):
         source_units = Units("mil", 3)
         target_units = Units("mm", 4)

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from enum import Enum
+from fractions import Fraction
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, sequence, table, text
@@ -247,16 +248,23 @@ def convert_artwork_units(
 
     def length(entity: Entity, occurrence: int, field_path: str, value: Decimal) -> Decimal:
         entity_key = entity.id.value if entity.id is not None else f"entities[{occurrence}]"
+        entity_location = entity.id.value if entity.id is not None else str(occurrence)
         key = (artwork.id, entity_key, field_path)
         policy = selected_policies.get(key)
         if key in selected_policies:
+            if key in used_policies:
+                raise PlainEDAError(
+                    "AMBIGUOUS_QUANTIZATION_POLICY",
+                    "An Artwork quantization address identifies more than one dimensional field.",
+                    f"{owner}.entities[{entity_location}].{field_path}",
+                )
             used_policies.add(key)
         result = convert_length(
             value,
             artwork.units,
             target,
             owner=owner,
-            field=f"entities[{entity_key}].{field_path}",
+            field=f"entities[{entity_location}].{field_path}",
             quantization=policy or default_quantization,
         )
         reports.append(result)
@@ -267,6 +275,11 @@ def convert_artwork_units(
             length(entity, occurrence, f"{path}.x", value.x),
             length(entity, occurrence, f"{path}.y", value.y),
         )
+
+    def radius_squared(endpoint: Point, center: Point) -> Fraction:
+        dx = Fraction(endpoint.x) - Fraction(center.x)
+        dy = Fraction(endpoint.y) - Fraction(center.y)
+        return dx * dx + dy * dy
 
     converted_entities: list[Entity] = []
     for occurrence, entity in enumerate(artwork.entities):
@@ -286,6 +299,25 @@ def convert_artwork_units(
                 }
                 if isinstance(segment, Arc):
                     fields["center"] = point(entity, occurrence, f"{prefix}.center", segment.center)
+                    source_start = radius_squared(segment.start, segment.center)
+                    source_end = radius_squared(segment.end, segment.center)
+                    converted_start = fields["start"]
+                    converted_end = fields["end"]
+                    converted_center = fields["center"]
+                    converted_start_radius = radius_squared(converted_start, converted_center)
+                    converted_end_radius = radius_squared(converted_end, converted_center)
+                    if (
+                        source_start == source_end
+                        and converted_start_radius != converted_end_radius
+                    ):
+                        entity_location = (
+                            entity.id.value if entity.id is not None else str(occurrence)
+                        )
+                        raise PlainEDAError(
+                            "INVALID_ARC",
+                            "Unit conversion changed a circular arc to unequal endpoint radii.",
+                            f"artwork[{artwork.id}].entities[{entity_location}].{prefix}",
+                        )
                 elif isinstance(segment, Cubic):
                     fields["control1"] = point(
                         entity, occurrence, f"{prefix}.control1", segment.control1
@@ -302,12 +334,12 @@ def convert_artwork_units(
             for index, width in enumerate(entity.segment_widths)
         )
         if converted_segment_widths and converted_width != converted_segment_widths[0]:
-            entity_key = entity.id.value if entity.id is not None else f"entities[{occurrence}]"
+            entity_location = entity.id.value if entity.id is not None else str(occurrence)
             raise PlainEDAError(
                 "CONFLICTING_WIDTH_QUANTIZATION",
                 "Quantization produced different values for the path width and its first "
                 "segment width; these source fields must remain equal.",
-                f"artwork[{artwork.id}].entities[{entity_key}].width / segment_widths[0]",
+                f"artwork[{artwork.id}].entities[{entity_location}].width / segment_widths[0]",
             )
         converted_entities.append(
             replace(
@@ -321,10 +353,19 @@ def convert_artwork_units(
     unused = set(selected_policies) - used_policies
     if unused:
         artwork_key, entity_key, field_path = sorted(unused)[0]
+        entity_location = entity_key
+        matching_entities = [
+            entity.id.value if entity.id is not None else str(occurrence)
+            for occurrence, entity in enumerate(artwork.entities)
+            if (entity.id.value if entity.id is not None else f"entities[{occurrence}]")
+            == entity_key
+        ]
+        if len(matching_entities) == 1:
+            entity_location = matching_entities[0]
         raise PlainEDAError(
             "UNUSED_QUANTIZATION_POLICY",
             "A quantization policy does not match a dimensional field in this Artwork owner.",
-            f"artwork[{artwork_key}].entities[{entity_key}].{field_path}",
+            f"artwork[{artwork_key}].entities[{entity_location}].{field_path}",
         )
     converted_artwork = replace(artwork, units=target).with_entities(tuple(converted_entities))
     return converted_artwork, tuple(reports)
