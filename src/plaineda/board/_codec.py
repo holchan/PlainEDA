@@ -256,22 +256,25 @@ def mergeable(first: m.RouteSegment, second: m.RouteSegment) -> bool:
             return False
         if first.geometry.clockwise != second.geometry.clockwise:
             return False
-        import math
+        center = first.geometry.center
+        clockwise = first.geometry.clockwise
+        sx = Fraction(first.geometry.start.x) - Fraction(center.x)
+        sy = Fraction(first.geometry.start.y) - Fraction(center.y)
 
-        cx, cy = float(first.geometry.center.x), float(first.geometry.center.y)
-        th_a = math.atan2(float(first.geometry.start.y) - cy, float(first.geometry.start.x) - cx)
-        th_b = math.atan2(float(first.geometry.end.y) - cy, float(first.geometry.end.x) - cx)
-        th_d = math.atan2(float(second.geometry.end.y) - cy, float(second.geometry.end.x) - cx)
-        two_pi = 2 * math.pi
-        if first.geometry.clockwise:
-            sweep1 = (th_a - th_b) % two_pi
-            sweep2 = (th_b - th_d) % two_pi
-        else:
-            sweep1 = (th_b - th_a) % two_pi
-            sweep2 = (th_d - th_b) % two_pi
-        if sweep1 <= 0 or sweep2 <= 0:
-            return False
-        return (sweep1 + sweep2) < two_pi - 1e-9
+        def angle_key(point: Point) -> tuple[int, Fraction]:
+            dx = Fraction(point.x) - Fraction(center.x)
+            dy = Fraction(point.y) - Fraction(center.y)
+            dot = sx * dx + sy * dy
+            cross = sx * dy - sy * dx
+            if clockwise:
+                cross = -cross
+            position = dot / (abs(dot) + abs(cross))
+            return (0, -position) if cross >= 0 else (1, position)
+
+        # The joint must precede the endpoint within one directed revolution.
+        # Equality or a wrapped endpoint would erase a full turn when merged.
+        return (0, Fraction(-1)) < angle_key(first.geometry.end) < angle_key(second.geometry.end)
+
     return False
 
 
