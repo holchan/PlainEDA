@@ -6,6 +6,7 @@ Explicit endpoint assertions and route-wide policies retain their declared scope
 
 from dataclasses import replace
 from decimal import Decimal
+from fractions import Fraction
 
 from plaineda.board import model as m
 from plaineda.board._codec import encode, mergeable
@@ -48,28 +49,35 @@ def _split_segment_at_barriers(
 
     center = geom.center
     cw = geom.clockwise
-    r_sq = (start.x - center.x) ** 2 + (start.y - center.y) ** 2
-    import math
+    sx = Fraction(start.x) - Fraction(center.x)
+    sy = Fraction(start.y) - Fraction(center.y)
+    r_sq = sx * sx + sy * sy
 
-    cx, cy = float(center.x), float(center.y)
-    th_s = math.atan2(float(start.y) - cy, float(start.x) - cx)
-    th_e = math.atan2(float(end.y) - cy, float(end.x) - cx)
-    two_pi = 2 * math.pi
-    sweep_total = (th_s - th_e) % two_pi if cw else (th_e - th_s) % two_pi
-    if sweep_total <= 0:
-        sweep_total = two_pi
+    def angle_key(point: Point) -> tuple[int, Fraction]:
+        dx = Fraction(point.x) - Fraction(center.x)
+        dy = Fraction(point.y) - Fraction(center.y)
+        dot = sx * dx + sy * dy
+        cross = sx * dy - sy * dx
+        if cw:
+            cross = -cross
+        # The normalized dot decreases on the first half-turn and increases
+        # on the second, giving exact angular order without trigonometry.
+        position = dot / (abs(dot) + abs(cross))
+        return (0, -position) if cross >= 0 else (1, position)
 
-    pts_on_arc: list[tuple[float, Point]] = []
+    end_key = angle_key(end)
+    pts_on_arc: list[tuple[tuple[int, Fraction], Point]] = []
     for b in barriers:
         if b in (start, end):
             continue
-        b_r_sq = (b.x - center.x) ** 2 + (b.y - center.y) ** 2
+        dx = Fraction(b.x) - Fraction(center.x)
+        dy = Fraction(b.y) - Fraction(center.y)
+        b_r_sq = dx * dx + dy * dy
         if b_r_sq != r_sq:
             continue
-        th_b = math.atan2(float(b.y) - cy, float(b.x) - cx)
-        sweep_b = (th_s - th_b) % two_pi if cw else (th_b - th_s) % two_pi
-        if 1e-9 < sweep_b < sweep_total - 1e-9:
-            pts_on_arc.append((sweep_b, b))
+        key = angle_key(b)
+        if (0, Fraction(-1)) < key < end_key:
+            pts_on_arc.append((key, b))
 
     if not pts_on_arc:
         return [segment]
