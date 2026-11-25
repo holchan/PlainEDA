@@ -91,14 +91,17 @@ def validate(recipe: Padstack, units: Units, context: PadContext) -> None:
                 pad is not regular[0]
                 and pad.selector.upper() not in {f"SOLDERMASK_{side}", f"PASTEMASK_{side}"}
                 or pad.shape != "CIRCLE"
-                or pad.offset != ZERO
+                or pad is regular[0]
+                and pad.offset != ZERO
                 or not isinstance(pad.detail, PlainFigure)
             ):
-                refuse("This no-hole BBVIA route supports centered circular pads and side masks.")
+                refuse(
+                    "No-hole BBVIA requires a centered circle and same-side circular masks."
+                )
             if any(
-            Fraction(value) % Fraction(units.quantum) != 0
-            for value in (pad.width, pad.height)
-        ):
+                Fraction(value) % Fraction(units.quantum) != 0
+                for value in (pad.width, pad.height, pad.offset.x, pad.offset.y)
+            ):
                 raise PlainEDAError("OFF_NATIVE_GRID", "A pad amount is outside its native grid.")
         return
     if recipe.usage != "THROUGH_PIN" or recipe.drill.kind != "CIRCLE_DRILL":
@@ -262,7 +265,7 @@ def document(recipes: tuple[Padstack, ...], units: Units, context: PadContext) -
                 ("figure", "NONE" if source.shape == "NULL" else source.shape),
                 ("width", decimal_text(source.width)),
                 ("height", decimal_text(source.height)),
-                ("offset", "(0;0)"),
+                ("offset", f"({decimal_text(source.offset.x)};{decimal_text(source.offset.y)})"),
             ):
                 field(pad, name, value)
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + tostring(root, encoding="utf-8") + b"\n"
