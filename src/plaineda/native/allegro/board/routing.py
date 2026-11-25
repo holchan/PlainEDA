@@ -19,6 +19,7 @@ from plaineda.native.allegro.board import (
     components,
     connections,
     copper,
+    flash,
     property_dictionary,
     stackups,
     technology,
@@ -457,7 +458,7 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
             if route.dynamic_fillet is not None:
                 fillet_val = "t" if route.dynamic_fillet.enabled else "nil"
                 lines.append(
-                    f'(unless (axlDBAddProp (car pedaRouteResult) '
+                    f"(unless (axlDBAddProp (car pedaRouteResult) "
                     f'(list (list "DYNAMIC_FILLET" {fillet_val}))) '
                     '(error "BOARD_ROUTE_FILLET_FAILED"))'
                 )
@@ -582,6 +583,7 @@ def read(
 ) -> m.Board:
     """Read live names, geometry and per-segment widths, never a builder plan/cache."""
     units = read_units(observed)
+    flash_members = flash.read(observed).members
     observed_technology = stackups.read(observed, units)
     conductor_layers = copper.conductor_layers(observed_technology)
     nets = tuple(
@@ -611,6 +613,8 @@ def read(
         for hole in related(item.attributes.get("voids"), observed)
     }
     for item in observed.objects:
+        if item.locator in flash_members:
+            continue
         fields = dict(item.attributes.entries)
         kind, layer = fields.get("objType"), fields.get("layer")
         if not isinstance(layer, str) or not (

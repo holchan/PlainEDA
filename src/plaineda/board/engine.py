@@ -26,7 +26,9 @@ from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.core.values import Units, resolve_extraction_units
 from plaineda.core.values import number as exact_number
-from plaineda.footprint.contacts import Pin, PlainFigure
+from plaineda.footprint.artwork import Kind
+from plaineda.footprint.contacts import NamedFigure, Pin, PlainFigure
+from plaineda.footprint.sources import Sources
 
 _INTERRUPTION_CODES = frozenset({"NATIVE_TIMEOUT", "CANCELLED"})
 _CONVERSION_PROOF_STAGES = (
@@ -348,18 +350,23 @@ def _debug_profile_reasons(
     features: frozenset[Feature],
     component_profile: bool,
     routed_profile: bool,
+    thermal_profile: bool = False,
 ) -> list[str]:
     reasons: list[str] = []
     if port.profile.name != _BOARD_DEBUG_PROFILE:
         reasons.append(f"profile={port.profile.name}")
     allowed_features = (
-        _BOARD_DEBUG_ROUTED_FEATURES
+        frozenset({Feature.BLANK, Feature.LOGICAL, Feature.PLACEMENT})
+        if thermal_profile
+        else _BOARD_DEBUG_ROUTED_FEATURES
         if routed_profile
         else _BOARD_DEBUG_COMPONENT_FEATURES
         if component_profile
         else _BOARD_DEBUG_FEATURES
     )
-    if not features <= allowed_features or Feature.REGIONS not in features:
+    if not features <= allowed_features or (
+        not thermal_profile and Feature.REGIONS not in features
+    ):
         reasons.append("required_features=outside_characterized_board_debug_owners")
     if board.units.name != "mm" or board.units.accuracy != 4:
         reasons.append(f"units={board.units.name}/{board.units.accuracy}")
@@ -381,19 +388,16 @@ def _debug_regions_and_classes_reasons(
     if len(region_names) != len(set(region_names)):
         reasons.append("region_names=ambiguous")
     relations = [rule for region in regions for rule in region.class_rules]
-    if (
-        len({rule.class_name.casefold() for rule in relations}) != len(relations)
-        or len({rule.cset.casefold() for rule in relations}) != len(relations)
-    ):
+    if len({rule.class_name.casefold() for rule in relations}) != len(relations) or len(
+        {rule.cset.casefold() for rule in relations}
+    ) != len(relations):
         reasons.append("region_class_relations=owners_must_be_distinct_and_direct")
     for region in regions:
         if not region.shapes or any(
             not board_constraints.characterized_region_rectangle(shape.geometry)
             for shape in region.shapes
         ):
-            reasons.append(
-                f"region_geometry={region.name}:requires_axis_aligned_rectangles"
-            )
+            reasons.append(f"region_geometry={region.name}:requires_axis_aligned_rectangles")
         if region.layers != ("CONSTRAINT REGION/OUTER_LAYERS",):
             reasons.append(f"region_layers={region.name}:outside_characterized_outer_layer")
         if len(region.class_rules) > 1:
@@ -500,15 +504,17 @@ def _debug_csets_reasons(
             for rule in csets[name].rules
             if rule.name == "width_min"
         ]
-        if global_values and regional_values and not any(
-            value not in global_values for value in regional_values
+        if (
+            global_values
+            and regional_values
+            and not any(value not in global_values for value in regional_values)
         ):
             reasons.append("regional_width_override=requires_a_value_distinct_from_global")
     return reasons
 
 
 def _debug_nets_and_owners_reasons(
-    board: Board, classes: dict[str, NetClass]
+    board: Board, classes: dict[str, NetClass], thermal_profile: bool = False
 ) -> tuple[list[str], dict[str, Net]]:
     reasons: list[str] = []
     nets = board.logical.nets
@@ -516,7 +522,7 @@ def _debug_nets_and_owners_reasons(
     if len({name.casefold() for name in net_by_name}) != len(net_by_name):
         reasons.append("nets=ambiguous_names")
     for net in nets:
-        if not net.classes.physical and not net.classes.spacing:
+        if not thermal_profile and not net.classes.physical and not net.classes.spacing:
             reasons.append(f"net_class={net.name}:missing_owner")
         if net.classes.physical:
             owner = classes.get(net.classes.physical)
@@ -556,6 +562,75 @@ def _debug_nets_and_owners_reasons(
     return reasons, net_by_name
 
 
+def _debug_thermal_reasons(board: Board, port: BoardPort) -> list[str]:
+    reasons: list[str] = []
+    has_flash = any(
+        master.kind == "FLASH"
+        for definition in board.footprints
+        for master in Sources.resolved(definition.footprint).masters
+    )
+    if has_flash:
+        if len(board.footprints) != 1 or len(board.placement.components) != 1:
+            reasons.append("thermal_placement=requires_one_component_and_one_local_footprint")
+    elif len(board.footprints) != 1 or not (1 <= len(board.placement.components) <= 2):
+        reasons.append("thermal_placement=requires_one_local_footprint_and_one_or_two_components")
+    if board.constraints != type(board.constraints)() or any(
+        net.classes != type(net.classes)() or net.csets != type(net.csets)()
+        for net in board.logical.nets
+    ):
+        reasons.append("thermal_owners=constraint_and_class_owners_unsupported")
+    for component in board.placement.components:
+        if has_flash:
+            if component.rotation != 0 or component.pin_overrides:
+                reasons.append("thermal_pose=requires_zero_rotation_without_pin_overrides")
+        elif component.rotation not in {Decimal(0), Decimal(90)} or component.pin_overrides:
+            reasons.append("thermal_pose=requires_zero_or_ninety_rotation_without_pin_overrides")
+    for definition in board.footprints:
+        sources = Sources.resolved(definition.footprint)
+        flash_masters = {master.name for master in sources.masters if master.kind == "FLASH"}
+        shape_masters = {master.name for master in sources.masters if master.kind == "SHAPE"}
+        flash_references = {
+            pad.detail.master
+            for recipe in sources.padstacks
+            for pad in recipe.pads
+            if pad.selector == "TOP"
+            and pad.category == "THERMAL"
+            and pad.shape == "FLASH"
+            and isinstance(pad.detail, NamedFigure)
+        }
+        shape_references = {
+            pad.detail.master
+            for recipe in sources.padstacks
+            for pad in recipe.pads
+            if pad.selector == "TOP"
+            and pad.category == "REGULAR"
+            and pad.shape == "SHAPE"
+            and isinstance(pad.detail, NamedFigure)
+        }
+        invalid_shape = any(
+            len(master.artwork.entities) != 1
+            or any(
+                entity.kind is not Kind.SHAPE or entity.layer != "ETCH/TOP" or not entity.filled
+                for entity in master.artwork.entities
+            )
+            for master in sources.masters
+            if master.kind == "SHAPE"
+        )
+        if (
+            not sources.masters
+            or invalid_shape
+            or len(flash_masters) + len(shape_masters) != len(sources.masters)
+            or flash_references != flash_masters
+            or shape_references != shape_masters
+        ):
+            reasons.append("thermal_masters=requires_resolved_TOP_THERMAL_FLASH_relationship")
+    try:
+        port.preflight(board)
+    except PlainEDAError as error:
+        reasons.append(f"thermal_preflight={error.diagnostic.code}:{error.diagnostic.location}")
+    return reasons
+
+
 def _debug_placement_and_routing_reasons(
     board: Board,
     net_by_name: dict[str, Net],
@@ -572,9 +647,7 @@ def _debug_placement_and_routing_reasons(
     if len(components_by_refdes) != len(components):
         reasons.append("component_refdes=ambiguous")
     authored_pin_overrides = tuple(
-        (component, override)
-        for component in components
-        for override in component.pin_overrides
+        (component, override) for component in components for override in component.pin_overrides
     )
     local_padstack_overrides = tuple(
         (component, override)
@@ -619,9 +692,7 @@ def _debug_placement_and_routing_reasons(
             reasons.append(f"component_pose={component.refdes}:outside_top_quarter_turn_profile")
         footprint = definitions[component.footprint]
         pins = {
-            pin.number
-            for pin in Pin.read_all(footprint.section("pins"))
-            if pin.kind == "NUMBERED"
+            pin.number for pin in Pin.read_all(footprint.section("pins")) if pin.kind == "NUMBERED"
         }
         numbered_pins[component.refdes.casefold()] = pins
 
@@ -682,9 +753,8 @@ def _debug_placement_and_routing_reasons(
                 continue
             refdes, number = resolved
             refdes_key = refdes.casefold()
-            if (
-                refdes_key not in components_by_refdes
-                or number not in numbered_pins.get(refdes_key, set())
+            if refdes_key not in components_by_refdes or number not in numbered_pins.get(
+                refdes_key, set()
             ):
                 reasons.append(f"pin_membership={net.name}:{selector}:unresolved")
                 continue
@@ -810,13 +880,11 @@ def _debug_placement_and_routing_reasons(
                 and not local_recipe.plural_via
                 and local_recipe.drill.kind == "NONE"
                 and any(
-                    pad.selector == "TOP" and pad.category == "REGULAR"
-                    for pad in local_recipe.pads
+                    pad.selector == "TOP" and pad.category == "REGULAR" for pad in local_recipe.pads
                 )
                 and {pad.shape for pad in local_recipe.pads} == {"CIRCLE"}
                 and all(
-                    (pad.selector, pad.category) in allowed_local_pads
-                    for pad in local_recipe.pads
+                    (pad.selector, pad.category) in allowed_local_pads for pad in local_recipe.pads
                 )
                 and all(pad.flash is None for pad in local_recipe.pads)
                 for local_recipe in local_recipes
@@ -878,13 +946,20 @@ def _require_board_debug_scope(board: Board, port: BoardPort) -> None:
     routed_profile = bool(
         features & {Feature.DEFINITIONS, Feature.TECHNOLOGY, Feature.ROUTING, Feature.COPPER_STATIC}
     )
-    reasons = _debug_profile_reasons(board, port, features, component_profile, routed_profile)
-    region_reasons, classes, global_physical_cset_names = _debug_regions_and_classes_reasons(
-        board, routed_profile
+    thermal_profile = any(definition.footprint.masters for definition in board.footprints)
+    reasons = _debug_profile_reasons(
+        board, port, features, component_profile, routed_profile, thermal_profile
     )
-    reasons.extend(region_reasons)
-    reasons.extend(_debug_csets_reasons(board, global_physical_cset_names, routed_profile))
-    net_reasons, net_by_name = _debug_nets_and_owners_reasons(board, classes)
+    if thermal_profile:
+        reasons.extend(_debug_thermal_reasons(board, port))
+        classes: dict[str, NetClass] = {}
+    else:
+        region_reasons, classes, global_physical_cset_names = _debug_regions_and_classes_reasons(
+            board, routed_profile
+        )
+        reasons.extend(region_reasons)
+        reasons.extend(_debug_csets_reasons(board, global_physical_cset_names, routed_profile))
+    net_reasons, net_by_name = _debug_nets_and_owners_reasons(board, classes, thermal_profile)
     reasons.extend(net_reasons)
     reasons.extend(_debug_placement_and_routing_reasons(board, net_by_name, routed_profile))
     if reasons:

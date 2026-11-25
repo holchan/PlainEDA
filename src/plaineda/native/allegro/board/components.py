@@ -3,18 +3,24 @@
 import re
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal, Inexact, Rounded, localcontext
+from itertools import pairwise
 from pathlib import Path
 
 from plaineda.board import model as m
 from plaineda.board.placement import component_pin_position
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Line, Point
+from plaineda.core.geometry import Arc, Circle, Line, Point
 from plaineda.core.geometry import Path as Contour
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Kind
+from plaineda.footprint.contacts import NamedFigure, Pad
+from plaineda.footprint.masters import PadMaster
+from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
+from plaineda.footprint.unit_conversion import convert_sources_units
+from plaineda.native.allegro import artwork_reader, contact_reader, master_reader
 from plaineda.native.allegro.assets import Resource
-from plaineda.native.allegro.board import connections, library, property_dictionary
+from plaineda.native.allegro.board import connections, flash, library, property_dictionary
 from plaineda.native.allegro.build import plan as footprint_plan
 from plaineda.native.allegro.contacts import native_point, related
 from plaineda.native.allegro.observation import Foreign, NativeObject, NativeValue, Observation
@@ -122,7 +128,45 @@ def validate(board: m.Board) -> None:
 
     net_pins = {selector for net in board.logical.nets for selector in net.pins}
     bridge_pins = {selector for xnet in board.logical.xnets for selector in xnet.bridge_pins}
+    flash_definitions = {
+        definition.id.value
+        for definition in board.footprints
+        if any(
+            master.kind == "FLASH"
+            for master in Sources.resolved(definition.footprint).masters
+        )
+    }
+    shape_definitions = {
+        definition.id.value
+        for definition in board.footprints
+        if Sources.resolved(definition.footprint).masters
+        and definition.id.value not in flash_definitions
+    }
     for component in board.placement.components:
+        if component.footprint in flash_definitions and (
+            component.side != m.Side.TOP
+            or component.rotation != 0
+            or component.fixed
+            or component.pin_overrides
+        ):
+            raise refuse(
+                "TOP thermal FLASH requires an unfixed, unrotated TOP occurrence without "
+                "physical pin overrides.",
+                component.refdes,
+            )
+        if component.footprint in shape_definitions and (
+            component.fixed
+            or component.pin_overrides
+            or not (
+                (component.side == m.Side.TOP and component.rotation in {Decimal(0), Decimal(90)})
+                or (component.side == m.Side.BOTTOM and component.rotation == Decimal(0))
+            )
+        ):
+            raise refuse(
+                "TOP REGULAR SHAPE package occurrences currently admit only unfixed TOP (0 or 90 "
+                "degrees) or BOTTOM (0 degrees) poses without physical pin overrides.",
+                component.refdes,
+            )
         validate_assignments(component.properties, component.refdes, "properties")
         if len({item.pin for item in component.pin_overrides}) != len(component.pin_overrides):
             raise refuse("A physical pin cannot have multiple override records.", component.refdes)
@@ -247,6 +291,118 @@ def _validate_pin_memberships(board: m.Board) -> None:
             assigned.add(selector)
 
 
+def _thermal_masters(sources: Sources) -> dict[tuple[str, str], PadMaster]:
+    masters: dict[tuple[str, str], PadMaster] = {}
+    for master in sources.masters:
+        key = (master.kind, master.name)
+        if (
+            master.kind not in {"FLASH", "SHAPE"}
+            or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", master.name)
+            or key in masters
+            or master.artwork.units != sources.units
+            or not any(entity.kind is Kind.SHAPE for entity in master.artwork.entities)
+            or (
+                master.kind == "SHAPE"
+                and (
+                    len(master.artwork.entities) != 1
+                    or any(entity.kind is Kind.VOID for entity in master.artwork.entities)
+                )
+            )
+            or len({id(entity) for entity in master.artwork.entities})
+            != len(master.artwork.entities)
+            or any(
+                entity.layer != "ETCH/TOP"
+                or entity.kind not in {Kind.SHAPE, Kind.VOID}
+                or entity.net
+                or entity.width != 0
+                or any(width != 0 for width in entity.segment_widths)
+                or entity.kind is Kind.SHAPE
+                and (not entity.filled or entity.owner is not None)
+                or entity.kind is Kind.VOID
+                and (
+                    entity.owner is None
+                    or entity.owner.kind is not Kind.SHAPE
+                    or sum(entity.owner is candidate for candidate in master.artwork.entities) != 1
+                )
+                or (
+                    not isinstance(entity.geometry, Circle)
+                    and (
+                        not entity.geometry.closed
+                        or not entity.geometry.segments
+                        or any(
+                            not isinstance(segment, Line | Arc)
+                            for segment in entity.geometry.segments
+                        )
+                        or any(
+                            left.end != right.start
+                            for left, right in pairwise(entity.geometry.segments)
+                        )
+                        or entity.geometry.segments[-1].end != entity.geometry.segments[0].start
+                    )
+                )
+                for entity in master.artwork.entities
+            )
+        ):
+            raise refuse(
+                "Only complete filled TOP FLASH or non-void SHAPE masters with owned zero-width "
+                "boundaries are characterized.",
+                "footprints.masters",
+            )
+        masters[key] = master
+    referenced_flash = {
+        pad.detail.master
+        for recipe in sources.padstacks
+        for pad in recipe.pads
+        if pad.selector == "TOP"
+        and pad.category == "THERMAL"
+        and pad.shape == "FLASH"
+        and isinstance(pad.detail, NamedFigure)
+    }
+    referenced_shape = {
+        pad.detail.master
+        for recipe in sources.padstacks
+        for pad in recipe.pads
+        if pad.selector == "TOP"
+        and pad.category == "REGULAR"
+        and pad.shape == "SHAPE"
+        and isinstance(pad.detail, NamedFigure)
+    }
+    if referenced_flash != {
+        name for kind, name in masters if kind == "FLASH"
+    } or referenced_shape != {name for kind, name in masters if kind == "SHAPE"}:
+        raise refuse(
+            "Every FLASH or SHAPE master must resolve from a used TOP pad.", "footprints.masters"
+        )
+    return masters
+
+
+def _supported_package_pad(pad: Pad, masters: dict[tuple[str, str], PadMaster]) -> bool:
+    if (pad.selector, pad.category) == ("TOP", "REGULAR") and pad.shape == "SHAPE":
+        return (
+            isinstance(pad.detail, NamedFigure)
+            and ("SHAPE", pad.detail.master) in masters
+            and pad.flash is None
+            and pad.width == 0
+            and pad.height == 0
+        )
+    if (pad.selector, pad.category) in {
+        ("TOP", "REGULAR"),
+        ("TOP", "ANTIPAD"),
+        ("PASTEMASK_TOP", "PASTEMASK"),
+        ("SOLDERMASK_TOP", "SOLDERMASK"),
+    }:
+        return pad.shape in {"RECTANGLE", "SQUARE"} and pad.flash is None
+    return (
+        (pad.selector, pad.category) == ("TOP", "THERMAL")
+        and pad.shape == "FLASH"
+        and isinstance(pad.detail, NamedFigure)
+        and ("FLASH", pad.detail.master) in masters
+        and pad.flash in {None, pad.detail.master}
+        and pad.width > 0
+        and pad.height > 0
+    )
+
+
 def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> None:
     footprint = definition.footprint
     if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", definition.id.value):
@@ -258,8 +414,6 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
         for field in (
             "technology",
             "settings",
-            "assignments",
-            "masters",
             "constraints",
             "materials",
             "electrical",
@@ -272,20 +426,32 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
             "Package globals and additional definition surfaces require further routes.",
             "footprints",
         )
+    masters = _thermal_masters(sources)
+    master_targets = {master.source_key for master in masters.values()}
+    master_targets.update(master.id.value for master in masters.values())
+    if any(assignment.target not in master_targets for assignment in sources.assignments):
+        raise refuse(
+            "Additional package property owners require further routes.", "footprints.properties"
+        )
     package_property_names = {
         name.casefold()
         for artwork in (*sources.artworks, *(master.artwork for master in sources.masters))
         for entity in artwork.entities
         for name, _ in entity.properties.entries
     }
+    master_property_names = {assignment.property.casefold() for assignment in sources.assignments}
     for dictionary in sources.definitions:
+        key = dictionary.name.casefold()
         if (
-            dictionary.name.casefold() not in package_property_names
-            or "shapes" not in dictionary.objects
-            or not set(dictionary.objects) <= {"compdefs", "shapes"}
+            key not in package_property_names | master_property_names
+            or not set(dictionary.objects) <= {"compdefs", "shapes", "symdefs", "symbols"}
+            or key in package_property_names
+            and "shapes" not in dictionary.objects
+            or key in master_property_names
+            and not set(dictionary.objects) & {"symdefs", "symbols"}
         ):
             raise refuse(
-                "A package dictionary must describe an observed package-shape property only.",
+                "A package dictionary must describe its acquired shape or FLASH master owner.",
                 f"footprints.properties.definitions[{dictionary.name}]",
             )
     pin_numbers = tuple(pin.number for pin in sources.pins)
@@ -316,20 +482,11 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
             or recipe.drill.kind != "NONE"
             or recipe.plural_via
             or not any(pad.selector == "TOP" and pad.category == "REGULAR" for pad in recipe.pads)
-            or any(
-                (pad.selector, pad.category)
-                not in {
-                    ("TOP", "REGULAR"),
-                    ("TOP", "ANTIPAD"),
-                    ("PASTEMASK_TOP", "PASTEMASK"),
-                    ("SOLDERMASK_TOP", "SOLDERMASK"),
-                }
-                or pad.shape not in {"RECTANGLE", "SQUARE"}
-                for pad in recipe.pads
-            )
+            or any(not _supported_package_pad(pad, masters) for pad in recipe.pads)
         ):
             raise refuse(
-                "Only directly declared uppercase rectangular TOP SMD recipes are characterized.",
+                "Only rectangular TOP SMD recipes with optional declared TOP thermal FLASH "
+                "figures are characterized.",
                 "footprints.padstacks",
             )
     declared_blocks = {block.id for block in sources.text_blocks}
@@ -510,6 +667,8 @@ def definition_sources(value: Sources) -> Sources:
         for entity in artwork.entities
         if entity.id is not None
     }
+    master_targets = {master.source_key for master in value.masters}
+    master_targets.update(master.id.value for master in value.masters)
     package_properties = {
         name.casefold()
         for artwork in package_artworks
@@ -517,7 +676,9 @@ def definition_sources(value: Sources) -> Sources:
         for name, _ in entity.properties.entries
     }
     package_assignments = tuple(
-        assignment for assignment in value.assignments if assignment.target in artwork_ids
+        assignment
+        for assignment in value.assignments
+        if assignment.target in artwork_ids | master_targets
     )
     package_properties.update(item.property.casefold() for item in package_assignments)
     definitions = tuple(
@@ -537,9 +698,125 @@ def definition_sources(value: Sources) -> Sources:
         texts=value.texts,
         font_styles=value.font_styles,
         artworks=value.artworks,
+        masters=value.masters,
         text_blocks=tuple(block for block in value.text_blocks if block.id in used),
         definitions=definitions,
         assignments=package_assignments,
+    )
+
+
+def recover_definition(
+    observed: Observation,
+    package: NativeObject,
+    exported: Sources,
+    masters: master_reader.Masters,
+) -> Sources:
+    """Restore live Board recipes and master facts while retaining independent package export."""
+    name = package.attributes.get("name")
+    if not isinstance(name, str):
+        raise refuse("Unclassified embedded package name.")
+    inherited = package_pin_recipes(observed).get(name)
+    bindings = {pin.number: pin.padstack.value for pin in exported.pins}
+    if (
+        inherited is None
+        or len(bindings) != len(exported.pins)
+        or inherited != bindings
+        or len({recipe.name.casefold() for recipe in exported.padstacks}) != len(exported.padstacks)
+        or set(bindings.values()) != {recipe.name for recipe in exported.padstacks}
+    ):
+        raise refuse("Exported package pin recipe bindings differ from the Board.", name)
+    units = read_units(observed)
+    view = flash.recipe_observation(observed, tuple(sorted(set(bindings.values()))))
+    recipes = contact_reader.read(view, units, exported.id, masters=masters.values)
+    if {recipe.name for recipe in recipes.padstacks} != set(bindings.values()):
+        raise refuse("Used Board recipe inventory differs from the exported package.", name)
+    needed = {
+        (pad.shape, pad.detail.master)
+        for recipe in recipes.padstacks
+        for pad in recipe.pads
+        if isinstance(pad.detail, NamedFigure)
+    }
+    values = tuple(master for master in masters.values if (master.kind, master.name) in needed)
+    if needed != {(master.kind, master.name) for master in values} or any(
+        master.kind not in {"FLASH", "SHAPE"} for master in values
+    ):
+        raise refuse("A used package pad reference has no acquired master.", name)
+    identities = {master.id for master in values}
+    owner_locators = {locator for identity, locator in masters.locators if identity in identities}
+    members = frozenset[str]().union(
+        *(
+            artwork_reader.descendants(observed.object(locator), observed)
+            for locator in owner_locators
+        )
+    )
+    selected = master_reader.Masters(
+        values,
+        tuple((identity, locator) for identity, locator in masters.locators if locator in members),
+        members,
+        tuple(row for row in masters.registrations if row[0] in identities),
+        tuple(row for row in masters.frames if row[0] in identities),
+    )
+    recovered = replace(flash.master_sources(observed, selected), padstacks=recipes.padstacks)
+    recovered = convert_sources_units(recovered, exported.units).sources
+    dictionaries: dict[str, Definition] = {}
+    for definitions in (exported.definitions, recovered.definitions):
+        seen: set[str] = set()
+        for dictionary in definitions:
+            key = dictionary.name.casefold()
+            if key in seen:
+                raise refuse("Duplicate package property dictionary name.", dictionary.name)
+            seen.add(key)
+            previous = dictionaries.get(key)
+            if previous is not None and previous != dictionary:
+                raise refuse(
+                    "Board and exported package property dictionaries conflict.", dictionary.name
+                )
+            dictionaries[key] = dictionary
+    targets: dict[str, str] = {}
+    for source_masters in (exported.masters, recovered.masters):
+        seen_masters: set[tuple[str, str]] = set()
+        for master in source_masters:
+            master_key = (master.kind, master.name.casefold())
+            if master_key in seen_masters:
+                raise refuse("Duplicate package master name.", master.name)
+            seen_masters.add(master_key)
+            for target in (master.id.value, master.source_key):
+                previous_target = targets.get(target)
+                if previous_target is not None and previous_target != master.source_key:
+                    raise refuse("Package master owner references collide.", target)
+                targets[target] = master.source_key
+    assignments: dict[tuple[str, str], Assignment] = {}
+    for assignment in recovered.assignments:
+        normalized = replace(assignment, target=targets.get(assignment.target, assignment.target))
+        key = (normalized.target, normalized.property.casefold())
+        if key in assignments:
+            raise refuse("Duplicate Board FLASH owner assignment.", normalized.property)
+        assignments[key] = normalized
+    retained: list[Assignment] = []
+    seen_assignments: set[tuple[str, str]] = set()
+    recovered_targets = {master.source_key for master in recovered.masters}
+    for assignment in exported.assignments:
+        target = targets.get(assignment.target)
+        normalized = replace(assignment, target=target or assignment.target)
+        key = (normalized.target, normalized.property.casefold())
+        if key in seen_assignments:
+            raise refuse("Duplicate exported package owner assignment.", assignment.property)
+        seen_assignments.add(key)
+        if target is None:
+            retained.append(assignment)
+            continue
+        if target not in recovered_targets:
+            continue
+        if assignments.get(key) != normalized:
+            raise refuse(
+                "Board and exported FLASH owner assignments conflict.", assignment.property
+            )
+    return replace(
+        exported,
+        masters=recovered.masters,
+        padstacks=recovered.padstacks,
+        definitions=tuple(dictionaries.values()),
+        assignments=(*retained, *assignments.values()),
     )
 
 
@@ -562,6 +839,7 @@ def read(
         or len(set(names)) != len(names)
     ):
         raise refuse("Embedded package definition membership is unclassified.")
+    masters, _ = flash.resources(observed)
     definitions: list[m.FootprintDefinition] = []
     for package in packages:
         name = package.attributes.get("name")
@@ -577,7 +855,9 @@ def read(
             '(unless (axlWritePackageFile pedaDefinition) (error "BOARD_DEFINITION_EXPORT_FAILED"))'
         )
         runtime.run(export, code, source=native, required=(*BASE_FUNCTIONS, "axlWritePackageFile"))
-        paths = tuple(export.glob("*.dra"))
+        paths = tuple(
+            path for path in export.glob("*.dra") if path.stem.casefold() == name.casefold()
+        )
         if len(paths) != 1:
             raise refuse("Expected one independently exported embedded package.")
         decoded = decode_footprint(
@@ -585,7 +865,12 @@ def read(
             EntityId(name),
             name,
         )
-        sources = definition_sources(decoded.sources)
+        recovered = (
+            recover_definition(observed, package, decoded.sources, masters)
+            if masters.values
+            else decoded.sources
+        )
+        sources = definition_sources(recovered)
         footprint = sources.write(staging / name / "source", staging / "state")
         definitions.append(m.FootprintDefinition(EntityId(name), footprint))
     return tuple(definitions), read_placement(observed)

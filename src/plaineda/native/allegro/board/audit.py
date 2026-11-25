@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from plaineda.board.ports import UnknownPersistent
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.native.allegro.board import flash
 from plaineda.native.allegro.board.parameter_properties import normalize as normalize_parameters
 from plaineda.native.allegro.board.void_order import normalize as normalize_voids
 from plaineda.native.allegro.observation import (
@@ -110,9 +111,28 @@ def generated_function_designator(item: NativeObject, observed: Observation) -> 
     )
 
 
+def _has_flash(observation: Observation) -> bool:
+    found = False
+    for item in observation.objects:
+        attributes = getattr(item, "attributes", None)
+        if not isinstance(attributes, Fields):
+            raise PlainEDAError(
+                "BOARD_NATIVE_ATTRIBUTES_UNCLASSIFIED",
+                "Native object attributes are not validated fields.",
+                item.locator,
+            )
+        fields = dict(attributes.entries)
+        found |= fields.get("objType") == "symdef" and fields.get("type") in {"FLASH", "SHAPE"}
+    return found
+
+
 def records(observation: Observation) -> dict[str, Token]:
     """Retain every observed semantic value while removing ephemeral locators."""
     observation = normalize_voids(normalize_parameters(observation))
+    incidental_flash_paths: frozenset[str] = (
+        flash.incidental_library_paths(observation) if _has_flash(observation) else frozenset()
+    )
+    incidental_save_versions = flash.incidental_save_versions(observation)
     locators = {item.locator: 0 for item in observation.objects}
     measured_paths = pad_paths(observation)
     generated_designators = {
@@ -205,8 +225,13 @@ def records(observation: Observation) -> dict[str, Token]:
                 )
             names.add(name.casefold())
             kind = dict(item.attributes.entries).get("objType")
+            if name == "VERSION_ID" and item.locator in incidental_save_versions:
+                continue
             if name == "LIBRARY_PATH" and (
-                kind == "padstack" or kind == "symdef" and item.attributes.get("type") == "PACKAGE"
+                kind == "padstack"
+                or kind == "symdef"
+                and item.attributes.get("type") == "PACKAGE"
+                or item.locator in incidental_flash_paths
             ):
                 # Cadence's incidental load origin is not an external dependency:
                 # complete embedded pads/package members are acquired instead.
@@ -416,6 +441,8 @@ def pad_paths(observed: Observation) -> dict[str, NativeValue]:
 def differences(factory: Observation, observed: Observation) -> tuple[UnknownPersistent, ...]:
     """Fail closed on persistent records the decoded semantic replay cannot reproduce."""
     try:
+        if _has_flash(factory) or _has_flash(observed):
+            flash.compare(factory, observed)
         expected, actual = (
             records(factory),
             records(observed),
