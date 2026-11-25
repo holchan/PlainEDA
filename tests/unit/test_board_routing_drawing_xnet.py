@@ -9,6 +9,7 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -401,10 +402,8 @@ class BoardXNetAndNoConnectTests(unittest.TestCase):
             self.assertTrue(components.read_no_connect(pin_obj))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-    def test_eight_layer_stackup_and_netless_etch_drawing_are_accepted(self):
+class BoardNativeBoundaryTests(unittest.TestCase):
+    def test_eight_layer_stackup_and_netless_etch_shape_boundary(self):
         from plaineda.native.allegro.board import stackups
 
         tech = m.BoardTechnology(
@@ -443,14 +442,12 @@ if __name__ == "__main__":
                     None,
                     "parent",
                     None,
+                    "voids",
+                    None,
                     "isBoundary",
                     True,
-                    "isCircle",
-                    True,
-                    "center",
-                    (D("5"), D("5")),
-                    "radius",
-                    D("1"),
+                    "segments",
+                    (Foreign("circle"),),
                 )
             ),
             None,
@@ -465,18 +462,67 @@ if __name__ == "__main__":
                     None,
                 ),
                 shape_obj,
+                NativeObject(
+                    "circle",
+                    Fields.from_native(
+                        (
+                            "objType",
+                            "arc",
+                            "parent",
+                            Foreign("etch-shape"),
+                            "isCircle",
+                            True,
+                            "xy",
+                            (D("5"), D("5")),
+                            "radius",
+                            D("1"),
+                        )
+                    ),
+                    None,
+                ),
             ),
             (("paramDesign", Fields.from_native(("units", "millimeters", "accuracy", 4))),),
             (),
             (("drawing_paths", ()),),
         )
-        # Verify routing.read does not fail on netless ETCH shape, and drawing.read accepts it
-        self.assertTrue(drawing.is_supported_layer("ETCH/TOP"))
-        read_drawing = drawing.read(obs, allow_multisegment=True)
+        flash = NativeObject(
+            "flash", Fields.from_native(("objType", "symdef", "type", "FLASH")), None
+        )
+        flash_shape = replace(
+            shape_obj,
+            attributes=Fields.from_native(
+                (
+                    "objType",
+                    "shape",
+                    "layer",
+                    "ETCH/TOP",
+                    "parent",
+                    Foreign("flash"),
+                    "net",
+                    None,
+                    "voids",
+                    None,
+                    "fill",
+                    True,
+                )
+            ),
+        )
+        flash_observation = replace(obs, objects=(obs.object("design"), flash, flash_shape))
+        with (
+            patch.object(stackups, "read", return_value=tech),
+            self.assertRaises(PlainEDAError) as caught,
+        ):
+            routing.read(flash_observation)
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_SLICE")
+        self.assertEqual(caught.exception.diagnostic.location, "etch-shape")
+        self.assertIn("no explicit native named-net membership", str(caught.exception))
+        self.assertEqual(drawing.read(flash_observation, Units("mm", 4)).geometry, ())
+        read_drawing = drawing.read(obs, Units("mm", 4), allow_multisegment=True)
         self.assertEqual(len(read_drawing.geometry), 1)
         self.assertEqual(read_drawing.geometry[0].layer, "ETCH/TOP")
+        self.assertEqual(read_drawing.geometry[0].geometry, Circle(P("5", "5"), D("1")))
 
-    def test_wave3_and_audit_gates_reject_unrepresentable_board_and_arc_inputs(self):
+    def test_board_preflight_and_conversion_reject_unrepresentable_inputs(self):
         from plaineda.board.unit_conversion import convert_board_units
         from plaineda.native.allegro.board import port as board_port
         from plaineda.native.allegro.board import technology
@@ -520,9 +566,7 @@ if __name__ == "__main__":
             )
         with self.assertRaises(PlainEDAError):
             technology.validate(
-                m.BoardTechnology(
-                    materials=(m.Material("M1", dielectric_constant=D("4.2")),)
-                ),
+                m.BoardTechnology(materials=(m.Material("M1", dielectric_constant=D("4.2")),)),
                 geometry=False,
                 units=base.units,
             )
@@ -588,9 +632,7 @@ if __name__ == "__main__":
             routing.plan(
                 replace(
                     vb,
-                    routing=m.BoardRouting(
-                        vias=(v1, replace(v1, net="OTHER_NET"))
-                    ),
+                    routing=m.BoardRouting(vias=(v1, replace(v1, net="SIG_B"))),
                 )
             )
         with self.assertRaises(PlainEDAError) as caught:
@@ -600,10 +642,14 @@ if __name__ == "__main__":
                     routing=m.BoardRouting(
                         vias=(
                             v1,
-                            replace(v1, net="OTHER_NET", at=Point(v1.at.x + D("0.001"), v1.at.y)),
+                            replace(v1, net="SIG_B", at=Point(v1.at.x + D("0.001"), v1.at.y)),
                         )
                     ),
                 ),
-                Units("mil", 2),
+                Units("mil", 0),
             )
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNIT_CONVERSION_VIA_COLLISION")
+
+
+if __name__ == "__main__":
+    unittest.main()
