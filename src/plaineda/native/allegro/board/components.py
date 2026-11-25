@@ -1027,7 +1027,7 @@ def read_symbol_properties(
             continue
         definition = definitions.get(name.casefold())
         if definition is None:
-            continue
+            raise refuse("Placed-symbol property has no declared native dictionary.", name)
         if definition.objects != (target_scope,):
             raise refuse("Property assignment was observed on the wrong native owner.", name)
         if definition.data_type == "STRING":

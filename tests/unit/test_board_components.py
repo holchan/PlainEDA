@@ -409,6 +409,16 @@ class BoardComponentTests(unittest.TestCase):
             with self.subTest(props=props), self.assertRaises(PlainEDAError):
                 components.read_fixed(replace(symbol, properties=props))
 
+    def test_placed_symbol_reader_refuses_undeclared_native_properties(self):
+        with self.assertRaises(PlainEDAError) as caught:
+            components.read_symbol_properties(
+                (("UNDECLARED_NATIVE_FACT", "value"),), {}, Units("mm", 4)
+            )
+        self.assertEqual(
+            caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT"
+        )
+        self.assertEqual(caught.exception.diagnostic.location, "UNDECLARED_NATIVE_FACT")
+
     def test_audit_preserves_fixed_owner_definition_and_occurrence_multiplicity(self):
         base = graph()
         symbol = NativeObject(
