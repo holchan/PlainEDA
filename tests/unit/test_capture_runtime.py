@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -41,17 +42,30 @@ class CaptureRuntimeProcessTests(unittest.TestCase):
         process = subprocess.CompletedProcess(
             args=["tclsh"], returncode=0, stdout="PLAINEDA_COMPLETE\n", stderr=""
         )
+        captured = {}
+
+        def run(*args, **kwargs):
+            captured.update(kwargs["env"])
+            self.assertTrue(Path(captured["TMP"]).is_dir())
+            return process
+
         with (
             temporary_directory() as root,
             patch.object(Runtime, "validate"),
             patch.object(capture_runtime, "_remove_cache_alias"),
-            patch.object(capture_runtime.subprocess, "run", return_value=process),
+            patch.object(capture_runtime.subprocess, "run", side_effect=run),
         ):
             self.assertEqual(Runtime(root).run("puts PLAINEDA_COMPLETE", root), process.stdout)
             self.assertEqual(
                 (root / "native.log").read_text(encoding="utf-8"),
                 "process_returncode=0\nPLAINEDA_COMPLETE\n",
             )
+            self.assertEqual(captured["TEMP"], str(root / "temporary"))
+            self.assertNotEqual(captured["TMP"], captured["TEMP"])
+            self.assertEqual(
+                Path(captured["TMP"]).parent.resolve(), Path(tempfile.gettempdir()).resolve()
+            )
+            self.assertFalse(Path(captured["TMP"]).exists())
 
     def test_timeout_remains_a_distinct_timeout_diagnostic(self):
         timeout = subprocess.TimeoutExpired(

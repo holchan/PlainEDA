@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -95,43 +96,44 @@ class Runtime:
         )
         source = directory / "operation.tcl"
         source.write_text(body, encoding="utf-8", newline="\n")
-        env = os.environ.copy()
-        env.update(
-            CDSROOT=str(self.root),
-            TEMP=str(temporary),
-            TMP=str(temporary),
-            HOME=str(home),
-            USERPROFILE=str(home),
-        )
-        env["PATH"] = os.pathsep.join(
-            (
-                str(self.root / "tools" / "bin"),
-                str(self.root / "tools" / "capture"),
-                env.get("PATH", ""),
-            )
-        )
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        try:
-            process = subprocess.run(
-                [str(self.executable), "-encoding", "utf-8", str(source)],
-                cwd=directory,
-                env=env,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=self.timeout,
-                creationflags=flags,
-                check=False,
+        with tempfile.TemporaryDirectory(prefix="plaineda-capture-") as short_temporary:
+            env = os.environ.copy()
+            env.update(
+                CDSROOT=str(self.root),
+                TEMP=str(temporary),
+                TMP=short_temporary,
+                HOME=str(home),
+                USERPROFILE=str(home),
             )
-        except subprocess.TimeoutExpired as exc:
-            raise PlainEDAError(
-                "NATIVE_TIMEOUT", "Headless Capture timed out.", str(source)
-            ) from exc
-        except OSError as exc:
-            raise PlainEDAError("NATIVE_PROCESS_FAILURE", str(exc), str(source)) from exc
-        finally:
-            _remove_cache_alias(home)
+            env["PATH"] = os.pathsep.join(
+                (
+                    str(self.root / "tools" / "bin"),
+                    str(self.root / "tools" / "capture"),
+                    env.get("PATH", ""),
+                )
+            )
+            try:
+                process = subprocess.run(
+                    [str(self.executable), "-encoding", "utf-8", str(source)],
+                    cwd=directory,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=self.timeout,
+                    creationflags=flags,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise PlainEDAError(
+                    "NATIVE_TIMEOUT", "Headless Capture timed out.", str(source)
+                ) from exc
+            except OSError as exc:
+                raise PlainEDAError("NATIVE_PROCESS_FAILURE", str(exc), str(source)) from exc
+            finally:
+                _remove_cache_alias(home)
         (directory / "native.log").write_text(
             f"process_returncode={process.returncode}\n" + process.stdout + process.stderr,
             encoding="utf-8",
