@@ -8,7 +8,7 @@ A Footprint, Symbol, Schematic or Board remains usable from its own source witho
 
 == Project file
 
-The current format stores a name and optional unit preferences:
+The current format stores a name, optional unit preferences and optional Schematic/Board source relationships:
 
 [source,toml]
 ----
@@ -16,12 +16,21 @@ schema = "plaineda/project/1"
 name = "Xeon Board"
 units = "mm"
 accuracy = 4
+schematic = "schematic/design.toml"
+board = "board/board.toml"
 ----
 
 `units` and `accuracy` can be omitted independently.
-The format does not accept storage paths or require a list of designs.
-You can use the Project preferences for an operation without registering that operation's input design in the Project.
+`schematic` and `board` select explicit source relationships; they do not copy either design into the Project or make one design a child of the other.
+The format does not accept general storage paths or require a list of designs.
+You can use the Project unit preferences for an operation without registering that operation's input design in the Project.
 The Project file may live in a Workspace's configured `project` directory. For Footprint and Board extraction and `convert`, PlainEDA uses that file automatically when the resolved Workspace contains exactly one top-level TOML file in that directory. No file means standalone operation. Multiple files are ambiguous and require `--project`.
+
+`schematic` and `board` are source locators resolved from the Project file's directory, not from the current directory or Workspace storage paths.
+A relative locator may select a source outside the Project directory, for example `../designs/main/board.toml`.
+An absolute locator is accepted for ordinary validation.
+The declared text is used as written after path resolution; folder placement never creates a relationship.
+Portable validation additionally refuses absolute `schematic` or `board` locators and absolute dependencies reached through those sources.
 
 An explicit `--project PATH` always selects that file and overrides automatic selection.
 For Footprint and Board extraction, each explicit CLI flag overrides that Project preference for its dimension. If a dimension has no CLI flag or Project preference, extraction keeps the independently observed native input value.
@@ -30,6 +39,49 @@ For source-package conversion, each explicit CLI flag overrides the Project pref
 An invalid explicit or automatically selected `--project` file fails before the operation; it never falls through to another Project.
 `--workspace` and `--project` are independent options and can be supplied together.
 Workspace settings continue to supply storage paths and library mounts; Project does not define paths.
+
+== Validating Schematic and Board relationships
+
+Both `schematic` and `board` must be declared before cross-domain validation can run.
+Use the ordinary source validation command on the Project TOML:
+
+[source,shell]
+----
+plaineda validate project.toml
+plaineda validate project.toml --portable
+----
+
+For example, with this Project at the package root:
+
+[source,toml]
+----
+schema = "plaineda/project/1"
+name = "Amplifier"
+units = "mil"
+accuracy = 3
+schematic = "schematic/design.toml"
+board = "board/board.toml"
+----
+
+`schematic/design.toml` and `board/board.toml` are explicit relative relationships beside the Project file.
+The Project's unit preferences are independent of those relationships and do not convert either design during validation.
+Running from another directory does not change the selected sources because relative locators are resolved from the Project declaration.
+
+Cross-domain validation checks the current source-model subset:
+
+* primitive component references present in both the Schematic and Board match exactly;
+* each schematic component selects the Board component's Footprint;
+* the Board numbered terminal inventory matches the Schematic physical terminal numbers after selected mapping, instance or occurrence number overrides and exclusions;
+* a Board numbered terminal must have its corresponding Schematic physical number;
+* explicit empty physical numbers remain unnumbered terminals and are not treated as package pin numbers;
+* Schematic nets resolve to the same Board net partition and pin membership, including Board nets with a logical pin list or a named copper, route, via or via-array member.
+
+Validation compares physical terminal numbers, not the opaque logical `Pin.id` used for source selectors and overrides.
+A missing mapping entry is not a physical package number and cannot satisfy a required Board numbered terminal.
+Ordinary `NoConnect` terminals remain excluded from Schematic-to-Board net membership, while eligible named scalar primitive global terminals with an effective `NoConnect` marker retain their scoped global net membership in Project net-partition and physical pin-membership checks.
+Net pairing uses the source net names; geometry is not used to invent another binding.
+Validation does not require native extraction or native reconstruction evidence.
+Only a source-level cross-domain relationship is established.
 
 == Converting extracted sources
 
@@ -63,11 +115,10 @@ Native conversion is bounded by the owners the current native reader can observe
 
 == Relationships
 
-A Project can describe explicit cross-domain relationships and build targets, such as a Schematic-to-Board binding, when that orchestration is implemented.
-Those relationships do not make either design a child of the other.
-Directory names never create relationships.
-Board inheritance, automatic net binding, variants, studies and solver execution are not active Project features.
-The orchestration layer reuses Core resolution, immutable snapshots, dependency ordering and publication.
+A Project can declare the explicit Schematic and Board source relationships shown above.
+Those relationships do not make either design a child of the other, and directory names never create relationships.
+Automatic net binding from appearance, Board inheritance, variants, studies and solver execution are not active Project features.
+The source validation reuses Core resolution, immutable snapshots and dependency ordering.
 It does not own a private native-cache decoder or a second semantic model.
 
 Detailed execution availability belongs to xref:developer/support.adoc[Implementation support].
