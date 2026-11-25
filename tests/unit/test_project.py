@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import sys
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -16,6 +18,43 @@ from tests.support import temporary_directory
 
 
 class ProjectTests(unittest.TestCase):
+    def test_workspace_project_listing_failure_has_a_project_diagnostic(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            directory = workspace.root / workspace.paths.project
+            failure = PermissionError("Project directory access denied")
+
+            with (
+                patch.object(Path, "iterdir", side_effect=failure),
+                self.assertRaises(PlainEDAError) as raised,
+            ):
+                resolve_project(None, workspace)
+
+            self.assertEqual(raised.exception.diagnostic.code, "PROJECT_READ_FAILED")
+            self.assertEqual(raised.exception.diagnostic.location, str(directory))
+            self.assertIs(raised.exception.__cause__, failure)
+
+    def test_workspace_project_listing_failure_does_not_accept_partial_candidates(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            directory = workspace.root / workspace.paths.project
+            selected = directory / "valid.toml"
+            selected.write_text('schema="plaineda/project/1"\nname="Valid"\n', encoding="utf-8")
+            failure = OSError("Project directory listing interrupted")
+
+            def interrupted_listing() -> Iterator[Path]:
+                yield selected
+                raise failure
+
+            with patch.object(Path, "iterdir", side_effect=interrupted_listing):
+                with self.assertRaises(PlainEDAError) as raised:
+                    resolve_project(None, workspace)
+                self.assertEqual(resolve_project(selected, workspace), load_project(selected))
+
+            self.assertEqual(raised.exception.diagnostic.code, "PROJECT_READ_FAILED")
+            self.assertEqual(raised.exception.diagnostic.location, str(directory))
+            self.assertIs(raised.exception.__cause__, failure)
+
     def test_workspace_discovers_its_sole_top_level_project_and_explicit_wins(self):
         with temporary_directory() as root:
             workspace, _ = initialize_workspace(root / "workspace")
@@ -203,7 +242,6 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(caught.exception.diagnostic.code, "PROJECT_READ_FAILED")
 
     def test_symlinked_project_directory_and_file_are_rejected(self):
-        from unittest.mock import patch
         with temporary_directory() as root:
             workspace, _ = initialize_workspace(root / "workspace")
             p_dir = workspace.root / workspace.paths.project
