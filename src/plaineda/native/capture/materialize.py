@@ -11,7 +11,7 @@ from plaineda.core.geometry import Point
 from plaineda.native.capture.cache import source as cache_source
 from plaineda.native.capture.drawing_fields import fields as drawing_fields
 from plaineda.native.capture.drawing_fields import polylines
-from plaineda.native.capture.mapping import device_for
+from plaineda.native.capture.mapping import native_device_for
 from plaineda.native.capture.runtime import Runtime, quoted
 from plaineda.native.capture.symbols import ROLE_TAGS, Library
 from plaineda.native.capture.xml import require_definition, save
@@ -697,7 +697,7 @@ def _instance_fields(page: Page, symbols: tuple[Symbol, ...]) -> list[str]:
     ]
     for instance in selected:
         symbol = symbol_for(instance, symbols)
-        device = device_for(symbol, instance.unit, instance.device)
+        device = native_device_for(symbol, instance.unit, instance.device)
         result.append(
             " if {[DboTclHelper_sGetConstCharPtr $reference] eq "
             + quoted(instance.reference)
@@ -881,7 +881,7 @@ def _occurrences(value: Schematic, native: Path, runtime: Runtime, directory: Pa
                 )
             )
             for instance in page.instances:
-                device = device_for(
+                device = native_device_for(
                     symbol_for(instance, value.definitions), instance.unit, instance.device
                 )
                 script.extend(

@@ -408,16 +408,17 @@ def schematic_state(value: Schematic, *, expected: Schematic | None = None) -> T
                     "device",
                     device_for(symbol, instance.unit),
                 )
+            unit_mappings = tuple(
+                mapping for mapping in symbol.mappings if mapping.unit == instance.unit
+            )
+            unit_selector = (
+                device_for(symbol, instance.unit)
+                if len(unit_mappings) <= 1
+                else unit_mappings[0].designator
+            )
             row = row.with_field(
                 "unit",
-                next(
-                    (
-                        mapping.designator or "main"
-                        for mapping in symbol.mappings
-                        if mapping.unit == instance.unit
-                    ),
-                    "main",
-                ),
+                unit_selector or "main",
             )
             row = row.with_field(
                 "pins",

@@ -2,13 +2,14 @@
 
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import Point
+from plaineda.native.capture.flat import Observation as FlatObservation
 from plaineda.native.capture.port import NativeCapture, SchematicObservation
+from plaineda.native.capture.topology import Observation as TopologyObservation
 from plaineda.schematic.model import Instance, Page, Schematic
 from plaineda.symbol.model import Library, Symbol, Unit, View
 from tests.support import temporary_directory
@@ -88,7 +89,7 @@ class NativeCapturePortTests(unittest.TestCase):
             ):
                 port.materialize_schematic(sch, plan_xml, root / "out.dsn", root / "sch-work")
 
-            topo = SimpleNamespace(references=())
+            topo = TopologyObservation((), ())
             with (
                 patch("plaineda.native.capture.port.topology.observe", return_value=topo),
                 patch("plaineda.native.capture.port.schematics.read_design", return_value=sch),
@@ -104,9 +105,10 @@ class NativeCapturePortTests(unittest.TestCase):
                 port.verify_topology(sch, SchematicObservation(sch, topo))
                 v_topo.assert_called_once_with(sch, topo)
 
+            flat = FlatObservation((), (), ())
             with (
-                patch("plaineda.native.capture.port.flat.observe", return_value="flat"),
+                patch("plaineda.native.capture.port.flat.observe", return_value=flat),
                 patch("plaineda.native.capture.port.flat.verify") as v_flat,
             ):
                 port.verify_flat(sch, Path(root / "out.dsn"), root / "flat")
-                v_flat.assert_called_once_with(sch, "flat")
+                v_flat.assert_called_once_with(sch, flat)

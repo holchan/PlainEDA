@@ -334,9 +334,13 @@ def read_instance(
             "REFERENCE_NOT_FOUND", "Cache does not contain the referenced Package.", package
         )
     suffix = ".Convert" if graphic.endswith(".Convert") else ".Normal"
-    from plaineda.native.capture.mapping import unit_for_device
+    from plaineda.native.capture.mapping import resolve_native_device, unit_for_device
 
-    unit = unit_for_device(definition, device)
+    if device.startswith("-") and definition.numbering == 0:
+        mapping, device = resolve_native_device(definition, device)
+        unit = next(unit for unit in definition.units if unit.id == mapping.unit)
+    else:
+        unit = unit_for_device(definition, device)
     view_name = "convert" if suffix == ".Convert" else "normal"
     view = next((view for view in unit.views if view.name == view_name), None)
     if view is None:
@@ -474,9 +478,9 @@ def write_instance(
     from plaineda.native.capture.mapping import cell_for
 
     cell = cell_for(definition, unit.id)
-    from plaineda.native.capture.mapping import device_for
+    from plaineda.native.capture.mapping import native_device_for
 
-    device = device_for(definition, unit.id, instance.device)
+    device = native_device_for(definition, unit.id, instance.device)
     node = element(
         parent,
         "PartInst",

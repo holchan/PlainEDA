@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -15,17 +15,77 @@ from plaineda.native.capture import (
     symbols,
     topology,
 )
+from plaineda.native.capture.mapping import resolve_native_device
 from plaineda.native.capture.runtime import Runtime
 from plaineda.native.capture.semantics import schematic_state as schematic_state
 from plaineda.native.capture.semantics import symbol_state as symbol_state
-from plaineda.schematic.model import Schematic
-from plaineda.symbol.model import Library
+from plaineda.schematic.model import Instance, Schematic, symbol_for
+from plaineda.symbol.model import Library, Symbol
 
 
 @dataclass(frozen=True)
 class SchematicObservation:
     value: Schematic
     topology: topology.Observation
+
+
+def _semantic_device(
+    value: Schematic, scene: str, page_name: str, reference: str, native: str
+) -> str:
+    if not native:
+        return native
+    memberships = {page: scene.name for scene in value.memberships for page in scene.pages}
+    matching: list[tuple[Instance, Symbol]] = []
+    for page in value.pages:
+        if page.name != page_name or memberships[page.id] != scene:
+            continue
+        for instance in page.instances:
+            if instance.reference == reference:
+                matching.append((instance, symbol_for(instance, value.definitions)))
+    if not any(symbol.numbering == 0 for _, symbol in matching):
+        return native
+    selectors: set[str] = set()
+    for instance, symbol in matching:
+        if symbol.numbering != 0:
+            continue
+        try:
+            mapping, semantic = resolve_native_device(symbol, native)
+        except PlainEDAError:
+            continue
+        if mapping.unit == instance.unit:
+            selectors.add(semantic)
+    if len(selectors) == 1:
+        return next(iter(selectors))
+    raise PlainEDAError(
+        "NATIVE_HIERARCHY_MISMATCH",
+        "Native numeric device slot does not resolve unambiguously.",
+        f"{page_name}/{reference}/{native}",
+    )
+
+
+def _semantic_device_facts(
+    value: Schematic, observed: topology.Observation
+) -> topology.Observation:
+    return replace(
+        observed,
+        pins=tuple(
+            replace(
+                pin,
+                device=_semantic_device(value, pin.scene, pin.page, pin.reference, pin.device),
+            )
+            for pin in observed.pins
+        ),
+        references=tuple(
+            replace(
+                reference,
+                device=_semantic_device(
+                    value,
+                    reference.scene, reference.page, reference.reference, reference.device
+                ),
+            )
+            for reference in observed.references
+        ),
+    )
 
 
 class CapturePort(Protocol):
@@ -105,16 +165,33 @@ class NativeCapture:
         xml = directory / "observed.xml"
         self.runtime.export(native, xml, directory / "runtime")
         observed = topology.observe(native, self.runtime, directory / "topology")
-        value = reference_assignment.observed(
-            schematics.read_design(xml, observed), observed.references
-        )
+        decoded = schematics.read_design(xml, observed)
+        observed = _semantic_device_facts(decoded, observed)
+        value = reference_assignment.observed(decoded, observed.references)
         return SchematicObservation(value, observed)
 
     def verify_topology(self, expected: Schematic, observed: SchematicObservation) -> None:
         topology.verify(expected, observed.topology)
 
     def verify_flat(self, expected: Schematic, native: Path, directory: Path) -> None:
-        flat.verify(expected, flat.observe(native, self.runtime, directory))
+        observed = flat.observe(native, self.runtime, directory)
+        observed = replace(
+            observed,
+            occurrences=tuple(
+                replace(
+                    occurrence,
+                    device=_semantic_device(
+                        expected,
+                        occurrence.scene,
+                        occurrence.page,
+                        occurrence.reference,
+                        occurrence.device,
+                    ),
+                )
+                for occurrence in observed.occurrences
+            ),
+        )
+        flat.verify(expected, observed)
 
 
 def connect(root: Path | None = None, timeout: int = 120) -> CapturePort:
