@@ -212,7 +212,9 @@ def convert_sources_units(
     report.extend(changes)
     use(set(parameter_policies))
 
-    contact_policies = subset(lambda key: key[0].startswith(("padstack[", "pin[", "via[")))
+    contact_policies = subset(
+        lambda key: key[0].startswith(("padstack[", "pin[", "via[", "pin:facts:", "via:facts:"))
+    )
     padstacks, pins, vias, changes = convert_contact_units(
         sources.padstacks,
         sources.pins,
