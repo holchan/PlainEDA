@@ -137,27 +137,32 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[Schematic]:
 
 
 def _page_assets(page: Page, owner: Path, assets: Path) -> Page:
+    def publish_unit(unit: Unit) -> Unit:
+        return replaced(
+            unit,
+            views=tuple(
+                replaced(
+                    view,
+                    images=tuple(publish_image(image, owner, assets) for image in view.images),
+                )
+                for view in unit.views
+            ),
+        )
+
     return replaced(
         page,
         instances=tuple(
             replaced(
                 instance,
-                definition=replaced(
-                    instance.definition,
-                    views=tuple(
-                        replaced(
-                            view,
-                            images=tuple(
-                                publish_image(image, owner, assets) for image in view.images
-                            ),
-                        )
-                        for view in instance.definition.views
-                    ),
-                ),
+                definition=publish_unit(instance.definition),
             )
             if isinstance(instance.definition, Unit)
             else instance
             for instance in page.instances
+        ),
+        symbols=tuple(
+            replaced(symbol, units=tuple(publish_unit(unit) for unit in symbol.units))
+            for symbol in page.symbols
         ),
         images=tuple(publish_image(image, owner, assets) for image in page.images),
     )
