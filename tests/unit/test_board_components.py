@@ -27,6 +27,57 @@ from tests.unit.test_board_order import graph
 
 
 class BoardComponentTests(unittest.TestCase):
+    def test_pin_no_connect_requires_an_exact_boolean_before_native_resources(self):
+        with temporary_directory() as root:
+            board = component_board(root)
+            component = board.placement.components[0]
+            for value in (0, 1, D(0), D(1), "true", "false", (), []):
+                changed = replace(
+                    board,
+                    placement=m.BoardPlacement(
+                        (replace(component, pin_overrides=(m.PinOverride("1", no_connect=value),)),)
+                    ),
+                )
+                with (
+                    self.subTest(value=value),
+                    patch.object(Runtime, "run") as run,
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    components.resources(changed, root / "unused", Runtime(root, "Allegro_Test"))
+                run.assert_not_called()
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT"
+                )
+                self.assertEqual(
+                    caught.exception.diagnostic.location,
+                    "placement.components[R1].pin_overrides[1].no_connect",
+                )
+
+    def test_pin_no_connect_boolean_controls_keep_their_distinct_plans(self):
+        with temporary_directory() as root:
+            board = component_board(root)
+            self.assertEqual(components.pin_assignments_plan(board), ())
+            for value in (True, False):
+                changed = replace(
+                    board,
+                    placement=m.BoardPlacement(
+                        (
+                            replace(
+                                board.placement.components[0],
+                                pin_overrides=(m.PinOverride("1", no_connect=value),),
+                            ),
+                        )
+                    ),
+                )
+                code = "\n".join(components.pin_assignments_plan(changed))
+                with self.subTest(value=value):
+                    if value:
+                        self.assertIn('(list "NO_DRC" t)', code)
+                        self.assertIn('(axlDBAssignNet (pedaBoardPin "R1" "1") nil)', code)
+                    else:
+                        self.assertIn('(axlDBDeleteProp (list (pedaBoardPin "R1" "1"))', code)
+                        self.assertNotIn("axlDBAssignNet", code)
+
     def test_fixed_occurrence_model_requires_an_exact_boolean(self):
         unfixed = m.Component("R1", "R0402", Point(D(0), D(0)))
         fixed = m.Component("R2", "R0402", Point(D(1), D(0)), fixed=True)

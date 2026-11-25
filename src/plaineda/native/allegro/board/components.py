@@ -172,6 +172,8 @@ def validate(board: m.Board) -> None:
             raise refuse("A physical pin cannot have multiple override records.", component.refdes)
         for override in component.pin_overrides:
             location = f"placement.components[{component.refdes}].pin_overrides[{override.pin}]"
+            if override.no_connect is not None and type(override.no_connect) is not bool:
+                raise refuse("Pin no-connect state must be a boolean.", location + ".no_connect")
             validate_assignments(
                 override.properties,
                 component.refdes,
