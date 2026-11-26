@@ -117,6 +117,51 @@ def native_observation(
 
 
 class BoardDrawingTests(unittest.TestCase):
+    def test_text_reader_refuses_unrepresented_native_metadata(self):
+        root = NativeObject("design", Fields((("objType", "design"),)), None)
+        fields = Fields(
+            (
+                ("objType", "text"),
+                ("layer", "BOARD GEOMETRY/SILKSCREEN_TOP"),
+                ("text", "REV A"),
+                ("xy", (D("10"), D("12"))),
+                ("height", D("1.2")),
+            )
+        )
+        text = NativeObject("text", fields, None)
+        observed = Observation("design", ("LAYOUT", "BOARD"), (root, text), (), ())
+        expected = m.BoardDrawing(
+            texts=(m.Text("REV A", P("10", "12"), "BOARD GEOMETRY/SILKSCREEN_TOP", D("1.2")),)
+        )
+        self.assertEqual(read(observed, Units("mm", 4)), expected)
+        for properties in (None, ()):
+            for fixed in (None, False):
+                with self.subTest(properties=properties, fixed=fixed):
+                    candidate = replace(
+                        text,
+                        properties=properties,
+                        attributes=Fields((*fields.entries, ("fixed", fixed))),
+                    )
+                    self.assertEqual(
+                        read(replace(observed, objects=(root, candidate)), Units("mm", 4)),
+                        expected,
+                    )
+        candidates = (
+            replace(text, properties=(("FIXED", True),)),
+            replace(text, properties=(("USER_NOTE", "retained native value"),)),
+            *(
+                replace(text, attributes=Fields((*fields.entries, ("fixed", value))))
+                for value in (True, 0, 1, "invalid")
+            ),
+        )
+        for candidate in candidates:
+            with self.subTest(candidate=candidate):
+                with self.assertRaises(PlainEDAError) as caught:
+                    read(replace(observed, objects=(root, candidate)), Units("mm", 4))
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "BOARD_NATIVE_DRAWING_UNCLASSIFIED"
+                )
+
     def test_multiple_ordinary_paths_preserve_cardinality_and_independent_widths(self):
         first = drawing()
         second = drawing(Path((Line(P("20", "15"), P("23", "17")),)), width=D("0.35"))

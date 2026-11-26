@@ -410,6 +410,11 @@ def read(
         elif obj_type == "text":
             if not is_supported_layer(layer):
                 continue
+            fixed = fields.get("fixed")
+            if fixed is not False and fixed is not None:
+                raise unclassified("Drawing text fixed state is not supported.")
+            if item.properties is not None and item.properties != ():
+                raise unclassified("Drawing text properties are not supported.")
             text_val = fields.get("text")
             if not isinstance(text_val, str) or not text_val:
                 raise unclassified("Drawing text value must be a non-empty string.")
