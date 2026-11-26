@@ -515,13 +515,13 @@ def _attach(node, entity, header, definition):
     ca.layerName, ca.semanticWidth = entity["layer"], float(entity["width"])
     ca.segmentWidths = ", ".join(str(value) for value in entity.get("segment_widths", []))
     ca.fillShape, ca.netName = entity["filled"], entity["net"]
-    ca.parentIdentity = entity["parent"]
+    ca.parentIdentity = entity.get("parent", "")
     payload = {
         "schema": "plaineda/max-node/2",
         "source": _metadata_source(entity),
         "header": header,
         "width_witness": float(ca.semanticWidth),
-        "parent": int(entity["parent"]) if str(entity["parent"]).isdigit() else 0,
+        "parent": int(ca.parentIdentity) if str(ca.parentIdentity).isdigit() else 0,
         "parent_witness": str(ca.parentIdentity),
         "node_local": True,
     }
@@ -547,6 +547,28 @@ def scopes(path):
     return json.loads(_core("artwork", "scopes", str(Path(path).resolve()), "--json"))["scopes"]
 
 
+def _projection_rows(document):
+    """Flatten explicit source ownership for visible host occurrences."""
+    rows = []
+
+    def append(entity, parent=None):
+        index = len(rows)
+        rows.append((entity, parent))
+        for child in entity.get("voids", []):
+            append(child, index)
+
+    for entity in document["entities"]:
+        append(entity)
+    identities = {entity["id"]: index for index, (entity, _) in enumerate(rows) if "id" in entity}
+    return [
+        (
+            entity,
+            identities[entity["parent"]] if parent is None and entity.get("parent") else parent,
+        )
+        for entity, parent in rows
+    ]
+
+
 def _open_projection(raw, path):
     """Project engine-provided session content without discovering semantic owners."""
     envelope = json.loads(raw)
@@ -554,6 +576,8 @@ def _open_projection(raw, path):
     exact = json.loads(raw, parse_float=Decimal)["source"]
     projected = envelope["projection"]
     projected_exact = json.loads(raw, parse_float=Decimal)["projection"]
+    source_rows = _projection_rows(exact)
+    reserved_names = {entity["id"] for entity, _ in source_rows if "id" in entity}
     context = envelope.get("context")
     ordinary = context is None or context["role"] == "ARTWORK"
     unit = document.get("units", document.get("unit"))
@@ -587,27 +611,30 @@ def _open_projection(raw, path):
         rt.select(rt.Array(*(node for node in selection if rt.isValidNode(node))))
 
     with _scene_edit("Open PlainEDA artwork", rollback):
-        for entity, precise, proxy, proxy_precise in zip(
-            document["entities"],
-            exact["entities"],
-            projected["entities"],
-            projected_exact["entities"],
-            strict=True,
+        for index, ((precise, _), (proxy, _), (proxy_precise, _)) in enumerate(
+            zip(
+                source_rows,
+                _projection_rows(projected),
+                _projection_rows(projected_exact),
+                strict=True,
+            )
         ):
             node = _create_shape(proxy, unit, created)
-            node.name = entity["id"]
+            name = precise.get("id")
+            if name is None:
+                name = f"{precise['kind'].lower()}-{index + 1}"
+                while name in reserved_names:
+                    name += "-copy"
+            reserved_names.add(name)
+            node.name = name
             _attach(
                 node,
                 precise | {"segment_widths": proxy_precise.get("segment_widths", [])},
                 header,
                 definition,
             )
-        handles = {
-            entity["id"]: int(node.handle)
-            for entity, node in zip(document["entities"], created, strict=True)
-        }
-        for entity, node in zip(document["entities"], created, strict=True):
-            parent = handles[entity["parent"]] if entity["parent"] else 0
+        for (_, parent_index), node in zip(source_rows, created, strict=True):
+            parent = int(created[parent_index].handle) if parent_index is not None else 0
             node.PlainEDAArtwork.parentIdentity = str(parent) if parent else ""
             payload = json.loads(_record(node))
             payload["parent"] = parent
