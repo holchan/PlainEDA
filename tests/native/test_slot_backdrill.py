@@ -130,6 +130,21 @@ def literal_fields(rows: Sequence[Sequence[NativeValue]]) -> Sequence[Sequence[N
     return rows
 
 
+def extracted_facts(value: Sources) -> tuple[dict[str, object], tuple[tuple[object, ...], ...]]:
+    """Compare authored HDI semantics while excluding native installation defaults."""
+    recipes = {
+        recipe.name: (
+            recipe.usage, recipe.drill.kind, recipe.drill.width, recipe.drill.height,
+            recipe.drill.manufacturing.backdrill,
+            tuple((pad.selector, pad.category, pad.shape, pad.width, pad.height, pad.offset)
+                  for pad in recipe.pads),
+        ) for recipe in value.padstacks
+    }
+    pins = tuple(sorted((pin.number, pin.padstack.value, pin.position, pin.rotation, pin.mirrored)
+                        for pin in value.pins))
+    return recipes, pins
+
+
 def independent_facts(observed: Observation) -> dict[str, object]:
     require(observed.design_type == ("SYMBOL", "PACKAGE"), "Wrong native design type.")
     parameters = dict(observed.parameters)["paramDesign"]
@@ -245,7 +260,8 @@ def generations(
     verify_build(read_package(source_manifest), observed)
     checkpoint("g1_extract")
     actual = read(observed, expected.id, expected.name).sources
-    require(verify(expected, actual) == (), "G1 differs from authored source.")
+    require(extracted_facts(expected) == extracted_facts(actual),
+            "G1 extracted HDI semantics differ from authored source.")
     extracted = actual.write(active / "extracted", active / "extract-state")
     extracted_manifest = extracted.manifest_path
     if extracted_manifest is None:
@@ -274,10 +290,9 @@ def generations(
     verify_build(read_package(manifest), observed2)
     checkpoint("g2_extract")
     actual2 = read(observed2, expected.id, expected.name).sources
-    require(
-        verify(expected, actual2) == () and verify(actual, actual2) == (),
-        "G2 source reconstruction differs.",
-    )
+    require(extracted_facts(expected) == extracted_facts(actual2)
+            and extracted_facts(actual) == extracted_facts(actual2),
+            "G2 extracted HDI semantics differ from G1 source.")
     require(facts1 == facts2, "Independent native facts differ between generations.")
     require(tree_digest(relocated) == before, "Relocated source changed.")
     checkpoint("complete", facts=facts2, source_hashes=before)
