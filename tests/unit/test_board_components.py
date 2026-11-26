@@ -470,6 +470,67 @@ class BoardComponentTests(unittest.TestCase):
         )
         self.assertEqual(caught.exception.diagnostic.location, "UNDECLARED_NATIVE_FACT")
 
+    def test_pin_control_names_do_not_hide_declared_symbol_properties(self):
+        with temporary_directory() as root:
+            board = component_board(root, 2)
+            first, second = board.placement.components
+            for name in ("NC", "NO_NET", "NO_DRC"):
+                with self.subTest(name=name):
+                    definition = m.PropertyDefinition(name, "STRING", ("symbols",))
+                    assignment = m.Property(name, "occurrence-only")
+                    authored = replace(
+                        board,
+                        properties=m.BoardProperties(definitions=(definition,)),
+                        placement=m.BoardPlacement(
+                            (replace(first, properties=(assignment,)), second)
+                        ),
+                    )
+                    code = "\n".join(components.plan(authored))
+                    self.assertIn(f'(list "{name}" "occurrence-only")', code)
+                    self.assertEqual(
+                        components.read_symbol_properties(
+                            ((name, assignment.value),),
+                            {name.casefold(): definition},
+                            authored.units,
+                        ),
+                        (assignment,),
+                    )
+                    self.assertEqual(second.properties, ())
+
+    def test_pin_control_names_on_symbols_require_their_own_dictionary(self):
+        for name in ("NC", "NO_NET", "NO_DRC"):
+            for definitions in (
+                {},
+                {name.casefold(): m.PropertyDefinition(name, "STRING", ("pins",))},
+            ):
+                with self.subTest(name=name, definitions=definitions):
+                    with self.assertRaises(PlainEDAError) as caught:
+                        components.read_symbol_properties(
+                            ((name, "value"),), definitions, Units("mm", 4)
+                        )
+                    self.assertEqual(
+                        caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT"
+                    )
+                    self.assertEqual(caught.exception.diagnostic.location, name)
+
+    def test_dedicated_component_controls_remain_scoped_to_their_native_owner(self):
+        self.assertEqual(
+            components.read_symbol_properties((("FIXED", True),), {}, Units("mm", 4)), ()
+        )
+        for name in ("NC", "NO_NET", "NO_DRC"):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    components.read_symbol_properties(
+                        ((name, True),), {}, Units("mm", 4), target_scope="pins"
+                    ),
+                    (),
+                )
+        with self.assertRaises(PlainEDAError) as caught:
+            components.read_symbol_properties(
+                (("FIXED", True),), {}, Units("mm", 4), target_scope="pins"
+            )
+        self.assertEqual(caught.exception.diagnostic.location, "FIXED")
+
     def test_audit_preserves_fixed_owner_definition_and_occurrence_multiplicity(self):
         base = graph()
         symbol = NativeObject(
