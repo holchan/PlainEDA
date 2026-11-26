@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
+from plaineda.capture.defaults import effective as effective_defaults
 from plaineda.capture.defaults import validate_page_settings
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, sequence, table, text
@@ -894,6 +895,7 @@ class Schematic:
     def __post_init__(self) -> None:
         key(self.id)
         key(self.name)
+        effective_defaults(self.defaults, "schematic")
         unique(tuple(page.id for page in self.pages), "pages")
         unique(tuple(symbol.id for symbol in self.symbols), "symbols")
         unique(tuple(scene.name for scene in self.memberships), "scenes")
