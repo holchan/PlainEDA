@@ -4,9 +4,17 @@ from __future__ import annotations
 
 from dataclasses import replace
 from decimal import Decimal
+from fractions import Fraction
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.values import CanonicalPath, EntityId, Units, decimal_text
+from plaineda.core.values import (
+    CanonicalPath,
+    EntityId,
+    Units,
+    decimal_from_fraction,
+    decimal_text,
+    number,
+)
 from plaineda.footprint.artwork import Point
 from plaineda.footprint.contacts import (
     SINGLE_USAGES,
@@ -68,12 +76,8 @@ def empty_recipe(recipe: Padstack) -> bool:
 
 
 def coordinate(value: Decimal, units: Units) -> str:
-    from decimal import localcontext
-
-    with localcontext() as ctx:
-        ctx.prec = max(ctx.prec, 200)
-        off_grid = value != value.quantize(units.quantum)
-    if off_grid:
+    value = number(value)
+    if (Fraction(value) * 10**units.accuracy).denominator != 1:
         raise PlainEDAError("OFF_NATIVE_GRID", "A contact value is outside the selected grid.")
     return decimal_text(value)
 
@@ -84,7 +88,7 @@ def point(value: Point, units: Units) -> str:
 
 def angle(value: Decimal) -> Decimal:
     coordinate(value, Units("mm", 4))
-    return (value % 360 + 360) % 360
+    return decimal_from_fraction(Fraction(value) % 360)
 
 
 def unavailable(message: str) -> PlainEDAError:
