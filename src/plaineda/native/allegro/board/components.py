@@ -1029,7 +1029,9 @@ def read_symbol_properties(
         name, value = row
         if not isinstance(name, str):
             raise refuse("Unclassified placed-symbol property name.")
-        if name.casefold() in {"fixed", "no_drc", "no_net", "nc"}:
+        if (target_scope == "symbols" and name.casefold() == "fixed") or (
+            target_scope == "pins" and name.casefold() in {"no_drc", "no_net", "nc"}
+        ):
             continue
         definition = definitions.get(name.casefold())
         if definition is None:
