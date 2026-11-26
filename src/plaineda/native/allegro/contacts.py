@@ -232,14 +232,15 @@ def plan(
                 # S010 rejects equal-sided RECTANGLE input. The documented
                 # zero-radius normalization produces RECTANGLE, preserving its
                 # native primitive identity instead of substituting SQUARE.
-                figure, extra = "'ROUNDED_RECTANGLE", " ?radius 0.0 ?corners nil"
+                figure = "'ROUNDED_RECTANGLE"
+                extra += " ?radius 0.0 ?corners nil"
             elif isinstance(pad.detail, CornerFigure):
-                extra = f" ?radius {coordinate(pad.detail.radius, units)} "
+                extra += f" ?radius {coordinate(pad.detail.radius, units)} "
                 extra += f"?corners {string('-'.join(pad.detail.corners))}"
             elif isinstance(pad.detail, DonutFigure):
-                extra = f" ?inside {coordinate(pad.detail.inside, units)}"
+                extra += f" ?inside {coordinate(pad.detail.inside, units)}"
             elif isinstance(pad.detail, PolygonFigure):
-                extra = f" ?sides {pad.detail.sides}"
+                extra += f" ?sides {pad.detail.sides}"
             lines.append(
                 f"(setq pedaPads (cons (make_axlPadStackPad ?layer {native_selector} "
                 f"?type '{native_type} ?figure {figure}{extra} ?figureSize {native_size} "
