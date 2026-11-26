@@ -639,7 +639,7 @@ class SourceGraph:
         def evaluate(
             item: Source | Path,
             parent: Path | None,
-            active: tuple[Path, ...],
+            active: tuple[tuple[Path, tuple[str, ...]], ...],
             relation: str = "",
         ) -> Table:
             if len(active) > 128:
@@ -653,8 +653,15 @@ class SourceGraph:
                 return item.document
             if isinstance(item, File | Ref):
                 path = entry_path if entry_path is not None else self.locator(item.locator, parent)
-                if path in active:
-                    raise PlainEDAError("DEPENDENCY_CYCLE", " → ".join(map(str, (*active, path))))
+                selection = (path, item.section)
+                if selection in active:
+                    raise PlainEDAError(
+                        "DEPENDENCY_CYCLE",
+                        " → ".join(
+                            str(path) + ("#" + ".".join(section) if section else "")
+                            for path, section in (*active, selection)
+                        ),
+                    )
                 self.record(
                     str(parent or "root"),
                     str(path),
@@ -667,7 +674,7 @@ class SourceGraph:
                         else "ref"
                     ),
                 )
-                document = evaluate(source(self.document(path)), path, (*active, path))
+                document = evaluate(source(self.document(path)), path, (*active, selection))
                 if item.identity and document.get("id") != item.identity:
                     raise PlainEDAError(
                         "REFERENCE_ID_MISMATCH", "Wrong referenced identity.", str(path)
@@ -679,7 +686,7 @@ class SourceGraph:
                 if item.section:
                     selected = table(lookup(document, item.section), ".".join(item.section))
                     document = evaluate(
-                        source(selected), self.owner(selected, path), (*active, path)
+                        source(selected), self.owner(selected, path), (*active, selection)
                     )
                 return document
 
