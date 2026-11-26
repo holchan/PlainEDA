@@ -105,7 +105,7 @@ def _reverse(segment: m.RouteSegment) -> m.RouteSegment:
 def normalize(
     routes: tuple[m.Route, ...], *, barriers: frozenset[Point] = frozenset()
 ) -> tuple[m.Route, ...]:
-    """Linear traversal plus sorting; multiplicity survives without authored IDs.
+    """Exact endpoint splitting and traversal without authored IDs.
 
     Chain junctions are derived from exact endpoints. Geometrically crossing
     interiors are not split or interpreted as connectivity here.
@@ -139,6 +139,10 @@ def normalize(
                 bucket.append(selected)
 
     for (net, layer), edges in sorted(buckets.items()):
+        endpoints = frozenset(
+            point for edge in edges for point in (edge.geometry.start, edge.geometry.end)
+        )
+        edges = [part for edge in edges for part in _split_segment_at_barriers(edge, endpoints)]
         edges.sort(key=lambda segment: canonical_json(encode(segment)))
         adjacent: dict[Point, list[int]] = {}
         for index, edge in enumerate(edges):
