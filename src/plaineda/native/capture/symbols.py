@@ -106,7 +106,7 @@ def read_pin(
     reader = Reader(node)
     name = reader.text("name")
     position = reader.integer("position")
-    if name and name not in identities:
+    if name and not any(ord(char) < 32 for char in name) and name not in identities:
         identity = name
     else:
         identity = f"pin-{position}"
@@ -244,6 +244,7 @@ def write_graphic(parent: ET.Element, graphic: Graphic) -> None:
             "Per-object placement and presentation belong to Page drawing instances.",
             "Symbol.graphics",
         )
+
     def require_hollow_open() -> None:
         if graphic.stroke.fill != "hollow" or graphic.stroke.hatch:
             raise PlainEDAError(
