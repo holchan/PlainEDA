@@ -152,6 +152,9 @@ class Text:
     font_style: str | None = None
 
     def __post_init__(self) -> None:
+        value, encoding = content(octets(self.value, self.encoding))
+        object.__setattr__(self, "value", value)
+        object.__setattr__(self, "encoding", encoding)
         if type(self.mirrored) is not bool:
             raise PlainEDAError("INVALID_TEXT_MIRROR", "Text mirrored must be Boolean.")
         if len(self.layer.split("/")) != 2 or not all(self.layer.split("/")):

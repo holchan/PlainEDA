@@ -180,7 +180,7 @@ def verify(
             layer,
             justify,
             mirrored is True,
-            numeric(fields.get("rotation"), Units("mm", 4)),
+            angle(numeric(fields.get("rotation"), Units("mm", 4))),
             native_point(fields.get("xy"), units),
         )
 
