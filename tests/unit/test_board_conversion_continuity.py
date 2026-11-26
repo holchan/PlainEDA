@@ -3,6 +3,7 @@
 from dataclasses import replace
 from decimal import Decimal as D
 from decimal import getcontext
+from fractions import Fraction
 from unittest.mock import patch
 
 import pytest
@@ -11,7 +12,7 @@ from plaineda.board import model as m
 from plaineda.board import unit_conversion as uc
 from plaineda.board.source import data, from_data
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Arc, Circle, Line, Point
+from plaineda.core.geometry import Arc, Circle, Cubic, Line, Path, Point
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.contacts import Drill, Pad, Padstack
 
@@ -223,3 +224,57 @@ def test_sparse_partition_discovery_does_not_compare_every_pair() -> None:
     with patch.object(uc, "_exact_track_contact", wraps=uc._exact_track_contact) as contact:
         uc.convert_board_units(authored, Units("mil", 1))
     assert contact.call_count == 0
+
+
+@pytest.mark.parametrize("exponent", [60, 100])
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_large_via_offset_cannot_hide_public_partition_open(exponent: int, axis: str) -> None:
+    base = "1" + "0" * exponent
+    shifted = "1" + "0" * (exponent - 1) + "1.08"
+    at = point(base, 0) if axis == "x" else point(0, base)
+    offset = point(".04", 0) if axis == "x" else point(0, ".04")
+    line = (
+        Line(point(shifted, -10), point(shifted, 10))
+        if axis == "x"
+        else Line(point(-10, shifted), point(10, shifted))
+    )
+    recipe = Padstack(
+        EntityId("padstack:via"),
+        "VIA",
+        "THROUGH_VIA",
+        Drill("CIRCLE_DRILL", D(".2"), D(".2"), "PLATED", point(0, 0)),
+        (Pad("TOP", "REGULAR", "CIRCLE", D("1.04"), D("1.04"), offset),),
+    )
+    authored = accepted(
+        replace(
+            board(m.Route("A", "TOP", D("1.04"), (m.RouteSegment(line),))),
+            padstacks=(recipe,),
+            routing=m.BoardRouting(
+                (m.Route("A", "TOP", D("1.04"), (m.RouteSegment(line),)),),
+                (m.Via("A", at, "VIA", "TOP", "TOP"),),
+            ),
+        )
+    )
+    assert Fraction(shifted) - Fraction(base) - Fraction(".04") == Fraction("1.04")
+    with pytest.raises(PlainEDAError, match="physical same-net partition"):
+        uc.convert_board_units(authored, Units("mm", 1))
+
+
+def test_cubic_copper_bounds_cannot_hide_public_partition_open() -> None:
+    boundary = Path(
+        (
+            Cubic(point(-1, 0), point(-1, "4.08"), point(1, "4.08"), point(1, 0)),
+            Line(point(1, 0), point(-1, 0)),
+        ),
+        closed=True,
+    )
+    authored = accepted(
+        replace(
+            board(track("3.58")),
+            copper=m.BoardCopper((m.CopperShape("A", "TOP", boundary),)),
+        )
+    )
+    assert Fraction("3.58") - Fraction("1.04") / 2 == Fraction("4.08") * 3 / 4
+    assert Fraction("3.6") - Fraction(1) / 2 > Fraction("4.1") * 3 / 4
+    with pytest.raises(PlainEDAError, match="physical same-net partition"):
+        uc.convert_board_units(authored, Units("mm", 1))
