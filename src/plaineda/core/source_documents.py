@@ -241,9 +241,7 @@ def resolve_document(
                     for row in sequence(result.get(resource_field, ()))
                 }
             )
-        elif operation.path[0].startswith(resource_field + "[") and (
-            len(operation.path) == 1 or operation.path[1:] in {("file",), ("ref",)}
-        ):
+        elif operation.path[0].startswith(resource_field + "["):
             resources = {
                 resource_key(table(row)): resource_path(table(row))
                 for row in sequence(result.get(resource_field, ()))

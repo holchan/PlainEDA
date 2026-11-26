@@ -347,6 +347,7 @@ class SourceGraphTests(unittest.TestCase):
                                             "models[id=model:body].file": "replacement.step"
                                         }
                                     },
+                                    {"set": {"models[mapping=primary].id": "model:renamed"}},
                                 ]
                             }
                         )
@@ -375,6 +376,94 @@ class SourceGraphTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError) as caught:
                 loaded.snapshot.verify()
             self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+
+    def test_resource_key_edits_and_defaults_preserve_the_unchanged_locator_owner(self):
+        cases = (
+            ("models", {"id": "body", "mapping": "primary"}, "mapping=primary", "id", "renamed"),
+            ("documents", {"layer": "TOP"}, "file=original.toml", "layer", "BOTTOM"),
+        )
+        with temporary_directory() as root:
+            base = root / "base/source.toml"
+            base.parent.mkdir()
+            asset = base.parent / "original.toml"
+            for field, row, selector, key, renamed in cases:
+                base.write_text(
+                    dumps(
+                        table(
+                            freeze(
+                                {"schema": "test/resources/1", field: [dict(row, file=asset.name)]}
+                            )
+                        )
+                    ),
+                    encoding="utf-8",
+                )
+                (root / asset.name).write_bytes(b"shadow asset beside variant")
+                for restore_default in (False, True):
+                    with self.subTest(field=field, restore_default=restore_default):
+                        asset.write_bytes(b"asset beside declaration")
+                        path = f"{field}[{selector}].{key}"
+                        operations = [{"set": {path: renamed}}]
+                        if restore_default:
+                            operations.append({"default": [path]})
+                        declaration = source(
+                            table(
+                                freeze(
+                                    {
+                                        "blank": {"ref": "base/source.toml"},
+                                        "compose": operations,
+                                    }
+                                )
+                            )
+                        )
+                        graph = SourceGraph()
+                        resolved = resolve_document(
+                            graph,
+                            declaration,
+                            table(freeze({"schema": "test/resources/1", field: []})),
+                            owner=root / "variant.toml",
+                            resource_field=field,
+                        )
+                        expected_key = row[key] if restore_default else renamed
+                        self.assertEqual(dict(resolved.resources), {expected_key: asset})
+                        selected = dict(resolved.resources)[expected_key]
+                        self.assertEqual(graph.read_bytes(selected), b"asset beside declaration")
+                        snapshot = graph.snapshot()
+                        (root / asset.name).write_bytes(b"changed shadow asset")
+                        snapshot.verify()
+                        asset.write_bytes(b"changed selected asset")
+                        with self.assertRaises(PlainEDAError) as caught:
+                            snapshot.verify()
+                        self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+
+    def test_resource_edits_cannot_change_the_key_used_by_the_selector(self):
+        cases = (
+            ("models", {"id": "body", "file": "body.step"}, "id=body", "id", "renamed"),
+            ("documents", {"layer": "TOP", "file": "top.toml"}, "layer=TOP", "layer", "BOTTOM"),
+        )
+        with temporary_directory() as root:
+            for field, row, selector, key, renamed in cases:
+                with self.subTest(field=field):
+                    declaration = source(
+                        table(
+                            freeze(
+                                {
+                                    "blank": {"schema": "test/resources/1", field: [row]},
+                                    "compose": [{"set": {f"{field}[{selector}].{key}": renamed}}],
+                                }
+                            )
+                        )
+                    )
+                    with self.assertRaises(PlainEDAError) as caught:
+                        resolve_document(
+                            SourceGraph(),
+                            declaration,
+                            table(freeze({"schema": "test/resources/1", field: []})),
+                            owner=root / "variant.toml",
+                            resource_field=field,
+                        )
+                    self.assertEqual(
+                        caught.exception.diagnostic.code, "COMPOSITION_SELECTOR_KEY_CHANGE"
+                    )
 
     def test_snapshot_rejects_reading_B_even_when_the_file_is_restored_to_A(self):
         with temporary_directory() as root:
