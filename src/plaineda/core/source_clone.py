@@ -519,17 +519,23 @@ def clone(
                 if isinstance(selected, Compose):
                     resolved, _ = graph.composition_resolution(selected, owner)
                     if lookup(resolved, fields) == payload:
+                        # Classify the selected field without relocating equal siblings.
                         contextual = table(
                             rewrite(
                                 resolved,
                                 owner,
                                 target,
                                 lambda selected, kind: (
-                                    relocate(selected, kind) if selected == payload else selected
+                                    f"{kind}:{selected}" if selected == payload else selected
                                 ),
                             )
                         )
-                        return text(lookup(contextual, fields))
+                        classified = text(lookup(contextual, fields))
+                        return (
+                            relocate(payload, classified.partition(":")[0])
+                            if classified != payload
+                            else payload
+                        )
             return rewrite(payload, owner, target, relocation)
 
         for key, child in adapted.document.entries:
