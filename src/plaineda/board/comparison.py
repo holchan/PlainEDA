@@ -176,14 +176,6 @@ def state(board: Board, technology_defaults: BoardTechnology | None = None) -> T
         logical=replace(
             board.logical,
             nets=tuple(replace(net, pins=tuple(sorted(net.pins))) for net in board.logical.nets),
-            xnets=tuple(
-                replace(
-                    xnet,
-                    nets=tuple(sorted(xnet.nets)),
-                    bridge_pins=tuple(sorted(xnet.bridge_pins)),
-                )
-                for xnet in board.logical.xnets
-            ),
         ),
     )
     from plaineda.native.allegro.board.constraints import signature as cset_signature_for

@@ -245,13 +245,12 @@ def validate(board: m.Board) -> m.Board:
         match_groups=board.logical.match_groups,
         schedules=board.logical.schedules,
         buses=board.logical.buses,
-        xnets=board.logical.xnets,
     ):
         raise unsupported(
             "Only named nets, inherited-gap directed DiffPairs, non-overlapping named NetGroups, "
             "ordered Buses of directly named nets, direct-net PinPairs retained by membership-only "
             "MatchGroups, and complete ordered schedules of direct physical pins are "
-            "characterized.",
+            "characterized. XNets remain uncharacterized.",
             "logical",
         )
     definitions = {item.name.casefold(): item for item in board.properties.definitions}

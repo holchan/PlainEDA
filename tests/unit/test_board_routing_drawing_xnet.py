@@ -8,20 +8,25 @@ import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from functools import partial
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import model as m
+from plaineda.board import source
 from plaineda.board.comparison import compare
+from plaineda.board.ports import BoardBuildPlan
 from plaineda.board.validation import validate as validate_board
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.values import EntityId, Units
 from plaineda.native.allegro.board import components, connections, drawing, routing
+from plaineda.native.allegro.board.port import AllegroBoardPort
+from plaineda.native.allegro.board.port import preflight as native_preflight
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from tests.fixtures.board_connections import routed_component_board
 from tests.support import temporary_directory
@@ -290,6 +295,77 @@ class BoardDrawingExtendedTests(unittest.TestCase):
 
 
 class BoardXNetAndNoConnectTests(unittest.TestCase):
+    def test_uncharacterized_xnets_refuse_before_native_resource_materialization(self):
+        with temporary_directory() as root:
+            base = routed_component_board(root / "inputs")
+            for bridges in ((), ("R1.1", "R1.2")):
+                board = replace(
+                    base,
+                    logical=replace(
+                        base.logical, xnets=(m.XNet("PATH", ("NET_A", "NET_B"), bridges),)
+                    ),
+                )
+                runtime = Mock()
+                adapter = AllegroBoardPort(runtime)
+                operations = (
+                    partial(native_preflight, board),
+                    partial(routing.plan, board),
+                    partial(
+                        adapter.materialize, BoardBuildPlan(board, "test", ()), root / "native"
+                    ),
+                )
+                with patch("plaineda.native.allegro.board.port.components.resources") as resources:
+                    for ordinal, operation in enumerate(operations):
+                        with self.subTest(bridges=bridges, operation=ordinal):
+                            with self.assertRaises(PlainEDAError) as caught:
+                                operation()
+                            self.assertEqual(
+                                caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_SLICE"
+                            )
+                            self.assertIn("XNets", caught.exception.diagnostic.message)
+                    resources.assert_not_called()
+                    runtime.run.assert_not_called()
+
+    def test_xnet_source_order_survives_relocation_and_remains_comparable(self):
+        with temporary_directory() as root:
+            base = routed_component_board(root / "inputs")
+            relation = m.XNet("PATH", ("NET_B", "NET_C", "NET_A"), ("R1.2", "R1.1"))
+            board = replace(
+                base,
+                logical=replace(
+                    base.logical, nets=(*base.logical.nets, m.Net("NET_C")), xnets=(relation,)
+                ),
+            )
+            source.write_source(board, root / "first/board.toml")
+            (root / "inputs").rename(root / "unavailable-inputs")
+            (root / "first").rename(root / "relocated")
+            restored = source.load(root / "relocated/board.toml").value
+            self.assertEqual(restored.logical.xnets, (relation,))
+            self.assertEqual(compare(restored, restored), ())
+            with self.assertRaises(PlainEDAError) as caught:
+                native_preflight(restored)
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_SLICE")
+            self.assertIn("XNets", caught.exception.diagnostic.message)
+            for field, sequence in (
+                ("nets", ("NET_B", "NET_A", "NET_C")),
+                ("bridge_pins", ("R1.1", "R1.2")),
+            ):
+                with self.subTest(field=field):
+                    changed = replace(relation, **{field: sequence})
+                    other = replace(restored, logical=replace(restored.logical, xnets=(changed,)))
+                    self.assertTrue(compare(restored, other))
+            source.write_source(restored, root / "second/board.toml")
+            self.assertEqual(
+                {
+                    p.relative_to(root / "relocated"): p.read_bytes()
+                    for p in (root / "relocated").rglob("*.toml")
+                },
+                {
+                    p.relative_to(root / "second"): p.read_bytes()
+                    for p in (root / "second").rglob("*.toml")
+                },
+            )
+
     def test_xnet_validation_plan_read_and_comparison(self):
         with temporary_directory() as root:
             base = routed_component_board(root)
@@ -303,7 +379,6 @@ class BoardXNetAndNoConnectTests(unittest.TestCase):
             self.assertIn('(axlDBCreateGroup "XNET_AB" "xnet"', program)
             self.assertIn('(list "SIGNAL_MODEL" "XNET_AB")', program)
 
-            # Comparison canonicalizes XNet net/bridge order
             reordered = replace(
                 base,
                 logical=replace(
@@ -311,7 +386,7 @@ class BoardXNetAndNoConnectTests(unittest.TestCase):
                     xnets=(m.XNet("XNET_AB", ("NET_A", "NET_B"), ("R1.1", "R1.2")),),
                 ),
             )
-            self.assertEqual(compare(board, reordered), ())
+            self.assertTrue(compare(board, reordered))
 
             # Overlapping XNet nets are refused
             with self.assertRaises(PlainEDAError) as caught:
