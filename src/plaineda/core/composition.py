@@ -284,11 +284,7 @@ def apply(
                     )
                 index = matches[0]
                 updated = change(table(entities[index]), tuple(rest)) if rest else replacement
-                if (
-                    updated is not None
-                    and key != "facts"
-                    and table(updated).get(key) != selected
-                ):
+                if updated is not None and key != "facts" and table(updated).get(key) != selected:
                     raise PlainEDAError(
                         "COMPOSITION_SELECTOR_KEY_CHANGE",
                         "A field edit cannot change the native key used to select its row.",
@@ -469,6 +465,7 @@ def resolve(
     """Resolve a single ordered instruction stream without privileging local edits."""
     origins: list[Origin] = []
     dependencies: dict[str, str] = {}
+    fingerprints: dict[tuple[str, tuple[str, ...]], str] = {}
 
     def observe_edit(edit: Edit) -> Callable[[Table, Table, str, bool], None] | None:
         if edit_observer is None:
@@ -519,10 +516,12 @@ def resolve(
             ):
                 raise PlainEDAError("SOURCE_DOMAIN_MISMATCH", "Wrong referenced schema.", reference)
             fingerprint = digest(source)
-            if reference in dependencies and dependencies[reference] != fingerprint:
+            selection = (reference, operation.section if source_provider is not None else ())
+            if selection in fingerprints and fingerprints[selection] != fingerprint:
                 raise PlainEDAError(
                     "DEPENDENCY_CHANGED", f"Source {reference!r} changed during resolution."
                 )
+            fingerprints[selection] = fingerprint
             dependencies[reference] = fingerprint
             if source_provider is None and operation.section:
                 source = table(lookup(source, operation.section), ".".join(operation.section))
