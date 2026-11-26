@@ -726,7 +726,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     sch_pins: dict[str, set[str]] = {}
     sch_unmapped_pins: dict[str, list[str]] = {}
     sch_symbols: dict[str, Symbol] = {}
-    seen_units: dict[str, set[tuple[str, str]]] = {}
+    seen_units: dict[str, set[tuple[str, str, str]]] = {}
     occ_refdes_map: dict[tuple[str, ...], str] = {}
     scalar_pin_keys: set[tuple[str, str, str]] = set()
     for occ_path, instance in occurrences.items():
@@ -749,7 +749,12 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
                 refdes,
             )
         sch_symbols[refdes] = symbol
-        unit_key = (symbol.id, instance.unit)
+        selected_mapping = select_mapping(symbol, instance.unit, instance.device)
+        unit_key = (
+            symbol.id,
+            instance.unit,
+            selected_mapping.designator if selected_mapping is not None else "",
+        )
         if unit_key in seen_units.setdefault(refdes, set()):
             raise PlainEDAError(
                 "PROJECT_COMPONENT_DUPLICATE",
@@ -777,7 +782,6 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             for v in u.views
             if v.name == instance.view
         )
-        selected_mapping = select_mapping(symbol, instance.unit, instance.device)
         mapping_numbers = dict(selected_mapping.numbers) if selected_mapping is not None else {}
         excluded_positions: set[int] = (
             set(selected_mapping.excluded) if selected_mapping is not None else set()
