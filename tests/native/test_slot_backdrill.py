@@ -1,9 +1,9 @@
-"""Independent slot/backdrill reopen facts and relocated TOML-only reconstruction."""
+﻿"""Independent slot/backdrill reopen facts and relocated TOML-only reconstruction."""
 
 import os
 import shutil
 import unittest
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal as D
 from pathlib import Path
 from typing import Protocol
@@ -130,7 +130,7 @@ def literal_fields(rows: Sequence[Sequence[NativeValue]]) -> Sequence[Sequence[N
     return rows
 
 
-def extracted_facts(value: Sources) -> tuple[dict[str, object], tuple[tuple[object, ...], ...]]:
+def extracted_facts(value: Sources) -> tuple[Mapping[str, object], tuple[tuple[object, ...], ...]]:
     """Compare authored HDI semantics while excluding native installation defaults."""
     recipes = {
         recipe.name: (
@@ -174,7 +174,14 @@ def independent_facts(observed: Observation) -> dict[str, object]:
             "Pin position differs.",
         )
         require(fields.get("net") is None, "Unexpected logical Net.")
-        pin_facts.append((number, recipe, xy, fields.get("bBox")))
+        bounds = sequence(fields.get("bBox"))
+        require(len(bounds) == 2, "Missing pin bounds.")
+        expected_bounds = ((D(x) - D("1.5"), D("-1.5")),
+                           (D(x) + D("1.5"), D("1.5")))
+        observed_bounds = tuple(tuple(scalar(value) for value in sequence(point))
+                                for point in bounds)
+        require(observed_bounds == expected_bounds, "Physical pin bounds differ.")
+        pin_facts.append((number, recipe, xy, observed_bounds))
     # These are native pad/pin geometry observations, not a machining-boundary proof.
     geometry: list[tuple[NativeValue, ...]] = []
     queries = sequence(dict(observed.inventory).get("pad_queries"))
