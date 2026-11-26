@@ -785,11 +785,11 @@ available +
 `tests.unit.test_footprint.FootprintTests.test_legacy_root_kind_is_read_and_next_writer_omits_it`
 |`PLN-FOOT-ARTWORK-UNITS-001`
 |Artwork source writers emit units and accuracy, read the legacy unit spelling, and use a declared layer as the natural key for a scoped document. xref:footprint/units.adoc[Specification] +
-Footprint Artwork writers emit both unit fields, migrate the legacy singular spelling, and identify ordinary documents by their exact declared CLASS/SUBCLASS layer. The native gate covers mixed legacy input, multiple layers, native geometry edit, extraction without the original source, and isolated generation two. Typed dimensional conversion and Board Artwork conversion are tracked separately.
+Footprint Artwork writers emit both unit fields, migrate the legacy singular spelling, and identify ordinary documents by their exact declared CLASS/SUBCLASS layer. The native gate covers mixed legacy input, multiple layers, a native geometry edit, independent typed readback and isolated source-only generation two. Public extraction of this combined Package Geometry/ETCH fixture refuses incomplete QuickViewJson before canonical publication; direct reader evidence is not public extraction qualification. Typed dimensional conversion and Board Artwork conversion are tracked separately.
 |`artwork-units-source-key` +
 available +
 `tests.unit.test_artwork.ArtworkTests.test_units_key_migrates_legacy_spelling_and_layer_is_the_document_key` +
-`tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_layer_keys_native_move_and_source_isolated_second_generation`
+`tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_layer_keys_native_move_rebuild_and_incomplete_preview_refusal`
 |`PLN-FOOT-PIN-IDENTITY-001`
 |Footprint Pin.id remains a referenced source key distinct from native order, logical number and separate name; key renames update typed references, and indexed native rebuilds preserve pin identity. xref:developer/semantic-keys.adoc[Specification] +
 Unit tests cover legacy Pin id/index input, idless canonical output, and property, constraint and electrical reference updates when the native Pin number changes. The Allegro gate builds and independently reopens an id/index-free source containing a numbered Pin, an unlabeled mechanical Pin and a Via; it verifies contact facts and Pin/Via property ownership, then rebuilds a second generation from the emitted TOMLs. Duplicate native number behavior and nonempty logical Pin.name remain unproved. A separate S010 probe shows axlDBAssignNet's success return does not persist standalone DRA pin membership.
@@ -825,6 +825,6 @@ partial +
 `tests.unit.test_native_artwork_reader.NativeArtworkReaderTests.test_unscoped_extraction_uses_observed_layers_as_document_keys` +
 `tests.unit.test_refactor.RefactorTests.test_artwork_writes_owned_properties_without_entity_keys` +
 `tests.unit.test_max_extension.MaxExtensionTests.test_unscoped_artwork_requires_a_layer_instead_of_inventing_a_document_key` +
-`tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_layer_keys_native_move_and_source_isolated_second_generation`
+`tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_layer_keys_native_move_rebuild_and_incomplete_preview_refusal`
 |===
 
