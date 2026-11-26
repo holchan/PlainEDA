@@ -241,24 +241,13 @@ def resolve_document(
                     for row in sequence(result.get(resource_field, ()))
                 }
             )
-        elif operation.path[0].startswith(resource_field + "["):
-            identity = operation.path[0][len(resource_field) + 1 : -1]
-            if len(operation.path) == 1 or operation.path[1:] in {("file",), ("ref",)}:
-                row = next(
-                    (
-                        table(row)
-                        for row in sequence(result.get(resource_field, ()))
-                        if table(row).get("id") == identity
-                    ),
-                    None,
-                )
-                if row is None:
-                    resources.pop(identity, None)
-                else:
-                    if operation.kind is EditKind.DEFAULT and identity in dict(blank_resources):
-                        resources[identity] = dict(blank_resources)[identity]
-                    else:
-                        resources[identity] = resource_path(row)
+        elif operation.path[0].startswith(resource_field + "[") and (
+            len(operation.path) == 1 or operation.path[1:] in {("file",), ("ref",)}
+        ):
+            resources = {
+                resource_key(table(row)): resource_path(table(row))
+                for row in sequence(result.get(resource_field, ()))
+            }
     result = result.with_field("schema", blank.require("schema"))
     bindings = (
         tuple(

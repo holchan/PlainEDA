@@ -245,6 +245,137 @@ class SourceGraphTests(unittest.TestCase):
             )
             self.assertEqual(Step.read(resolved.document).models[0].offset[0], 3)
 
+    def test_resource_locator_edits_follow_the_shared_selector_semantics(self):
+        with temporary_directory() as root:
+            base = root / "base/models.toml"
+            base.parent.mkdir()
+            base.write_text(
+                'schema="test/models/1"\n'
+                'models=[{id="body",purpose="primary",file="original.step"},'
+                '{id="other",purpose="secondary",file="other.step"}]\n',
+                encoding="utf-8",
+            )
+            for selector in ("body", "id=body", "purpose=primary"):
+                with self.subTest(selector=selector):
+                    selected = source(
+                        table(
+                            freeze(
+                                {
+                                    "compose": [
+                                        {"source": "base/models.toml"},
+                                        {"set": {f"models[{selector}].file": "replacement.step"}},
+                                    ]
+                                }
+                            )
+                        )
+                    )
+                    result = resolve_document(
+                        SourceGraph(),
+                        selected,
+                        table(freeze({"schema": "test/models/1", "models": []})),
+                        owner=root / "variant.toml",
+                        resource_field="models",
+                    )
+                    self.assertEqual(
+                        dict(result.resources),
+                        {"body": root / "replacement.step", "other": base.parent / "other.step"},
+                    )
+
+    def test_natural_key_resource_replacement_keeps_the_new_declaration_owner(self):
+        with temporary_directory() as root:
+            base = root / "base/artwork.toml"
+            base.parent.mkdir()
+            base.write_text(
+                'schema="test/artwork/1"\n'
+                'documents=[{layer="TOP",file="original.toml"}]\n',
+                encoding="utf-8",
+            )
+            selected = source(
+                table(
+                    freeze(
+                        {
+                            "compose": [
+                                {"source": "base/artwork.toml"},
+                                {
+                                    "set": {
+                                        "documents[layer=TOP]": {
+                                            "layer": "TOP",
+                                            "ref": "replacement.toml",
+                                        }
+                                    }
+                                },
+                            ]
+                        }
+                    )
+                )
+            )
+            result = resolve_document(
+                SourceGraph(),
+                selected,
+                table(freeze({"schema": "test/artwork/1", "documents": []})),
+                owner=root / "variant.toml",
+                resource_field="documents",
+            )
+            self.assertEqual(dict(result.resources), {"TOP": root / "replacement.toml"})
+
+    def test_application_snapshots_the_asset_selected_by_an_explicit_key_edit(self):
+        from plaineda import application
+        from plaineda.footprint.operations import create
+
+        with temporary_directory() as root:
+            package = create(root / "package", "Asset selection", root / "state")
+            original = package.root / "base/original.step"
+            original.parent.mkdir()
+            original.write_bytes(b"original asset")
+            replacement = package.root / "replacement.step"
+            replacement.write_bytes(b"replacement asset")
+            (original.parent / "models.toml").write_text(
+                dumps(
+                    Step((Model(EntityId("model:body"), "original.step", "primary"),)).document()
+                ),
+                encoding="utf-8",
+            )
+            (package.root / "step.toml").write_text(
+                dumps(
+                    table(
+                        freeze(
+                            {
+                                "compose": [
+                                    {"source": "base/models.toml"},
+                                    {
+                                        "set": {
+                                            "models[id=model:body].file": "replacement.step"
+                                        }
+                                    },
+                                ]
+                            }
+                        )
+                    )
+                ),
+                encoding="utf-8",
+            )
+            package.manifest_path.write_text(
+                dumps(
+                    package.manifest.with_field(
+                        "domains",
+                        table(package.manifest.require("domains")).with_field("step", "step.toml"),
+                    )
+                ),
+                encoding="utf-8",
+            )
+            loaded = application.registry().load(
+                package.manifest_path, application.Context(Resolver(()))
+            )
+            inputs = {item.path for item in loaded.snapshot.inputs}
+            self.assertIn(replacement, inputs)
+            self.assertNotIn(original, inputs)
+            original.write_bytes(b"unselected asset changed")
+            loaded.snapshot.verify()
+            replacement.write_bytes(b"selected asset changed")
+            with self.assertRaises(PlainEDAError) as caught:
+                loaded.snapshot.verify()
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+
     def test_snapshot_rejects_reading_B_even_when_the_file_is_restored_to_A(self):
         with temporary_directory() as root:
             selected = root / "source.toml"
