@@ -1,6 +1,6 @@
 """Characterized physical terminal placement shared by validation and route anchors."""
 
-from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Context, Decimal, localcontext
 from fractions import Fraction
 
 from plaineda.board import model as m
@@ -16,12 +16,7 @@ _PI = Decimal(
 
 def _sin_cos_degrees(degrees: Decimal) -> tuple[Decimal, Decimal]:
     """Evaluate rotation with Decimal precision beyond the native Board grid."""
-    from decimal import Inexact, Rounded
-
-    with localcontext() as context:
-        context.prec = 120
-        context.traps[Inexact] = False
-        context.traps[Rounded] = False
+    with localcontext(Context(prec=120)):
         normalized = degrees % Decimal(360)
         angle = normalized * _PI / Decimal(180)
         if angle > _PI:
@@ -45,12 +40,7 @@ def _sin_cos_degrees(degrees: Decimal) -> tuple[Decimal, Decimal]:
 
 def _native_grid(value: Decimal, quantum: Decimal) -> Decimal | None:
     """Round to the native grid, refusing exact half-grid ties."""
-    from decimal import Inexact, Rounded
-
-    with localcontext() as context:
-        context.prec = 160
-        context.traps[Inexact] = False
-        context.traps[Rounded] = False
+    with localcontext(Context(prec=160)):
         scaled = value / quantum
         lower = scaled.to_integral_value(rounding=ROUND_FLOOR)
         if scaled - lower == Decimal("0.5"):
@@ -68,8 +58,6 @@ def component_pin_position(
     a coordinate exactly between grid points is
     unresolved because native tie-breaking has not been characterized.
     """
-    from decimal import Inexact, Rounded
-
     turns = Fraction(component.rotation) / 90
     if turns.denominator == 1:
         scale = Fraction(footprint.units.millimeters) / Fraction(board.units.millimeters)
@@ -83,17 +71,13 @@ def component_pin_position(
             decimal_from_fraction(Fraction(component.at.y) + y),
         )
 
-    with localcontext() as context:
-        context.prec = max(context.prec, 200)
-        context.traps[Inexact] = False
-        context.traps[Rounded] = False
+    with localcontext(Context(prec=200)):
         x = footprint.units.convert(pin.position.x, board.units)
         y = footprint.units.convert(pin.position.y, board.units)
         if component.side == m.Side.BOTTOM:
             x = -x
         sine, cosine = _sin_cos_degrees(component.rotation)
-        with localcontext() as projection_context:
-            projection_context.prec = 160
+        with localcontext(Context(prec=160)):
             native_x = _native_grid(component.at.x + x * cosine - y * sine, board.units.quantum)
             native_y = _native_grid(component.at.y + x * sine + y * cosine, board.units.quantum)
             if native_x is None or native_y is None:
