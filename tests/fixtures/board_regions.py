@@ -51,6 +51,52 @@ def region_board() -> m.Board:
     )
 
 
+def four_region_class_board() -> m.Board:
+    base = region_board()
+    widths = (D("0.21"), D("0.29"), D("0.37"), D("0.43"))
+    regions = []
+    for index, letter in enumerate("ABCD"):
+        points = tuple(
+            Point(D(x + index * 300), D(y))
+            for x, y in ((100, 100), (200, 100), (200, 200), (100, 200))
+        )
+        boundary = GeometryPath(
+            tuple(Line(a, b) for a, b in zip(points, (*points[1:], points[0]), strict=True)),
+            closed=True,
+        )
+        regions.append(
+            m.Region(
+                f"REGION_{letter}",
+                boundary,
+                (REGION_LAYER,),
+                (
+                    m.RegionClassRule(
+                        m.NetClassDomain.PHYSICAL, f"POWER_{letter}", f"REGION_PHYSICAL_{letter}"
+                    ),
+                ),
+            )
+        )
+    return replace(
+        base,
+        logical=m.BoardLogical(
+            nets=tuple(
+                m.Net(f"N_{letter}", classes=m.NetClassMemberships(physical=f"POWER_{letter}"))
+                for letter in "ABCD"
+            )
+        ),
+        constraints=m.BoardConstraints(
+            csets=tuple(
+                CSet(f"REGION_PHYSICAL_{letter}", "physical", (ConstraintRule("width_min", width),))
+                for letter, width in zip("ABCD", widths, strict=True)
+            ),
+            net_classes=tuple(
+                m.NetClass(f"POWER_{letter}", m.NetClassDomain.PHYSICAL) for letter in "ABCD"
+            ),
+            regions=tuple(regions),
+        ),
+    )
+
+
 def spacing_region_class_board() -> m.Board:
     base = source.from_data(source.blank(unit="mm", accuracy=4))
 
