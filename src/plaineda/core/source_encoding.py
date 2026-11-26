@@ -41,6 +41,8 @@ def filenames(
             or windows_reserved
             or (label + ".toml").casefold() in occupied
         ):
+            if windows_reserved:
+                label = "source-" + label
             label += "-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
         result[identity] = label + ".toml"
     if (
