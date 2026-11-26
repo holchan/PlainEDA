@@ -6,7 +6,7 @@ import pytest
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.native.allegro.board import components
-from tests.unit.test_component_package_workflows import native_graph, changed
+from tests.unit.test_component_package_workflows import changed, native_graph
 
 
 def observed_marker(value, *, exploded=True):
