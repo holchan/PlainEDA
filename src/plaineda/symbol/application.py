@@ -18,7 +18,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, freeze, sequence, table
 from plaineda.core.source_graph import SourceGraph
 from plaineda.symbol.authoring import blank
-from plaineda.symbol.comparison import collection
+from plaineda.symbol.comparison import collection, unit_state
 from plaineda.symbol.engine import load as load_symbol
 from plaineda.symbol.engine import load_collection
 from plaineda.symbol.images import provider
@@ -53,7 +53,7 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
 def load_unit(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     value = graph.resolve(path, lambda document: unit_source_state(document, provider(graph, path)))
     document = value.value
-    return Loaded("unit", document, document, value.snapshot, value.origins)
+    return Loaded("unit", document, unit_state(document), value.snapshot, value.origins)
 
 
 def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:

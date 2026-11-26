@@ -51,30 +51,44 @@ def normalize_graphic_rows(rows: tuple[Value, ...]) -> tuple[Table, ...]:
     return tuple(sorted(normalized, key=canonical_json))
 
 
+def unit_state(document: Table) -> Table:
+    """Compare each authored scene with the same rules inside and outside groups."""
+    views: list[Table] = []
+    for selected in sequence(document.require("views")):
+        view = table(selected)
+        if view.get("graphics") is not None:
+            view = view.with_field(
+                "graphics", normalize_graphic_rows(sequence(view.get("graphics")))
+            )
+        if view.get("groups") is not None:
+            groups: list[Table] = []
+            for raw in sequence(view.get("groups")):
+                group = table(raw)
+                group = group.with_field(
+                    "graphics", normalize_graphic_rows(sequence(group.require("graphics")))
+                )
+                if group.get("labels") is not None:
+                    group = group.with_field(
+                        "labels", tuple(sorted(sequence(group.get("labels")), key=canonical_json))
+                    )
+                groups.append(group)
+            view = view.with_field("groups", tuple(groups))
+        for field in ("pins", "labels", "images", "groups", "displays"):
+            if view.get(field) is not None:
+                view = view.with_field(
+                    field, tuple(sorted(sequence(view.get(field)), key=canonical_json))
+                )
+        views.append(view)
+    return document.with_field(
+        "views", tuple(sorted(views, key=lambda row: str(table(row).require("name"))))
+    )
+
+
 def state(value: Symbol) -> Table:
     document = data(value)
-    units: list[Table] = []
-    for raw in sequence(document.require("units")):
-        unit = table(raw)
-        views: list[Table] = []
-        for selected in sequence(unit.require("views")):
-            view = table(selected)
-            if view.get("graphics") is not None:
-                view = view.with_field(
-                    "graphics", normalize_graphic_rows(sequence(view.get("graphics")))
-                )
-            for field in ("pins", "labels", "images", "groups", "displays"):
-                if view.get(field) is not None:
-                    view = view.with_field(
-                        field, tuple(sorted(sequence(view.get(field)), key=canonical_json))
-                    )
-            views.append(view)
-        units.append(
-            unit.with_field(
-                "views", tuple(sorted(views, key=lambda row: str(table(row).require("name"))))
-            )
-        )
-    return document.with_field("units", tuple(units))
+    return document.with_field(
+        "units", tuple(unit_state(table(raw)) for raw in sequence(document.require("units")))
+    )
 
 
 def collection(symbols: tuple[Symbol, ...], defaults: Table) -> Table:
