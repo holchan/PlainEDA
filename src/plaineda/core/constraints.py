@@ -593,8 +593,10 @@ def convert_cset_lengths(
     """Convert only catalog-classified CSet lengths; all other rule types are unchanged.
 
     Policy keys are ``(family, CSet name, scope, rule)`` where scope is
-    ``common`` or ``layer``. A characterized route is scoped to one authored
-    owner; it must not silently authorize rounding another CSet's values.
+    ``common`` or ``layer[index]`` for a zero-based authored layer-group position.
+    Reordering groups changes those positional keys. A characterized route is
+    scoped to one authored owner; it must not silently authorize rounding
+    another CSet's values.
     Missing policies are safe for exact grid conversions and refuse any grid loss.
     """
     reports: list[LengthConversion] = []
