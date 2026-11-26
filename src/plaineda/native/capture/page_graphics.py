@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import DrawingPolyline, Point
+from plaineda.core.values import number
 from plaineda.native.capture.symbols import read_graphic, write_graphic
 from plaineda.native.capture.xml import Reader, element, require_definition
 from plaineda.symbol.model import Graphic
@@ -44,6 +45,12 @@ def read(node: ET.Element) -> Graphic:
     if node.tag == "GraphicLineInst":
         for old, new in (("startX", "x1"), ("startY", "y1"), ("endX", "x2"), ("endY", "y2")):
             if old in attributes:
+                if new in attributes and number(attributes[old]) != number(attributes[new]):
+                    raise PlainEDAError(
+                        "CAPTURE_GRAPHIC_COORDINATE_CONFLICT",
+                        "Page line coordinate aliases disagree.",
+                        f"{node.tag}.{old}/{new}",
+                    )
                 attributes[new] = attributes.pop(old)
     projected = ET.Element(TAGS[node.tag])
     ET.SubElement(projected, "Defn", attributes)
