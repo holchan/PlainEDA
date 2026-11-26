@@ -326,7 +326,7 @@ def collect(index: Index, path: Path) -> None:
         layer_ref(shape, "layer")
     for row in rows(constraints, "regions"):
         for rule in rows(row, "class_rules"):
-            scalar(rule, "class", net_classes)
+            scalar(rule, "class" if rule.get("class") is not None else "class_name", net_classes)
             domain = text(rule.require("domain"))
             selected = rule.get("cset")
             if not isinstance(selected, str) or not selected:
