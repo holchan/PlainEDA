@@ -55,7 +55,7 @@ A later Allegro ISR or another documented route can change the capability profil
 == Ordinary artwork layer keys
 
 Ordinary drawing sources and their index use the exact CLASS/SUBCLASS as the natural key. Named SHAPE/FLASH masters keep their independent keys.
-The maintained layer-key gate covers two circles, an empty third layer, a native move, independent reopen and source-isolated second generation.
+The maintained layer-key gate covers two circles, an empty third layer, a native move, independent typed readback and source-isolated second generation. In its combined Package Geometry/ETCH fixture, Allegro updates the moved circle but omits the independently observed ETCH shape and voids from QuickViewJson. Public extraction therefore refuses before canonical publication; direct native readback and reconstruction do not qualify that public extraction route.
 The generated circle preview is accepted only when its complete closed grammar matches the live geometry, layer colors and observed RGB palette, including multiplicity.
 Other nonempty native preview geometry remains unclassified and can block full extraction. This gate does not certify a complete Footprint corpus.
 Max Save/Reload also covers two independent sources using the same layer in one scene; session tokens are transient.

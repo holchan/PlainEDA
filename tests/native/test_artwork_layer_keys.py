@@ -174,7 +174,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         self.assertTrue(native_artwork)
         self.assertTrue(all(not entity_identity(item) for item in native_artwork))
 
-    def test_layer_keys_native_move_and_source_isolated_second_generation(self):
+    def test_layer_keys_native_move_rebuild_and_incomplete_preview_refusal(self):
         root = ROOT / ".plaineda/native-tests/artwork-layer-keys" / str(uuid4())
         root.mkdir(parents=True)
         print(f"Artwork layer-key evidence: {root}", flush=True)
@@ -286,13 +286,17 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
                 "axlSaveDesign",
             ),
         )
-        recovered = extract(
-            root / "causal-edit/edited.dra",
-            root / "extracted",
-            root / "state",
-            runtime,
-            mode="debug",
-        )
+        edited = root / "causal-edit/edited.dra"
+        moved_observation = observe(edited, root / "moved-independent", runtime)
+        recovered_sources = read_native_sources(
+            moved_observation, EntityId("footprint:edited"), "edited"
+        ).sources
+        with self.assertRaises(PlainEDAError) as refused:
+            extract(edited, root / "extracted", root / "state", runtime, mode="debug")
+        self.assertEqual(refused.exception.diagnostic.code, "NATIVE_PRESERVATION_UNAVAILABLE")
+        self.assertEqual(refused.exception.diagnostic.location, "attachment._QuickViewJson")
+        self.assertFalse((root / "extracted").exists())
+        recovered = recovered_sources.write(root / "native-readback", root / "state")
         moved = next(
             entity
             for _, art in recovered.artworks
@@ -333,7 +337,7 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         canonical = Sources.resolved(recovered)
         exported = canonical.write(root / "exported", root / "state")
         # Retire only this test's owned first-generation inputs.
-        for name in ("authored", "extracted", "causal-edit", "state", "first.dra"):
+        for name in ("authored", "native-readback", "causal-edit", "state", "first.dra"):
             before, after = root / name, root / ("retired-" + name)
             self.assertTrue(before.resolve().is_relative_to(root.resolve()))
             self.assertTrue(after.resolve().is_relative_to(root.resolve()))
@@ -341,16 +345,13 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         # Preserve the canonical footprint name across generations. Allegro derives
         # the extracted display name and footprint identity from the native design name.
         second = build(exported, root / "edited.dra", root / "second-state", runtime)
-        final = extract(
-            second.output,
-            root / "second-extracted",
-            root / "second-state",
-            runtime,
-            mode="debug",
-        )
+        second_independent = observe(second.output, root / "second-independent", runtime)
+        final_sources = read_native_sources(
+            second_independent, recovered.id, recovered.name
+        ).sources
+        final = final_sources.write(root / "second-readback", root / "second-state")
         self.assertEqual(verify(canonical, Sources.resolved(final)), ())
         self.assertEqual(final.semantic_digest, exported.semantic_digest)
-        second_independent = observe(second.output, root / "second-independent", runtime)
         second_inventory = dict(second_independent.inventory)
         second_dictionaries = second_inventory.get("property_definitions")
         self.assertIsInstance(second_dictionaries, tuple)
