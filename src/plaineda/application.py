@@ -869,8 +869,8 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     wired_or_named_pins = {
         (pin.page, pin.instance, pin.pin)
         for net in compiled.nets
-        if net.wires or net.global_names or len(net.pins) >= 2
         for pin in net.pins
+        if net.wires or net.global_names or len(net.pins) >= 2 or (net.names and not pin.bus)
     } | {
         (pin_page, pin_inst, pin_id)
         for (pin_page, pin_inst, pin_id, _), net_id in compiled.bus_pin_nets.items()
@@ -888,7 +888,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             (flat_net.id,)
         )
         connected: set[str] = set()
-        has_wired_or_global = bool(flat_net.global_names)
+        has_wired_or_named = bool(flat_net.global_names)
         for pin in flat_net.pins:
             if pin.excluded or (not pin.physical and not pin.global_):
                 continue
@@ -896,10 +896,10 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             if pin_key not in scalar_pin_keys:
                 pin_key = (pin.page, pin.instance, pin.pin.rsplit("/member-", 1)[0])
             if pin_key in wired_or_named_pins:
-                has_wired_or_global = True
+                has_wired_or_named = True
             ref = occ_refdes_map.get(pin.occurrence, pin.instance)
             connected.add(f"{ref}.{pin.number}")
-        if connected and (len(connected) >= 2 or has_wired_or_global):
+        if connected and (len(connected) >= 2 or has_wired_or_named):
             sch_entries.append((primary_name, allowed_names, connected))
 
     physical_metal_nets: set[str] = set()
