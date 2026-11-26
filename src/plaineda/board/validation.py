@@ -68,7 +68,7 @@ def net_class_cset_family(board: m.Board, net_class: m.NetClass) -> str | None:
     }[net_class.domain]
     candidates = tuple(
         cset.family
-        for cset in normalized_csets(board)
+        for cset in board.constraints.csets
         if cset.name == net_class.cset and cset.family in family_options
     )
     location = f"constraints.net_classes[{net_class.name}].cset"
