@@ -341,6 +341,8 @@ def read_instance(
         unit = next(unit for unit in definition.units if unit.id == mapping.unit)
     else:
         unit = unit_for_device(definition, device)
+    if any(mapping.unit == unit.id and not mapping.designator for mapping in definition.mappings):
+        device = ""
     view_name = "convert" if suffix == ".Convert" else "normal"
     view = next((view for view in unit.views if view.name == view_name), None)
     if view is None:
@@ -1005,14 +1007,18 @@ def read_page(
                         for fact in facts
                     )
                 )
-                if not member_provenance and not property_provenance and (
-                    not facts
-                    or any(
-                        fact.effective_name != net_name
-                        or fact.computed_name != net_name
-                        or fact.authored_name
-                        or fact.non_group_override
-                        for fact in facts
+                if (
+                    not member_provenance
+                    and not property_provenance
+                    and (
+                        not facts
+                        or any(
+                            fact.effective_name != net_name
+                            or fact.computed_name != net_name
+                            or fact.authored_name
+                            or fact.non_group_override
+                            for fact in facts
+                        )
                     )
                 ):
                     raise PlainEDAError(
@@ -1119,9 +1125,7 @@ def read_design(path: Path, topology: TopologyObservation | None = None) -> Sche
         membership: list[str] = []
         for child in scene_reader.take("Page"):
             page_tbs: dict[str, int] = {}
-            page, page_locators = read_page(
-                child, group, symbols, topology, native_cache, page_tbs
-            )
+            page, page_locators = read_page(child, group, symbols, topology, native_cache, page_tbs)
             pages.append(page)
             membership.append(page.id)
             locators.update(((group, dbid), (page.id, ref)) for dbid, ref in page_locators.items())
