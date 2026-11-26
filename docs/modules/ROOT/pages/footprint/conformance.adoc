@@ -48,6 +48,10 @@ The build still succeeds using only canonical package content and resolved depen
 
 Every persisted capability used by the fixture survives save and independent reopen under comparator observation.
 
+The primitive-aperture native regression exercises five independent `FILMMASKBOTTOM` mask recipes in `mm/4`: rounded rectangle, chamfered rectangle, donut, regular polygon and rectangle, each retaining a `PDM_FLASH` aperture reference beside its geometric controls.
+It compares complete sources through public normal/debug extraction, independent G1/G2 reopens and relocated TOML-only reconstruction, with raw figure, bounds, corner/radius, inside-diameter, side-count and FLASH-reference assertions.
+The case uses one declared FLASH master and the shared Allegro observer; it does not establish other layers, units, arbitrary multiplicity or broader primitive combinations.
+
 === Corpus gate
 
 The maintained real-world Footprint corpus must satisfy:
