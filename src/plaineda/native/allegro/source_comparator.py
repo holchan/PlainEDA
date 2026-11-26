@@ -12,6 +12,7 @@ from plaineda.footprint.artwork import Artwork, Entity, Point, entity_data
 from plaineda.footprint.artwork_io import by_layer
 from plaineda.footprint.constraints import Constraints
 from plaineda.footprint.contacts import (
+    NamedFigure,
     PadstackRef,
     padstack_identity,
     padstack_registry,
@@ -500,7 +501,20 @@ def verify(
             vias=vias,
             pins=pins,
             padstacks=tuple(
-                replace(recipe, id=padstack_identity(recipe.name)) for recipe in value.padstacks
+                replace(
+                    recipe,
+                    id=padstack_identity(recipe.name),
+                    pads=tuple(
+                        replace(pad, flash=None)
+                        if pad.shape == "FLASH"
+                        and isinstance(pad.detail, NamedFigure)
+                        and pad.flash is not None
+                        and pad.flash.casefold() == pad.detail.master.casefold()
+                        else pad
+                        for pad in recipe.pads
+                    ),
+                )
+                for recipe in value.padstacks
             ),
             assignments=assignments,
             settings=Settings.read(parameters),
