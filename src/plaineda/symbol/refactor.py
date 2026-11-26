@@ -62,9 +62,18 @@ def symbol(
         documents = unit_documents(relationship, index.graph, context)
         selected = documents[0]
         unit_id = text(selected.require("id"))
-        bound = unit(
-            index, selected, scope + "/" + identity, previous.units[unit_id] if previous else None
-        )
+        previous_unit = previous.units[unit_id] if previous else None
+        if previous_unit is None:
+            locations = {index.location(document, "id") for document in documents} - {None}
+            previous_unit = next(
+                (
+                    UnitKeys(token, {})
+                    for token, existing in enumerate(index.keys)
+                    if existing.kind == "unit" and existing.location in locations
+                ),
+                None,
+            )
+        bound = unit(index, selected, scope + "/" + identity, previous_unit)
         index.links(
             bound.key, relationship, context, selected=source(relationship.without("convert_file"))
         )
