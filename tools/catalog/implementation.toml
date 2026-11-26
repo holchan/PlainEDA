@@ -847,8 +847,8 @@ corpus = "not-run"
 [[verification]]
 id = "artwork-duplicate-void-owner-gen2"
 area = "footprint"
-scope = "Two geometrically identical filled ETCH circles carry distinct direct owner properties and one distinct circular void each. Independent public extraction preserves each nested void, source-only generation two repeats the result, and a full owner swap is rejected; no per-entity identity marker is present."
-tests = ["tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_duplicate_equal_shape_void_ownership_without_identity", "tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_duplicate_shape_void_sets_follow_properties_and_reject_a_full_swap", "tests.unit.test_artwork_layer_keys.ArtworkLayerKeyTests.test_circle_preview_checks_geometry_palette_multiplicity_and_closed_grammar"]
+scope = "Two disjoint filled ETCH circles carry one distinct circular void each through direct owner edges, with no private identity properties. Independent native reopens and canonical source-only generation two preserve each nested void; a full owner swap is rejected. Source comparator tests separately cover equal outlines with distinct owner properties, without qualifying that native topology."
+tests = ["tests.native.test_artwork_layer_keys.NativeArtworkLayerKeyTests.test_artwork_void_ownership_without_private_identity", "tests.unit.test_artwork_identity_free_comparator.ArtworkIdentityFreeComparatorTests.test_duplicate_shape_void_sets_follow_properties_and_reject_a_full_swap", "tests.unit.test_artwork_layer_keys.ArtworkLayerKeyTests.test_circle_preview_checks_geometry_palette_multiplicity_and_closed_grammar"]
 model = "verified"
 source_read = "verified"
 source_write = "verified"
