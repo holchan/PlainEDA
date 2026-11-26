@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from decimal import Decimal, localcontext
+from decimal import Decimal
+from fractions import Fraction
 from hashlib import sha256
 from typing import Any
 
@@ -16,6 +17,7 @@ from plaineda.core.values import (
     QuantizationPolicy,
     Units,
     convert_length,
+    decimal_from_fraction,
     number,
 )
 from plaineda.footprint.artwork import Point
@@ -179,7 +181,7 @@ class Pad:
             valid = valid and isinstance(detail, CornerFigure)
             if isinstance(detail, CornerFigure):
                 valid = valid and (
-                    0 < detail.radius <= min(self.width, self.height) / 2
+                    0 < Fraction(detail.radius) <= Fraction(min(self.width, self.height)) / 2
                     and bool(detail.corners)
                     and len(set(detail.corners)) == len(detail.corners)
                     and set(detail.corners) <= {"UR", "UL", "LR", "LL"}
@@ -707,9 +709,9 @@ class Via:
         if self.net != self.net.upper() or any(ord(char) < 32 for char in self.net):
             raise PlainEDAError("INVALID_NET_NAME", "A via net requires an uppercase name.")
         rotation = number(self.rotation)
-        with localcontext() as context:
-            context.prec = 160
-            object.__setattr__(self, "rotation", (rotation % 360 + 360) % 360)
+        object.__setattr__(
+            self, "rotation", number(decimal_from_fraction(Fraction(rotation) % 360))
+        )
 
     def document(self) -> Table:
         values: dict[str, object] = {
