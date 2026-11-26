@@ -1,9 +1,10 @@
 """Decode observed property units without locale or formatting assumptions."""
 
 from decimal import Decimal
+from fractions import Fraction
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.values import Units, number
+from plaineda.core.values import Units, decimal_from_fraction, number
 from plaineda.footprint.properties import PropertyValue
 from plaineda.native.allegro.observation import NativeValue
 
@@ -53,7 +54,13 @@ def decode(raw: NativeValue, data_type: str, units: Units, unit_label: str = "")
                 raise PlainEDAError(
                     "NATIVE_PROPERTY_UNIT_UNAVAILABLE", "Unknown design-property unit."
                 )
-            return Units(native_unit, units.accuracy).convert(number(tokens[0]), units)
+            source = Units(native_unit, units.accuracy)
+            exact = (
+                Fraction(number(tokens[0]))
+                * Fraction(source.millimeters)
+                / Fraction(units.millimeters)
+            )
+            return number(decimal_from_fraction(exact))
         return number(raw)
     if data_type in {"INTEGER", "REAL"}:
         if isinstance(raw, str):
