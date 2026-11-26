@@ -275,6 +275,134 @@ class ProjectCrossDomainValidationTests(unittest.TestCase):
                     )
                     self.assertTrue(result.require("valid"))
 
+    def test_scalar_pin_keys_do_not_inherit_another_terminals_wire_membership(self):
+        from tests.fixtures.board_component import component_board
+
+        with temporary_directory() as root:
+            board = replace(
+                component_board(root / "board_fixture"),
+                logical=bm.BoardLogical((bm.Net("NET_A", ("R1.1",)),)),
+            )
+            for index, pin_ids in enumerate(
+                (
+                    ("signal", "unused"),
+                    ("signal", "signal/member-0"),
+                    ("signal/member-0", "signal/member-0/member-1"),
+                )
+            ):
+                with self.subTest(pin_ids=pin_ids):
+                    schematic = _mapped_schematic(pin_ids=pin_ids)
+                    page = schematic.pages[0]
+                    schematic = replace(schematic, pages=(replace(page, wires=page.wires[:1]),))
+                    path = self._write_project(root / str(index), schematic, board)
+                    report = application.validate_project(path, application.Context(Resolver(())))
+                    self.assertTrue(report.require("valid"))
+
+
+                    wrong_board = replace(
+                        board, logical=bm.BoardLogical((bm.Net("NET_A", ("R1.2",)),))
+                    )
+                    wrong_path = self._write_project(
+                        root / f"wrong-{index}", schematic, wrong_board
+                    )
+                    with self.assertRaises(PlainEDAError) as caught:
+                        application.validate_project(wrong_path, application.Context(Resolver(())))
+                    self.assertEqual(
+                        caught.exception.diagnostic.code, "PROJECT_CONNECTIVITY_MISMATCH"
+                    )
+
+    def test_bus_wire_membership_preserves_opaque_keys_and_scalar_key_collisions(self):
+        from plaineda.schematic.model import OccurrenceOverride, TerminalOccurrenceOverride
+        from tests.fixtures.board_component import component_board
+
+        with temporary_directory() as root:
+            board = replace(
+                component_board(root / "board_fixture"),
+                logical=bm.BoardLogical((bm.Net("D1", ("R1.1",)), bm.Net("D0", ("R1.2",)))),
+            )
+            for index, bus_key in enumerate(("data", "data/member-bank")):
+                with self.subTest(bus_key=bus_key):
+                    symbol = Symbol(
+                        "part",
+                        "Part",
+                        (
+                            Unit(
+                                "main",
+                                (
+                                    View(
+                                        "normal",
+                                        pins=(
+                                            SymbolPin(
+                                                bus_key,
+                                                "D[1..0]",
+                                                0,
+                                                Point(D(0), D(0)),
+                                                Point(D(0), D(0)),
+                                                bus=True,
+                                            ),
+                                            SymbolPin(
+                                                f"{bus_key}/member-0",
+                                                "UNUSED",
+                                                1,
+                                                Point(D(20), D(0)),
+                                                Point(D(20), D(0)),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                        mappings=(PhysicalMapping("main", ((1, "2"),)),),
+                        footprint="R0402",
+                    )
+                    schematic = Schematic(
+                        "bus-sch",
+                        "Bus Schematic",
+                        (
+                            Page(
+                                "main",
+                                "Main",
+                                instances=(Instance("R1", "part", "main", Point(D(0), D(0))),),
+                                wires=(
+                                    Wire(
+                                        (Point(D(0), D(0)), Point(D(10), D(0))),
+                                        bus=True,
+                                        name="D[1..0]",
+                                    ),
+                                ),
+                            ),
+                        ),
+                        symbols=(symbol,),
+                        occurrence_overrides=(
+                            OccurrenceOverride(
+                                ("main", "R1"),
+                                pins=(
+                                    TerminalOccurrenceOverride(bus_key, member=0, number="1"),
+                                    TerminalOccurrenceOverride(bus_key, member=1, number="2"),
+                                ),
+                            ),
+                        ),
+                    )
+                    path = self._write_project(root / str(index), schematic, board)
+                    report = application.validate_project(path, application.Context(Resolver(())))
+                    self.assertTrue(report.require("valid"))
+
+
+                    wrong_board = replace(
+                        board,
+                        logical=bm.BoardLogical(
+                            (bm.Net("D1", ("R1.2",)), bm.Net("D0", ("R1.1",)))
+                        ),
+                    )
+                    wrong_path = self._write_project(
+                        root / f"wrong-{index}", schematic, wrong_board
+                    )
+                    with self.assertRaises(PlainEDAError) as caught:
+                        application.validate_project(wrong_path, application.Context(Resolver(())))
+                    self.assertEqual(
+                        caught.exception.diagnostic.code, "PROJECT_CONNECTIVITY_MISMATCH"
+                    )
+
     def test_explicit_empty_physical_number_is_unnumbered(self):
         with temporary_directory() as root:
             board = routed_component_board(root / "board_fixture")

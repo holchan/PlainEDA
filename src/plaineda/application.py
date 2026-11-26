@@ -728,6 +728,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     sch_symbols: dict[str, Symbol] = {}
     seen_units: dict[str, set[tuple[str, str]]] = {}
     occ_refdes_map: dict[tuple[str, ...], str] = {}
+    scalar_pin_keys: set[tuple[str, str, str]] = set()
     for occ_path, instance in occurrences.items():
         if instance is None or not primitive_for(instance, schematic):
             continue
@@ -786,6 +787,8 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         pins = sch_pins.setdefault(refdes, set())
         unmapped_pins = sch_unmapped_pins.setdefault(refdes, [])
         for pin in view.pins:
+            if not pin.bus:
+                scalar_pin_keys.add((occ_path[-2], instance.key, pin.id))
             if pin.position in excluded_positions:
                 continue
             inst_ov = inst_pin_ov.get(pin.id)
@@ -864,7 +867,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     flat = hierarchy.resolve(schematic, compiled)
     net_by_id = {net.id: net for net in compiled.nets}
     wired_or_named_pins = {
-        (pin.page, pin.instance, pin.pin.split("/member-", 1)[0])
+        (pin.page, pin.instance, pin.pin)
         for net in compiled.nets
         if net.wires or net.global_names or len(net.pins) >= 2
         for pin in net.pins
@@ -889,7 +892,10 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         for pin in flat_net.pins:
             if pin.excluded or (not pin.physical and not pin.global_):
                 continue
-            if (pin.page, pin.instance, pin.pin.split("/member-", 1)[0]) in wired_or_named_pins:
+            pin_key = (pin.page, pin.instance, pin.pin)
+            if pin_key not in scalar_pin_keys:
+                pin_key = (pin.page, pin.instance, pin.pin.rsplit("/member-", 1)[0])
+            if pin_key in wired_or_named_pins:
                 has_wired_or_global = True
             ref = occ_refdes_map.get(pin.occurrence, pin.instance)
             connected.add(f"{ref}.{pin.number}")
