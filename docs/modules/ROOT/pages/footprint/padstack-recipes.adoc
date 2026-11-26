@@ -25,6 +25,9 @@ Each authored pad slot has a selector, pad category, figure variant, and applica
 Selectors include explicit layers and default selectors supported by the runtime.
 The model covers regular pads, antipads, thermal reliefs, mask/paste figures, and other characterized categories without treating them as free artwork.
 
+Resolved recipes compare by native name, and their pad slots compare by selector/category, independently of declaration order.
+Duplicate recipe names and duplicate slots remain invalid; ordered composition operations keep their existing order.
+
 Figures are typed variants: circle, rectangle/square, oblong, polygon/named shape, flash, NULL, and the characterized drill-related variants.
 Each variant owns its required dimensions.
 A circle cannot carry unrelated rectangle dimensions as ignored fields.
