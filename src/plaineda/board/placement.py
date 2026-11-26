@@ -20,7 +20,8 @@ def _sin_cos_degrees(degrees: Decimal) -> tuple[Decimal, Decimal]:
         context.prec = 120
         context.traps[Inexact] = False
         context.traps[Rounded] = False
-        angle = (degrees % Decimal(360)) * _PI / Decimal(180)
+        normalized = degrees % Decimal(360)
+        angle = normalized * _PI / Decimal(180)
         if angle > _PI:
             angle -= Decimal(2) * _PI
         sine, sine_term = angle, angle
@@ -32,6 +33,11 @@ def _sin_cos_degrees(degrees: Decimal) -> tuple[Decimal, Decimal]:
             sine += sine_term
             cosine += cosine_term
             index += 1
+        # Exact half-valued components must retain unresolved native-grid ties.
+        if normalized in (30, 150, 210, 330):
+            sine = Decimal("0.5") if normalized < 180 else Decimal("-0.5")
+        if normalized in (60, 120, 240, 300):
+            cosine = Decimal("0.5") if normalized in (60, 300) else Decimal("-0.5")
         return sine, cosine
 
 
