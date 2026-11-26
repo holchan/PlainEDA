@@ -4,6 +4,7 @@ This is geometric normal form, not reconciliation of independently edited design
 Explicit endpoint assertions and route-wide policies retain their declared scope.
 """
 
+from bisect import bisect_left, bisect_right
 from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
@@ -102,6 +103,32 @@ def _reverse(segment: m.RouteSegment) -> m.RouteSegment:
     return replace(segment, geometry=reversed_geometry)
 
 
+def _split_at_endpoints(edges: list[m.RouteSegment]) -> list[m.RouteSegment]:
+    endpoints = sorted(
+        {point for edge in edges for point in (edge.geometry.start, edge.geometry.end)},
+        key=lambda point: point.x,
+    )
+    coordinates = [Fraction(point.x) for point in endpoints]
+    result: list[m.RouteSegment] = []
+    for edge in edges:
+        geometry = edge.geometry
+        if isinstance(geometry, Line):
+            low_x, high_x = sorted((Fraction(geometry.start.x), Fraction(geometry.end.x)))
+            low_y, high_y = sorted((Fraction(geometry.start.y), Fraction(geometry.end.y)))
+        else:
+            center_x, center_y = Fraction(geometry.center.x), Fraction(geometry.center.y)
+            # The L1 radius bounds the entire sweep without roots or decimal rounding.
+            radius = abs(Fraction(geometry.start.x) - center_x) + abs(
+                Fraction(geometry.start.y) - center_y
+            )
+            low_x, high_x = center_x - radius, center_x + radius
+            low_y, high_y = center_y - radius, center_y + radius
+        selected = endpoints[bisect_left(coordinates, low_x) : bisect_right(coordinates, high_x)]
+        candidates = frozenset(point for point in selected if low_y <= point.y <= high_y)
+        result.extend(_split_segment_at_barriers(edge, candidates))
+    return result
+
+
 def normalize(
     routes: tuple[m.Route, ...], *, barriers: frozenset[Point] = frozenset()
 ) -> tuple[m.Route, ...]:
@@ -139,10 +166,7 @@ def normalize(
                 bucket.append(selected)
 
     for (net, layer), edges in sorted(buckets.items()):
-        endpoints = frozenset(
-            point for edge in edges for point in (edge.geometry.start, edge.geometry.end)
-        )
-        edges = [part for edge in edges for part in _split_segment_at_barriers(edge, endpoints)]
+        edges = _split_at_endpoints(edges)
         edges.sort(key=lambda segment: canonical_json(encode(segment)))
         adjacent: dict[Point, list[int]] = {}
         for index, edge in enumerate(edges):
