@@ -50,6 +50,9 @@ Legacy numeric constraints without catalog unit classification refuse conversion
 For scalar pad figures, conversion evidence and the loss report identify the canonical authored field: `diameter` for `CIRCLE`, `OCTAGON`, `DONUT`, and `N_SIDED_POLY`, or `width` for `SQUARE`.
 Modeled `height` is derived and is not a second authored dimension.
 Legacy `width`/`height` policy keys that address the same scalar are accepted only when they agree.
+Finished circular drills likewise convert one `drill.diameter`, square drills one `drill.width`, and non-slot actual holes one `drill.actual.diameter`.
+Each scalar produces one conversion report row; agreeing legacy dimension aliases select that same conversion, while conflicting policies or evidence refuse.
+Oval and rectangular slots retain independent width and height conversions.
 
 The native Footprint extraction pipeline validates the converted package, builds it into the selected target units, independently reopens it, compares its typed source state, and performs a second source-only generation before publication.
 Conversions involving placed vias or STEP mappings still refuse when the unit/accuracy pair changes because their full instance-geometry audits do not yet compare across different native grids.
