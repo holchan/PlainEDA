@@ -435,7 +435,7 @@ def _convert_nested_definition(
     conversion.report.extend(
         replace(row, owner=f"{owner}.{row.owner}")
         for row in converted.report
-        if not row.owner.startswith(shared_owner_prefixes)
+        if row.owner != "technology" and not row.owner.startswith(shared_owner_prefixes)
     )
     if isinstance(definition, m.ModuleDefinition):
         return replace(
@@ -681,6 +681,12 @@ def _convert_route(conversion: _Conversion, route: m.Route, route_index: int) ->
     segments: list[m.RouteSegment] = []
     for index, item in enumerate(route.segments):
         field = f"segments[{index}]"
+        if item.route_tab is not None:
+            raise PlainEDAError(
+                "UNCLASSIFIED_DIMENSIONAL_FIELD",
+                "Unit conversion cannot safely rewrite an unclassified RouteTab GRAFT payload.",
+                f"{owner}.{field}.route_tab",
+            )
         taper = (
             replace(
                 item.taper,
