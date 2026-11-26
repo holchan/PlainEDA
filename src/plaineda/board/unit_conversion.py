@@ -1417,15 +1417,14 @@ def _exact_track_contact(
         radius += Fraction(first.radius)
     if isinstance(second, Circle):
         radius += Fraction(second.radius)
-    if isinstance(first, Circle) and isinstance(second, Circle):
-        x, y = point(first.center)
-        u, v = point(second.center)
-        return (x - u) ** 2 + (y - v) ** 2 <= radius * radius
-    if isinstance(first, Circle) and isinstance(second, Line):
+    if isinstance(first, Circle):
+        if isinstance(second, Circle):
+            x, y = point(first.center)
+            u, v = point(second.center)
+            return (x - u) ** 2 + (y - v) ** 2 <= radius * radius
         return distance(first.center, second) <= radius * radius
-    if isinstance(first, Line) and isinstance(second, Circle):
+    if isinstance(second, Circle):
         return distance(second.center, first) <= radius * radius
-    assert isinstance(first, Line) and isinstance(second, Line)
 
     def cross(a: Point, b: Point, c: Point) -> Fraction:
         ax, ay = point(a)
@@ -1501,18 +1500,26 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                     ]
                     if len(pads) == 1 and pads[0].shape == "CIRCLE" and pads[0].flash is None:
                         geometry: Circle | m.CopperShape = Circle(
-                            Point(via.at.x + pads[0].offset.x, via.at.y + pads[0].offset.y),
-                            pads[0].width / 2,
+                            Point(
+                                decimal_from_fraction(
+                                    Fraction(via.at.x) + Fraction(pads[0].offset.x)
+                                ),
+                                decimal_from_fraction(
+                                    Fraction(via.at.y) + Fraction(pads[0].offset.y)
+                                ),
+                            ),
+                            decimal_from_fraction(Fraction(pads[0].width) / 2),
                         )
                     elif len(pads) == 1 and pads[0].shape == "RECTANGLE" and pads[0].flash is None:
                         pad = pads[0]
-                        x, y = via.at.x + pad.offset.x, via.at.y + pad.offset.y
-                        dx, dy = pad.width / 2, pad.height / 2
+                        x = Fraction(via.at.x) + Fraction(pad.offset.x)
+                        y = Fraction(via.at.y) + Fraction(pad.offset.y)
+                        dx, dy = Fraction(pad.width) / 2, Fraction(pad.height) / 2
                         corners = (
-                            Point(x - dx, y - dy),
-                            Point(x + dx, y - dy),
-                            Point(x + dx, y + dy),
-                            Point(x - dx, y + dy),
+                            Point(decimal_from_fraction(x - dx), decimal_from_fraction(y - dy)),
+                            Point(decimal_from_fraction(x + dx), decimal_from_fraction(y - dy)),
+                            Point(decimal_from_fraction(x + dx), decimal_from_fraction(y + dy)),
+                            Point(decimal_from_fraction(x - dx), decimal_from_fraction(y + dy)),
                         )
                         geometry = m.CopperShape(
                             via.net,
@@ -1632,7 +1639,10 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
             if not upper and isinstance(ga, Line | Arc) and isinstance(gb, Line | Arc):
                 return any(
                     _exact_track_contact(
-                        Circle(p, a[3] / 2), Decimal(0), Circle(q, b[3] / 2), Decimal(0)
+                        Circle(p, decimal_from_fraction(Fraction(a[3]) / 2)),
+                        Decimal(0),
+                        Circle(q, decimal_from_fraction(Fraction(b[3]) / 2)),
+                        Decimal(0),
                     )
                     for p in (ga.start, ga.end)
                     for q in (gb.start, gb.end)
@@ -1660,6 +1670,8 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
             else:
                 for segment in geometry.segments:
                     points.extend((segment.start, segment.end))
+                    if isinstance(segment, Cubic):
+                        points.extend((segment.control1, segment.control2))
                     if isinstance(segment, Arc):
                         r = abs(Fraction(segment.start.x) - Fraction(segment.center.x)) + abs(
                             Fraction(segment.start.y) - Fraction(segment.center.y)
