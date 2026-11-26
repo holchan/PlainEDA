@@ -6,6 +6,7 @@ import shutil
 import sys
 import unittest
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from decimal import Decimal as D
 from pathlib import Path
 from uuid import uuid4
@@ -21,7 +22,13 @@ from plaineda.symbol.engine import build, extract, load_collection, semantic_sta
 from plaineda.symbol.model import Graphic, GraphicGroup, Label, Symbol, Unit, View
 
 
-def assert_grouped_text_facts(test: unittest.TestCase, root: ET.Element) -> None:
+def assert_grouped_text_facts(
+    test: unittest.TestCase,
+    root: ET.Element,
+    curve_points: tuple[tuple[tuple[int, int], ...], ...] = (
+        ((0, 0), (20, 40), (60, 40), (80, 0)),
+    ),
+) -> None:
     """Check literal exported facts independently of semantic normalization."""
     test.assertEqual(len(root.findall("Package")), 1)
     test.assertEqual(len(root.findall(".//LibPart")), 1)
@@ -30,14 +37,16 @@ def assert_grouped_text_facts(test: unittest.TestCase, root: ET.Element) -> None
     (view,) = root.findall(".//NormalView")
     test.assertEqual(view.findall("CommentText"), [])
     (group,) = view.findall("SymbolVector")
-    test.assertEqual([child.tag for child in group], ["Defn", "Bezier", "CommentText"])
+    test.assertEqual(
+        [child.tag for child in group], ["Defn", *["Bezier"] * len(curve_points), "CommentText"]
+    )
     (definition,) = group.findall("Defn")
     test.assertEqual(definition.attrib, {"name": "Glyph", "locX": "100", "locY": "100"})
-    (curve,) = group.findall("Bezier")
-    test.assertEqual(
-        [point.attrib for point in curve.findall("BezierPoint/Defn")],
-        [{"x": str(x), "y": str(y)} for x, y in ((0, 0), (20, 40), (60, 40), (80, 0))],
-    )
+    for curve, points in zip(group.findall("Bezier"), curve_points, strict=True):
+        test.assertEqual(
+            [point.attrib for point in curve.findall("BezierPoint/Defn")],
+            [{"x": str(x), "y": str(y)} for x, y in points],
+        )
     (label,) = group.findall("CommentText/Defn")
     test.assertEqual(
         label.attrib,
@@ -73,7 +82,6 @@ class NativeCaptureGroupedTextTests(unittest.TestCase):
             self.skipTest("Set PLAINEDA_NATIVE_TEST_ROOT to an external evidence directory.")
         directory = Path(base) / uuid4().hex[:10]
         print(f"Capture grouped local text evidence: {directory}", flush=True)
-        source = directory / "g1/authored/symbol.toml"
         geometry = GeometryPath(
             (
                 Cubic(
@@ -81,6 +89,16 @@ class NativeCaptureGroupedTextTests(unittest.TestCase):
                 ),
             )
         )
+        self.check_grouped_text((geometry,), assert_grouped_text_facts, directory)
+
+    def check_grouped_text(
+        self,
+        geometries: tuple[GeometryPath, ...],
+        assert_facts: Callable[[unittest.TestCase, ET.Element], None],
+        directory: Path,
+    ) -> None:
+        """Exercise grouped artwork through the same isolated two-generation proof."""
+        source = directory / "g1/authored/symbol.toml"
         symbol = Symbol(
             "grouped-text-shell",
             "GroupedTextShell",
@@ -94,7 +112,7 @@ class NativeCaptureGroupedTextTests(unittest.TestCase):
                                 GraphicGroup(
                                     "Glyph",
                                     Point(D(100), D(100)),
-                                    (Graphic(geometry),),
+                                    tuple(Graphic(geometry) for geometry in geometries),
                                     (Label("Inside", Point(D(3), D(5))),),
                                 ),
                             ),
@@ -117,7 +135,7 @@ class NativeCaptureGroupedTextTests(unittest.TestCase):
             build(source, native, work / "build-state", capture)
             xml = work / "independent.xml"
             runtime.export(native, xml, work / "independent-runtime")
-            assert_grouped_text_facts(self, ET.parse(xml).getroot())
+            assert_facts(self, ET.parse(xml).getroot())
             extracted = extract(native, work / "extracted", work / "extract-state", capture)
             observed = load_collection(extracted).value
             # Always retain the authored oracle: extracted labels have generated bounds.
@@ -128,8 +146,7 @@ class NativeCaptureGroupedTextTests(unittest.TestCase):
             (group,) = view.groups
             self.assertEqual(group.name, "Glyph")
             self.assertEqual(group.at, Point(D(100), D(100)))
-            self.assertEqual(len(group.graphics), 1)
-            self.assertEqual(group.graphics[0].geometry, geometry)
+            self.assertEqual(tuple(member.geometry for member in group.graphics), geometries)
             (label,) = group.labels
             self.assertEqual(label.content, "Inside")
             self.assertEqual(label.at, Point(D(3), D(5)))
