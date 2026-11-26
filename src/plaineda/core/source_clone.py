@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from plaineda.core.composition import relationship
+from plaineda.core.composition import field_path, relationship
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, dumps, sequence, table, text
 from plaineda.core.source_graph import File, Snapshot, SourceGraph
@@ -27,6 +27,7 @@ _WINDOWS_OPEN_EXISTING = 3
 _WINDOWS_DIRECTORY_FLAGS = 0x02000000 | 0x00200000
 _WINDOWS_ATTRIBUTE_DIRECTORY = 0x00000010
 _WINDOWS_ATTRIBUTE_REPARSE_POINT = 0x00000400
+_LITERAL_FIELDS = frozenset({"properties", "defaults", "values", "settings"})
 
 
 @dataclass(frozen=True)
@@ -501,17 +502,32 @@ def clone(
         )
         result = adapted.document
         for key, child in adapted.document.entries:
-            if key in adapted.handled or key in {
-                "properties",
-                "defaults",
-                "values",
-                "settings",
-            }:
+            if key in adapted.handled or key in _LITERAL_FIELDS:
                 continue
             if key == "compose":
                 operations: list[Table] = []
                 for raw in sequence(child):
-                    operation = table(rewrite(raw, owner, target))
+                    operation = table(raw)
+                    if operation.get("set") is not None:
+                        operation = operation.with_field(
+                            "set",
+                            Table(
+                                tuple(
+                                    (
+                                        field,
+                                        payload
+                                        if any(
+                                            part.partition("[")[0] in _LITERAL_FIELDS
+                                            for part in field_path(field)
+                                        )
+                                        else rewrite(payload, owner, target),
+                                    )
+                                    for field, payload in table(operation.require("set")).entries
+                                )
+                            ),
+                        )
+                    else:
+                        operation = table(rewrite(operation, owner, target))
                     if operation.get("source") is not None:
                         operation = operation.with_field(
                             "source",
