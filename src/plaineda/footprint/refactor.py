@@ -156,6 +156,17 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
         for row in rows(document, "entities"):
             if row.get("net"):
                 index.use(net_names[text(row.require("net"))], row, "net")
+    artwork_section = next(section for section in value.sections if section.name == "artwork")
+    for art_path in dict.fromkeys(path for _, path in artwork_section.resources):
+        pending = list(rows(index.graph.resolve_table(art_path), "entities"))
+        while pending:
+            entity = pending.pop()
+            assignments = table(entity.get("properties", Table()))
+            for name, _ in assignments.entries:
+                key = property_keys.get(name.casefold())
+                if key is not None:
+                    index.map_name(key, assignments, name)
+            pending.extend(rows(entity, "voids"))
     for row in rows(pins, "vias"):
         if row.get("net"):
             index.use(net_names[text(row.require("net"))], row, "net")
