@@ -3,7 +3,6 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId
 from plaineda.footprint.sources import Sources
@@ -22,14 +21,20 @@ def board_observation():
         (
             NativeObject(
                 "design",
-                Fields((("components", None), ("objType", "design"),
-                        ("symdefs", (Foreign("package"),)))),
+                Fields(
+                    (
+                        ("components", None),
+                        ("objType", "design"),
+                        ("symdefs", (Foreign("package"),)),
+                    )
+                ),
                 None,
             ),
             NativeObject(
                 "package",
-                Fields((("name", "R0402"), ("objType", "symdef"),
-                        ("pins", None), ("type", "PACKAGE"))),
+                Fields(
+                    (("name", "R0402"), ("objType", "symdef"), ("pins", None), ("type", "PACKAGE"))
+                ),
                 None,
             ),
         ),
@@ -64,7 +69,7 @@ class BoardFlashExportTests(unittest.TestCase):
                     components, "decode_footprint", return_value=Decoded(authored, (), ())
                 ) as decode,
             ):
-                definitions, placement = components.read(
+                definitions = components.read_definitions(
                     observed, root / "input.brd", staging, runtime
                 )
             observe.assert_called_once_with(
@@ -75,7 +80,6 @@ class BoardFlashExportTests(unittest.TestCase):
             decode.assert_called_once_with(independent, EntityId("R0402"), "R0402")
             (definition,) = definitions
             self.assertEqual(definition.id, EntityId("R0402"))
-            self.assertEqual(placement, m.BoardPlacement())
             projected = Sources.resolved(definition.footprint)
             self.assertEqual(projected.units, authored.units)
             self.assertEqual(projected.design.without("source"), authored.design.without("source"))
@@ -87,8 +91,10 @@ class BoardFlashExportTests(unittest.TestCase):
                 tuple((pin.number, pin.padstack, pin.position) for pin in projected.pins),
                 tuple((pin.number, pin.padstack, pin.position) for pin in authored.pins),
             )
-            self.assertEqual(projected.artworks[0].entities[0].geometry,
-                             authored.artworks[0].entities[0].geometry)
+            self.assertEqual(
+                projected.artworks[0].entities[0].geometry,
+                authored.artworks[0].entities[0].geometry,
+            )
             self.assertEqual(projected.texts[0].value, authored.texts[0].value)
             self.assertEqual(projected.texts[0].position, authored.texts[0].position)
 
@@ -99,14 +105,17 @@ class BoardFlashExportTests(unittest.TestCase):
                 patch.object(components, "decode_footprint") as decode,
                 self.assertRaises(PlainEDAError) as caught,
             ):
-                components.read(
-                    board_observation(), root / "input.brd", root / "acquisition",
+                components.read_definitions(
+                    board_observation(),
+                    root / "input.brd",
+                    root / "acquisition",
                     export_runtime(("pdm_flash.dra",)),
                 )
-            self.assertEqual(caught.exception.diagnostic.code,
-                             "BOARD_UNSUPPORTED_NATIVE_COMPONENT")
-            self.assertEqual(caught.exception.diagnostic.message,
-                             "Expected one independently exported embedded package.")
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT")
+            self.assertEqual(
+                caught.exception.diagnostic.message,
+                "Expected one independently exported embedded package.",
+            )
             observe.assert_not_called()
             decode.assert_not_called()
             self.assertFalse((root / "acquisition" / "R0402" / "source").exists())
