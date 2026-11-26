@@ -330,7 +330,7 @@ Each row names the exact fixture scope. *Characterized* means observed, not supp
 |verified: model, source read, source write, validation
 |verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
 |`artwork-duplicate-void-owner-gen2`
-|Two geometrically identical filled ETCH circles carry distinct direct owner properties and one distinct circular void each. Independent public extraction preserves each nested void, source-only generation two repeats the result, and a full owner swap is rejected; no per-entity identity marker is present.
+|Two disjoint filled ETCH circles carry one distinct circular void each through direct owner edges, with no private identity properties. Independent native reopens and canonical source-only generation two preserve each nested void; a full owner swap is rejected. Source comparator tests separately cover equal outlines with distinct owner properties, without qualifying that native topology.
 |verified: model, source read, source write, validation
 |verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
 |`footprint-pin-net-assignment-refusal`
