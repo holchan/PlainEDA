@@ -1,9 +1,11 @@
 """Characterized physical terminal placement shared by validation and route anchors."""
 
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
+from fractions import Fraction
 
 from plaineda.board import model as m
 from plaineda.core.geometry import Point
+from plaineda.core.values import decimal_from_fraction
 from plaineda.footprint.contacts import Pin
 from plaineda.footprint.package import Footprint
 
@@ -61,11 +63,25 @@ def component_pin_position(
 ) -> Point | None:
     """Convert local units, mirror about local Y, rotate, then translate.
 
-    Quarter turns are exact. Other rotations use Decimal trigonometry and the
-    characterized native grid; a coordinate exactly between grid points is
+    Quarter turns are exact; nondecimal or out-of-bounds results refuse.
+    Other rotations use Decimal trigonometry and the characterized native grid;
+    a coordinate exactly between grid points is
     unresolved because native tie-breaking has not been characterized.
     """
     from decimal import Inexact, Rounded
+
+    turns = Fraction(component.rotation) / 90
+    if turns.denominator == 1:
+        scale = Fraction(footprint.units.millimeters) / Fraction(board.units.millimeters)
+        x, y = Fraction(pin.position.x) * scale, Fraction(pin.position.y) * scale
+        if component.side == m.Side.BOTTOM:
+            x = -x
+        for _ in range(int(turns) % 4):
+            x, y = -y, x
+        return Point(
+            decimal_from_fraction(Fraction(component.at.x) + x),
+            decimal_from_fraction(Fraction(component.at.y) + y),
+        )
 
     with localcontext() as context:
         context.prec = max(context.prec, 200)
@@ -75,15 +91,11 @@ def component_pin_position(
         y = footprint.units.convert(pin.position.y, board.units)
         if component.side == m.Side.BOTTOM:
             x = -x
-        if component.rotation % 90:
-            sine, cosine = _sin_cos_degrees(component.rotation)
-            with localcontext() as projection_context:
-                projection_context.prec = 160
-                native_x = _native_grid(component.at.x + x * cosine - y * sine, board.units.quantum)
-                native_y = _native_grid(component.at.y + x * sine + y * cosine, board.units.quantum)
-                if native_x is None or native_y is None:
-                    return None
-                return Point(native_x, native_y)
-        for _ in range(int(component.rotation / 90) % 4):
-            x, y = -y, x
-        return Point(component.at.x + x, component.at.y + y)
+        sine, cosine = _sin_cos_degrees(component.rotation)
+        with localcontext() as projection_context:
+            projection_context.prec = 160
+            native_x = _native_grid(component.at.x + x * cosine - y * sine, board.units.quantum)
+            native_y = _native_grid(component.at.y + x * sine + y * cosine, board.units.quantum)
+            if native_x is None or native_y is None:
+                return None
+            return Point(native_x, native_y)
