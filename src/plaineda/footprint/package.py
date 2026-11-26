@@ -1035,12 +1035,8 @@ def _read(
                     )
                 legacy_master_ids[old_id] = (master.name, master.kind)
             masters.append(master)
-            item = (
-                item.without("id")
-                .without("layer")
-                .with_field("name", master.name)
-                .with_field("role", master.kind)
-            )
+            if item.get("id") is not None:
+                item = item.without("id")
         artwork_rows.append(item)
         artwork_resources.append((resource_key(item), path))
         inputs[path] = graph.observe(path)

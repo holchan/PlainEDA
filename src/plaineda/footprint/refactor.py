@@ -130,7 +130,6 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
                 "PAD_MASTER_SOURCE_MISSING", "A master has no natural source declaration."
             )
         key = index.key(relationship, "name", "pad-master", scope)
-        ids[master.source_key] = key
         for domain in ("properties", "constraints"):
             for assignment in rows(value.section(domain), "assignments"):
                 if assignment.get("target") == master.source_key:
