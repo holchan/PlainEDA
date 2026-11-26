@@ -636,7 +636,7 @@ def read(
                     property_definitions,
                 )
             )
-        elif kind == "path" and fields.get("isEtch") is True and fields.get("net") is not None:
+        elif kind == "path" and fields.get("isEtch") is True:
             path = geometry(item, observed, units)
             if not isinstance(path, Path):
                 raise unsupported("This native route is not a line/arc path.", item.locator)
