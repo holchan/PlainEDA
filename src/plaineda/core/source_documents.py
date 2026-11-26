@@ -51,7 +51,7 @@ def resolve_document(
     owner: Path,
     resource_field: str = "",
     locator: Locator | None = None,
-    active: tuple[Path, ...] = (),
+    active: tuple[tuple[Path, tuple[str, ...]], ...] = (),
     relationship: str = "",
 ) -> SourceDocument:
     """Resolve source mechanics once in Core; domains validate the resulting typed state."""
@@ -75,8 +75,15 @@ def resolve_document(
                 else "ref"
             ),
         )
-        if path in active:
-            raise PlainEDAError("DEPENDENCY_CYCLE", " → ".join(map(str, (*active, path))))
+        selection = (path, selected.section)
+        if selection in active:
+            raise PlainEDAError(
+                "DEPENDENCY_CYCLE",
+                " → ".join(
+                    str(path) + ("#" + ".".join(section) if section else "")
+                    for path, section in (*active, selection)
+                ),
+            )
         document = graph.document(path)
         if selected.section:
             root = graph.resolve_table(path)
@@ -94,7 +101,7 @@ def resolve_document(
             owner=graph.owner(document, path),
             resource_field=resource_field,
             locator=locator,
-            active=(*active, path),
+            active=(*active, selection),
         )
         if (
             not selected.section
