@@ -11,10 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from plaineda.core.composition import field_path, relationship
+from plaineda.core.composition import field_path, lookup, relationship
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, dumps, sequence, table, text
-from plaineda.core.source_graph import File, Snapshot, SourceGraph
+from plaineda.core.source_graph import Compose, File, Snapshot, SourceGraph
+from plaineda.core.source_graph import source as source_value
 from plaineda.core.source_text import patch_strings
 from plaineda.core.values import CanonicalPath
 
@@ -480,27 +481,57 @@ def clone(
             result = selected.as_posix()
         return result
 
-    def rewrite(value: Value, owner: Path, target: Path) -> Value:
+    def rewrite(
+        value: Value, owner: Path, target: Path, relocation: Relocate | None = None
+    ) -> Value:
+        relocate: Relocate = relocation or (
+            lambda selected, kind: locator(selected, owner, target, kind)
+        )
         if isinstance(value, tuple):
-            return tuple(rewrite(row, owner, target) for row in value)
+            return tuple(rewrite(row, owner, target, relocation) for row in value)
         if not isinstance(value, Table):
             return value
         if relationship(value) and value.get("compose") is None:
             kind = "file" if value.get("file") is not None else "ref"
             if value.get(kind) is not None:
-                return value.with_field(
-                    kind, locator(text(value.require(kind)), owner, target, kind)
-                )
+                return value.with_field(kind, relocate(text(value.require(kind)), kind))
         adapted = (
             rewrite_document(
                 value,
-                lambda selected, kind: locator(selected, owner, target, kind),
-                lambda child: rewrite(child, owner, target),
+                relocate,
+                lambda child: rewrite(child, owner, target, relocation),
             )
             if rewrite_document is not None
             else Rewritten(value)
         )
         result = adapted.document
+
+        def rewrite_set(field: str, payload: Value) -> Value:
+            fields = field_path(field)
+            if any(part.partition("[")[0] in _LITERAL_FIELDS for part in fields):
+                return payload
+            if (
+                relocation is None
+                and isinstance(payload, str)
+                and fields[-1] in {"file", "ref", "source", "convert_file"}
+            ):
+                selected = source_value(value)
+                if isinstance(selected, Compose):
+                    resolved, _ = graph.composition_resolution(selected, owner)
+                    if lookup(resolved, fields) == payload:
+                        contextual = table(
+                            rewrite(
+                                resolved,
+                                owner,
+                                target,
+                                lambda selected, kind: (
+                                    relocate(selected, kind) if selected == payload else selected
+                                ),
+                            )
+                        )
+                        return text(lookup(contextual, fields))
+            return rewrite(payload, owner, target, relocation)
+
         for key, child in adapted.document.entries:
             if key in adapted.handled or (
                 key in _LITERAL_FIELDS
@@ -523,33 +554,26 @@ def clone(
                                 tuple(
                                     (
                                         field,
-                                        payload
-                                        if any(
-                                            part.partition("[")[0] in _LITERAL_FIELDS
-                                            for part in field_path(field)
-                                        )
-                                        else rewrite(payload, owner, target),
+                                        rewrite_set(field, payload),
                                     )
                                     for field, payload in table(operation.require("set")).entries
                                 )
                             ),
                         )
                     else:
-                        operation = table(rewrite(operation, owner, target))
+                        operation = table(rewrite(operation, owner, target, relocation))
                     if operation.get("source") is not None:
                         operation = operation.with_field(
                             "source",
-                            locator(
+                            relocate(
                                 text(operation.require("source")),
-                                owner,
-                                target,
                                 "compose",
                             ),
                         )
                     operations.append(operation)
                 result = result.with_field(key, tuple(operations))
             else:
-                result = result.with_field(key, rewrite(child, owner, target))
+                result = result.with_field(key, rewrite(child, owner, target, relocation))
         return result
 
     files: list[tuple[str, bytes]] = []
