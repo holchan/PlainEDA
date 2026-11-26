@@ -743,6 +743,29 @@ def validate(board: m.Board) -> None:
         ):
             if locator is not None:
                 via(locator, route.net)
+                if locator.from_layer:
+                    spans = (
+                        stackup.layers[
+                            min(
+                                stackup.layers.index(locator.from_layer),
+                                stackup.layers.index(locator.to_layer),
+                            ) : max(
+                                stackup.layers.index(locator.from_layer),
+                                stackup.layers.index(locator.to_layer),
+                            )
+                            + 1
+                        ]
+                        for stackup in board.technology.effective_stackups
+                        if locator.from_layer in stackup.layers
+                        and locator.to_layer in stackup.layers
+                    )
+                    if not any(route.layer in span for span in spans):
+                        raise PlainEDAError(
+                            "BOARD_INVALID_ROUTE_ENDPOINT",
+                            "The asserted via span does not reach the route layer "
+                            "in a declared stackup.",
+                            route.layer,
+                        )
                 if position != locator.at:
                     raise PlainEDAError(
                         "BOARD_INVALID_ROUTE_ENDPOINT",
