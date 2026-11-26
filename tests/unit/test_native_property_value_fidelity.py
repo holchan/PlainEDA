@@ -41,6 +41,7 @@ class NativePropertyValueFidelityTests(unittest.TestCase):
                         context.rounding = ROUND_UP
                         context.traps[Inexact] = True
                         context.traps[Rounded] = True
+                        context.clear_flags()
                         if denominator != 1:
                             with self.assertRaises(PlainEDAError) as caught:
                                 decode(scalar + " " + source, "DESIGN_UNITS", Units(target, 0))
