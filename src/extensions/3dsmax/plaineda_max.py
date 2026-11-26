@@ -553,6 +553,7 @@ def _open_projection(raw, path):
     document = envelope["source"]
     exact = json.loads(raw, parse_float=Decimal)["source"]
     projected = envelope["projection"]
+    projected_exact = json.loads(raw, parse_float=Decimal)["projection"]
     context = envelope.get("context")
     ordinary = context is None or context["role"] == "ARTWORK"
     unit = document.get("units", document.get("unit"))
@@ -586,12 +587,21 @@ def _open_projection(raw, path):
         rt.select(rt.Array(*(node for node in selection if rt.isValidNode(node))))
 
     with _scene_edit("Open PlainEDA artwork", rollback):
-        for entity, precise, proxy in zip(
-            document["entities"], exact["entities"], projected["entities"], strict=True
+        for entity, precise, proxy, proxy_precise in zip(
+            document["entities"],
+            exact["entities"],
+            projected["entities"],
+            projected_exact["entities"],
+            strict=True,
         ):
             node = _create_shape(proxy, unit, created)
             node.name = entity["id"]
-            _attach(node, precise, header, definition)
+            _attach(
+                node,
+                precise | {"segment_widths": proxy_precise.get("segment_widths", [])},
+                header,
+                definition,
+            )
         handles = {
             entity["id"]: int(node.handle)
             for entity, node in zip(document["entities"], created, strict=True)

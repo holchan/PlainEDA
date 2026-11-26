@@ -1,11 +1,22 @@
 """Shared-model Max projections and independent source-to-viewport witnesses."""
 
 import math
+from dataclasses import replace
 from decimal import Decimal, localcontext
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units
-from plaineda.footprint.artwork import Arc, Circle, Cubic, Geometry, Line, Path, Point, Segment
+from plaineda.footprint.artwork import (
+    Arc,
+    Circle,
+    Cubic,
+    Entity,
+    Geometry,
+    Line,
+    Path,
+    Point,
+    Segment,
+)
 
 
 def _arc(curve: Arc, units: Units) -> tuple[Cubic, ...]:
@@ -70,6 +81,24 @@ def project(geometry: Geometry, units: Units) -> Geometry:
     for segment in geometry.segments:
         segments.extend(_arc(segment, units) if isinstance(segment, Arc) else (segment,))
     return Path(tuple(segments), geometry.closed)
+
+
+def project_entity(entity: Entity, units: Units) -> Entity:
+    """Project geometry and repeat each authored stroke over its proxy members."""
+    if not entity.segment_widths or not isinstance(entity.geometry, Path):
+        return replace(entity, geometry=project(entity.geometry, units))
+    geometry = entity.geometry
+    segments: list[Segment] = []
+    widths: list[Decimal] = []
+    for segment, width in zip(geometry.segments, entity.segment_widths, strict=True):
+        members = _arc(segment, units) if isinstance(segment, Arc) else (segment,)
+        segments.extend(members)
+        widths.extend(width for _ in members)
+    return replace(
+        entity,
+        geometry=Path(tuple(segments), geometry.closed),
+        segment_widths=tuple(widths),
+    )
 
 
 def verify(source: Geometry, baseline: Geometry, units: Units, location: str = "") -> None:
