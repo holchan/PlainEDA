@@ -72,9 +72,7 @@ def collect(index: Index, path: Path) -> None:
         if domains.get("pins") is not None:
             raw_pins = domains.require("pins")
             pins_rel = (
-                raw_pins
-                if isinstance(raw_pins, Table)
-                else Table((("file", text(raw_pins)),))
+                raw_pins if isinstance(raw_pins, Table) else Table((("file", text(raw_pins)),))
             )
             pins_owner = index.graph.owner(pins_rel, fp_path)
             pins_doc = index.graph.resolve_table(source(pins_rel), owner=pins_owner)
@@ -207,6 +205,7 @@ def collect(index: Index, path: Path) -> None:
             pin_pair_defs[m.PinPair((raw_pins[0], raw_pins[1])).name] = (raw_pins[0], raw_pins[1])
         for ordinal, _ in enumerate(raw_pins):
             pin(pair, "pins", ordinal)
+
     def resolve_terminal(terminal: str) -> tuple[str, str, int | None] | None:
         matches = [
             c
@@ -240,9 +239,9 @@ def collect(index: Index, path: Path) -> None:
                     components[left_comp],
                     loc,
                     raw_name,
-                    renderer=lambda new, lp=left_pin, rp=right_pin: m.PinPair(
-                        (f"{new}.{lp}", f"{new}.{rp}")
-                    ).name,
+                    renderer=lambda new, lp=left_pin, rp=right_pin: (
+                        m.PinPair((f"{new}.{lp}", f"{new}.{rp}")).name
+                    ),
                 )
                 if use not in index.uses:
                     index.uses.append(use)
@@ -251,9 +250,7 @@ def collect(index: Index, path: Path) -> None:
                     components[left_comp],
                     loc,
                     raw_name,
-                    renderer=lambda new, lp=left_pin, r=right: m.PinPair(
-                        (f"{new}.{lp}", r)
-                    ).name,
+                    renderer=lambda new, lp=left_pin, r=right: m.PinPair((f"{new}.{lp}", r)).name,
                 )
                 if use_l not in index.uses:
                     index.uses.append(use_l)
@@ -261,9 +258,9 @@ def collect(index: Index, path: Path) -> None:
                     components[right_comp],
                     loc,
                     raw_name,
-                    renderer=lambda new, left_val=left, rp=right_pin: m.PinPair(
-                        (left_val, f"{new}.{rp}")
-                    ).name,
+                    renderer=lambda new, left_val=left, rp=right_pin: (
+                        m.PinPair((left_val, f"{new}.{rp}")).name
+                    ),
                 )
                 if use_r not in index.uses:
                     index.uses.append(use_r)
@@ -274,9 +271,9 @@ def collect(index: Index, path: Path) -> None:
                     left_pin_key,
                     loc,
                     raw_name,
-                    renderer=lambda new, lc=left_comp, rc=right_comp: m.PinPair(
-                        (f"{lc}.{new}", f"{rc}.{new}")
-                    ).name,
+                    renderer=lambda new, lc=left_comp, rc=right_comp: (
+                        m.PinPair((f"{lc}.{new}", f"{rc}.{new}")).name
+                    ),
                 )
                 if use_pad not in index.uses:
                     index.uses.append(use_pad)
@@ -286,9 +283,9 @@ def collect(index: Index, path: Path) -> None:
                         left_pin_key,
                         loc,
                         raw_name,
-                        renderer=lambda new, lc=left_comp, r=right: m.PinPair(
-                            (f"{lc}.{new}", r)
-                        ).name,
+                        renderer=lambda new, lc=left_comp, r=right: (
+                            m.PinPair((f"{lc}.{new}", r)).name
+                        ),
                     )
                     if use_lpad not in index.uses:
                         index.uses.append(use_lpad)
@@ -297,9 +294,9 @@ def collect(index: Index, path: Path) -> None:
                         right_pin_key,
                         loc,
                         raw_name,
-                        renderer=lambda new, left_val=left, rc=right_comp: m.PinPair(
-                            (left_val, f"{rc}.{new}")
-                        ).name,
+                        renderer=lambda new, left_val=left, rc=right_comp: (
+                            m.PinPair((left_val, f"{rc}.{new}")).name
+                        ),
                     )
                     if use_rpad not in index.uses:
                         index.uses.append(use_rpad)
@@ -344,6 +341,7 @@ def collect(index: Index, path: Path) -> None:
     for cset in rows(constraints, "csets"):
         for layer_group in rows(cset, "layers"):
             members(layer_group, "names", layers)
+
     def bind_assignment_cset(assignment: Table) -> None:
         selected = assignment.get("set")
         if not isinstance(selected, str) or not selected:
@@ -353,9 +351,7 @@ def collect(index: Index, path: Path) -> None:
             if selected in csets.get(family, {}):
                 index.use(csets[family][selected], assignment, "set")
         else:
-            candidates = tuple(
-                family for family, mapping in csets.items() if selected in mapping
-            )
+            candidates = tuple(family for family, mapping in csets.items() if selected in mapping)
             if len(candidates) == 1:
                 index.use(csets[candidates[0]][selected], assignment, "set")
 
@@ -485,6 +481,58 @@ def collect(index: Index, path: Path) -> None:
             for pair in rows(nested_logical, "pin_pairs"):
                 for ordinal, _ in enumerate(sequence(pair.get("pins", ()))):
                     mod_pin(pair, "pins", ordinal)
+            local_pairs = {
+                m.PinPair((pins[0], pins[1])).name: pins
+                for pair in rows(nested_logical, "pin_pairs")
+                if len(pins := tuple(text(item) for item in sequence(pair.get("pins", ())))) == 2
+            }
+            for group in rows(nested_logical, "match_groups"):
+                for ordinal, selected in enumerate(sequence(group.get("pin_pairs", ()))):
+                    if not isinstance(selected, str) or selected not in local_pairs:
+                        continue
+                    pair_pins = local_pairs[selected]
+                    terminal_keys: list[tuple[str, int | None]] = []
+                    for terminal in pair_pins:
+                        matches = [
+                            name
+                            for name, fp in mod_comp_fp.items()
+                            if terminal.startswith(name + ".")
+                            and terminal[len(name) + 1 :] in footprint_pins.get(fp, {})
+                        ]
+                        name = matches[0] if len(matches) == 1 else ""
+                        pin_key = (
+                            footprint_pins[mod_comp_fp[name]][terminal[len(name) + 1 :]]
+                            if name
+                            else None
+                        )
+                        terminal_keys.append((name, pin_key))
+                    for pin_key in {key for _, key in terminal_keys if key is not None}:
+
+                        def render_pair(
+                            new: str,
+                            selected_key: int = pin_key,
+                            terminals: tuple[tuple[str, int | None], ...] = tuple(terminal_keys),
+                            pins: tuple[str, ...] = pair_pins,
+                        ) -> str:
+                            return m.PinPair(
+                                (
+                                    f"{terminals[0][0]}.{new}"
+                                    if terminals[0][1] == selected_key
+                                    else pins[0],
+                                    f"{terminals[1][0]}.{new}"
+                                    if terminals[1][1] == selected_key
+                                    else pins[1],
+                                )
+                            ).name
+
+                        use = Use(
+                            pin_key,
+                            index.location(group, "pin_pairs", ordinal),
+                            selected,
+                            renderer=render_pair,
+                        )
+                        if use not in index.uses:
+                            index.uses.append(use)
             for xnet in rows(nested_logical, "xnets"):
                 for ordinal, _ in enumerate(sequence(xnet.get("bridge_pins", ()))):
                     mod_pin(xnet, "bridge_pins", ordinal)
