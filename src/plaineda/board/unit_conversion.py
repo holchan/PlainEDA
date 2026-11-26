@@ -1393,6 +1393,314 @@ def _verify_converted_topology(orig_board: m.Board, conv_board: m.Board) -> None
             active.append(idx)
 
 
+def _exact_track_contact(
+    first: Line | Circle, first_width: Decimal, second: Line | Circle, second_width: Decimal
+) -> bool:
+    """Compare straight strokes and circular disks without rounded projections."""
+
+    def point(value: Point) -> tuple[Fraction, Fraction]:
+        return Fraction(value.x), Fraction(value.y)
+
+    def distance(p: Point, line: Line) -> Fraction:
+        x, y = point(p)
+        ax, ay = point(line.start)
+        bx, by = point(line.end)
+        dx, dy = bx - ax, by - ay
+        length = dx * dx + dy * dy
+        if not length:
+            return (x - ax) ** 2 + (y - ay) ** 2
+        t = max(Fraction(0), min(Fraction(1), ((x - ax) * dx + (y - ay) * dy) / length))
+        return (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2
+
+    radius = (Fraction(first_width) + Fraction(second_width)) / 2
+    if isinstance(first, Circle):
+        radius += Fraction(first.radius)
+    if isinstance(second, Circle):
+        radius += Fraction(second.radius)
+    if isinstance(first, Circle) and isinstance(second, Circle):
+        x, y = point(first.center)
+        u, v = point(second.center)
+        return (x - u) ** 2 + (y - v) ** 2 <= radius * radius
+    if isinstance(first, Circle) and isinstance(second, Line):
+        return distance(first.center, second) <= radius * radius
+    if isinstance(first, Line) and isinstance(second, Circle):
+        return distance(second.center, first) <= radius * radius
+    assert isinstance(first, Line) and isinstance(second, Line)
+
+    def cross(a: Point, b: Point, c: Point) -> Fraction:
+        ax, ay = point(a)
+        bx, by = point(b)
+        cx, cy = point(c)
+        return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+
+    if (
+        cross(first.start, first.end, second.start) * cross(first.start, first.end, second.end) < 0
+        and cross(second.start, second.end, first.start)
+        * cross(second.start, second.end, first.end)
+        < 0
+    ):
+        return True
+    return (
+        min(
+            distance(first.start, second),
+            distance(first.end, second),
+            distance(second.start, first),
+            distance(second.end, first),
+        )
+        <= radius * radius
+    )
+
+
+_TopologyItem = tuple[str, str, Line | Arc | Circle | m.CopperShape, Decimal, int]
+
+
+def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
+    """Require possible source contacts to remain provably connected after rounding.
+
+    Structural positions correspond across this traversal, not across source edits.
+    Uncertified curved/filled contacts use an upper source graph and a lower target
+    graph; uncertainty can refuse conversion, never certify a disconnected result.
+    """
+
+    def items(board: m.Board) -> list[_TopologyItem]:
+        result: list[_TopologyItem] = []
+        index = 0
+        recipes = {recipe.name: recipe for recipe in board.padstacks}
+        for route in board.routing.routes:
+            if route.dynamic_fillet or any(
+                segment.taper or segment.static_fillet for segment in route.segments
+            ):
+                raise PlainEDAError(
+                    "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
+                    "Quantized managed-route connectivity requires an exact geometry proof.",
+                    "routing.routes",
+                )
+            for segment in route.segments:
+                result.append(
+                    (
+                        route.layer,
+                        route.net,
+                        segment.geometry,
+                        segment.width or route.width,
+                        index,
+                    )
+                )
+                index += 1
+        layers = tuple(
+            dict.fromkeys(
+                layer for stackup in board.technology.effective_stackups for layer in stackup.layers
+            )
+        )
+        for via in board.routing.vias:
+            for layer in layers:
+                if _via_spans_layer(via, layer, layers):
+                    pads = [
+                        pad
+                        for pad in recipes[via.padstack].pads
+                        if pad.selector.upper() == layer.upper() and pad.category == "REGULAR"
+                    ]
+                    if len(pads) == 1 and pads[0].shape == "CIRCLE" and pads[0].flash is None:
+                        geometry: Circle | m.CopperShape = Circle(
+                            Point(via.at.x + pads[0].offset.x, via.at.y + pads[0].offset.y),
+                            pads[0].width / 2,
+                        )
+                    elif len(pads) == 1 and pads[0].shape == "RECTANGLE" and pads[0].flash is None:
+                        pad = pads[0]
+                        x, y = via.at.x + pad.offset.x, via.at.y + pad.offset.y
+                        dx, dy = pad.width / 2, pad.height / 2
+                        corners = (
+                            Point(x - dx, y - dy),
+                            Point(x + dx, y - dy),
+                            Point(x + dx, y + dy),
+                            Point(x - dx, y + dy),
+                        )
+                        geometry = m.CopperShape(
+                            via.net,
+                            layer,
+                            Path(
+                                tuple(Line(corners[i], corners[(i + 1) % 4]) for i in range(4)),
+                                closed=True,
+                            ),
+                        )
+                    else:
+                        raise PlainEDAError(
+                            "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
+                            "Quantized via connectivity requires an exact supported regular pad.",
+                            f"routing.vias[index={index},net={via.net}]",
+                        )
+                    result.append((layer, via.net, geometry, Decimal(0), index))
+            index += 1
+        for shape in board.copper.shapes:
+            geometry = shape
+            result.append((shape.layer, shape.net, geometry, Decimal(0), index))
+            index += 1
+        return result
+
+    source_items, target_items = items(original), items(converted)
+    count = max((item[4] for item in source_items), default=-1) + 1
+
+    def partition(entries: list[_TopologyItem], *, upper: bool) -> list[int]:
+        parents = list(range(count))
+
+        def connected(shape: m.CopperShape) -> bool:
+            boundary = shape.boundary
+            if isinstance(boundary, Circle):
+                if not shape.voids:
+                    return True
+                if len(shape.voids) != 1 or not isinstance(shape.voids[0], Circle):
+                    return False
+                hole = shape.voids[0]
+                margin = Fraction(boundary.radius) - Fraction(hole.radius)
+                return (
+                    margin > 0
+                    and (
+                        (Fraction(boundary.center.x) - Fraction(hole.center.x)) ** 2
+                        + (Fraction(boundary.center.y) - Fraction(hole.center.y)) ** 2
+                    )
+                    < margin * margin
+                )
+            if shape.voids or len(boundary.segments) != 4:
+                return False
+            if not all(
+                isinstance(segment, Line)
+                and (segment.start.x == segment.end.x or segment.start.y == segment.end.y)
+                for segment in boundary.segments
+            ):
+                return False
+            points = {segment.start for segment in boundary.segments}
+            return (
+                len(points) == 4 and len({p.x for p in points}) == len({p.y for p in points}) == 2
+            )
+
+        def root(index: int) -> int:
+            while parents[index] != index:
+                parents[index] = parents[parents[index]]
+                index = parents[index]
+            return index
+
+        def contact(a: _TopologyItem, b: _TopologyItem) -> bool:
+            ga, gb = a[2], b[2]
+            # Filled circles have the same contact geometry as disks. Void-bearing
+            # copper and noncircular pads remain uncertified by this disk proof.
+            if (
+                isinstance(ga, m.CopperShape)
+                and not ga.voids
+                and ga.kind == m.ShapeKind.STATIC
+                and isinstance(ga.boundary, Circle)
+            ):
+                ga = ga.boundary
+            if (
+                isinstance(gb, m.CopperShape)
+                and not gb.voids
+                and gb.kind == m.ShapeKind.STATIC
+                and isinstance(gb.boundary, Circle)
+            ):
+                gb = gb.boundary
+            if isinstance(ga, Line | Circle) and isinstance(gb, Line | Circle):
+                return _exact_track_contact(ga, a[3], gb, b[3])
+            if isinstance(gb, m.CopperShape) and not isinstance(ga, m.CopperShape):
+                ga, gb = gb, ga
+            if isinstance(ga, m.CopperShape) and ga.kind == m.ShapeKind.STATIC:
+                witnesses = (
+                    (gb.start, gb.end)
+                    if isinstance(gb, Line | Arc)
+                    else (gb.center,)
+                    if isinstance(gb, Circle)
+                    else ()
+                )
+                if connected(ga) and any(
+                    allegro_copper.contains(p, ga.boundary)
+                    and not any(allegro_copper.contains(p, hole) for hole in ga.voids)
+                    for p in witnesses
+                ):
+                    return True
+                if upper and isinstance(gb, Line | Circle):
+                    radius = Fraction(b[3] if ga is a[2] else a[3]) / 2
+                    if isinstance(gb, Circle):
+                        radius += Fraction(gb.radius)
+                    for hole in ga.voids:
+                        if isinstance(hole, Circle) and Fraction(hole.radius) > radius:
+                            remaining = Fraction(hole.radius) - radius
+                            if all(
+                                (Fraction(p.x) - Fraction(hole.center.x)) ** 2
+                                + (Fraction(p.y) - Fraction(hole.center.y)) ** 2
+                                < remaining**2
+                                for p in witnesses
+                            ):
+                                return False
+            # Endpoint disks are exact subsets of a curved track.
+            if not upper and isinstance(ga, Line | Arc) and isinstance(gb, Line | Arc):
+                return any(
+                    _exact_track_contact(
+                        Circle(p, a[3] / 2), Decimal(0), Circle(q, b[3] / 2), Decimal(0)
+                    )
+                    for p in (ga.start, ga.end)
+                    for q in (gb.start, gb.end)
+                )
+            return upper
+
+        buckets: dict[
+            tuple[str, str], list[tuple[Fraction, Fraction, Fraction, Fraction, _TopologyItem]]
+        ] = {}
+        for item in entries:
+            geometry = item[2].boundary if isinstance(item[2], m.CopperShape) else item[2]
+            # L1 arc bounds are conservative and require no rounded square roots.
+            points: list[Point] = []
+            radius = Fraction(item[3]) / 2
+            if isinstance(geometry, Circle):
+                points = [geometry.center]
+                radius += Fraction(geometry.radius)
+            elif isinstance(geometry, Line | Arc):
+                points = [geometry.start, geometry.end]
+                if isinstance(geometry, Arc):
+                    points = [geometry.center]
+                    radius += abs(Fraction(geometry.start.x) - Fraction(geometry.center.x)) + abs(
+                        Fraction(geometry.start.y) - Fraction(geometry.center.y)
+                    )
+            else:
+                for segment in geometry.segments:
+                    points.extend((segment.start, segment.end))
+                    if isinstance(segment, Arc):
+                        r = abs(Fraction(segment.start.x) - Fraction(segment.center.x)) + abs(
+                            Fraction(segment.start.y) - Fraction(segment.center.y)
+                        )
+                        # This branch is only a broad-phase enclosure.
+                        radius = max(radius, r)
+                        points.append(segment.center)
+            bounds = (
+                min(Fraction(p.x) for p in points) - radius,
+                max(Fraction(p.x) for p in points) + radius,
+                min(Fraction(p.y) for p in points) - radius,
+                max(Fraction(p.y) for p in points) + radius,
+                item,
+            )
+            buckets.setdefault((item[0], item[1]), []).append(bounds)
+        for bucket in buckets.values():
+            active: list[tuple[Fraction, Fraction, Fraction, Fraction, _TopologyItem]] = []
+            for current in sorted(bucket, key=lambda entry: (entry[0], entry[4][4])):
+                active = [other for other in active if other[1] >= current[0]]
+                for other in active:
+                    if other[3] < current[2] or current[3] < other[2]:
+                        continue
+                    a, b = root(current[4][4]), root(other[4][4])
+                    if a != b and contact(current[4], other[4]):
+                        parents[max(a, b)] = min(a, b)
+                active.append(current)
+        return [root(index) for index in range(count)]
+
+    before, after = partition(source_items, upper=True), partition(target_items, upper=False)
+    retained: dict[int, int] = {}
+    for index, component in enumerate(before):
+        if retained.setdefault(component, after[index]) != after[index]:
+            raise PlainEDAError(
+                "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
+                "Unit quantization opens a physical same-net partition or its preservation "
+                "cannot be proved exactly.",
+                "routing",
+                "Choose target units and accuracy that preserve physical contacts exactly.",
+            )
+
+
 def _convert_routing(conversion: _Conversion, routing: m.BoardRouting) -> m.BoardRouting:
     """Convert Board routes, vias, and via arrays."""
     routes = tuple(
@@ -1888,4 +2196,9 @@ def convert_board_units(
         ctx.traps[decimal.Inexact] = False
         ctx.traps[decimal.Rounded] = False
         _verify_converted_topology(board, result)
+        if any(
+            row.quantized and row.owner.startswith(("routing.", "copper.", "padstacks."))
+            for row in conversion.report
+        ):
+            _verify_preserved_partitions(board, result)
     return ConvertedBoard(result, tuple(conversion.report))
