@@ -67,25 +67,23 @@ def component_pin_position(
     """
     from decimal import Inexact, Rounded
 
-    x = footprint.units.convert(pin.position.x, board.units)
-    y = footprint.units.convert(pin.position.y, board.units)
-    if component.side == m.Side.BOTTOM:
-        x = -x
-    if component.rotation % 90:
-        sine, cosine = _sin_cos_degrees(component.rotation)
-        with localcontext() as context:
-            context.prec = 160
-            context.traps[Inexact] = False
-            context.traps[Rounded] = False
-            native_x = _native_grid(component.at.x + x * cosine - y * sine, board.units.quantum)
-            native_y = _native_grid(component.at.y + x * sine + y * cosine, board.units.quantum)
-            if native_x is None or native_y is None:
-                return None
-            return Point(native_x, native_y)
     with localcontext() as context:
         context.prec = max(context.prec, 200)
         context.traps[Inexact] = False
         context.traps[Rounded] = False
+        x = footprint.units.convert(pin.position.x, board.units)
+        y = footprint.units.convert(pin.position.y, board.units)
+        if component.side == m.Side.BOTTOM:
+            x = -x
+        if component.rotation % 90:
+            sine, cosine = _sin_cos_degrees(component.rotation)
+            with localcontext() as projection_context:
+                projection_context.prec = 160
+                native_x = _native_grid(component.at.x + x * cosine - y * sine, board.units.quantum)
+                native_y = _native_grid(component.at.y + x * sine + y * cosine, board.units.quantum)
+                if native_x is None or native_y is None:
+                    return None
+                return Point(native_x, native_y)
         for _ in range(int(component.rotation / 90) % 4):
             x, y = -y, x
         return Point(component.at.x + x, component.at.y + y)
