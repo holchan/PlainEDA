@@ -448,6 +448,13 @@ def convert_sources_units(
         assignments = tuple(
             replace(item, target=target_remap.get(item.target, item.target)) for item in assignments
         )
+        constraint_value = replace(
+            constraint_value,
+            assignments=tuple(
+                replace(item, target=target_remap.get(item.target, item.target))
+                for item in constraint_value.assignments
+            ),
+        )
 
     unused = set(selected) - used
     if unused:
