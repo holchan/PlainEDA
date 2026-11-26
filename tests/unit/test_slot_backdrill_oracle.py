@@ -125,6 +125,7 @@ class SlotBackdrillOracleTests(unittest.TestCase):
         for locator, field, value in (
             ("pin:0", "name", "HDI_RECT"),
             ("pin:1", "xy", (D(0), D(4))),
+            ("pin:0", "bBox", ((D(-1), D(-1)), (D(1), D(1)))),
             ("pin:2", "net", Foreign("unexpected-net")),
             ("HDI_OVALETCH/TOP", "figureName", "SQUARE"),
             ("HDI_RECTETCH/BOTTOM", "bBox", ((D(-1), D(-1)), (D(1), D(1)))),
