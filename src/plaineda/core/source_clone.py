@@ -504,7 +504,12 @@ def clone(
         for key, child in adapted.document.entries:
             if key in adapted.handled or (
                 key in _LITERAL_FIELDS
-                and not (key == "properties" and value.get("schema") == "plaineda/board/1")
+                and not (
+                    key == "properties"
+                    and value.get("schema") == "plaineda/board/1"
+                    and isinstance(child, Table)
+                    and relationship(child)
+                )
             ):
                 continue
             if key == "compose":
