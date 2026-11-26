@@ -7,7 +7,7 @@ from plaineda.symbol.model import Symbol, data
 
 
 def normalize_graphic_rows(rows: tuple[Value, ...]) -> tuple[Table, ...]:
-    """Canonicalize circular geometry so Circle and circular Ellipse compare equal."""
+    """Canonicalize ellipses with exact comparison-only text for derived angles."""
     normalized: list[Table] = []
     for raw in rows:
         graphic = table(raw)
@@ -20,7 +20,7 @@ def normalize_graphic_rows(rows: tuple[Value, ...]) -> tuple[Table, ...]:
                     ("center", geom.require("center")),
                     ("radius_x", radius),
                     ("radius_y", radius),
-                    ("rotation", Decimal(0)),
+                    ("rotation", "0"),
                     ("type", "ellipse"),
                 )
             )
@@ -43,12 +43,16 @@ def normalize_graphic_rows(rows: tuple[Value, ...]) -> tuple[Table, ...]:
                 elif rx < ry:
                     rx, ry = ry, rx
                     rot = (rot + Decimal(90)) % Decimal(180)
+            # Derived coefficients can exceed authored bounds; never revalidate or round them.
+            rotation = format(rot, "f")
+            if "." in rotation:
+                rotation = rotation.rstrip("0").rstrip(".")
             geom = Table(
                 (
                     ("center", center),
                     ("radius_x", rx),
                     ("radius_y", ry),
-                    ("rotation", rot),
+                    ("rotation", "0" if rot.is_zero() else rotation),
                     ("type", "ellipse"),
                 )
             )
