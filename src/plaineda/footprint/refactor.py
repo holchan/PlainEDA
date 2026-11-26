@@ -144,6 +144,13 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
             for pad in rows(section.document, "pads"):
                 if pad.get("shape") == master.kind and pad.get("master") == master.name:
                     index.use(key, pad, "master")
+                flash = pad.get("flash")
+                if (
+                    master.kind == "FLASH"
+                    and isinstance(flash, str)
+                    and flash.casefold() == master.name.casefold()
+                ):
+                    index.use(key, pad, "flash", casefold=True)
     for art_path, _ in value.artworks:
         document = index.graph.resolve_table(art_path)
         field = "layer" if document.get("id") is None else "id"
