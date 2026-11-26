@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import StrEnum
+from fractions import Fraction
 
 from plaineda.capture.defaults import effective as effective_defaults
 from plaineda.capture.defaults import validate_page_settings
@@ -342,7 +343,8 @@ class Wire:
             raise PlainEDAError("INVALID_WIRE_STYLE", "Unknown native wire presentation.")
         for j in self.junctions:
             on_wire = any(
-                (p2.x - p1.x) * (j.y - p1.y) == (p2.y - p1.y) * (j.x - p1.x)
+                (Fraction(p2.x) - Fraction(p1.x)) * (Fraction(j.y) - Fraction(p1.y))
+                == (Fraction(p2.y) - Fraction(p1.y)) * (Fraction(j.x) - Fraction(p1.x))
                 and min(p1.x, p2.x) <= j.x <= max(p1.x, p2.x)
                 and min(p1.y, p2.y) <= j.y <= max(p1.y, p2.y)
                 for p1, p2 in zip(self.points, self.points[1:], strict=False)
