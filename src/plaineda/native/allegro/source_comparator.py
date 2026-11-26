@@ -511,10 +511,12 @@ def verify(
                         and pad.flash is not None
                         and pad.flash.casefold() == pad.detail.master.casefold()
                         else pad
-                        for pad in recipe.pads
+                        for pad in sorted(
+                            recipe.pads, key=lambda pad: (pad.selector.casefold(), pad.category)
+                        )
                     ),
                 )
-                for recipe in value.padstacks
+                for recipe in sorted(value.padstacks, key=lambda recipe: recipe.name.casefold())
             ),
             assignments=assignments,
             settings=Settings.read(parameters),
