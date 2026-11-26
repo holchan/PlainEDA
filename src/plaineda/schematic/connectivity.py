@@ -5,11 +5,13 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value
 from plaineda.core.geometry import Point
+from plaineda.core.values import decimal_from_fraction
 from plaineda.schematic.model import (
     Bus,
     ConnectionRole,
@@ -82,29 +84,26 @@ def transform(
     # Placed-instance location anchors the symbol's local origin frame (0, 0)
     # under Capture's bounding-box extent (width, height) mirror/rotation rules,
     # matching Dbo GetOffsetHotSpot across all eight orientation combinations.
-    from decimal import localcontext
-
-    with localcontext() as ctx:
-        ctx.prec = max(ctx.prec, 200)
-        x, y = point.x, point.y
-        minimum, maximum = bounds or (Point(Decimal(0), Decimal(0)), Point(Decimal(0), Decimal(0)))
-        width, height = maximum.x - minimum.x, maximum.y - minimum.y
-        if mirror:
-            x = width - x
-        if rotation == 90:
-            x, y = y, width - x
-        elif rotation == 180:
-            x, y = width - x, height - y
-        elif rotation == 270:
-            x, y = height - y, x
-        elif rotation != 0:
-            raise PlainEDAError("INVALID_ROTATION", "Capture rotation is a quarter turn.")
-        return Point(at.x + x, at.y + y)
+    x, y = Fraction(point.x), Fraction(point.y)
+    minimum, maximum = bounds or (Point(Decimal(0), Decimal(0)), Point(Decimal(0), Decimal(0)))
+    width = Fraction(maximum.x) - Fraction(minimum.x)
+    height = Fraction(maximum.y) - Fraction(minimum.y)
+    if mirror:
+        x = width - x
+    if rotation == 90:
+        x, y = y, width - x
+    elif rotation == 180:
+        x, y = width - x, height - y
+    elif rotation == 270:
+        x, y = height - y, x
+    elif rotation != 0:
+        raise PlainEDAError("INVALID_ROTATION", "Capture rotation is a quarter turn.")
+    return Point(
+        decimal_from_fraction(Fraction(at.x) + x), decimal_from_fraction(Fraction(at.y) + y)
+    )
 
 
 def contains(first: Point, last: Point, point: Point) -> bool:
-    from fractions import Fraction
-
     fx, fy = Fraction(first.x), Fraction(first.y)
     lx, ly = Fraction(last.x), Fraction(last.y)
     px, py = Fraction(point.x), Fraction(point.y)
