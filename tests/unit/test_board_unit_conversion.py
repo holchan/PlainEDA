@@ -1074,11 +1074,7 @@ class BoardUnitConversionTests(unittest.TestCase):
         self.assertEqual(top.thickness, Decimal(".20"))
 
         owner_fields = {
-            ("padstacks.padstack[name=BOARD_THROUGH]", "drill.width"): (
-                Decimal(".205"),
-                Decimal(".20"),
-            ),
-            ("padstacks.padstack[name=BOARD_THROUGH]", "drill.height"): (
+            ("padstacks.padstack[name=BOARD_THROUGH]", "drill.diameter"): (
                 Decimal(".205"),
                 Decimal(".20"),
             ),
@@ -1114,7 +1110,7 @@ class BoardUnitConversionTests(unittest.TestCase):
                 )
 
         report = converted.report_document(source.units, board.units)
-        self.assertEqual(report.get("quantized_fields"), 7)
+        self.assertEqual(report.get("quantized_fields"), 6)
 
     def test_unit_conversion_converts_owned_embedded_package_extents(self) -> None:
         with temporary_directory() as temporary:
