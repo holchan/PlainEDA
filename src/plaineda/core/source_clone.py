@@ -502,7 +502,10 @@ def clone(
         )
         result = adapted.document
         for key, child in adapted.document.entries:
-            if key in adapted.handled or key in _LITERAL_FIELDS:
+            if key in adapted.handled or (
+                key in _LITERAL_FIELDS
+                and not (key == "properties" and value.get("schema") == "plaineda/board/1")
+            ):
                 continue
             if key == "compose":
                 operations: list[Table] = []
