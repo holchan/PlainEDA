@@ -838,6 +838,21 @@ def convert_contact_units(
             length(owner, f"{path}.y", value.y),
         )
 
+    def scalar_length(owner: str, path: str, value: Decimal, aliases: tuple[str, ...]) -> Decimal:
+        supplied: list[QuantizationPolicy] = []
+        for field in (path, *aliases):
+            key = (owner, field)
+            if key in selected_policies:
+                used_policies.add(key)
+                supplied.append(selected_policies[key])
+        if any(policy != supplied[0] for policy in supplied[1:]):
+            raise PlainEDAError(
+                "DUPLICATE_QUANTIZATION_POLICY",
+                "Duplicate quantization policy for one physical scalar contact dimension.",
+                f"{owner}.{path}",
+            )
+        return converted(owner, path, value, supplied[0] if supplied else default_quantization)
+
     def tolerance(owner: str, path: str, value: Tolerance) -> Tolerance:
         return replace(
             value,
@@ -852,13 +867,23 @@ def convert_contact_units(
             height=length(owner, f"{path}.height", value.height),
         )
 
-    def manufacturing(owner: str, value: Manufacturing) -> Manufacturing:
+    def manufacturing(owner: str, kind: str, value: Manufacturing) -> Manufacturing:
         actual = value.actual
         if actual is not None:
+            if kind in {"OVAL_SLOT", "RECTANGLE_SLOT"}:
+                width = length(owner, "drill.actual.width", actual.width)
+                height = length(owner, "drill.actual.height", actual.height)
+            else:
+                width = height = scalar_length(
+                    owner,
+                    "drill.actual.diameter",
+                    actual.width,
+                    ("drill.actual.width", "drill.actual.height"),
+                )
             actual = replace(
                 actual,
-                width=length(owner, "drill.actual.width", actual.width),
-                height=length(owner, "drill.actual.height", actual.height),
+                width=width,
+                height=height,
                 tolerance=tolerance(owner, "drill.actual.tolerance", actual.tolerance),
                 tolerance_y=tolerance(owner, "drill.actual.tolerance_y", actual.tolerance_y),
             )
@@ -912,12 +937,23 @@ def convert_contact_units(
     for recipe in padstacks:
         owner = f"padstack[name={recipe.name}]"
         drill = recipe.drill
+        if drill.kind in {"CIRCLE_DRILL", "SQUARE_DRILL"}:
+            field = "diameter" if drill.kind == "CIRCLE_DRILL" else "width"
+            width = height = scalar_length(
+                owner,
+                f"drill.{field}",
+                drill.width,
+                ("drill.width", "drill.height") if field == "diameter" else ("drill.height",),
+            )
+        else:
+            width = length(owner, "drill.width", drill.width)
+            height = length(owner, "drill.height", drill.height)
         converted_drill = replace(
             drill,
-            width=length(owner, "drill.width", drill.width),
-            height=length(owner, "drill.height", drill.height),
+            width=width,
+            height=height,
             offset=point(owner, "drill.offset", drill.offset),
-            manufacturing=manufacturing(owner, drill.manufacturing),
+            manufacturing=manufacturing(owner, drill.kind, drill.manufacturing),
         )
         converted_pads: list[Pad] = []
         for pad in recipe.pads:
@@ -931,27 +967,11 @@ def convert_contact_units(
             if scalar is not None:
                 field, aliases = scalar
                 canonical = f"{path}.{field}"
-                supplied: list[QuantizationPolicy] = []
-                canonical_key = (owner, canonical)
-                if canonical_key in selected_policies:
-                    used_policies.add(canonical_key)
-                    supplied.append(selected_policies[canonical_key])
-                for alias in aliases:
-                    alias_key = (owner, f"{path}.{alias}")
-                    if alias_key in selected_policies:
-                        used_policies.add(alias_key)
-                        supplied.append(selected_policies[alias_key])
-                if any(policy != supplied[0] for policy in supplied[1:]):
-                    raise PlainEDAError(
-                        "DUPLICATE_QUANTIZATION_POLICY",
-                        "Duplicate quantization policy for one physical scalar pad dimension.",
-                        f"{owner}.{canonical}",
-                    )
-                dimension = converted(
+                dimension = scalar_length(
                     owner,
                     canonical,
                     pad.width,
-                    supplied[0] if supplied else default_quantization,
+                    tuple(f"{path}.{alias}" for alias in aliases),
                 )
                 converted_pads.append(
                     replace(
