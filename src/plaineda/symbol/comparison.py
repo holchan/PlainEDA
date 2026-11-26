@@ -1,6 +1,6 @@
 """Authoring equivalence: library and render-view order do not change a Symbol."""
 
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 
 from plaineda.core.document import Table, Value, canonical_json, sequence, table
 from plaineda.symbol.model import Symbol, data
@@ -29,14 +29,20 @@ def normalize_graphic_rows(rows: tuple[Value, ...]) -> tuple[Table, ...]:
             center = geom.require("center")
             rx = Decimal(str(geom.require("radius_x")))
             ry = Decimal(str(geom.require("radius_y")))
-            rot = Decimal(str(geom.get("rotation", 0))) % Decimal(180)
-            if rot < 0:
-                rot += Decimal(180)
-            if rx == ry:
-                rot = Decimal(0)
-            elif rx < ry:
-                rx, ry = ry, rx
-                rot = (rot + Decimal(90)) % Decimal(180)
+            rot = Decimal(str(geom.get("rotation", 0)))
+            # Retain every fractional digit and enough integer places for a half turn.
+            precision = max(3, rot.adjusted() + 1) + max(
+                0, len(rot.as_tuple().digits) - rot.adjusted() - 1
+            )
+            with localcontext(Context(prec=precision + 1)):
+                rot %= Decimal(180)
+                if rot < 0:
+                    rot += Decimal(180)
+                if rx == ry:
+                    rot = Decimal(0)
+                elif rx < ry:
+                    rx, ry = ry, rx
+                    rot = (rot + Decimal(90)) % Decimal(180)
             geom = Table(
                 (
                     ("center", center),
