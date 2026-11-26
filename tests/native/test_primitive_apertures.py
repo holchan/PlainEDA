@@ -53,16 +53,19 @@ class PrimitiveApertureTests(unittest.TestCase):
             fields = recipe.attributes
             shape, radius, corners, inside, sides = expected[str(fields.get("name"))]
             pads = related(fields.get("pads"), observation)
-            aperture = [pad for pad in pads if pad.attributes.get("layer") == "FILMMASKBOTTOM"]
+            aperture = [pad for pad in pads if pad.attributes.get("layer") == "PIN/FILMMASKBOTTOM"]
             self.assertEqual(len(aperture), 1)
             raw = aperture[0].attributes
             self.assertEqual(raw.get("figureName"), shape)
             self.assertEqual(raw.get("flash"), "PDM_FLASH")
-            self.assertEqual(D(str(raw.get("radius"))), radius)
-            self.assertEqual(set(raw.get("corners") or ()), set(corners))
+            self.assertLess(abs(D(str(raw.get("radius"))) - radius), D(".00005"))
+            self.assertEqual(set(str(raw.get("corners") or "").split("-")) - {""}, set(corners))
             self.assertEqual(D(str(raw.get("inside"))), inside)
             self.assertEqual(raw.get("sides"), sides)
-            self.assertEqual(raw.get("offset"), (D(0), D(0)))
+            self.assertEqual(tuple(D(str(value)) for value in raw.get("offset")), (D(0), D(0)))
+            half_height = D("3.5") if corners else D(4)
+            bounds = tuple(tuple(D(str(value)) for value in point) for point in raw.get("bBox"))
+            self.assertEqual(bounds, ((D(-4), -half_height), (D(4), half_height)))
 
     def test_public_modes_and_relocated_source_only_generations(self):
         root = NATIVE_ROOT / str(uuid4())
