@@ -452,6 +452,8 @@ def decode_pad(
                 "A FLASH figure and its aperture reference name different masters.",
                 item.locator,
             )
+        if shape == "FLASH":
+            flash = None
     elif shape in {"ROUNDED_RECTANGLE", "CHAMFERED_RECTANGLE"}:
         detail = CornerFigure(
             numeric(data.get("radius"), units), tuple(str(data.get("corners") or "").split("-"))
@@ -644,7 +646,17 @@ def verify_recipes(
             mismatch(key in actual and actual[key] != decoded, recipe.id.value)
             actual[key] = decoded
         expected = {
-            (selector, category): replace(pad, selector=selector, category=category)
+            (selector, category): replace(
+                pad,
+                selector=selector,
+                category=category,
+                flash=None
+                if pad.shape == "FLASH"
+                and isinstance(pad.detail, NamedFigure)
+                and pad.flash is not None
+                and pad.flash.casefold() == pad.detail.master.casefold()
+                else pad.flash,
+            )
             for selector, category, pad in pad_slots(recipe, context)
             if pad is not None
         }

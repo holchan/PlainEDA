@@ -210,6 +210,17 @@ def read(
         decoded: dict[tuple[str, str], Pad] = {}
         for pad in all_pads.values():
             value = decode_pad(pad, units, masters, observed=observed)
+            native_flash = dict(pad.attributes.entries).get("flash")
+            if value.shape == "FLASH" and isinstance(native_flash, str) and native_flash:
+                aliases.add(
+                    Alias(
+                        identity.value,
+                        f"pads.{value.selector}.{value.category}.flash",
+                        native_flash,
+                        "master",
+                        "flash-figure-master-aperture",
+                    )
+                )
             native_shape = str(pad.attributes.get("figureName"))
             if native_shape != value.shape:
                 aliases.add(
