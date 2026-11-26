@@ -267,6 +267,21 @@ class Drill:
         return result
 
 
+def _pad_category(selector: str, category: str) -> str:
+    if (
+        selector.upper()
+        in {
+            "SOLDERMASK_TOP",
+            "SOLDERMASK_BOTTOM",
+            "PASTEMASK_TOP",
+            "PASTEMASK_BOTTOM",
+        }
+        and category == selector.upper().split("_")[0]
+    ):
+        return "MASK"
+    return category
+
+
 @dataclass(frozen=True)
 class Padstack:
     id: EntityId
@@ -289,7 +304,7 @@ class Padstack:
             raise PlainEDAError("INVALID_PLURAL_VIA", "Plural vias need through contact usage.")
         seen: set[tuple[str, str]] = set()
         for pad in self.pads:
-            key = (pad.selector.casefold(), pad.category)
+            key = (pad.selector.casefold(), _pad_category(pad.selector, pad.category))
             if key in seen:
                 raise PlainEDAError(
                     "DUPLICATE_PAD_SELECTOR",
@@ -328,7 +343,7 @@ class Padstack:
         for value in sequence(document.require("pads")):
             row = table(value)
             selector, category = text(row.require("selector")), text(row.require("category"))
-            key = (selector.casefold(), category)
+            key = (selector.casefold(), _pad_category(selector, category))
             if key in seen:
                 raise PlainEDAError("DUPLICATE_PAD_SELECTOR", "Duplicate pad selector/category.")
             seen.add(key)
@@ -461,14 +476,17 @@ def pad_slots(recipe: Padstack, context: PadContext) -> tuple[tuple[str, str, Pa
     categories = ("REGULAR", "ANTIPAD", "THERMAL", "KEEPOUT")
     seen: set[tuple[str, str]] = set()
     for pad in recipe.pads:
-        key = (pad.selector.casefold(), pad.category)
+        key = (pad.selector.casefold(), _pad_category(pad.selector, pad.category))
         if key in seen:
             raise PlainEDAError(
                 "DUPLICATE_PAD_SELECTOR",
                 f"Duplicate pad selector/category: {pad.selector}/{pad.category}",
             )
         seen.add(key)
-    authored = {(pad.selector.upper(), pad.category): pad for pad in recipe.pads}
+    authored = {
+        (pad.selector.upper(), _pad_category(pad.selector, pad.category)): pad
+        for pad in recipe.pads
+    }
     positions = [
         index
         for index, name in enumerate(context.conductors)
@@ -506,13 +524,7 @@ def pad_slots(recipe: Padstack, context: PadContext) -> tuple[tuple[str, str, Pa
         elif selector == "BACKDRILL_SOLDERMASK":
             valid = ("MASK",)
         for category in valid:
-            # Legacy category names keep the common solder/paste workflow clear.
-            key_category = (
-                selector.split("_")[0]
-                if selector.startswith(("SOLDERMASK_", "PASTEMASK_"))
-                else category
-            )
-            pad = authored.get((selector, key_category))
+            pad = authored.get((selector, category))
             if pad is None and selector in internal:
                 pad = authored.get(("DEFAULT_INTERNAL", category))
             result.append(
@@ -520,13 +532,7 @@ def pad_slots(recipe: Padstack, context: PadContext) -> tuple[tuple[str, str, Pa
             )
     allowed = {(selector, category) for selector, category, _ in result}
     for selector, category in authored:
-        normalized = (
-            "MASK"
-            if selector.startswith(("SOLDERMASK_", "PASTEMASK_"))
-            and category == selector.split("_")[0]
-            else category
-        )
-        if (selector, normalized) not in allowed:
+        if (selector, category) not in allowed:
             raise PlainEDAError(
                 "PAD_SELECTOR_INVALID",
                 "The selector/category does not belong to this technology.",
