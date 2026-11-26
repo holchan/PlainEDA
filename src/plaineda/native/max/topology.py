@@ -20,7 +20,7 @@ from plaineda.footprint.artwork import (
     Segment,
 )
 from plaineda.footprint.artwork import Path as GeometryPath
-from plaineda.native.max.projection import project
+from plaineda.native.max.projection import project, project_entity
 
 MAX_CERTIFIED_RING_SEGMENTS = 512
 _OWNER_KINDS = {Kind.SHAPE, Kind.RECTANGLE, Kind.CIRCLE}
@@ -169,11 +169,14 @@ def _quantized_geometry(geometry: Geometry, units: Units) -> Geometry:
     return GeometryPath(tuple(segments), geometry.closed)
 
 
-def _same_projected_geometry(source: Geometry, candidate: Geometry, units: Units) -> bool:
+def _same_projected_entity(source: Entity, candidate: Entity, units: Units) -> bool:
     """Recognize an unedited, grid-quantized Max projection without reversing loops."""
-    expected = _quantized_geometry(project(source, units), units)
-    actual = _quantized_geometry(candidate, units)
-    if expected == actual:
+    projected = project_entity(source, units)
+    expected = _quantized_geometry(projected.geometry, units)
+    actual = _quantized_geometry(candidate.geometry, units)
+    widths = projected.segment_widths
+    actual_widths = candidate.segment_widths
+    if expected == actual and widths == actual_widths:
         return True
     if (
         not isinstance(expected, GeometryPath)
@@ -186,6 +189,7 @@ def _same_projected_geometry(source: Geometry, candidate: Geometry, units: Units
     count = len(expected.segments)
     return any(
         expected.segments == actual.segments[offset:] + actual.segments[:offset]
+        and widths == actual_widths[offset:] + actual_widths[:offset]
         for offset in range(count)
     )
 
@@ -198,8 +202,13 @@ def _restore_unedited_projections(baseline: Artwork, candidate: Artwork) -> Artw
         source_index = matches.get(index)
         if source_index is not None:
             original = baseline.entities[source_index]
-            if _same_projected_geometry(original.geometry, entity.geometry, baseline.units):
-                entity = replace(entity, geometry=original.geometry)
+            if _same_projected_entity(original, entity, baseline.units):
+                entity = replace(
+                    entity,
+                    geometry=original.geometry,
+                    width=original.segment_widths[0] if original.segment_widths else entity.width,
+                    segment_widths=original.segment_widths,
+                )
         normalized.append(entity)
     return candidate.with_entities(tuple(normalized))
 

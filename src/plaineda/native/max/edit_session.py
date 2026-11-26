@@ -55,7 +55,7 @@ from plaineda.footprint.package import Footprint, validate_state
 from plaineda.footprint.package import read as read_package
 from plaineda.footprint.technology import Technology
 from plaineda.native.allegro.artwork_runtime import handle as artwork_handle
-from plaineda.native.max.projection import project
+from plaineda.native.max.projection import project, project_entity
 from plaineda.native.max.topology import validate_edit as validate_topology
 
 SCHEMA = "plaineda/geometry-edit-session/1"
@@ -113,10 +113,7 @@ class GeometryEditSession:
 
     def envelope(self, session_file: Path) -> Table:
         projected = self.baseline.with_entities(
-            tuple(
-                replace(entity, geometry=project(entity.geometry, self.baseline.units))
-                for entity in self.baseline.entities
-            )
+            tuple(project_entity(entity, self.baseline.units) for entity in self.baseline.entities)
         )
         return _document(
             {
