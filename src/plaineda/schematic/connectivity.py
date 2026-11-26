@@ -377,6 +377,7 @@ def compile(schematic: Schematic) -> Connectivity:
     named: dict[tuple[str, str, bool, str], _Node] = {}
     typed_connections: dict[tuple[str, ConnectionRole, bool, str], _Node] = {}
     bus_entry_links: list[tuple[_Node, tuple[_Node, ...], str]] = []
+    bus_entries: list[tuple[tuple[_Node, ...], tuple[_Node, ...], str]] = []
     no_connect: list[ResolvedPin] = []
     connection_pages: dict[_Node, str] = {}
     port_conns: list[tuple[str, _Node, bool, str]] = []
@@ -564,22 +565,7 @@ def compile(schematic: Schematic) -> Connectivity:
                 for node, wire in wires.items()
                 if wire.bus and (on_wire(wire, entry.start) or on_wire(wire, entry.end))
             ]
-            for scalar_node in scalar:
-                members = {name for bus_node in bus_nodes for name in buses.get(bus_node, ())}
-                member_names = names.get(scalar_node, set())
-                matching = member_names & members
-                if len(matching) > 1:
-                    raise PlainEDAError(
-                        "BUS_MEMBER_AMBIGUOUS",
-                        "A scalar entry maps to multiple bus members.",
-                        f"{page.id}/bus_entries[{index}]",
-                    )
-                for name in matching:
-                    associated_buses = tuple(
-                        bus_node for bus_node in bus_nodes if name in buses.get(bus_node, ())
-                    )
-                    if associated_buses:
-                        bus_entry_links.append((scalar_node, associated_buses, name))
+            bus_entries.append((tuple(scalar), tuple(bus_nodes), f"{page.id}/bus_entries[{index}]"))
 
     for node, pin in global_pins:
         if not pin.name.strip():
@@ -597,9 +583,19 @@ def compile(schematic: Schematic) -> Connectivity:
     preliminary: dict[_Node, list[_Node]] = {}
     for node in union.parents:
         preliminary.setdefault(union.root(node), []).append(node)
+    group_names = {
+        root: {name.casefold() for node in nodes for name in names.get(node, ())}
+        for root, nodes in preliminary.items()
+    }
+    scalar_names = {
+        node: group_names[union.root(node)]
+        for scalar_nodes, _, _ in bus_entries
+        for node in scalar_nodes
+    }
     member_order: dict[_Node, tuple[_Node, ...]] = {}
     bus_root_by_node: dict[_Node, _Node] = {}
     member_anchors_by_root: dict[_Node, dict[str, _Node]] = {}
+    entry_members: dict[_Node, dict[str, _Node]] = {}
     for root, nodes in preliminary.items():
         if not any(node in buses for node in nodes):
             continue
@@ -687,6 +683,10 @@ def compile(schematic: Schematic) -> Connectivity:
         member_anchors_by_root[root] = {
             member.casefold(): member_node(member) for bus in expressions for member in bus.members
         }
+        # Preserve ordered bus aliases before scalar conductors can short their members.
+        entry_members[root] = {
+            name: union.root(anchor) for name, anchor in member_anchors_by_root[root].items()
+        }
         for node in nodes:
             member_order[node] = anchors
         if any(node in isolated_nodes for node in nodes):
@@ -714,6 +714,26 @@ def compile(schematic: Schematic) -> Connectivity:
             for page_id in group_pages:
                 for cond_member in dict.fromkeys(conductor_members):
                     named_join(node, cond_member, page_id)
+
+    for scalar_nodes, bus_nodes, location in bus_entries:
+        for scalar_node in scalar_nodes:
+            matches = [
+                (bus_node, name, member)
+                for bus_node in bus_nodes
+                for name, member in entry_members.get(
+                    bus_root_by_node.get(bus_node, ()), {}
+                ).items()
+                if name in scalar_names[scalar_node]
+            ]
+            if len({member for _, _, member in matches}) > 1:
+                raise PlainEDAError(
+                    "BUS_MEMBER_AMBIGUOUS",
+                    "A scalar entry maps to multiple bus members.",
+                    location,
+                )
+            bus_entry_links.extend(
+                (scalar_node, (bus_node,), name) for bus_node, name, _ in matches
+            )
 
     for scalar_node, bus_nodes, name in bus_entry_links:
         for bus_node in bus_nodes:
