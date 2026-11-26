@@ -879,7 +879,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         (pin_page, pin_inst, pin_id)
         for (pin_page, pin_inst, pin_id, _), net_id in compiled.bus_pin_nets.items()
         if (net := net_by_id.get(net_id)) is not None
-        and (net.wires or net.global_names or len(net.pins) >= 2)
+        and (net.wires or net.global_names or net.isolated or len(net.pins) >= 2)
     }
     sch_entries: list[tuple[str, frozenset[str], set[str]]] = []
     for flat_net in flat.nets:
