@@ -9,6 +9,11 @@ The effective result answers "what pad applies here?".
 The authored recipe answers "how was this behavior defined?".
 They are different observation surfaces.
 
+For `SOLDERMASK_TOP`, `SOLDERMASK_BOTTOM`, `PASTEMASK_TOP` and `PASTEMASK_BOTTOM`, `MASK` and the corresponding `SOLDERMASK` or `PASTEMASK` category name select the same slot.
+Declaring both category spellings for one selector is a duplicate, including when one figure is NULL.
+Source writing preserves the authored spelling; native extraction uses the readable solder/paste category name.
+Custom mask selectors use `MASK`.
+
 `DEFAULT_INTERNAL` supplies pads to internal conductors with no individually authored entry.
 Explicit external conductor pads define the recipe's start and end layers.
 An explicit NULL entry can suppress a default.
