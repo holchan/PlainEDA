@@ -165,6 +165,7 @@ class Index:
         self.uses: list[Use] = []
         self._locations: dict[int, tuple[Table, Location]] = {}
         self._registered: dict[tuple[str, Location], int] = {}
+        self._bindings: set[tuple[int, Location]] = set()
         self._scanned: set[Path] = set()
         self._locators: list[tuple[Table, str, Path]] = []
 
@@ -235,6 +236,13 @@ class Index:
         self.keys.append(Key(kind, value, scope, location))
         self.uses.append(Use(result, location, None))
         return result
+
+    def bind(self, key: int, document: Table, field: str) -> None:
+        """Bind an explicitly paired declaration to its exact authored field."""
+        self.use(key, document, field)
+        location = self.location(document, field)
+        if location is not None:
+            self._bindings.add((key, location))
 
     def use(
         self,
@@ -356,11 +364,18 @@ class Index:
         token = self.keys.index(key)
         # A declaration can have domain-specific roles (for example a reusable
         # Footprint and a Board definition). Its physical source field is one key.
-        aliases = {
-            ordinal
-            for ordinal, other in enumerate(self.keys)
-            if ordinal == token or key.location is not None and other.location == key.location
-        }
+        aliases = {token}
+        pending = [token]
+        while pending:
+            current = pending.pop()
+            locations = {self.keys[current].location} - {None}
+            locations.update(location for bound, location in self._bindings if bound == current)
+            related = {
+                ordinal for ordinal, other in enumerate(self.keys) if other.location in locations
+            }
+            related.update(bound for bound, location in self._bindings if location in locations)
+            pending.extend(related - aliases)
+            aliases.update(related)
         if any(
             other.kind == self.keys[alias].kind
             and other.scope == self.keys[alias].scope

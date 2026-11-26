@@ -26,7 +26,7 @@ def unit(index: Index, document: Table, scope: str, previous: UnitKeys | None = 
     identity = text(document.require("id"))
     key = previous.key if previous else index.key(document, "id", "unit", scope)
     if previous:
-        index.use(key, document, "id")
+        index.bind(key, document, "id")
     pins: dict[str, dict[str, int]] = dict(previous.pins) if previous else {}
     for view in source_views(document):
         name = (
