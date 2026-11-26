@@ -408,6 +408,11 @@ def read_label(node: ET.Element) -> Label:
 
 
 def write_label(parent: ET.Element, value: Label) -> None:
+    if value.rotation % 90:
+        raise PlainEDAError(
+            "CAPTURE_LABEL_ROTATION_UNSUPPORTED",
+            "Capture label XML requires a quarter-turn rotation.",
+        )
     bounds = value.bounds or (value.at, value.at)
     node = element(
         parent,
