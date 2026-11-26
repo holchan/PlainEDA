@@ -199,7 +199,9 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
             {
                 unit: ("physical-devices", *sorted(values))
                 if len(values) > 1
-                else values[0] if values and values[0] else "main"
+                else values[0]
+                if values and values[0]
+                else "main"
                 for unit, values in by_unit.items()
             },
             by_mapping,
@@ -269,7 +271,7 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
             )
             views.append(view)
         units.append(unit.with_field("id", selected[unit_id]).with_field("views", tuple(views)))
-    return table(
+    result = table(
         _presentation(
             document.with_field("units", tuple(units)).with_field(
                 "mappings",
@@ -284,6 +286,12 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
             )
         )
     )
+
+    for field in ("units", "mappings"):
+        result = result.with_field(
+            field, tuple(sorted(sequence(result.require(field)), key=canonical_json))
+        )
+    return result
 
 
 def page_labels(expected: tuple[Label, ...], observed: tuple[Label, ...]) -> tuple[Label, ...]:
