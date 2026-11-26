@@ -58,6 +58,7 @@ Oval and rectangular slots retain independent width and height conversions.
 The native Footprint extraction pipeline validates the converted package, builds it into the selected target units, independently reopens it, compares its typed source state, and performs a second source-only generation before publication.
 Conversions involving placed vias or STEP mappings still refuse when the unit/accuracy pair changes because their full instance-geometry audits do not yet compare across different native grids.
 An isolated Allegro 25.1 test rebuilt a mapped planar STEP solid after changing the design unit and observed a different physical scale in the independently exported model. Extraction therefore refuses before publication for STEP mappings until a cross-unit solid proof exists; the same test confirms ordinary same-unit extraction still completes without changing the input DRA.
+
 == Board extraction
 
 Board extraction accepts `--unit` and `--accuracy` independently. An omitted dimension keeps the unit contract observed in the native Board. Policy A uses `ROUND_HALF_EVEN` on the selected target grid and reports each physical delta in a separate extraction report; converted TOML is the sole source authority.
