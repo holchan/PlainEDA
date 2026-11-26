@@ -32,6 +32,12 @@ def by_layer(artworks: tuple[Artwork, ...]) -> tuple[Artwork, ...]:
     result: list[Artwork] = []
     for layer in sorted(entities):
         inputs = owners[layer]
+        if any(artwork.units != inputs[0].units for artwork in inputs[1:]):
+            raise PlainEDAError(
+                "ARTWORK_UNIT_MISMATCH",
+                "Artwork grouped on one layer must share its unit/accuracy contract.",
+                layer,
+            )
         result.append(Artwork(layer, inputs[0].units, tuple(entities[layer]), layer))
     return tuple(result)
 
