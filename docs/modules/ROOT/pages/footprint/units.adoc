@@ -45,6 +45,7 @@ The report is written under the destination's PlainEDA state directory and its p
 Only converted values are written to the Footprint TOML; the source package carries no shadow native values.
 
 Footprint conversion traverses design extents; classified stackup dimensions; pad recipes, drills, tolerances, pins and vias; Artwork and named pad-master geometry; text anchors and text-block metrics; classified Settings and grid values; STEP offsets; declared material thicknesses; catalog-classified CSet lengths; and numeric properties whose type declares a length.
+When converted coordinates change a natural owner selector, property and constraint assignments follow the converted pin, via or text owner. Stable numbered-pin selectors remain unchanged.
 Angles, topology, connectivity, names, enums, non-length properties, material model coefficients and STEP rotations remain unchanged.
 Legacy numeric constraints without catalog unit classification refuse conversion instead of being guessed.
 For scalar pad figures, conversion evidence and the loss report identify the canonical authored field: `diameter` for `CIRCLE`, `OCTAGON`, `DONUT`, and `N_SIDED_POLY`, or `width` for `SQUARE`.
@@ -60,6 +61,8 @@ An isolated Allegro 25.1 test rebuilt a mapped planar STEP solid after changing 
 == Board extraction
 
 Board extraction accepts `--unit` and `--accuracy` independently. An omitted dimension keeps the unit contract observed in the native Board. Policy A uses `ROUND_HALF_EVEN` on the selected target grid and reports each physical delta in a separate extraction report; converted TOML is the sole source authority.
+
+A RouteTab GRAFT payload has unclassified dimensional content. Board source conversion refuses it when either units or accuracy changes; an unchanged unit contract remains a no-op. Nested source definitions retain their own dimensional report rows, while borrowed Board Technology facts are reported once at Board scope.
 
 The bounded Allegro 25.1 S010 evidence converts a Board with no embedded Footprint definitions from mil/3 to mm/4. Its TOP layer width begins at 1.115 mil and is emitted on the mm/4 grid; extraction verifies a fresh reopen and two source-only generations. This fixture proves that exact route only, not complete Board traversal or corpus coverage.
 
