@@ -516,6 +516,24 @@ def _padstack_names(
     registry = padstack_registry(board.padstacks) if registry is None else registry
 
     def visit(value: object) -> object:
+        if isinstance(value, m.PinOverride):
+            recipe = registry.get(value.padstack) if value.padstack is not None else None
+            if (
+                value.padstack is not None
+                and recipe is not None
+                and value.padstack != recipe.name
+                and any(
+                    padstack.name == value.padstack
+                    for definition in board.footprints
+                    for padstack in Sources.resolved(definition.footprint).padstacks
+                )
+            ):
+                raise PlainEDAError(
+                    "PADSTACK_REFERENCE_CONFLICT",
+                    "A Board recipe alias conflicts with a Footprint recipe name.",
+                    value.padstack,
+                )
+            return replace(value, padstack=recipe.name) if recipe is not None else value
         if isinstance(value, m.Via | m.ViaLocator):
             recipe = registry.get(value.padstack)
             if recipe is None and strict:
