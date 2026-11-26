@@ -213,17 +213,29 @@ class Artwork:
         object.__setattr__(self, "entities", members)
 
     def with_entities(self, entities: tuple[Entity, ...]) -> Artwork:
-        """Replace members while preserving in-memory owner edges by object reference."""
-        replacements = {
-            id(source): target for source, target in zip(self.entities, entities, strict=True)
-        }
-        rewired = tuple(
-            replace(entity, owner=replacements[id(source.owner)])
-            if source.owner is not None and id(source.owner) in replacements
-            else entity
-            for source, entity in zip(self.entities, entities, strict=True)
-        )
-        return replace(self, entities=rewired)
+        """Keep explicit member edges; rewire stale owners through positional replacements."""
+        members = {id(entity) for entity in entities}
+        replacements: dict[int, Entity] = {}
+        ambiguous: set[int] = set()
+        for source, target in zip(self.entities, entities, strict=True):
+            key = id(source)
+            if key in replacements and replacements[key] is not target:
+                ambiguous.add(key)
+            replacements[key] = target
+        rewired: list[Entity] = []
+        for entity in entities:
+            if entity.owner is not None and id(entity.owner) not in members:
+                key = id(entity.owner)
+                if key in ambiguous:
+                    raise PlainEDAError(
+                        "INVALID_VOID_PARENT",
+                        "A replaced void owner must identify one occurrence.",
+                        entity.layer,
+                    )
+                if key in replacements:
+                    entity = replace(entity, owner=replacements[key])
+            rewired.append(entity)
+        return replace(self, entities=tuple(rewired))
 
 
 def convert_artwork_units(
