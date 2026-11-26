@@ -160,14 +160,14 @@ def validate(board: m.Board) -> None:
             or not (
                 (
                     component.side == m.Side.TOP
-                    and component.rotation in {Decimal(0), Decimal(90), Decimal(180)}
+                    and component.rotation in {Decimal(0), Decimal(90), Decimal(180), Decimal(270)}
                 )
                 or (component.side == m.Side.BOTTOM and component.rotation == Decimal(0))
             )
         ):
             raise refuse(
                 "TOP REGULAR SHAPE package occurrences currently admit only unfixed "
-                "TOP (0, 90 or 180 degrees) or BOTTOM (0 degrees) poses without physical pin "
+                "TOP (0, 90, 180 or 270 degrees) or BOTTOM (0 degrees) poses without physical pin "
                 "overrides.",
                 component.refdes,
             )

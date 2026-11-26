@@ -333,11 +333,52 @@ class BoardExecutablePackageTests(unittest.TestCase):
                 self.assertEqual(
                     caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT"
                 )
+    def test_top_270_normal_preflight_source_plan_and_adjacent_guards(self):
+        with temporary_directory() as root:
+            component = m.Component(
+                "R1", "PKG_SHAPE_MIXED", Point(D(20), D(20)), D(270), m.Side.TOP
+            )
+            board = shape_package_board(
+                root, (component,), (m.Net("NET_A", ("R1.1",)), m.Net("NET_B", ("R1.2",)))
+            )
+            preflight(board)
+            code = "\n".join(components.plan(board))
+            self.assertIn('axlDBCreateComponent "R1" "PKG_SHAPE_MIXED_DEVICE"', code)
+            self.assertIn("nil 270", code)
+            restored = source.load(source.write_source(board, root / "source/board.toml")).value
+            self.assertEqual(restored.placement.components, (component,))
+            preflight(restored)
+            fp = restored.footprints[0].footprint
+            pins = {pin.number: pin for pin in Sources.resolved(fp).pins}
+            for number, y in (("1", "20.5"), ("2", "19.5")):
+                self.assertEqual(
+                    component_pin_position(restored, component, fp, pins[number]),
+                    Point(D(20), D(y)),
+                )
+            self.assert_debug_refuses(
+                restored, "thermal_pose=requires_zero_or_ninety_rotation_without_pin_overrides"
+            )
+            for bad in (
+                replace(component, fixed=True),
+                replace(component, pin_overrides=(m.PinOverride("1", no_connect=False),)),
+                replace(component, side=m.Side.BOTTOM),
+                replace(component, rotation=D("269.999")),
+                replace(component, rotation=D("270.001")),
+            ):
+                with self.subTest(component=bad), self.assertRaises(PlainEDAError) as caught:
+                    preflight(replace(board, placement=m.BoardPlacement((bad,))))
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "BOARD_UNSUPPORTED_NATIVE_COMPONENT"
+                )
+                self.assertIn(
+                    "TOP (0, 90, 180 or 270 degrees)", caught.exception.diagnostic.message
+                )
+
     def test_unqualified_shape_poses_and_three_occurrences_remain_refused(self):
         with temporary_directory() as root:
             base_nets = (m.Net("NET_A", ("R1.1",)), m.Net("NET_B", ("R1.2",)))
             for index, bad_component in enumerate((
-                m.Component("R1", "PKG_SHAPE_MIXED", Point(D(20), D(20)), D(270), m.Side.TOP),
+                m.Component("R1", "PKG_SHAPE_MIXED", Point(D(20), D(20)), D("269.999"), m.Side.TOP),
                 m.Component("R1", "PKG_SHAPE_MIXED", Point(D(20), D(20)), D(45), m.Side.TOP),
                 m.Component("R1", "PKG_SHAPE_MIXED", Point(D(20), D(20)), D(90), m.Side.BOTTOM),
                 m.Component(
@@ -399,6 +440,7 @@ class BoardExecutablePackageTests(unittest.TestCase):
             for index, bad_component in enumerate((
                 m.Component("R1", "R0402", Point(D(20), D(20)), D(90), m.Side.TOP),
                 m.Component("R1", "R0402", Point(D(20), D(20)), D(180), m.Side.TOP),
+                m.Component("R1", "R0402", Point(D(20), D(20)), D(270), m.Side.TOP),
                 m.Component("R1", "R0402", Point(D(20), D(20)), D(0), m.Side.BOTTOM),
                 m.Component("R1", "R0402", Point(D(20), D(20)), D(0), m.Side.TOP, fixed=True),
                 m.Component(

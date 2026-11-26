@@ -37,8 +37,13 @@ def require_xy(actual, expected):
     )
 
 
-def independent_facts(observed):
-    """Literal native oracle; no builder, pose transform, master decoder or comparator."""
+def independent_facts(
+    observed,
+    *,
+    rotation=D(180),
+    pin_coordinates=(("20.5", "20"), ("19.5", "20")),
+):
+    """Literal native oracle; shares the production observer/exporter, not pose logic."""
     design = observed.object(observed.root)
     symdefs = related(design.attributes.get("symdefs"), observed)
     packages = [x for x in symdefs if x.attributes.get("type") == "PACKAGE"]
@@ -73,7 +78,7 @@ def independent_facts(observed):
     symbol = observed.object(symbol_ref.representation)
     for field, value in [
         ("name", "PKG_SHAPE_MIXED"),
-        ("rotation", D(180)),
+        ("rotation", rotation),
         ("layer", "TOP"),
         ("mirrorType", "NO"),
         ("isMirrored", None),
@@ -91,8 +96,8 @@ def independent_facts(observed):
     require(set(physical) == {"1", "2"}, "Occurrence physical terminals differ.")
     pin_facts = {}
     for number, xy, net_name, recipe in [
-        ("1", ("20.5", "20"), "NET_A", "PAD_SHAPE_REG"),
-        ("2", ("19.5", "20"), "NET_B", "R0402_PAD"),
+        ("1", pin_coordinates[0], "NET_A", "PAD_SHAPE_REG"),
+        ("2", pin_coordinates[1], "NET_B", "R0402_PAD"),
     ]:
         pin = physical[number]
         require_xy(pin.attributes.get("xy"), xy)
@@ -212,7 +217,7 @@ def independent_facts(observed):
         for actual, expected in zip(actual_edge, expected_edge, strict=True):
             require_xy(actual, expected)
     return {
-        "pose": "TOP/180",
+        "pose": f"TOP/{rotation}",
         "origin": ["20", "20"],
         "pins": pin_facts,
         "package_pins_netless": True,
@@ -225,12 +230,21 @@ def independent_facts(observed):
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro Board test.")
 class NativeBoardTop180Tests(unittest.TestCase):
+    rotation = D(180)
+    pin_coordinates = (("20.5", "20"), ("19.5", "20"))
+    evidence_name = "shape-top180"
+
+    def native_facts(self, observed):
+        return independent_facts(
+            observed, rotation=self.rotation, pin_coordinates=self.pin_coordinates
+        )
+
     def test_top_180_normal_and_source_only_relocated_generation_two(self):
-        root = native_test_root("shape-top180")
-        print(f"SHAPE TOP180 evidence: {root}", flush=True)
+        root = native_test_root(self.evidence_name)
+        print(f"SHAPE TOP{self.rotation} evidence: {root}", flush=True)
         board = shape_package_board(
             root / "authored",
-            (m.Component("R1", "PKG_SHAPE_MIXED", Point(D(20), D(20)), D(180), m.Side.TOP),),
+            (m.Component("R1", "PKG_SHAPE_MIXED", Point(D(20), D(20)), self.rotation, m.Side.TOP),),
             (m.Net("NET_A", ("R1.1",)), m.Net("NET_B", ("R1.2",))),
         )
         source = write_source(board, root / "source/board.toml")
@@ -238,7 +252,7 @@ class NativeBoardTop180Tests(unittest.TestCase):
         port = AllegroBoardPort(runtime)
         first = engine.build(source, root / "g1/first.brd", root / "g1/state", port)
         first_hash = content_digest(first)
-        facts = independent_facts(observe(first, root / "g1/reopen", runtime))
+        facts = self.native_facts(observe(first, root / "g1/reopen", runtime))
         extracted = engine.extract(
             first, root / "extracted", root / "extract-state", port, mode="normal"
         )
@@ -257,7 +271,7 @@ class NativeBoardTop180Tests(unittest.TestCase):
             relocated / "board.toml", root / "g2/second.brd", root / "g2/state", port
         )
         second_hash = content_digest(second)
-        self.assertEqual(facts, independent_facts(observe(second, root / "g2/reopen", runtime)))
+        self.assertEqual(facts, self.native_facts(observe(second, root / "g2/reopen", runtime)))
         final = engine.extract(
             second, root / "final", root / "final-state", port, mode="normal"
         )
