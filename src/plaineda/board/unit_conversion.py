@@ -1366,55 +1366,31 @@ def _verify_converted_topology(orig_board: m.Board, conv_board: m.Board) -> None
         if len(conv_items) <= 1:
             continue
 
-        cell_size = Decimal("5.0")
-        grid: dict[tuple[int, int], list[int]] = {}
-        for idx, item in enumerate(conv_items):
-            gx0 = int(item[0] // cell_size)
-            gx1 = int(item[1] // cell_size)
-            gy0 = int(item[2] // cell_size)
-            gy1 = int(item[3] // cell_size)
-            for gx in range(gx0, gx1 + 1):
-                for gy in range(gy0, gy1 + 1):
-                    k = (gx, gy)
-                    if k not in grid:
-                        grid[k] = []
-                    grid[k].append(idx)
+        active: list[int] = []
+        for idx in sorted(range(len(conv_items)), key=lambda i: (conv_items[i][0], i)):
+            current = conv_items[idx]
+            active = [other for other in active if conv_items[other][1] >= current[0]]
+            for other in active:
+                idx1, idx2 = min(other, idx), max(other, idx)
+                c1, c2 = conv_items[idx1], conv_items[idx2]
+                net1, net2 = c1[4], c2[4]
+                if net1 == net2 or c2[3] < c1[2] or c2[2] > c1[3]:
+                    continue
 
-        seen_pairs: set[tuple[int, int]] = set()
-        for cell in grid.values():
-            if len(cell) <= 1:
-                continue
-            for i in range(len(cell)):
-                idx1 = cell[i]
-                c1 = conv_items[idx1]
-                net1 = c1[4]
-                for j in range(i + 1, len(cell)):
-                    idx2 = cell[j]
-                    c2 = conv_items[idx2]
-                    net2 = c2[4]
-                    if net1 == net2:
-                        continue
-                    pair = (min(idx1, idx2), max(idx1, idx2))
-                    if pair in seen_pairs:
-                        continue
-                    seen_pairs.add(pair)
-
-                    if c2[1] < c1[0] or c2[0] > c1[1] or c2[3] < c1[2] or c2[2] > c1[3]:
-                        continue
-
-                    if _item_touches(c1[5], c1[6], c2[5], c2[6]):
-                        o1 = orig_items[idx1]
-                        o2 = orig_items[idx2]
-                        if not _item_touches(o1[0], o1[1], o2[0], o2[1]):
-                            msg = (
-                                f"Unit quantization caused distinct-net tracks '{net1}' "
-                                f"and '{net2}' to collide on layer '{layer}'."
-                            )
-                            raise PlainEDAError(
-                                "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
-                                msg,
-                                c1[7],
-                            )
+                if _item_touches(c1[5], c1[6], c2[5], c2[6]):
+                    o1 = orig_items[idx1]
+                    o2 = orig_items[idx2]
+                    if not _item_touches(o1[0], o1[1], o2[0], o2[1]):
+                        msg = (
+                            f"Unit quantization caused distinct-net tracks '{net1}' "
+                            f"and '{net2}' to collide on layer '{layer}'."
+                        )
+                        raise PlainEDAError(
+                            "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
+                            msg,
+                            c1[7],
+                        )
+            active.append(idx)
 
 
 def _convert_routing(conversion: _Conversion, routing: m.BoardRouting) -> m.BoardRouting:
