@@ -823,9 +823,9 @@ def recover_definition(
     )
 
 
-def read(
+def read_definitions(
     observed: Observation, native: Path, staging: Path, runtime: Runtime
-) -> tuple[tuple[m.FootprintDefinition, ...], m.BoardPlacement]:
+) -> tuple[m.FootprintDefinition, ...]:
     root = observed.object(observed.root)
     instances = related(root.attributes.get("components"), observed)
     packages = tuple(
@@ -834,7 +834,7 @@ def read(
         if item.attributes.get("type") == "PACKAGE"
     )
     if not instances and not packages:
-        return (), m.BoardPlacement()
+        return ()
     names = tuple(item.attributes.get("name") for item in packages)
     if (
         not packages
@@ -876,7 +876,7 @@ def read(
         sources = definition_sources(recovered)
         footprint = sources.write(staging / name / "source", staging / "state")
         definitions.append(m.FootprintDefinition(EntityId(name), footprint))
-    return tuple(definitions), read_placement(observed)
+    return tuple(definitions)
 
 
 def read_placement(
@@ -975,7 +975,12 @@ def read_placement(
                 side,
                 fixed=read_fixed(observed.object(symbol.representation)),
                 properties=read_symbol_properties(
-                    observed.object(symbol.representation).properties, definitions, units
+                    observed.object(symbol.representation).properties,
+                    definitions,
+                    units,
+                    local_padstack_override=any(
+                        override.padstack is not None for override in overrides
+                    ),
                 ),
                 pin_overrides=tuple(overrides),
             )
@@ -1013,6 +1018,8 @@ def read_symbol_properties(
     definitions: dict[str, m.PropertyDefinition],
     units: Units,
     target_scope: str = "symbols",
+    *,
+    local_padstack_override: bool = False,
 ) -> tuple[m.Property, ...]:
     """Decode assignments only from their declared native owner class."""
     if raw is None:
@@ -1029,6 +1036,16 @@ def read_symbol_properties(
         if (target_scope == "symbols" and name.casefold() == "fixed") or (
             target_scope == "pins" and name.casefold() in {"no_drc", "no_net", "nc"}
         ):
+            continue
+        if (
+            target_scope == "symbols"
+            and name.casefold() == "symbol_edited"
+            and name.casefold() not in definitions
+        ):
+            if value is not True or not local_padstack_override:
+                raise refuse(
+                    "Native SYMBOL_EDITED is not explained by an exploded pin recipe.", name
+                )
             continue
         definition = definitions.get(name.casefold())
         if definition is None:

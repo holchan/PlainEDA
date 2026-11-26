@@ -494,8 +494,8 @@ class BoardNativeAuditTests(unittest.TestCase):
             with (
                 patch("plaineda.native.allegro.board.port.observe", return_value=observation()),
                 patch(
-                    "plaineda.native.allegro.board.components.read",
-                    return_value=((), m.BoardPlacement()),
+                    "plaineda.native.allegro.board.components.read_definitions",
+                    return_value=(),
                 ),
                 patch(
                     "plaineda.native.allegro.board.property_dictionary.read",
@@ -545,7 +545,10 @@ class BoardNativeAuditTests(unittest.TestCase):
                         "plaineda.native.allegro.board.port.read_board",
                         return_value=from_data(blank()),
                     ),
-                    patch("plaineda.native.allegro.board.components.read", side_effect=failure),
+                    patch(
+                        "plaineda.native.allegro.board.components.read_definitions",
+                        side_effect=failure,
+                    ),
                     self.assertRaises(PlainEDAError) as caught,
                 ):
                     port.inspect_native(native, root / "state")

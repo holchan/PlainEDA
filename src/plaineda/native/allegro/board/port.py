@@ -525,10 +525,7 @@ class AllegroBoardPort:
                 ),
                 *(
                     ("axlShapeRaisePriority", "axlShapeDynamicUpdate")
-                    if any(
-                        shape.kind == m.ShapeKind.DYNAMIC
-                        for shape in plan.board.copper.shapes
-                    )
+                    if any(shape.kind == m.ShapeKind.DYNAMIC for shape in plan.board.copper.shapes)
                     else ()
                 ),
                 *native_constraints.required_mode_apis(plan.board.constraints.modes),
@@ -569,7 +566,7 @@ class AllegroBoardPort:
                     self.profile.gate(Feature.DRAWING_MULTI_SEGMENT).status is Status.SUPPORTED
                 ),
             )
-            definitions, placement = components.read(
+            definitions = components.read_definitions(
                 observed, native, staging / "footprints", self.runtime
             )
             board = replace(board, footprints=definitions)
