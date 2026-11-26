@@ -131,10 +131,7 @@ def validate(board: m.Board) -> None:
     flash_definitions = {
         definition.id.value
         for definition in board.footprints
-        if any(
-            master.kind == "FLASH"
-            for master in Sources.resolved(definition.footprint).masters
-        )
+        if any(master.kind == "FLASH" for master in Sources.resolved(definition.footprint).masters)
     }
     shape_definitions = {
         definition.id.value
@@ -919,7 +916,7 @@ def read_placement(
             or not Decimal(0) <= rotation < Decimal(360)
         ):
             raise refuse("Native component angle is not canonical in the range [0, 360).")
-        with localcontext() as ctx:
+        with localcontext(prec=100) as ctx:
             ctx.traps[Inexact] = False
             ctx.traps[Rounded] = False
             native_angle = rotation.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
