@@ -1,4 +1,4 @@
-"""Exact endpoint subsets certify bounded curved Board contact preservation."""
+"""Exact curved contacts certify bounded Board partition preservation."""
 
 import shutil
 from dataclasses import replace
@@ -200,7 +200,7 @@ def test_curved_interior_remains_uncertified_without_alternate_path(bridge: bool
 @pytest.mark.parametrize("kind", ["via", "copper"])
 @pytest.mark.parametrize("y", ["2.04", "2.08"])
 @pytest.mark.parametrize("bridge", [False, True])
-def test_curved_interior_disk_contact_requires_alternate_path(
+def test_curved_interior_disk_contact_is_certified_at_exact_arc_sweep(
     kind: str,
     y: str,
     bridge: bool,
@@ -221,7 +221,7 @@ def test_curved_interior_disk_contact_requires_alternate_path(
     # Both endpoint distances exceed the summed radii: only the interior contacts.
     assert 1 + (F(y) - F(".04")) ** 2 > F("1.04") ** 2
     getcontext().clear_flags()
-    if bridge:
+    if bridge or y == "2.04":
         assert convert_board_units(public(value), Units("mm", 1)).board.units == Units("mm", 1)
     else:
         with pytest.raises(PlainEDAError, match="physical same-net partition"):

@@ -1457,6 +1457,29 @@ def _exact_track_contact(
     )
 
 
+def _exact_arc_disk_contact(
+    arc: Arc, arc_width: Decimal, disk: Circle, disk_width: Decimal
+) -> bool | None:
+    """Compare disk distance to a swept Arc with squared rational bounds."""
+    cx, cy = Fraction(arc.center.x), Fraction(arc.center.y)
+    ax, ay = Fraction(arc.start.x) - cx, Fraction(arc.start.y) - cy
+    bx, by = Fraction(arc.end.x) - cx, Fraction(arc.end.y) - cy
+    radius_squared = ax * ax + ay * ay
+    if radius_squared == 0 or radius_squared != bx * bx + by * by:
+        return None
+    px, py = Fraction(disk.center.x) - cx, Fraction(disk.center.y) - cy
+    allowance = Fraction(disk.radius) + (Fraction(arc_width) + Fraction(disk_width)) / 2
+    threshold = allowance * allowance
+    if min((px - ax) ** 2 + (py - ay) ** 2, (px - bx) ** 2 + (py - by) ** 2) <= threshold:
+        return True
+    if not allegro_copper.point_in_arc_sector(disk.center, arc):
+        return False
+    distance_squared = px * px + py * py
+    remainder = distance_squared + radius_squared - threshold
+    # Preserve the sign before squaring the two-radical distance inequality.
+    return remainder <= 0 or remainder * remainder <= 4 * distance_squared * radius_squared
+
+
 _TopologyItem = tuple[str, str, Line | Arc | Circle | m.CopperShape, Decimal, int]
 
 
@@ -1740,8 +1763,14 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                 gb = gb.boundary
             if isinstance(ga, Line | Circle) and isinstance(gb, Line | Circle):
                 return _exact_track_contact(ga, a[3], gb, b[3])
+            if isinstance(ga, Arc) and isinstance(gb, Circle):
+                exact = _exact_arc_disk_contact(ga, a[3], gb, b[3])
+                return upper if exact is None else exact
+            if isinstance(gb, Arc) and isinstance(ga, Circle):
+                exact = _exact_arc_disk_contact(gb, b[3], ga, a[3])
+                return upper if exact is None else exact
             # An arc endpoint disk is a subset of its stroke, for either sweep.
-            if isinstance(ga, Arc) and isinstance(gb, Line | Circle):
+            if isinstance(ga, Arc) and isinstance(gb, Line):
                 return upper or any(
                     _exact_track_contact(
                         Circle(p, decimal_from_fraction(Fraction(a[3]) / 2)),
@@ -1751,7 +1780,7 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                     )
                     for p in (ga.start, ga.end)
                 )
-            if isinstance(gb, Arc) and isinstance(ga, Line | Circle):
+            if isinstance(gb, Arc) and isinstance(ga, Line):
                 return upper or any(
                     _exact_track_contact(
                         ga,
