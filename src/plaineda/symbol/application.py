@@ -14,13 +14,16 @@ from plaineda.application import (
     create_source,
 )
 from plaineda.capture.report import CaptureExtractionReport, record_runtime_failure
+from plaineda.core.composition import field_part, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, freeze, sequence, table
-from plaineda.core.source_graph import SourceGraph
+from plaineda.core.provenance import Provenance, explain
+from plaineda.core.source_graph import Inline, SourceGraph, source
+from plaineda.core.values import integer
 from plaineda.symbol.authoring import blank
 from plaineda.symbol.comparison import collection, unit_state
 from plaineda.symbol.engine import load as load_symbol
-from plaineda.symbol.engine import load_collection
+from plaineda.symbol.engine import load_collection, unit_documents
 from plaineda.symbol.images import provider
 from plaineda.symbol.source import clone_document, layout, unit_source_state
 
@@ -54,6 +57,102 @@ def load_unit(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     value = graph.resolve(path, lambda document: unit_source_state(document, provider(graph, path)))
     document = value.value
     return Loaded("unit", document, unit_state(document), value.snapshot, value.origins)
+
+
+def symbol_provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
+    """Translate canonical mapping positions and view paths to authored source fields."""
+    graph, owner = value.graph, value.path
+    if graph is None or owner is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Provenance requires a source closure.")
+    root = graph.document(owner)
+    collection_member = value.source_type == "symbol-collection"
+    parts = path[1:] if collection_member else path
+    if len(parts) < 2 or (collection_member and field_part(path[0])[0] != "symbols"):
+        return explain(graph, root, path, owner)
+    parent, parent_selector = field_part(parts[0])
+    field, selector = field_part(parts[1])
+    if (
+        parent not in {"mappings", "units"}
+        or not parent_selector
+        or (parent == "mappings" and field not in {"numbers", "swaps", "excluded"})
+        or (parent == "units" and field != "views")
+        or not selector
+    ):
+        return explain(graph, root, path, owner)
+
+    resolved = value.document
+    raw = graph.resolve_table(owner, allow_compose=False)
+    prefix: tuple[str, ...] = ()
+    if collection_member:
+        symbol = table(lookup(resolved, path[:1]))
+        index = sequence(resolved.require("symbols")).index(symbol)
+        declaration = table(sequence(raw.require("symbols"))[index])
+        raw = graph.resolve_table(
+            source(declaration),
+            owner=graph.owner(declaration, owner),
+            expected_schema="plaineda/symbol/1",
+            allow_compose=False,
+        )
+        resolved = symbol
+        prefix = (f"symbols[index={index}]",)
+    if parent == "units":
+        unit = table(lookup(resolved, parts[:1]))
+        unit_index = sequence(resolved.require("units")).index(unit)
+        declaration = table(sequence(raw.require("units"))[unit_index])
+        context = graph.owner(declaration, owner)
+        documents = unit_documents(declaration, graph, context)
+        view = table(lookup(unit, parts[1:2]))
+        alternate = len(documents) == 2 and view.require("name") == "convert"
+        authored = documents[1] if alternate else documents[0]
+        tail = parts[2:]
+        view_prefix: tuple[str, ...] = ()
+        if authored.get("views") is not None:
+            views = sequence(authored.require("views"))
+            view_index = next(
+                index
+                for index, row in enumerate(views)
+                if table(row).require("name") == view.require("name")
+            )
+            authored = table(views[view_index])
+            view_prefix = (f"views[name={view.require('name')}]",)
+        if tail and field_part(tail[0])[0] == "pins" and field_part(tail[0])[1]:
+            pin = table(lookup(view, tail[:1]))
+            pin_index = next(
+                index
+                for index, row in enumerate(sequence(authored.require("pins")))
+                if integer(table(row).require("position")) == integer(pin.require("position"))
+            )
+            authored_pin = lookup(authored, tail[:1])
+            if not isinstance(authored_pin, Table) or integer(
+                authored_pin.require("position")
+            ) != integer(pin.require("position")):
+                tail = (f"pins[index={pin_index}]", *tail[1:])
+        query = (*view_prefix, *tail)
+        if alternate:
+            relationship = Table((("file", declaration.require("convert_file")),))
+            context = graph.field_owner(declaration, "convert_file", context)
+        else:
+            relationship = declaration.without("convert_file")
+        if isinstance(source(relationship), Inline):
+            return explain(graph, root, (*prefix, f"units[index={unit_index}]", *query), owner)
+        return explain(graph, relationship, query, context)
+    mapping = table(lookup(resolved, parts[:1]))
+    mapping_index = sequence(resolved.require("mappings")).index(mapping)
+    raw_mapping = table(sequence(raw.require("mappings"))[mapping_index])
+    selected = lookup(mapping, parts[1:2])
+    position = integer(selected if field == "excluded" else table(selected).require("position"))
+    # Mapping order is authored. Numbers, swaps and exclusions are normalized by logical position.
+    raw_positions = tuple(
+        integer(row if field == "excluded" else table(row).require("position"))
+        for row in sequence(raw_mapping.require(field))
+    )
+    query = (
+        *prefix,
+        f"mappings[index={mapping_index}]",
+        f"{field}[index={raw_positions.index(position)}]",
+        *parts[2:],
+    )
+    return explain(graph, root, query, owner)
 
 
 def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
@@ -213,6 +312,7 @@ def descriptors() -> tuple[Descriptor, ...]:
             load,
             build=build,
             create=create,
+            provenance=symbol_provenance,
             summary=inspect_summary,
             reference=provide,
             native_outputs=(".olb",),
@@ -225,6 +325,7 @@ def descriptors() -> tuple[Descriptor, ...]:
             load,
             build=build,
             extract=extract,
+            provenance=symbol_provenance,
             summary=inspect_summary,
             reference=provide,
             native_inputs=(".olb",),
