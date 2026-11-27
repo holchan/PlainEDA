@@ -71,29 +71,225 @@ def blank() -> Table:
     )
 
 
+_BOARD_FIELDS = (
+    Field("schema", "string", True, structure=node("string", const=SCHEMA)),
+    Field("board", "string", True, relationships=("ref",), structure=node("string")),
+    Field("temperature", "string", True, structure=node("string", pattern="decimal SPACE degC")),
+)
+_CONTACT_FIELDS = (
+    Field("positive", "string", True, structure=node("string", format="component.physical-pin")),
+    Field("negative", "string", True, structure=node("string", format="component.physical-pin")),
+)
+
+
+def _record(name: str, fields: tuple[Field, ...], validation: str = "") -> Table:
+    return table(
+        freeze(
+            {
+                "kind": "record",
+                "name": name,
+                "fields": tuple(field.document() for field in fields),
+                "validation": validation,
+            }
+        )
+    )
+
+
+def _quantity_field(name: str, units: str) -> Field:
+    return Field(
+        name, "string", True, structure=node("string", pattern="positive decimal SPACE " + units)
+    )
+
+
+_BINDING_TYPE = _record(
+    "MaterialBinding",
+    (Field("ref", "string", True, relationships=("ref",), structure=node("string")),),
+)
+_SOURCE_TYPE = _record("VoltageSource", (*_CONTACT_FIELDS, _quantity_field("voltage", "V|mV")))
+_SINK_TYPE = _record("CurrentSink", (*_CONTACT_FIELDS, _quantity_field("current", "A|mA|uA")))
+_PORT_TYPE = _record(
+    "Port",
+    (
+        Field("name", "string", True),
+        *_CONTACT_FIELDS,
+        _quantity_field("reference_impedance", "ohm|kohm"),
+    ),
+)
+_SWEEP_TYPE = _record(
+    "Sweep",
+    (
+        _quantity_field("start", "Hz|kHz|MHz|GHz"),
+        _quantity_field("stop", "Hz|kHz|MHz|GHz"),
+        Field("sampling", "string", True, structure=node("string", const="adaptive")),
+    ),
+    validation="Positive frequencies with start strictly below stop.",
+)
+_POINT_TYPE = _record(
+    "DielectricPoint",
+    (
+        _quantity_field("frequency", "Hz|kHz|MHz|GHz"),
+        Field("relative_permittivity", "number", True),
+        Field("loss_tangent", "number", True),
+    ),
+)
+_MODEL_FIELDS = (
+    Field(
+        "schema",
+        "string",
+        True,
+        structure=node("string", const="plaineda/dielectric-characterization/1"),
+    ),
+    Field("material", "string", True),
+    Field("temperature", "string", True, structure=node("string", pattern="decimal SPACE degC")),
+    Field("interpolation", "string", True, structure=node("string", const="linear-in-frequency")),
+    Field(
+        "points",
+        "array",
+        True,
+        items="DielectricPoint",
+        structure=node("array", items=reference("DielectricPoint")),
+    ),
+)
+_CONTRACTS = {
+    "circuit-transient": _CONTRACT,
+    "board-dc-drop": Contract(
+        "board-dc-drop",
+        SCHEMA,
+        (
+            *_BOARD_FIELDS,
+            Field("kind", "string", True, structure=node("string", const="board-dc-drop")),
+            Field("source", "table", True, structure=reference("VoltageSource")),
+            Field("sink", "table", True, structure=reference("CurrentSink")),
+        ),
+        "Differential Board DC experiment; source inspection only.",
+        natural_key="kind",
+    ),
+    "board-network": Contract(
+        "board-network",
+        SCHEMA,
+        (
+            *_BOARD_FIELDS,
+            Field("kind", "string", True, structure=node("string", const="board-network")),
+            Field(
+                "materials",
+                "table",
+                True,
+                relationships=("ref",),
+                structure=node("map", values=reference("MaterialBinding")),
+            ),
+            Field("ports", "array", True, structure=node("array", items=reference("Port"))),
+            Field("sweep", "table", True, structure=reference("Sweep")),
+        ),
+        "Ordered two-port Board network experiment; source inspection only.",
+        natural_key="kind",
+    ),
+    "dielectric-characterization": Contract(
+        "dielectric-characterization",
+        "plaineda/dielectric-characterization/1",
+        _MODEL_FIELDS,
+        "Temperature-specific dielectric curve with unique ascending frequencies.",
+        natural_key="material",
+    ),
+}
+
+
+def _board_blank(kind: str) -> Table:
+    common = {"schema": SCHEMA, "kind": kind, "board": "board.toml", "temperature": "20 degC"}
+    if kind == "board-dc-drop":
+        return table(
+            freeze(
+                {
+                    **common,
+                    "source": {"positive": "J1.1", "negative": "J1.2", "voltage": "1 V"},
+                    "sink": {"positive": "R1.2", "negative": "R1.1", "current": "100 mA"},
+                }
+            )
+        )
+    return table(
+        freeze(
+            {
+                **common,
+                "materials": {"LAMINATE": {"ref": "laminate.toml"}},
+                "ports": (
+                    {
+                        "name": "input",
+                        "positive": "J1.1",
+                        "negative": "J1.2",
+                        "reference_impedance": "50 ohm",
+                    },
+                    {
+                        "name": "output",
+                        "positive": "R1.2",
+                        "negative": "R1.1",
+                        "reference_impedance": "50 ohm",
+                    },
+                ),
+                "sweep": {"start": "1 GHz", "stop": "10 GHz", "sampling": "adaptive"},
+            }
+        )
+    )
+
+
 def provide(request: ReferenceRequest) -> Table:
     if request.schema:
-        if request.schema not in {"circuit-transient", SCHEMA}:
-            raise PlainEDAError("UNKNOWN_SECTION", "Choose circuit-transient.", request.schema)
+        selected = "circuit-transient" if request.schema == SCHEMA else request.schema
+        if selected == "plaineda/dielectric-characterization/1":
+            selected = "dielectric-characterization"
+        contract = _CONTRACTS.get(selected)
+        if contract is None:
+            raise PlainEDAError(
+                "UNKNOWN_SECTION", "Choose a supported analysis kind or model.", selected
+            )
         return (
-            _CONTRACT.document()
-            .with_field("fields", tuple(member.document() for member in _ROOT_FIELDS))
-            .with_field("types", Table((("TimeIntervals", _TIME_TYPE),)))
+            contract.document()
+            .with_field(
+                "types",
+                Table(
+                    (
+                        ("CurrentSink", _SINK_TYPE),
+                        ("DielectricPoint", _POINT_TYPE),
+                        ("MaterialBinding", _BINDING_TYPE),
+                        ("Port", _PORT_TYPE),
+                        ("Sweep", _SWEEP_TYPE),
+                        ("TimeIntervals", _TIME_TYPE),
+                        ("VoltageSource", _SOURCE_TYPE),
+                    )
+                ),
+            )
             .with_field("type_graph_format", "plaineda/type-reference/1")
         )
     if request.blank:
+        if request.blank in {"board-dc-drop", "board-network"}:
+            return _board_blank(request.blank)
+        if request.blank == "dielectric-characterization":
+            return table(
+                freeze(
+                    {
+                        "schema": "plaineda/dielectric-characterization/1",
+                        "material": "LAMINATE",
+                        "temperature": "20 degC",
+                        "interpolation": "linear-in-frequency",
+                        "points": (
+                            {"frequency": "1 GHz", "relative_permittivity": 4, "loss_tangent": 0},
+                            {"frequency": "10 GHz", "relative_permittivity": 4, "loss_tangent": 0},
+                        ),
+                    }
+                )
+            )
         if request.blank != "circuit-transient":
-            raise PlainEDAError("UNKNOWN_SECTION", "Choose circuit-transient.", request.blank)
+            raise PlainEDAError(
+                "UNKNOWN_SECTION", "Choose a supported analysis kind or model.", request.blank
+            )
         return blank()
     return table(
         freeze(
             {
                 "domain": "analysis",
-                "sections": ("circuit-transient",),
+                "sections": tuple(_CONTRACTS),
                 "schema": SCHEMA,
                 "schema_export": False,
                 "structure_export": "plaineda/source-reference/1",
-                "structure_sections": ("circuit-transient",),
+                "structure_sections": tuple(_CONTRACTS),
             }
         )
     )

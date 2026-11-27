@@ -8,7 +8,7 @@ SI, PI, thermal and SPICE integrations retain their solver-specific semantics wh
 
 == Offline circuit-transient sources
 
-`plaineda/analysis/1` currently supports the `circuit-transient` kind.
+`plaineda/analysis/1` supports `circuit-transient`, `board-dc-drop` and `board-network` sources.
 A study declares a raw circuit asset, initial-state policy, time intervals and ordered signed voltage vectors.
 It requires neither a Project nor a solver installation.
 
@@ -65,5 +65,40 @@ The pure `plaineda.analysis.application.plan_deck` API plans `.OPTIONS`, `.TRAN`
 `device-initial-conditions` selects `SKIPBP`; `equilibrium` omits it.
 Inspection reports blocked readiness with `NATIVE_EXECUTION_UNQUALIFIED`.
 There is no supported native solve, build, extraction or saved-result operation for this source slice.
-Board DC, network, thermal and broader circuit studies remain unsupported kinds until their own source and native gates pass.
+Thermal and broader circuit studies remain unsupported kinds.
 See xref:developer/support.adoc[Implementation support] for execution coverage.
+
+== Offline Board sources
+
+A `board-dc-drop` study refers to an existing Board using `board = "../controller/board.toml"` and declares `temperature = "20 degC"`.
+Its `[source]` table selects signed physical contacts with `positive = "J1.1"`, `negative = "J1.2"` and `voltage = "1 V"`.
+Its `[sink]` table selects `positive = "R1.2"`, `negative = "R1.1"` and `current = "100 mA"`.
+Contact names use the Board component and physical-pin vocabulary; unknown contacts and coincident endpoints are refused.
+Grouped contacts are unsupported.
+
+A `board-network` study refers to the same Board and temperature, and declares exactly two ordered `[[ports]]` tables.
+Each port has a unique `name`, signed `positive` and `negative` contacts and `reference_impedance = "50 ohm"`.
+Its `[sweep]` table declares `start = "1 GHz"`, `stop = "10 GHz"` and `sampling = "adaptive"`.
+Voltage, current, impedance and frequency quantities require explicit dimensionally correct units and positive values; sweep start must be lower than stop.
+
+Bind a dielectric through `[materials.COUPON_LAM]` with `ref = "laminate.toml"`.
+The referenced source uses `schema = "plaineda/dielectric-characterization/1"`, matching `material = "COUPON_LAM"`, `temperature = "20 degC"` and `interpolation = "linear-in-frequency"`.
+Each `[[points]]` entry declares a positive frequency with units, positive numeric `relative_permittivity` and nonnegative numeric `loss_tangent`.
+At least two unique ascending frequencies are required.
+Inspection labels exact versus interpolated evaluations and names their model and source basis.
+The study model replaces the named Board material scalar for this experiment; layer frequency settings with undefined precedence block readiness.
+Out-of-band sweeps and uncovered temperatures remain valid declarations with located readiness issues; they cannot run.
+
+[source,shell]
+----
+plaineda reference analysis --schema board-dc-drop
+plaineda reference analysis --blank board-network
+plaineda reference analysis --schema dielectric-characterization
+----
+
+Board and material sources are deliberate shared references; the Board retains ownership of its children.
+`graph` and `refs` include the full consumed Board and model closure.
+Semantic comparison includes resolved Board values and model points independently of exact input-byte identity.
+Inspection shows signed contacts and logical Net members separately from physical continuity.
+Physical continuity remains unverified for every Board in this source slice, with `RETURN_PATH_UNVERIFIED`; Net membership does not prove a conducting return.
+No Board solver profile, geometry translator, solved network matrix or native result is qualified.

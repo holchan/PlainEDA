@@ -1,0 +1,29 @@
+schema = "plaineda/board/1"
+
+id = "two-port-coupon"
+name = "Two Port Coupon"
+units = "mm"
+accuracy = 4
+
+[technology]
+file = "board.sources/technology.toml"
+
+[drawing]
+file = "board.sources/drawing.toml"
+
+[[footprints]]
+id = "connector-2"
+file = "board.sources/footprints/connector-2/footprint.toml"
+
+[[footprints]]
+id = "r0402"
+file = "board.sources/footprints/r0402/footprint.toml"
+
+[logical]
+file = "board.sources/logical.toml"
+
+[placement]
+file = "board.sources/placement.toml"
+
+[routing]
+file = "board.sources/routing.toml"

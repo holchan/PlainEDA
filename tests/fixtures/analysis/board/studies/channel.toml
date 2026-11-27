@@ -1,0 +1,24 @@
+schema = "plaineda/analysis/1"
+kind = "board-network"
+board = "../coupon/board.toml"
+temperature = "20 degC"
+
+[materials.COUPON_LAM]
+ref = "laminate.toml"
+
+[[ports]]
+name = "input"
+positive = "J1.1"
+negative = "J1.2"
+reference_impedance = "50 ohm"
+
+[[ports]]
+name = "output"
+positive = "R1.2"
+negative = "R1.1"
+reference_impedance = "50 ohm"
+
+[sweep]
+start = "1 GHz"
+stop = "10 GHz"
+sampling = "adaptive"
