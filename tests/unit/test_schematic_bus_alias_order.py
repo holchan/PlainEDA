@@ -110,6 +110,24 @@ def repeated() -> Schematic:
 
 
 class BusAliasOrderTests(unittest.TestCase):
+    def test_partial_primary_retains_composite_bus_extent_order(self):
+        for aliases, expected in (
+            (("A[0..1]", "A[0..2]"), ("A0", "A1", "A2")),
+            (("A[0..1]", "A[3..5]"), ("A3", "A4", "A5", "A0", "A1")),
+            (("A[0..2]", "A[1..3]"), ("A0", "A1", "A2", "A3")),
+            (
+                ("A[0..1]", "B[2..3]", "B[0..7]"),
+                ("A0", "A1", "B2", "B3", "B4", "B5", "B6", "B7"),
+            ),
+        ):
+            with self.subTest(aliases=aliases):
+                value = authored(aliases)
+                page = replace(value.pages[0], wires=(value.pages[0].wires[0],), bus_entries=())
+                result = compile(replace(value, pages=(page,)))
+                self.assertEqual(
+                    next(net.bus_members for net in result.nets if net.bus_members), expected
+                )
+
     def test_first_alias_controls_unnamed_bus_order(self):
         for aliases, expected in (
             (("D[1..0]", "D[0..1]"), ("D1", "D0")),
