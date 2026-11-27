@@ -58,9 +58,33 @@ class BoardOwnedSourceEncodingTests(unittest.TestCase):
     def test_historical_and_compact_sources_have_one_relocated_writer_fixed_point(self):
         before = hashes(SPECIMEN)
         original = source.load(SPECIMEN / "board.toml")
-        self.assertEqual((SPECIMEN / "board.toml").read_text().count("schema ="), 8)
+        self.assertEqual((SPECIMEN / "board.toml").read_text().count("schema ="), 1)
         self.assert_literal_route(original)
         with temporary_directory() as root:
+            historical = root / "historical"
+            shutil.copytree(SPECIMEN, historical)
+            legacy = load(historical / "board.toml")
+            for name in SECTIONS:
+                legacy = legacy.with_field(
+                    name,
+                    table(legacy.require(name)).with_field("schema", f"plaineda/board-{name}/1"),
+                )
+            legacy = legacy.with_field(
+                "footprints",
+                tuple(
+                    table(row).with_field("schema", "plaineda/footprint/1")
+                    for row in sequence(legacy.require("footprints"))
+                ),
+            )
+            write(historical / "board.toml", legacy)
+            self.assertEqual((historical / "board.toml").read_text().count("schema ="), 8)
+            old = source.load(historical / "board.toml")
+            self.assertEqual(old.document, original.document)
+            self.assertEqual(old.semantic_digest, original.semantic_digest)
+            historical_output = source.write_source(
+                old.value, root / "historical-output/board.toml"
+            )
+            self.assertEqual(contents(historical_output.parent), contents(SPECIMEN))
             compact = root / "compact"
             shutil.copytree(SPECIMEN, compact)
             document = load(compact / "board.toml")
