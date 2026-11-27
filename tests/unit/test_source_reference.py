@@ -9,6 +9,8 @@ from plaineda.application import registry
 from plaineda.board.contracts import CONTRACTS as BOARD_CONTRACTS
 from plaineda.cli import command_interface, main
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import sequence, table
+from plaineda.core.source_reference import ReferenceRequest, source_tag
 from plaineda.footprint.schema import schemas
 from plaineda.schematic.authoring import blank as schematic_blank
 from plaineda.schematic.authoring import blank_page
@@ -28,6 +30,15 @@ class SourceReferenceTests(unittest.TestCase):
             contract.schema
             for contract in (*SYMBOL_CONTRACTS, *SCHEMATIC_CONTRACTS, *BOARD_CONTRACTS)
         }
+        analysis = registry().reference("analysis", ReferenceRequest(schema="circuit-transient"))
+        self.assertEqual(analysis.require("format"), "plaineda/source-reference/1")
+        self.assertEqual(source_tag(analysis), "plaineda/analysis/1")
+        self.assertEqual(
+            {table(field).require("name") for field in sequence(analysis.require("fields"))},
+            {"schema", "kind", "circuit", "initial_state", "time", "save"},
+        )
+        self.assertEqual(analysis.require("type_graph_format"), "plaineda/type-reference/1")
+        known.add(source_tag(analysis))
         for descriptor in registry().descriptors:
             for source in descriptor.sources:
                 self.assertIn(source.schema, known, descriptor.id)
