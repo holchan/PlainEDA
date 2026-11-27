@@ -12,15 +12,14 @@ from plaineda.footprint.artwork import Artwork, Entity, Point, entity_data
 from plaineda.footprint.artwork_io import by_layer
 from plaineda.footprint.constraints import Constraints
 from plaineda.footprint.contacts import (
-    NamedFigure,
     PadstackRef,
-    padstack_identity,
     padstack_registry,
     pin_source_reference,
     via_source_reference,
 )
 from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.parameters import Settings
+from plaineda.footprint.recipe_comparison import comparison_recipes
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.technology import Technology
 from plaineda.native.allegro import step
@@ -500,24 +499,7 @@ def verify(
             texts=texts,
             vias=vias,
             pins=pins,
-            padstacks=tuple(
-                replace(
-                    recipe,
-                    id=padstack_identity(recipe.name),
-                    pads=tuple(
-                        replace(pad, flash=None)
-                        if pad.shape == "FLASH"
-                        and isinstance(pad.detail, NamedFigure)
-                        and pad.flash is not None
-                        and pad.flash.casefold() == pad.detail.master.casefold()
-                        else pad
-                        for pad in sorted(
-                            recipe.pads, key=lambda pad: (pad.selector.casefold(), pad.category)
-                        )
-                    ),
-                )
-                for recipe in sorted(value.padstacks, key=lambda recipe: recipe.name.casefold())
-            ),
+            padstacks=comparison_recipes(value.padstacks),
             assignments=assignments,
             settings=Settings.read(parameters),
             technology=stackup,
