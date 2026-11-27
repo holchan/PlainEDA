@@ -10,6 +10,7 @@ from plaineda.application import Context, registry
 from plaineda.core.document import dumps, freeze, table
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.transactions import content_digest
+from plaineda.native.capture.mapping import device_for
 from plaineda.schematic.connectivity import compile as connectivity
 from plaineda.schematic.engine import load
 
@@ -167,6 +168,47 @@ class AuthoringComparisonTests(unittest.TestCase):
         after = copy.deepcopy(before)
         after["symbols"][0]["mappings"][0]["excluded"] = [1]
         self.assertTrue(self.compare(before, after)[2])
+
+    def test_omitted_device_designators_preserve_positional_mapping_order(self):
+        for numbering in (0, 1):
+            for mixed in (False, True):
+                for owner in ("root", "page"):
+                    with self.subTest(numbering=numbering, mixed=mixed, owner=owner):
+                        before = design()
+                        before["occurrence_overrides"] = []
+                        definition = before["symbols"][0]
+                        definition["numbering"] = numbering
+                        definition["units"].append(
+                            {**copy.deepcopy(definition["units"][0]), "id": "B"}
+                        )
+                        definition["mappings"][0]["designator"] = ""
+                        definition["mappings"][1]["unit"] = "B"
+                        definition["mappings"][1]["designator"] = "E" if mixed else ""
+                        if owner == "page":
+                            before["symbols"] = []
+                            before["pages"][0]["symbols"] = [definition]
+                        before["pages"][0]["instances"][0].pop("device")
+                        after = copy.deepcopy(before)
+                        selected = (
+                            after["symbols"][0]
+                            if owner == "root"
+                            else after["pages"][0]["symbols"][0]
+                        )
+                        selected["mappings"].reverse()
+                        self.assertTrue(self.compare(before, after)[2])
+                        with TemporaryDirectory() as directory:
+                            devices = []
+                            for index, document in enumerate((before, after)):
+                                path = Path(directory) / f"{index}.toml"
+                                path.write_text(dumps(table(freeze(document))), encoding="utf-8")
+                                value = load(path).value
+                                definition_value = (
+                                    value.symbols[0]
+                                    if owner == "root"
+                                    else value.pages[0].symbols[0]
+                                )
+                                devices.append(device_for(definition_value, "A"))
+                            self.assertEqual(devices, ["1", "2"] if numbering == 0 else ["A", "B"])
 
     def test_nested_display_order_is_normalized_before_containing_records(self):
         before = {
