@@ -117,7 +117,9 @@ class SceneCaptureValidationTests(unittest.TestCase):
                             loader(path)
                         diagnostic = caught.exception.diagnostic
                         self.assertEqual(diagnostic.code, code)
-                        self.assertEqual(diagnostic.location, f"{domain}.defaults.{location}")
+                        self.assertEqual(
+                            diagnostic.location, f"{path.resolve()}: {domain}.defaults.{location}"
+                        )
                         self.assertIn(message, diagnostic.message)
                         self.assertEqual(path.read_bytes(), before)
 
@@ -131,7 +133,9 @@ class SceneCaptureValidationTests(unittest.TestCase):
                 with self.subTest(index=index), self.assertRaises(PlainEDAError) as caught:
                     load_schematic(path)
                 self.assertEqual(caught.exception.diagnostic.code, "UNKNOWN_AUTHORED_FIELD")
-                self.assertEqual(caught.exception.diagnostic.location, f"scenes[{index}]")
+                self.assertEqual(
+                    caught.exception.diagnostic.location, f"{path.resolve()}: scenes[{index}]"
+                )
                 self.assertIn("review_typo", caught.exception.diagnostic.message)
 
     def test_shared_default_consumers_refuse_invalid_values_before_xml_mutation(self):
@@ -191,7 +195,7 @@ class SceneCaptureValidationTests(unittest.TestCase):
                             self.assertEqual(caught.exception.diagnostic.code, "EXPECTED_INTEGER")
                             self.assertEqual(
                                 caught.exception.diagnostic.location,
-                                f"{domain}.defaults.page.{key}",
+                                f"{path.resolve()}: {domain}.defaults.page.{key}",
                             )
                     path.write_text(
                         prefix + f"[defaults.page]\n{key} = 0\n" + suffix, encoding="utf-8"

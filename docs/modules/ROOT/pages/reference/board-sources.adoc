@@ -16,10 +16,12 @@ The default writer places nonempty sections under `<source-name>.sources/` and d
 ----
 [routing]
 file = "board.sources/routing.toml"
-schema = "plaineda/board-routing/1"
 ----
 
 The selected file carries its own section schema.
+The writer omits the inferred relationship schema for owned `copper`, `drawing`, `logical`, `placement` and `routing` Files, and for owned Footprint Files.
+Both historical explicit assertions and compact forms remain readable; a wrong explicit schema or asserted Footprint identity is refused.
+Root and independent child schema versions remain present, Footprint identities stay asserted, and deliberate shared Refs retain provider authority and selected sections.
 Moving it requires changing that locator; placing an unrelated file beside it changes nothing.
 Complete Board roots never Compose. Copy a complete source package for an independent design.
 

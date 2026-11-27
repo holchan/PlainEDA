@@ -21,7 +21,6 @@ from plaineda.application import Context, Descriptor, Loaded, SourceType
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, freeze, sequence, table
 from plaineda.core.source_graph import SourceGraph
-from plaineda.core.values import CanonicalPath
 
 SCHEMA = "plaineda/analysis/1"
 _ROOT_FIELDS = frozenset({"schema", "kind", "circuit", "initial_state", "time", "save"})
@@ -161,22 +160,13 @@ def _circuit_path(locator: str, path: Path, graph: SourceGraph) -> Path:
             _location(path, "circuit"),
             diagnostic.remedy or "Use a relative circuit asset locator.",
         ) from error
-    if not Path(locator).is_absolute():
-        try:
-            CanonicalPath(locator)
-        except PlainEDAError as error:
-            raise PlainEDAError(
-                "INVALID_ASSET_PATH",
-                "The circuit asset needs a portable relative path.",
-                _location(path, "circuit"),
-                "Use forward slashes and omit empty, dot, and parent components.",
-            ) from error
     return target
 
 
 def resolve_study(path: Path, graph: SourceGraph) -> CircuitTransientStudy:
     """Resolve a source and its raw circuit asset into one immutable typed study."""
-    source = graph.document(path)
+    source = graph.resolve_table(path, expected_schema=SCHEMA, allow_compose=False)
+    path = graph.owner(source, path)
     _fields(source, _ROOT_FIELDS, path)
     schema = _text(_required(source, "schema", path), path, "schema")
     if schema != SCHEMA:

@@ -97,7 +97,7 @@ path = "src/plaineda/core/values.py"
 status = "partial"
 
 [[areas]]
-description = "Traverses classified typed Board lengths including contact recipes, routes, copper, drawings, manufacturing and unit-declared properties, applies Policy A, and emits external physical-loss rows. The characterized static minimum-island area converts only by exact square-unit scaling when its square-root length lies on both native Board grids; it is never rounded. Allegro 25.1 S010 evidence proves a no-embedded-Footprint Board converting mil/3 to mm/4, an exact 1 mil² static-area conversion through public extraction and two source-only generations, plus extraction converting one owned embedded Footprint definition from mm to mil/3 with its four design extents reported. Shared Footprint references and other area-valued policies remain fail-closed. Typed Module and ViaStructure dimensions convert through nested routes, copper, drawing and via fields with TOML fixed-point equality; native construction remains gated, and broad Board native families remain unproven."
+description = "Traverses classified typed Board lengths including contact recipes, routes, copper, drawings, manufacturing and unit-declared properties, applies Policy A, and emits external physical-loss rows. The characterized static minimum-island area converts only by exact square-unit scaling when its square-root length lies on both native Board grids; it is never rounded. Allegro 25.1 S010 evidence proves a no-embedded-Footprint Board converting mil/3 to mm/4, an exact 1 milÂ² static-area conversion through public extraction and two source-only generations, plus extraction converting one owned embedded Footprint definition from mm to mil/3 with its four design extents reported. Shared Footprint references and other area-valued policies remain fail-closed. Typed Module and ViaStructure dimensions convert through nested routes, copper, drawing and via fields with TOML fixed-point equality; native construction remains gated, and broad Board native families remain unproven."
 id = "board-unit-conversion"
 path = "src/plaineda/board/unit_conversion.py"
 status = "partial"
@@ -157,10 +157,10 @@ path = "src/plaineda/commands/convert.py"
 status = "partial"
 
 [[areas]]
-description = "Existing study and solver integrations remain separate. This implementation adds no new Analysis semantics."
+description = "Offline circuit-transient source validation, inspection, references, provenance, raw circuit closure and exact RC deck planning. Native execution remains unqualified and blocked; Board, network and broader circuit study kinds are not implemented."
 id = "analysis"
-path = "docs/modules/ROOT/pages/domains/analysis.adoc"
-status = "outside-scope"
+path = "src/plaineda/analysis/"
+status = "partial"
 
 [[areas]]
 description = "Isolated Allegro 25.1 S010 adapters construct, reopen, and audit characterized Footprint and Board routes. A direct attachment probe verifies the exact 512000-byte binary input boundary and refusal at 512001 bytes; the owned PlainEDA state frame remains on the string route. The fixtures do not claim complete vendor-corpus coverage."

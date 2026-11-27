@@ -27,6 +27,9 @@ rows = [[1000000000, 4.2, 0.02]]
 
 Each model defines its own exact coefficient row shape.
 Dielectric and metal models, thermal and structural behavior, expansion and characterized reliability models retain separate semantic owners.
+Within each metal conductivity curve, temperature coordinates must be unique; within each dielectric curve, frequency coordinates must be unique.
+Numerically equal spellings such as `40` and `40.0` conflict even when their dependent values agree.
+Valid row ordering and coefficients are retained. Different materials can use the same coordinate, and distinct dielectric frequencies can have equal permittivity.
 Enabled state, reference temperature and optional thickness remain explicit where applicable.
 The xref:reference/source-format.adoc[source reference] lists accepted fields and row shapes.
 

@@ -111,7 +111,17 @@ def load_collection(path: Path, graph: SourceGraph | None = None) -> Resolved[Li
     value = Library(tuple(symbols), table(root.get("defaults", COLLECTION.default("defaults"))))
     # Fail before native planning when authored collection defaults select an
     # ambiguous or profile-unknown indexed slot.
-    effective_defaults(value.defaults, "symbol")
+    try:
+        effective_defaults(value.defaults, "symbol")
+    except PlainEDAError as exc:
+        diagnostic = exc.diagnostic
+        raise PlainEDAError(
+            diagnostic.code,
+            diagnostic.message,
+            f"{graph.owner(root, path)}: {diagnostic.location}",
+            diagnostic.remedy,
+            diagnostic.report_path,
+        ) from exc
     identities = [(str(symbol.role), symbol.name) for symbol in value.symbols]
     if len(set(identities)) != len(identities):
         raise PlainEDAError("DUPLICATE_SYMBOL", "A collection cannot select a Symbol twice.")

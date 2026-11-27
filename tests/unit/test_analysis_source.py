@@ -191,7 +191,9 @@ class AnalysisSourceTests(unittest.TestCase):
             shutil.copytree(FIXTURE, root / "unknown-root")
             manifest = root / "unknown-root" / "transient.toml"
             manifest.write_text(
-                manifest.read_text(encoding="utf-8") + "unexpected = true\n",
+                manifest.read_text(encoding="utf-8").replace(
+                    "[time]", "unexpected = true\n\n[time]", 1
+                ),
                 encoding="utf-8",
             )
             with self.assertRaises(PlainEDAError) as root_unknown:
@@ -224,6 +226,35 @@ class AnalysisSourceTests(unittest.TestCase):
                 self.application.load(manifest, context(), portable=True)
             self.assertEqual(wrong_kind.exception.diagnostic.code, "UNSUPPORTED_ANALYSIS_KIND")
             self.assertTrue(wrong_kind.exception.diagnostic.location.endswith(":kind"))
+
+    def test_parent_asset_and_shared_study_follow_declaring_source(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="analysis parent asset ") as temporary:
+            root = Path(temporary)
+            shutil.copytree(FIXTURE, root / "source")
+            assets = root / "circuit data"
+            assets.mkdir()
+            circuit = assets / "discharge.cir"
+            circuit.write_bytes((FIXTURE / "discharge.cir").read_bytes())
+            manifest = root / "source/transient.toml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8").replace(
+                    '"discharge.cir"', '"../circuit data/discharge.cir"'
+                ),
+                encoding="utf-8",
+            )
+            direct = self.application.load(manifest, context(), portable=True)
+            self.assertEqual(
+                {item.path for item in direct.snapshot.inputs},
+                {manifest.resolve(), circuit.resolve()},
+            )
+            entry = root / "entry.toml"
+            entry.write_text('ref = "source/transient.toml"\n', encoding="utf-8")
+            shared = self.application.load(entry, context(), portable=True)
+            self.assertEqual(shared.semantic, direct.semantic)
+            self.assertEqual(
+                {item.path for item in shared.snapshot.inputs},
+                {entry.resolve(), manifest.resolve(), circuit.resolve()},
+            )
 
 
 if __name__ == "__main__":

@@ -601,12 +601,13 @@ class Registry:
 
 @lru_cache(maxsize=1)
 def registry() -> Registry:
+    from plaineda.analysis.application import descriptors as analyses
     from plaineda.board.application import descriptors as boards
     from plaineda.footprint.application import descriptors as footprints
     from plaineda.schematic.application import descriptors as schematics
     from plaineda.symbol.application import descriptors as symbols
 
-    return Registry((*footprints(), *symbols(), *schematics(), *boards()))
+    return Registry((*footprints(), *symbols(), *schematics(), *boards(), *analyses()))
 
 
 def create_source(

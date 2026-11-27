@@ -237,10 +237,10 @@ options:
 ----
 usage: plaineda reference [-h] [--schema SECTION | --blank SECTION] [--json]
                           [--workspace PATH] [--library NAME=PATH]
-                          {board,footprint,schematic,symbol}
+                          {analysis,board,footprint,schematic,symbol}
 
 positional arguments:
-  {board,footprint,schematic,symbol}
+  {analysis,board,footprint,schematic,symbol}
 
 options:
   -h, --help            show this help message and exit

@@ -16,7 +16,9 @@ from plaineda.core.diagnostics import PlainEDAError
 
 _NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
 _ELEMENT_VALUE: re.Pattern[str] = re.compile(rf"(?P<number>{_NUMBER})(?P<suffix>[A-Za-z]*)\Z")
-_VECTOR: re.Pattern[str] = re.compile(r"V\(\s*([^,\s]+)\s*,\s*([^,\s]+)\s*\)\Z", re.IGNORECASE)
+_VECTOR: re.Pattern[str] = re.compile(
+    r"V\([ \t]*([^,\s]+)[ \t]*,[ \t]*([^,\s]+)[ \t]*\)\Z", re.IGNORECASE | re.ASCII
+)
 _NODE: re.Pattern[str] = re.compile(r"[A-Za-z0-9_.$!#%?\[\]-]+\Z")
 _SPICE_SCALE: dict[str, tuple[int, int]] = {
     "": (1, 0),
@@ -145,7 +147,7 @@ def normalize_node(value: str, path: Path, line: int | None = None) -> str:
 
 
 def parse_voltage_vector(value: str, path: Path, index: int) -> VoltageVector:
-    match = _VECTOR.fullmatch(value.strip())
+    match = _VECTOR.fullmatch(value.strip(" \t"))
     if match is None:
         raise PlainEDAError(
             "SAVE_VECTOR_INVALID",
@@ -153,8 +155,18 @@ def parse_voltage_vector(value: str, path: Path, index: int) -> VoltageVector:
             f"{path}:save[{index}]",
             "Use a vector such as V(out,0); exchange its operands to reverse the sign.",
         )
-    positive = normalize_node(match.group(1), path)
-    negative = normalize_node(match.group(2), path)
+    try:
+        positive = normalize_node(match.group(1), path)
+        negative = normalize_node(match.group(2), path)
+    except PlainEDAError as exc:
+        diagnostic = exc.diagnostic
+        raise PlainEDAError(
+            diagnostic.code,
+            diagnostic.message,
+            f"{path}:save[{index}]",
+            diagnostic.remedy,
+            diagnostic.report_path,
+        ) from exc
     return VoltageVector(value, positive, negative)
 
 

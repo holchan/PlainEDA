@@ -6,9 +6,64 @@ Analysis is a family of typed study and solver workflows over immutable design s
 A report is a generated result, not an Analysis source definition.
 SI, PI, thermal and SPICE integrations retain their solver-specific semantics while sharing Core references, exact input identity and transaction boundaries.
 
-Existing Analysis integration contracts are preserved without adding new domain semantics in this implementation scope.
-Project can coordinate studies across selected designs but is optional context.
-Required external frequency data or other naturally authored assets must be explicitly referenced; a native cache cannot become their only committed source.
+== Offline circuit-transient sources
 
-This boundary does not imply an implemented solver or complete schema for each study family.
+`plaineda/analysis/1` currently supports the `circuit-transient` kind.
+A study declares a raw circuit asset, initial-state policy, time intervals and ordered signed voltage vectors.
+It requires neither a Project nor a solver installation.
+
+[source,toml]
+----
+schema = "plaineda/analysis/1"
+kind = "circuit-transient"
+circuit = "discharge.cir"
+initial_state = "device-initial-conditions"
+save = ["V(out,0)"]
+
+[time]
+stop = "5 us"
+maximum_step = "10 ns"
+output_step = "50 ns"
+----
+
+The explicitly referenced `discharge.cir` contains:
+
+[source,spice]
+----
+Capacitor discharge
+Rload out 0 1k
+Cstore out 0 1n IC=1
+.END
+----
+
+The current circuit reader accepts a title, one positive literal resistor and one positive linear capacitor in parallel between one observed node and ground `0`, with an explicit capacitor `IC=` value and one final `.END`.
+Comments, blank lines, supported SPICE numeric suffixes and capacitor terminal order are retained.
+Other device topologies, expressions, `.INCLUDE`/`.LIB` dependencies and competing analysis/output directives are explicitly refused.
+Saved vectors name existing nodes using case-insensitive SPICE names; operand order controls voltage sign, and equivalent duplicate requests are refused.
+Each vector is one ASCII print expression, not a place to insert another deck statement.
+
+Time quantities require a finite decimal or scientific literal, at least one ASCII space and one of `s`, `ms`, `us`, `ns` or `ps`.
+All intervals are positive and neither step may exceed the stop time.
+Inspection returns exact normalized seconds while source and provenance retain the authored spelling.
+Unknown fields are rejected at every supported source level.
+
+[source,shell]
+----
+plaineda validate --portable docs/examples/analysis/rc/transient.toml
+plaineda inspect docs/examples/analysis/rc/transient.toml
+plaineda graph docs/examples/analysis/rc/transient.toml
+plaineda why docs/examples/analysis/rc/transient.toml time.maximum_step
+plaineda reference analysis --schema circuit-transient
+plaineda reference analysis --blank circuit-transient
+----
+
+`graph` and `refs` include the exact circuit asset bytes through the declaring source's resolver.
+Changing a resistor value changes resolved circuit semantics and byte identity; changing a comment changes byte identity without changing the parsed electrical meaning.
+Relocation preserves semantic equivalence even when location-sensitive snapshot identity changes.
+
+The pure `plaineda.analysis.application.plan_deck` API plans `.OPTIONS`, `.TRAN` and signed `.PRINT` directives immediately before `.END` without changing the input asset or launching a process.
+`device-initial-conditions` selects `SKIPBP`; `equilibrium` omits it.
+Inspection reports blocked readiness with `NATIVE_EXECUTION_UNQUALIFIED`.
+There is no supported native solve, build, extraction or saved-result operation for this source slice.
+Board DC, network, thermal and broader circuit studies remain unsupported kinds until their own source and native gates pass.
 See xref:developer/support.adoc[Implementation support] for execution coverage.
