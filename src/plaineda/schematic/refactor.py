@@ -30,6 +30,7 @@ def collect(index: Index, path: Path) -> None:
         index.key(root, "id", "schematic", "schematic")
     definitions: dict[str, SymbolKeys] = {}
     page_definitions: dict[str, dict[str, SymbolKeys]] = {}
+    explicit_definitions: dict[int, SymbolKeys] = {}
     definition_documents: list[tuple[Table, Path]] = []
     scenes: dict[str, int] = {}
     pages: dict[str, int] = {}
@@ -44,7 +45,7 @@ def collect(index: Index, path: Path) -> None:
         context = index.graph.owner(relationship, owner)
         document = index.graph.resolve_table(source(relationship), owner=context)
         identity = text(document.require("id"))
-        bound = symbol(index, document, context, def_scope, target.get(identity))
+        bound = symbol(index, document, context, def_scope)
         index.links(bound.key, relationship, context)
         target[identity] = bound
         definition_documents.append((document, context))
@@ -71,7 +72,9 @@ def collect(index: Index, path: Path) -> None:
                     context = index.graph.owner(selected, owner)
                     document = index.graph.resolve_table(source(selected), owner=context)
                     if document.get("schema") != "plaineda/symbol-unit/1":
-                        define(selected, owner, local_defs, f"{scope}/{page_id}")
+                        explicit_definitions[id(selected)] = define(
+                            selected, owner, local_defs, f"{scope}/{page_id}"
+                        )
     for scene in rows(root, "scenes"):
         name = text(scene.require("name"))
         scenes[name] = index.key(scene, "name", "scene", scope)
@@ -102,11 +105,11 @@ def collect(index: Index, path: Path) -> None:
                     index.links(local.key, selected, context)
                     bound_unit = local
                 else:
-                    bound_symbol = page_definitions[page_key][text(document.require("id"))]
+                    bound_symbol = explicit_definitions[id(selected)]
                     bound_unit = bound_symbol.units[text(instance.require("unit"))]
             else:
                 local_defs = page_definitions.get(page_key, {})
-                bound_symbol = local_defs.get(text(selected)) or definitions[text(selected)]
+                bound_symbol = definitions.get(text(selected)) or local_defs[text(selected)]
                 index.use(bound_symbol.key, instance, "definition")
                 bound_unit = bound_symbol.units[text(instance.require("unit"))]
             index.use(bound_unit.key, instance, "unit")
@@ -130,7 +133,7 @@ def collect(index: Index, path: Path) -> None:
             selected = connection.require("definition")
             if not isinstance(selected, Table):
                 local_defs = page_definitions.get(page_key, {})
-                bound_symbol = local_defs.get(text(selected)) or definitions[text(selected)]
+                bound_symbol = definitions.get(text(selected)) or local_defs[text(selected)]
                 index.use(bound_symbol.key, connection, "definition")
     # View contents can supply a hierarchy target when the instance omits one.
     for page, owner in selected_pages:
