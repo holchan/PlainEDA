@@ -9,6 +9,7 @@ from fractions import Fraction
 from math import isqrt
 
 from plaineda.board import model as m
+from plaineda.board.placement import component_pin_position
 from plaineda.core.constraints import convert_cset_lengths
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
@@ -36,7 +37,8 @@ from plaineda.core.values import (
     number,
 )
 from plaineda.footprint.constraints import cset_catalog
-from plaineda.footprint.contacts import Padstack, convert_contact_units
+from plaineda.footprint.contacts import Padstack, Pin, convert_contact_units, padstack_registry
+from plaineda.footprint.package import Footprint
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro.board import copper as allegro_copper
@@ -1453,6 +1455,112 @@ def _exact_track_contact(
 _TopologyItem = tuple[str, str, Line | Arc | Circle | m.CopperShape, Decimal, int]
 
 
+def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
+    """Resolve single-layer plain SMD contacts at unmirrored, unrotated pins.
+
+    Component quarter turns use the shared physical-position transform. Other
+    recipes and pin poses have no certificate here; no drill or thermal geometry
+    is inferred from the terminal origin.
+    """
+    result: list[_TopologyItem] = []
+    definitions = {item.id.value: item.footprint for item in board.footprints}
+    membership = {pin: net.name for net in board.logical.nets for pin in net.pins}
+    shared = padstack_registry(board.padstacks)
+    for component in board.placement.components:
+        if Fraction(component.rotation) % 90:
+            continue
+        footprint = definitions[component.footprint]
+        recipes = padstack_registry(
+            tuple(Padstack.read(item.document) for item in footprint.padstacks)
+        )
+        overrides = {item.pin: item.padstack for item in component.pin_overrides}
+        for pin in Pin.read_all(footprint.section("pins")):
+            net = membership.get(component.refdes + "." + pin.number)
+            if net is None or pin.kind != "NUMBERED" or pin.rotation or pin.mirrored:
+                continue
+            replacement = overrides.get(pin.number)
+            recipe = recipes.get(replacement or pin.padstack.value)
+            units = footprint.units
+            if replacement in shared:
+                recipe = shared[replacement]
+                units = board.units
+            if recipe is None or recipe.usage != "SMD" or recipe.drill.kind != "NONE":
+                continue
+            pads = [pad for pad in recipe.pads if pad.category == "REGULAR"]
+            if len(pads) != 1:
+                continue
+            pad = pads[0]
+            layer = pad.selector.upper()
+            if (
+                layer not in {"TOP", "BOTTOM"}
+                or pad.shape not in {"CIRCLE", "RECTANGLE"}
+                or pad.flash
+            ):
+                continue
+            if component.side == m.Side.BOTTOM:
+                layer = "BOTTOM" if layer == "TOP" else "TOP"
+            local_scale = Fraction(units.millimeters) / Fraction(footprint.units.millimeters)
+
+            def position(
+                x: Fraction,
+                y: Fraction,
+                *,
+                pin: Pin = pin,
+                local_scale: Fraction = local_scale,
+                component: m.Component = component,
+                footprint: Footprint = footprint,
+            ) -> Point:
+                local = Point(
+                    decimal_from_fraction(Fraction(pin.position.x) + x * local_scale),
+                    decimal_from_fraction(Fraction(pin.position.y) + y * local_scale),
+                )
+                value = component_pin_position(
+                    board, component, footprint, replace(pin, position=local)
+                )
+                assert value is not None
+                return value
+
+            x, y = Fraction(pad.offset.x), Fraction(pad.offset.y)
+            if pad.shape == "CIRCLE":
+                scale = Fraction(units.millimeters) / Fraction(board.units.millimeters)
+                geometry: Circle | m.CopperShape = Circle(
+                    position(x, y), decimal_from_fraction(Fraction(pad.width) * scale / 2)
+                )
+            else:
+                dx, dy = Fraction(pad.width) / 2, Fraction(pad.height) / 2
+                corners = tuple(
+                    position(x + a * dx, y + b * dy)
+                    for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+                )
+                geometry = m.CopperShape(
+                    net,
+                    layer,
+                    Path(
+                        tuple(Line(corners[i], corners[(i + 1) % 4]) for i in range(4)), closed=True
+                    ),
+                )
+            result.append((layer, net, geometry, Decimal(0), start + len(result)))
+    return result
+
+
+def _rectangle_edges(shape: m.CopperShape) -> tuple[Line, ...] | None:
+    """Recognize a static, void-free axis-aligned rectangular disk exactly."""
+    if shape.kind != m.ShapeKind.STATIC or shape.voids or not isinstance(shape.boundary, Path):
+        return None
+    edges = tuple(segment for segment in shape.boundary.segments if isinstance(segment, Line))
+    points = {edge.start for edge in edges}
+    if (
+        len(edges) != 4
+        or len(shape.boundary.segments) != 4
+        or len(points) != 4
+        or len({p.x for p in points}) != 2
+        or len({p.y for p in points}) != 2
+        or any(edge.start.x != edge.end.x and edge.start.y != edge.end.y for edge in edges)
+    ):
+        return None
+    return edges
+
+
 def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
     """Require possible source contacts to remain provably connected after rounding.
 
@@ -1541,6 +1649,7 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
             geometry = shape
             result.append((shape.layer, shape.net, geometry, Decimal(0), index))
             index += 1
+        result.extend(_component_contact_items(board, index))
         return result
 
     source_items, target_items = items(original), items(converted)
@@ -1605,6 +1714,43 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                 gb = gb.boundary
             if isinstance(ga, Line | Circle) and isinstance(gb, Line | Circle):
                 return _exact_track_contact(ga, a[3], gb, b[3])
+            ea = _rectangle_edges(ga) if isinstance(ga, m.CopperShape) else None
+            eb = _rectangle_edges(gb) if isinstance(gb, m.CopperShape) else None
+            if ea is not None or eb is not None:
+                edges, other, width = (ea, gb, b[3]) if ea is not None else (eb, ga, a[3])
+                assert edges is not None
+
+                def inside(p: Point) -> bool:
+                    return min(edge.start.x for edge in edges) <= p.x <= max(
+                        edge.start.x for edge in edges
+                    ) and min(edge.start.y for edge in edges) <= p.y <= max(
+                        edge.start.y for edge in edges
+                    )
+
+                if isinstance(other, Line | Circle):
+                    witnesses = (
+                        (other.start, other.end) if isinstance(other, Line) else (other.center,)
+                    )
+                    return any(inside(p) for p in witnesses) or any(
+                        _exact_track_contact(edge, Decimal(0), other, width) for edge in edges
+                    )
+                if ea is not None and eb is not None:
+                    return (
+                        any(inside(edge.start) for edge in eb)
+                        or any(
+                            _exact_track_contact(left, Decimal(0), right, Decimal(0))
+                            for left in ea
+                            for right in eb
+                        )
+                        or (
+                            min(edge.start.x for edge in eb)
+                            <= edges[0].start.x
+                            <= max(edge.start.x for edge in eb)
+                            and min(edge.start.y for edge in eb)
+                            <= edges[0].start.y
+                            <= max(edge.start.y for edge in eb)
+                        )
+                    )
             if isinstance(gb, m.CopperShape) and not isinstance(ga, m.CopperShape):
                 ga, gb = gb, ga
             if isinstance(ga, m.CopperShape) and ga.kind == m.ShapeKind.STATIC:
@@ -2211,6 +2357,12 @@ def convert_board_units(
         if any(
             row.quantized and row.owner.startswith(("routing.", "copper.", "padstacks."))
             for row in conversion.report
+        ) or (
+            any(
+                row.quantized and row.owner.startswith(("placement.components[", "footprints["))
+                for row in conversion.report
+            )
+            and bool(_component_contact_items(board, 0))
         ):
             _verify_preserved_partitions(board, result)
     return ConvertedBoard(result, tuple(conversion.report))
