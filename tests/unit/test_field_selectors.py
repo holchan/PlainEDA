@@ -39,6 +39,15 @@ class FieldSelectorTests(unittest.TestCase):
         source = table(freeze({"symbols": [{"id": "definition.a", "name": "Display"}]}))
         self.assertEqual(lookup(source, field_path("symbols[definition.a].name")), "Display")
 
+    def test_bare_native_values_keep_spaces_dots_and_balanced_brackets(self):
+        source = table(freeze({"rows": [{"name": "A.B [1]", "value": "existing"}]}))
+        self.assertEqual(lookup(source, field_path("rows[name=A.B [1]].value")), "existing")
+        self.assertEqual(lookup(source, field_path('rows[name="A.B [1]"].value')), "existing")
+        self.assertEqual(
+            lookup(source, field_path(r'rows[name="A\u002eB \u005b1\u005d"].value')),
+            "existing",
+        )
+
     def test_unbounded_index_text_has_a_bounded_result(self):
         source = table(freeze({"routes": [{"net": "GND"}]}))
         self.assertIsNone(lookup(source, ("routes[index=" + "9" * 5000 + "]",)))
