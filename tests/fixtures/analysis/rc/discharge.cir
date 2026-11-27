@@ -1,0 +1,4 @@
+Capacitor discharge
+Rload out 0 1k
+Cstore out 0 1n IC=1
+.END
