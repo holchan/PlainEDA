@@ -230,7 +230,7 @@ def test_curved_interior_disk_contact_is_certified_at_exact_arc_sweep(
 
 
 @pytest.mark.parametrize("kind", ["void", "rectangle", "managed"])
-def test_unsupported_contact_certificates_stay_refused(kind: str) -> None:
+def test_curved_contact_certificate_boundaries(kind: str) -> None:
     value = endpoint_board("copper", "2.04")
     shape = value.copper.shapes[0]
     if kind == "void":
@@ -247,6 +247,18 @@ def test_unsupported_contact_certificates_stay_refused(kind: str) -> None:
         route = replace(value.routing.routes[0], dynamic_fillet=m.DynamicFilletPolicy())
         value = replace(value, routing=m.BoardRouting((route,)))
     value = public(replace(value, copper=m.BoardCopper((shape,))))
+    if kind == "rectangle":
+        # Source and target rectangles are exactly tangent to the endpoint cap.
+        assert F("1.52") - 1 == F("1.04") / 2
+        converted = convert_board_units(value, Units("mm", 1))
+        route = converted.board.routing.routes[0]
+        boundary = converted.board.copper.shapes[0].boundary
+        assert route.width == D(1)
+        assert isinstance(boundary, Path)
+        assert min(edge.start.x for edge in boundary.segments) == D("1.5")
+        assert F("1.5") - 1 == F(route.width) / 2
+        assert converted.board.logical == value.logical
+        return
     with pytest.raises(PlainEDAError) as caught:
         convert_board_units(value, Units("mm", 1))
     assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
