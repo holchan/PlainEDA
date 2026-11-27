@@ -18,7 +18,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, sequence, table
 from plaineda.core.source_graph import SourceGraph
 from plaineda.schematic.authoring import blank
-from plaineda.schematic.comparison import state
+from plaineda.schematic.comparison import page_state, state
 from plaineda.schematic.engine import load as load_schematic
 from plaineda.schematic.engine import load_page
 from plaineda.schematic.source import layout
@@ -46,7 +46,7 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
 
 def page(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     value = load_page(path, graph)
-    return Loaded("page", value.document, value.document, value.snapshot, value.origins)
+    return Loaded("page", value.document, page_state(value.value), value.snapshot, value.origins)
 
 
 def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
