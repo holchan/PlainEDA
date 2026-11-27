@@ -745,6 +745,11 @@ def compile(schematic: Schematic) -> Connectivity:
                 for cond_member in dict.fromkeys(conductor_members):
                     named_join(node, cond_member, page_id)
 
+    before_port_roots = {
+        anchor: union.root(anchor)
+        for anchors in member_anchors_by_root.values()
+        for anchor in anchors.values()
+    }
     port_members: dict[tuple[str, str], _Node] = {}
     for scene_name, conn_node, is_bus, conn_name in port_conns:
         if is_bus:
@@ -763,6 +768,36 @@ def compile(schematic: Schematic) -> Connectivity:
                 port_members[key] = projected_node
             else:
                 union.join(previous, projected_node)
+
+    for root, nodes in preliminary.items():
+        if not any(node in buses for node in nodes):
+            continue
+        expressions = tuple(
+            Bus.parse(name) for name in sorted({n for node in nodes for n in names.get(node, ())})
+        )
+        anchors = member_anchors_by_root.get(root, {})
+        by_port_root: dict[tuple[str, _Node], dict[_Node, set[str]]] = {}
+        for bus in expressions:
+            base_key = bus.base.casefold()
+            for member in bus.members:
+                anchor = anchors.get(member.casefold())
+                if anchor is None:
+                    continue
+                port_bucket = by_port_root.setdefault(
+                    (base_key, union.root(anchor)),
+                    {},
+                )
+                port_bucket.setdefault(before_port_roots[anchor], set()).add(member.casefold())
+                if len(port_bucket) > 1:
+                    collision_members = sorted(
+                        name for names in port_bucket.values() for name in names
+                    )
+                    raise PlainEDAError(
+                        "BUS_MEMBER_COLLISION",
+                        f"Port connections short distinct members of {bus.base!r}: "
+                        f"{collision_members}.",
+                        bus.base,
+                    )
 
     for scalar_nodes, bus_nodes, location in bus_entries:
         for scalar_node in scalar_nodes:
@@ -795,33 +830,6 @@ def compile(schematic: Schematic) -> Connectivity:
             anchor = anchors.get(name.casefold())
             if anchor is not None:
                 union.join(scalar_node, anchor)
-
-    for root, nodes in preliminary.items():
-        if not any(node in buses for node in nodes):
-            continue
-        expressions = tuple(
-            Bus.parse(name) for name in sorted({n for node in nodes for n in names.get(node, ())})
-        )
-        anchors = member_anchors_by_root.get(root, {})
-        by_base_root: dict[tuple[str, _Node], set[str]] = {}
-        for bus in expressions:
-            base_key = bus.base.casefold()
-            for member in bus.members:
-                anchor = anchors.get(member.casefold())
-                if anchor is None:
-                    continue
-                bucket = by_base_root.setdefault(
-                    (base_key, union.root(anchor)),
-                    set(),
-                )
-                bucket.add(member.casefold())
-                if len(bucket) > 1:
-                    raise PlainEDAError(
-                        "BUS_MEMBER_COLLISION",
-                        f"Connected bus expressions short distinct members of {bus.base!r}: "
-                        f"{sorted(bucket)}.",
-                        bus.base,
-                    )
 
     groups: dict[_Node, list[_Node]] = {}
     for node in union.parents:
