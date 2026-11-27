@@ -356,7 +356,7 @@ reason = "Override rule values are validated against the RuleCatalog spec before
 file = "src/plaineda/board/unit_conversion.py"
 scope = "_component_contact_items"
 kind = "D"
-sha256 = "175194b1f749f0de398cd6b1b28f4a60c82b2bd852de9fdf7e05340c8a1754ba"
+sha256 = "d1da074b05becda5eef65060051544361982cac545e8c2dc83d06659fdc4eda4"
 expressions = ["anchor is not None"]
 reason = "Only quarter-turn components reach the shared physical pin-position transform. Its quarter-turn branch returns an exact Point or raises a numeric diagnostic; the assertion narrows the optional return type without checking or repairing input."
 
