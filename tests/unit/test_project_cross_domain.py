@@ -412,7 +412,7 @@ class ProjectCrossDomainValidationTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError) as caught:
                 application.validate_project(project_path, application.Context(Resolver(())))
             self.assertEqual(caught.exception.diagnostic.code, "PROJECT_PIN_MISMATCH")
-            self.assertIn("schematic=['', '1']", caught.exception.diagnostic.message)
+            self.assertIn("schematic=['1']", caught.exception.diagnostic.message)
             self.assertIn("board=['1', '2']", caught.exception.diagnostic.message)
 
     def test_excluded_terminal_is_not_required_by_the_board_inventory(self):
@@ -690,7 +690,7 @@ class ProjectCrossDomainValidationTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError) as caught:
                 application.validate_project(project_path, application.Context(Resolver(())))
             self.assertEqual(caught.exception.diagnostic.code, "PROJECT_PIN_MISMATCH")
-            self.assertIn("schematic=['', '2']", caught.exception.diagnostic.message)
+            self.assertIn("schematic=['2']", caught.exception.diagnostic.message)
 
 
     def test_marked_global_pin_retains_board_net_membership_while_ordinary_nc_stays_excluded(

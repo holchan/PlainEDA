@@ -816,7 +816,8 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
                     label = f"{pin.id}[{member_idx}]" if member_idx is not None else pin.id
                     unmapped_pins.append(label)
                     continue
-                pins.add(number)
+                if number:
+                    pins.add(number)
 
     brd_components = {comp.refdes: comp for comp in board.placement.components}
     missing_on_board = sorted(set(sch_pins) - set(brd_components))
@@ -894,7 +895,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
         connected: set[str] = set()
         has_wired_or_named = bool(flat_net.global_names)
         for pin in flat_net.pins:
-            if pin.excluded or (not pin.physical and not pin.global_):
+            if not pin.number or pin.excluded or (not pin.physical and not pin.global_):
                 continue
             pin_key = (pin.page, pin.instance, pin.pin)
             if pin_key not in scalar_pin_keys:
