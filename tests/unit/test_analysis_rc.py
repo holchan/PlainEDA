@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from plaineda.analysis.application import descriptors, plan_deck, resolve_study
 from plaineda.application import Context, Registry
 from plaineda.board.application import descriptors as board_descriptors
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import table
 from plaineda.core.resolution import Resolver
 from plaineda.footprint.application import descriptors as footprint_descriptors
 from plaineda.schematic.application import descriptors as schematic_descriptors
@@ -236,6 +238,28 @@ class AnalysisRCTests(unittest.TestCase):
             with self.subTest(code=code, deck=deck):
                 self._rejected(deck=deck, code=code, location=location)
         self.assertEqual((FIXTURE / "discharge.cir").read_bytes(), original)
+
+    def test_saved_vector_cannot_introduce_another_print_line(self) -> None:
+        original = (FIXTURE / "transient.toml").read_text(encoding="utf-8")
+        for vector in (
+            "V(out,\n0)",
+            "V(out,\r0)",
+            "V(out,\u20030)",
+            "\u2003V(out,0)",
+            "V(out,0)\n.PRINT TRAN V(0,out)",
+        ):
+            temporary, root = self._case(
+                manifest=original.replace('["V(out,0)"]', json.dumps([vector]))
+            )
+            try:
+                with self.subTest(vector=vector), self.assertRaises(PlainEDAError) as error:
+                    self.application.load(root / "transient.toml", context(), portable=True)
+                self.assertIn(
+                    error.exception.diagnostic.code, {"SAVE_VECTOR_INVALID", "CIRCUIT_NODE_INVALID"}
+                )
+                self.assertTrue(error.exception.diagnostic.location.endswith(":save[0]"))
+            finally:
+                temporary.cleanup()
 
 
 if __name__ == "__main__":

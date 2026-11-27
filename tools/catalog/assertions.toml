@@ -36,7 +36,7 @@ reason = "validate(document) proves an optional legacy via index is an exact sch
 file = "src/plaineda/footprint/materials.py"
 scope = "Library.read"
 kind = "A"
-sha256 = "a114a2050053d6f6e0bca75324ce8ea3d326c421a150e4e71dacad9beb65c89e"
+sha256 = "21f7a04eb450f2407a7bb63261c1c3985b515199b98a73e640b099ef8b39f5f3"
 expressions = ["enabled is None or isinstance(enabled, bool)"]
 reason = "validate(document) proves each optional model enabled field has Boolean type before model construction."
 

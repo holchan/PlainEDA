@@ -83,7 +83,7 @@ Planned:: The listed audit or feature is not implemented.
 |`board-unit-conversion`
 |partial
 |`src/plaineda/board/unit_conversion.py`
-|Traverses classified typed Board lengths including contact recipes, routes, copper, drawings, manufacturing and unit-declared properties, applies Policy A, and emits external physical-loss rows. The characterized static minimum-island area converts only by exact square-unit scaling when its square-root length lies on both native Board grids; it is never rounded. Allegro 25.1 S010 evidence proves a no-embedded-Footprint Board converting mil/3 to mm/4, an exact 1 mil² static-area conversion through public extraction and two source-only generations, plus extraction converting one owned embedded Footprint definition from mm to mil/3 with its four design extents reported. Shared Footprint references and other area-valued policies remain fail-closed. Typed Module and ViaStructure dimensions convert through nested routes, copper, drawing and via fields with TOML fixed-point equality; native construction remains gated, and broad Board native families remain unproven.
+|Traverses classified typed Board lengths including contact recipes, routes, copper, drawings, manufacturing and unit-declared properties, applies Policy A, and emits external physical-loss rows. The characterized static minimum-island area converts only by exact square-unit scaling when its square-root length lies on both native Board grids; it is never rounded. Allegro 25.1 S010 evidence proves a no-embedded-Footprint Board converting mil/3 to mm/4, an exact 1 milÂ² static-area conversion through public extraction and two source-only generations, plus extraction converting one owned embedded Footprint definition from mm to mil/3 with its four design extents reported. Shared Footprint references and other area-valued policies remain fail-closed. Typed Module and ViaStructure dimensions convert through nested routes, copper, drawing and via fields with TOML fixed-point equality; native construction remains gated, and broad Board native families remain unproven.
 |`artwork-unit-conversion`
 |partial
 |`src/plaineda/footprint/artwork.py`
@@ -121,9 +121,9 @@ Planned:: The listed audit or feature is not implemented.
 |`src/plaineda/commands/convert.py`
 |Converts complete extracted Footprint and Board TOML packages in place or to an optional output package, resolving independent unit/accuracy overrides from CLI, Project and source profile. Owned Board Footprints are converted through the source-only typed route; shared Refs, compositions, and unsupported dimensional owners fail without partial publication. An explicit loss report is retained under Workspace analysis when available, or in an adjacent report directory. Native .dra/.brd conversion prepares a candidate, independently reopens and compares currently modeled owners, and publishes recoverably only on success. Unsupported owners and uncharacterized geometric profiles remain refused; the bounded route does not imply complete native design coverage.
 |`analysis`
-|outside-scope
-|`docs/modules/ROOT/pages/domains/analysis.adoc`
-|Existing study and solver integrations remain separate. This implementation adds no new Analysis semantics.
+|partial
+|`src/plaineda/analysis/`
+|Offline circuit-transient source validation, inspection, references, provenance, raw circuit closure and exact RC deck planning. Native execution remains unqualified and blocked; Board, network and broader circuit study kinds are not implemented.
 |`allegro-adapter`
 |partial
 |`src/plaineda/native/allegro/`

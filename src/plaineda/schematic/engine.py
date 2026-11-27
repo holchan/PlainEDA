@@ -128,7 +128,19 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[Schematic]:
         symbols = tuple(
             resolve_symbol(graph, table(item), path) for item in sequence(root.get("symbols", ()))
         )
-        value = from_data(root, pages=pages, symbols=symbols)
+        try:
+            value = from_data(root, pages=pages, symbols=symbols)
+        except PlainEDAError as exc:
+            diagnostic = exc.diagnostic
+            if not diagnostic.location.startswith(("scenes[", "schematic.defaults")):
+                raise
+            raise PlainEDAError(
+                diagnostic.code,
+                diagnostic.message,
+                f"{graph.owner(root, path)}: {diagnostic.location}",
+                diagnostic.remedy,
+                diagnostic.report_path,
+            ) from exc
     else:
         raise PlainEDAError("SOURCE_DOMAIN_MISMATCH", "Select a Schematic or standalone Page.")
     compile_connectivity(value)

@@ -759,7 +759,9 @@ class TitleBlockOccurrenceOverride:
     def __post_init__(self) -> None:
         key(self.page)
         if self.index < 0:
-            raise PlainEDAError("INVALID_TITLEBLOCK_INDEX", "A TitleBlock selector is nonnegative.")
+            raise PlainEDAError(
+                "INVALID_TITLEBLOCK_INDEX", "A TitleBlock selector is nonnegative."
+            )
         properties(self.properties)
 
 
