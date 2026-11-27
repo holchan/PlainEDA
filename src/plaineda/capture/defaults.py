@@ -4,6 +4,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, freeze, sequence, table, text
 from plaineda.symbol.model import (
     Font,
+    boolean,
     fields,
     font_data,
     font_from_data,
@@ -120,19 +121,41 @@ def collection(domain: str) -> Table:
 
 
 def _indexed(
-    base: tuple[Value, ...], overrides: tuple[Value, ...], *, value_field: str
+    base: tuple[Value, ...],
+    overrides: tuple[Value, ...],
+    *,
+    value_field: str,
+    location: str,
 ) -> tuple[Value, ...]:
     values = {integer(table(row).require("index")): table(row) for row in base}
     seen: set[int] = set()
-    for raw in overrides:
-        row = table(raw)
-        index = integer(row.require("index"))
+    for ordinal, raw in enumerate(overrides):
+        row_location = f"{location}[{ordinal}]"
+        row = table(raw, row_location)
+        index = integer(row.require("index"), f"{row_location}.index")
         if (
             index in seen
             or index not in values
             or {key for key, _ in row.entries} != {"index", value_field}
         ):
-            raise PlainEDAError("INVALID_DEFAULT_OVERRIDE", "Invalid default slot.", str(index))
+            raise PlainEDAError(
+                "INVALID_DEFAULT_OVERRIDE", "Invalid default slot.", f"{row_location}.index={index}"
+            )
+        value_location = f"{row_location}.{value_field}"
+        if value_field == "style":
+            try:
+                font_from_data(table(row.require(value_field), value_location))
+            except PlainEDAError as exc:
+                diagnostic = exc.diagnostic
+                raise PlainEDAError(
+                    diagnostic.code,
+                    diagnostic.message,
+                    diagnostic.location or value_location,
+                    diagnostic.remedy,
+                    diagnostic.report_path,
+                ) from exc
+        else:
+            text(row.require(value_field), value_location)
         seen.add(index)
         values[index] = row
     return tuple(values[index] for index in sorted(values))
@@ -140,20 +163,27 @@ def _indexed(
 
 def effective(document: Table, domain: str) -> Table:
     base = collection(domain)
-    if not {key for key, _ in document.entries} <= {key for key, _ in base.entries}:
-        raise PlainEDAError("UNKNOWN_AUTHORED_FIELD", "Unknown collection default.")
+    location = f"{domain}.defaults"
+    fields(document, {key for key, _ in base.entries}, location)
     result = base
     for key, value in document.entries:
         if key in {"fonts", "field_mappings"}:
             value = _indexed(
                 sequence(base.require(key)),
-                sequence(value),
+                sequence(value, f"{location}.{key}"),
                 value_field="style" if key == "fonts" else "value",
+                location=f"{location}.{key}",
             )
         elif key == "page":
+            page = table(value, f"{location}.page")
+            fields(page, {key for key, _ in _PAGE_RECORD.entries}, f"{location}.page")
+            for name, item in page.entries:
+                integer(item, f"{location}.page.{name}")
             value = Table(
-                tuple(sorted({**dict(_PAGE_RECORD.entries), **dict(table(value).entries)}.items()))
+                tuple(sorted({**dict(_PAGE_RECORD.entries), **dict(page.entries)}.items()))
             )
+        else:
+            boolean(value, f"{location}.{key}")
         result = result.with_field(key, value)
     return result
 
