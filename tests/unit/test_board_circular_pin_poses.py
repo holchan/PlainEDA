@@ -1,4 +1,4 @@
-"""Centered circular SMD contacts are invariant under local pin pose."""
+"""Unmirrored centered circular SMD contacts are invariant under local rotation."""
 
 import shutil
 from dataclasses import replace
@@ -25,7 +25,7 @@ def point(x: str | int, y: str | int = 0) -> Point:
     return Point(D(x), D(y))
 
 
-LOCAL_POSES = (("90", False), ("37.5", False), ("123.456789", True), ("0", True))
+LOCAL_POSES = (("90", False), ("37.5", False), ("123.456789", False))
 POSES = (
     (m.Side.TOP, 0, (".049", ".027"), (".098", ".048"), (".158", ".048"), (".158", "1.048")),
     (m.Side.TOP, 90, ("-.027", ".049"), ("-.048", ".098"), ("-.048", ".158"), ("-1.048", ".158")),
@@ -158,6 +158,34 @@ def board(
 
 def public(value: m.Board, root: Path) -> m.Board:
     return source.load(source.write_source(value, root / "board.toml")).value
+
+
+@pytest.mark.parametrize("rotation", ["0", "37.5"])
+@pytest.mark.parametrize(
+    "pose,owner",
+    [(pose, "inherited") for pose in range(8)]
+    + [(0, owner) for owner in ("board", "remote_mm", "remote_um", "remote_mil")],
+)
+def test_mirrored_centered_circle_remains_outside_contact_certificate(
+    tmp_path: Path, rotation: str, pose: int, owner: str
+) -> None:
+    value = public(board(tmp_path, (rotation, True), pose=pose, owner=owner), tmp_path / "authored")
+    placed = next(item for item in value.footprints if item.id.value == "placed")
+    pin = Pin.read_all(placed.footprint.section("pins"))[0]
+    assert pin.mirrored and pin.rotation == D(rotation)
+    assert _component_contact_items(value, 0) == []
+    getcontext().clear_flags()
+    exact = convert_board_units(value, Units("um", 2), source_only=True)
+    assert not any(row.quantized for row in exact.report)
+    # Accepted conversion retains the old exclusion; it is not a connectivity proof.
+    converted = convert_board_units(value, Units("mm", 1), source_only=True)
+    assert any(row.quantized for row in converted.report)
+    reloaded = public(converted.board, tmp_path / "target")
+    placed = next(item for item in reloaded.footprints if item.id.value == "placed")
+    pin = Pin.read_all(placed.footprint.section("pins"))[0]
+    assert pin.mirrored and pin.rotation == D(rotation)
+    assert _component_contact_items(reloaded, 0) == []
+    assert not any(getcontext().flags.values())
 
 
 @pytest.mark.parametrize("local", LOCAL_POSES)
