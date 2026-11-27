@@ -1,0 +1,9 @@
+schema = "plaineda/board-logical/1"
+
+[[nets]]
+name = "GND"
+pins = ["J1.2", "R1.1"]
+
+[[nets]]
+name = "SIGNAL"
+pins = ["J1.1", "R1.2"]

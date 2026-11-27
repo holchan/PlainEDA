@@ -157,7 +157,7 @@ path = "src/plaineda/commands/convert.py"
 status = "partial"
 
 [[areas]]
-description = "Offline circuit-transient source validation, inspection, references, provenance, raw circuit closure and exact RC deck planning. Native execution remains unqualified and blocked; Board, network and broader circuit study kinds are not implemented."
+description = "Offline RC transient, single-contact Board DC drop and ordered two-port network source validation, inspection, references, provenance and complete input closure. Dielectric curves expose exact or interpolated evaluations and coverage issues. RC deck planning is supported; physical continuity and native solver execution remain unqualified and blocked. Grouped loads, thermal and broader circuits remain unsupported."
 id = "analysis"
 path = "src/plaineda/analysis/"
 status = "partial"

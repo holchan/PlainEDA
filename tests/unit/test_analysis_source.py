@@ -218,7 +218,7 @@ class AnalysisSourceTests(unittest.TestCase):
             manifest = root / "kind" / "transient.toml"
             manifest.write_text(
                 manifest.read_text(encoding="utf-8").replace(
-                    'kind = "circuit-transient"', 'kind = "board-network"'
+                    'kind = "circuit-transient"', 'kind = "unsupported-study"'
                 ),
                 encoding="utf-8",
             )

@@ -1,0 +1,25 @@
+schema = "plaineda/board-drawing/1"
+
+[[geometry]]
+role = "design-outline"
+
+[geometry.geometry]
+type = "path"
+start = [0, 10]
+closed = true
+
+[[geometry.geometry.segments]]
+kind = "line"
+to = [0, 0]
+
+[[geometry.geometry.segments]]
+kind = "line"
+to = [25, 0]
+
+[[geometry.geometry.segments]]
+kind = "line"
+to = [25, 10]
+
+[[geometry.geometry.segments]]
+kind = "line"
+to = [0, 10]

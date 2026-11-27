@@ -1,7 +1,6 @@
 """Domain-owned analysis source descriptors and offline study planning."""
 
 import re
-from dataclasses import replace
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from typing import NoReturn, cast
@@ -31,14 +30,12 @@ from plaineda.board import model as board_model
 from plaineda.board import source as board_source
 from plaineda.board.validation import pin_selector_map
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, digest, freeze, sequence, table
+from plaineda.core.document import Table, Value, freeze, sequence, table
 from plaineda.core.source_graph import Ref, SourceGraph
 
 SCHEMA = "plaineda/analysis/1"
 _RC_ROOT_FIELDS = frozenset({"schema", "kind", "circuit", "initial_state", "time", "save"})
-_DC_ROOT_FIELDS = frozenset(
-    {"schema", "kind", "board", "temperature", "source", "sink"}
-)
+_DC_ROOT_FIELDS = frozenset({"schema", "kind", "board", "temperature", "source", "sink"})
 _NETWORK_ROOT_FIELDS = frozenset(
     {"schema", "kind", "board", "temperature", "materials", "ports", "sweep"}
 )
@@ -50,9 +47,7 @@ _SWEEP_FIELDS = frozenset({"start", "stop", "sampling"})
 _CHARACTERIZATION_FIELDS = frozenset(
     {"schema", "material", "temperature", "interpolation", "points"}
 )
-_CHARACTERIZATION_POINT_FIELDS = frozenset(
-    {"frequency", "relative_permittivity", "loss_tangent"}
-)
+_CHARACTERIZATION_POINT_FIELDS = frozenset({"frequency", "relative_permittivity", "loss_tangent"})
 _CANONICAL_UNIT = {
     "time": "s",
     "frequency": "Hz",
@@ -103,7 +98,7 @@ def _fields(document: Table, allowed: frozenset[str], path: Path, prefix: str = 
             f"Unknown authored field {field!r}.",
             path,
             field,
-            "Remove the unknown field or use a field from the circuit-transient reference.",
+            "Remove the unknown field or use a field from the selected analysis source reference.",
         )
 
 
@@ -270,7 +265,13 @@ def _contact(
             "Keep one unambiguous logical Net membership for the physical pin.",
         )
     net, members = matches[0]
-    return BoardContact(selector, refdes, pin, net, members)
+    return BoardContact(
+        selector,
+        refdes,
+        pin,
+        net,
+        tuple(sorted(members, key=lambda value: (value.casefold(), value))),
+    )
 
 
 def _contacts(
@@ -282,10 +283,20 @@ def _contacts(
     nets: dict[str, tuple[str, ...]],
 ) -> tuple[BoardContact, BoardContact]:
     positive = _contact(
-        _required(row, "positive", path, prefix), path, f"{prefix}.positive", board, selector_map, nets
+        _required(row, "positive", path, prefix),
+        path,
+        f"{prefix}.positive",
+        board,
+        selector_map,
+        nets,
     )
     negative = _contact(
-        _required(row, "negative", path, prefix), path, f"{prefix}.negative", board, selector_map, nets
+        _required(row, "negative", path, prefix),
+        path,
+        f"{prefix}.negative",
+        board,
+        selector_map,
+        nets,
     )
     if positive.authored == negative.authored:
         _fail(
@@ -294,6 +305,14 @@ def _contacts(
             path,
             prefix,
             "Select two distinct Board contacts for the differential pair.",
+        )
+    if positive.net == negative.net:
+        _fail(
+            "SAME_NET_CONTACTS",
+            "Positive and negative contacts must belong to distinct logical Nets.",
+            path,
+            prefix,
+            "Select contacts on separate Board Nets for a differential quantity.",
         )
     return positive, negative
 
@@ -380,10 +399,22 @@ def _characterization(
             "frequency",
         )
         if frequency.value <= 0:
-            _fail("FREQUENCY_NOT_POSITIVE", "Frequencies must be positive.", owner, f"{prefix}.frequency")
+            _fail(
+                "FREQUENCY_NOT_POSITIVE",
+                "Frequencies must be positive.",
+                owner,
+                f"{prefix}.frequency",
+            )
         if previous is not None and frequency.value <= previous:
-            code = "DUPLICATE_FREQUENCY" if frequency.value == previous else "FREQUENCY_NOT_ASCENDING"
-            _fail(code, "Dielectric frequencies must be unique and ascending.", owner, f"{prefix}.frequency")
+            code = (
+                "DUPLICATE_FREQUENCY" if frequency.value == previous else "FREQUENCY_NOT_ASCENDING"
+            )
+            _fail(
+                code,
+                "Dielectric frequencies must be unique and ascending.",
+                owner,
+                f"{prefix}.frequency",
+            )
         permittivity = _decimal(
             _required(point, "relative_permittivity", owner, prefix),
             owner,
@@ -409,7 +440,14 @@ def _characterization(
         points.append(DielectricPoint(frequency, permittivity, loss))
         previous = frequency.value
     return DielectricCharacterization(
-        target.resolve(), locator, document, material, temperature, interpolation, tuple(points), raw
+        target.resolve(),
+        locator,
+        document,
+        material,
+        temperature,
+        interpolation,
+        tuple(points),
+        raw,
     )
 
 
@@ -429,7 +467,8 @@ def _material_binding(
     if characterization.material != key:
         _fail(
             "MATERIAL_IDENTITY_MISMATCH",
-            f"Characterization material {characterization.material!r} does not match Board identity {key!r}.",
+            f"Characterization material {characterization.material!r} "
+            f"does not match Board identity {key!r}.",
             path,
             f"materials.{key}.ref",
             "Bind a characterization whose material identity is declared by the Board.",
@@ -450,9 +489,17 @@ def _material_binding(
                     "name": layer.name,
                     "function": layer.function.value,
                     "material": layer.material,
-                    "board_scalar": board_material.dielectric_constant,
-                    "conductivity": layer.conductivity,
-                    "frequency": layer.frequency,
+                    **(
+                        {"board_scalar": board_material.dielectric_constant}
+                        if board_material.dielectric_constant is not None
+                        else {}
+                    ),
+                    **(
+                        {"conductivity": layer.conductivity}
+                        if layer.conductivity is not None
+                        else {}
+                    ),
+                    **({"frequency": layer.frequency} if layer.frequency is not None else {}),
                     "disposition": "bound" if layer.material == key else "not-selected",
                 }
             )
@@ -495,14 +542,23 @@ def _evaluate_characterization(
         basis = f"{model.path}:points[{points.index(exact)}]"
     else:
         lower = next(
-            (point for point, upper in zip(points, points[1:]) if point.frequency.value < frequency.value <= upper.frequency.value),
+            (
+                point
+                for point, upper in zip(points, points[1:], strict=False)
+                if point.frequency.value < frequency.value <= upper.frequency.value
+            ),
             None,
         )
         if lower is None:
-            _fail("MODEL_OUT_OF_RANGE", "The requested frequency is outside the characterization.", path, location)
+            _fail(
+                "MODEL_OUT_OF_RANGE",
+                "The requested frequency is outside the characterization.",
+                path,
+                location,
+            )
         upper = next(point for point in points if point.frequency.value > lower.frequency.value)
         with localcontext() as context:
-            context.prec = 200
+            context.prec = 50
             ratio = (frequency.value - lower.frequency.value) / (
                 upper.frequency.value - lower.frequency.value
             )
@@ -635,7 +691,9 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
     _fields(source, _DC_ROOT_FIELDS, path)
     kind = _text(_required(source, "kind", path), path, "kind")
     if kind != "board-dc-drop":
-        _fail("UNSUPPORTED_ANALYSIS_KIND", f"Analysis kind {kind!r} is not supported.", path, "kind")
+        _fail(
+            "UNSUPPORTED_ANALYSIS_KIND", f"Analysis kind {kind!r} is not supported.", path, "kind"
+        )
     locator = _text(_required(source, "board", path), path, "board")
     board_path, board_locator, board, nets = _board_and_nets(locator, path, graph)
     selectors = pin_selector_map(board)
@@ -655,7 +713,9 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
         _required(sink_row, "current", path, "sink"), path, "sink.current", "current"
     )
     if voltage.value <= 0:
-        _fail("VOLTAGE_NOT_POSITIVE", "The source voltage must be positive.", path, "source.voltage")
+        _fail(
+            "VOLTAGE_NOT_POSITIVE", "The source voltage must be positive.", path, "source.voltage"
+        )
     if current.value <= 0:
         _fail("CURRENT_NOT_POSITIVE", "The sink current must be positive.", path, "sink.current")
     return BoardDcDropStudy(
@@ -679,7 +739,9 @@ def _resolve_board_network(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
     _fields(source, _NETWORK_ROOT_FIELDS, path)
     kind = _text(_required(source, "kind", path), path, "kind")
     if kind != "board-network":
-        _fail("UNSUPPORTED_ANALYSIS_KIND", f"Analysis kind {kind!r} is not supported.", path, "kind")
+        _fail(
+            "UNSUPPORTED_ANALYSIS_KIND", f"Analysis kind {kind!r} is not supported.", path, "kind"
+        )
     locator = _text(_required(source, "board", path), path, "board")
     board_path, board_locator, board, nets = _board_and_nets(locator, path, graph)
     selectors = pin_selector_map(board)
@@ -688,18 +750,26 @@ def _resolve_board_network(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
     )
     materials = table(_required(source, "materials", path), _location(path, "materials"))
     if not materials.entries:
-        _fail("MATERIAL_BINDING_REQUIRED", "At least one dielectric binding is required.", path, "materials")
+        _fail(
+            "MATERIAL_BINDING_REQUIRED",
+            "At least one dielectric binding is required.",
+            path,
+            "materials",
+        )
     ports_rows = sequence(_required(source, "ports", path), _location(path, "ports"))
     if len(ports_rows) != 2:
-        _fail("PORT_COUNT_UNSUPPORTED", "The first Board network profile needs exactly two ports.", path, "ports")
+        _fail(
+            "PORT_COUNT_UNSUPPORTED",
+            "The first Board network profile needs exactly two ports.",
+            path,
+            "ports",
+        )
     sweep = table(_required(source, "sweep", path), _location(path, "sweep"))
     _fields(sweep, _SWEEP_FIELDS, path, "sweep")
     sweep_start = _quantity(
         _required(sweep, "start", path, "sweep"), path, "sweep.start", "frequency"
     )
-    sweep_stop = _quantity(
-        _required(sweep, "stop", path, "sweep"), path, "sweep.stop", "frequency"
-    )
+    sweep_stop = _quantity(_required(sweep, "stop", path, "sweep"), path, "sweep.stop", "frequency")
     for field, value in (("sweep.start", sweep_start), ("sweep.stop", sweep_stop)):
         if value.value <= 0:
             _fail("FREQUENCY_NOT_POSITIVE", "Sweep frequencies must be positive.", path, field)
@@ -707,7 +777,12 @@ def _resolve_board_network(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
         _fail("SWEEP_NOT_ASCENDING", "Sweep start must be lower than sweep stop.", path, "sweep")
     sampling = _text(_required(sweep, "sampling", path, "sweep"), path, "sweep.sampling")
     if sampling != "adaptive":
-        _fail("SAMPLING_UNSUPPORTED", "The first Board network profile requires adaptive sampling.", path, "sweep.sampling")
+        _fail(
+            "SAMPLING_UNSUPPORTED",
+            "The first Board network profile requires adaptive sampling.",
+            path,
+            "sweep.sampling",
+        )
     ports: list[BoardPort] = []
     names: set[str] = set()
     for index, raw_port in enumerate(ports_rows):
@@ -716,7 +791,12 @@ def _resolve_board_network(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
         _fields(port, _PORT_FIELDS, path, prefix)
         name = _text(_required(port, "name", path, prefix), path, f"{prefix}.name")
         if not name or name.casefold() in names:
-            _fail("PORT_NAME_DUPLICATE", "Port names must be non-empty and unique.", path, f"{prefix}.name")
+            _fail(
+                "PORT_NAME_DUPLICATE",
+                "Port names must be non-empty and unique.",
+                path,
+                f"{prefix}.name",
+            )
         names.add(name.casefold())
         contacts = _contacts(port, path, prefix, board, selectors, nets)
         impedance = _quantity(
@@ -726,7 +806,12 @@ def _resolve_board_network(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
             "resistance",
         )
         if impedance.value <= 0:
-            _fail("REFERENCE_IMPEDANCE_NOT_POSITIVE", "Reference impedance must be positive.", path, f"{prefix}.reference_impedance")
+            _fail(
+                "REFERENCE_IMPEDANCE_NOT_POSITIVE",
+                "Reference impedance must be positive.",
+                path,
+                f"{prefix}.reference_impedance",
+            )
         ports.append(BoardPort(name, contacts[0], contacts[1], impedance))
     evaluation_frequencies = (
         sweep_start,
@@ -740,9 +825,7 @@ def _resolve_board_network(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
         bindings.append(
             _material_binding(key, raw_binding, path, board, graph, evaluation_frequencies)
         )
-    all_contacts = tuple(
-        contact for port in ports for contact in (port.positive, port.negative)
-    )
+    all_contacts = tuple(contact for port in ports for contact in (port.positive, port.negative))
     return BoardNetworkStudy(
         path.resolve(),
         board_path.resolve(),
@@ -877,9 +960,257 @@ def _circuit_inspection(study: CircuitTransientStudy) -> Table:
     )
 
 
+def _contact_document(contact: BoardContact) -> Table:
+    return table(
+        freeze(
+            {
+                "contact": contact.authored,
+                "refdes": contact.refdes,
+                "pin": contact.pin,
+                "net": contact.net,
+                "members": contact.members,
+            }
+        )
+    )
+
+
+def _characterization_document(model: DielectricCharacterization) -> Table:
+    return table(
+        freeze(
+            {
+                "schema": "plaineda/dielectric-characterization/1",
+                "material": model.material,
+                "temperature": _quantity_document(model.temperature),
+                "interpolation": model.interpolation,
+                "points": tuple(
+                    {
+                        "frequency": _quantity_document(point.frequency),
+                        "relative_permittivity": point.relative_permittivity,
+                        "loss_tangent": point.loss_tangent,
+                    }
+                    for point in model.points
+                ),
+            }
+        )
+    )
+
+
+def _board_experiment(study: BoardDcDropStudy | BoardNetworkStudy) -> Table:
+    common = table(
+        freeze(
+            {
+                "schema": SCHEMA,
+                "kind": "board-dc-drop" if isinstance(study, BoardDcDropStudy) else "board-network",
+                "temperature": _quantity_document(study.temperature),
+            }
+        )
+    )
+    if isinstance(study, BoardDcDropStudy):
+        return common.with_field(
+            "source",
+            table(
+                freeze(
+                    {
+                        "positive": _contact_document(study.source[0]),
+                        "negative": _contact_document(study.source[1]),
+                        "voltage": _quantity_document(study.source_voltage),
+                    }
+                )
+            ),
+        ).with_field(
+            "sink",
+            table(
+                freeze(
+                    {
+                        "positive": _contact_document(study.sink[0]),
+                        "negative": _contact_document(study.sink[1]),
+                        "current": _quantity_document(study.sink_current),
+                    }
+                )
+            ),
+        )
+    return (
+        common.with_field(
+            "ports",
+            tuple(
+                table(
+                    freeze(
+                        {
+                            "name": port.name,
+                            "positive": _contact_document(port.positive),
+                            "negative": _contact_document(port.negative),
+                            "reference_impedance": _quantity_document(port.reference_impedance),
+                        }
+                    )
+                )
+                for port in study.ports
+            ),
+        )
+        .with_field(
+            "sweep",
+            table(
+                freeze(
+                    {
+                        "start": _quantity_document(study.sweep_start),
+                        "stop": _quantity_document(study.sweep_stop),
+                        "sampling": study.sampling,
+                    }
+                )
+            ),
+        )
+        .with_field(
+            "materials",
+            Table(
+                tuple(
+                    (binding.board_material, _characterization_document(binding.characterization))
+                    for binding in study.material_bindings
+                )
+            ),
+        )
+    )
+
+
+def _semantic(study: Study) -> Table:
+    if isinstance(study, CircuitTransientStudy):
+        return _circuit_semantic(study)
+    board = board_source.data(study.board)
+    logical = table(board.get("logical"))
+    pins_by_net = {
+        net.name: tuple(sorted(net.pins, key=lambda value: (value.casefold(), value)))
+        for net in study.board.logical.nets
+    }
+    nets = tuple(
+        table(net).with_field("pins", pins_by_net[str(table(net).require("name"))])
+        for net in sequence(logical.get("nets"), "Nets")
+    )
+    board = board.with_field("logical", logical.with_field("nets", nets))
+    return _board_experiment(study).with_field("board", board)
+
+
+def _inspection(study: Study) -> Table:
+    if isinstance(study, CircuitTransientStudy):
+        return _circuit_inspection(study)
+    issues: list[Table] = []
+
+    def issue(code: str, field: str, message: str, remedy: str) -> None:
+        issues.append(
+            table(
+                freeze(
+                    {
+                        "code": code,
+                        "location": _location(study.path, field),
+                        "message": message,
+                        "remedy": remedy,
+                    }
+                )
+            )
+        )
+
+    issue(
+        "NATIVE_EXECUTION_UNQUALIFIED",
+        "kind",
+        "No Board solver profile is qualified.",
+        "Inspect the source offline; qualify a backend before execution.",
+    )
+    issue(
+        "RETURN_PATH_UNVERIFIED",
+        "board",
+        "Physical return continuity is not certified.",
+        "Verify conducting geometry, contact layers and return transitions independently.",
+    )
+    result = _board_experiment(study).with_field("board", study.board_locator)
+    result = result.with_field("board_source", str(study.board_path))
+    result = result.with_field(
+        "continuity",
+        table(
+            freeze(
+                {
+                    "status": "unverified",
+                    "basis": "Logical membership is resolved; geometric continuity is unproven.",
+                }
+            )
+        ),
+    )
+    if isinstance(study, BoardNetworkStudy):
+        bindings: list[tuple[str, Value]] = []
+        for binding in study.material_bindings:
+            model = binding.characterization
+            if (
+                study.sweep_start.value < model.points[0].frequency.value
+                or study.sweep_stop.value > model.points[-1].frequency.value
+            ):
+                issue(
+                    "MODEL_OUT_OF_RANGE",
+                    "sweep",
+                    "The sweep exceeds characterized frequencies.",
+                    "Restrict the sweep or bind a characterization covering its complete band.",
+                )
+            if study.temperature.value != model.temperature.value:
+                issue(
+                    "MODEL_TEMPERATURE_UNCOVERED",
+                    "temperature",
+                    "The model covers another temperature.",
+                    "Use the characterized temperature or bind a matching model.",
+                )
+            for layer in binding.layers:
+                if layer.get("frequency") is not None:
+                    issue(
+                        "MATERIAL_LAYER_PRECEDENCE_UNDEFINED",
+                        "materials." + binding.board_material,
+                        "The Board layer frequency setting has no defined model precedence.",
+                        "Resolve the layer setting explicitly before physical analysis.",
+                    )
+            bindings.append(
+                (
+                    binding.board_material,
+                    table(
+                        freeze(
+                            {
+                                "ref": model.locator,
+                                "source": str(model.path),
+                                "model": _characterization_document(model),
+                                **(
+                                    {"board_scalar": binding.board_value}
+                                    if binding.board_value is not None
+                                    else {}
+                                ),
+                                "disposition": "study model replaces Board scalar",
+                                "layers": binding.layers,
+                                "evaluations": binding.evaluations,
+                            }
+                        )
+                    ),
+                )
+            )
+        result = result.with_field("materials", Table(tuple(bindings)))
+        result = result.with_field(
+            "output",
+            table(
+                freeze(
+                    {
+                        "quantity": "full complex two-port S matrix",
+                        "port_order": tuple(p.name for p in study.ports),
+                        "orientation": "positive minus negative",
+                        "basis": "declared real reference impedances",
+                        "status": "unavailable",
+                        "complex_convention": "unqualified",
+                    }
+                )
+            ),
+        )
+    return result.with_field(
+        "readiness", table(freeze({"status": "blocked", "issues": tuple(issues)}))
+    )
+
+
 def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     """Adapt one validated typed study to the existing shared application surface."""
     _ = context
+    root = graph.document(path)
+    if root.get("schema") == "plaineda/dielectric-characterization/1":
+        model = _characterization(path.name, path, "", graph)
+        facts = _characterization_document(model)
+        return Loaded("analysis", model.document, facts, graph.snapshot(), inspection=facts)
     study = resolve_study(path, graph)
     return Loaded(
         "analysis",
@@ -907,6 +1238,72 @@ def plan_deck(study: CircuitTransientStudy) -> DeckPlan:
 
 def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
     document = value.display
+    if document.get("kind") != "circuit-transient":
+        rows = [
+            ("Kind", str(document.get("kind", "dielectric-characterization"))),
+            ("Source", str(document.get("board", document.get("material", "")))),
+        ]
+
+        def quantity(value: Value) -> str:
+            item = table(value)
+            return f"{item.require('value')} {item.require('unit')}"
+
+        def pair(value: Value) -> str:
+            item = table(value)
+            positive, negative = table(item.require("positive")), table(item.require("negative"))
+            return f"{positive.require('contact')} (+), {negative.require('contact')} (-)"
+
+        if document.get("kind") in {"board-dc-drop", "board-network"}:
+            rows.append(("Board source", str(document.require("board_source"))))
+            rows.append(("Temperature", quantity(document.require("temperature"))))
+            continuity = table(document.require("continuity"))
+            rows.append(("Physical continuity", str(continuity.require("status"))))
+        if document.get("kind") == "board-dc-drop":
+            for label, field, setting in (
+                ("Source", "source", "voltage"),
+                ("Sink", "sink", "current"),
+            ):
+                item = table(document.require(field))
+                rows.append((label, pair(item) + ", " + quantity(item.require(setting))))
+        elif document.get("kind") == "board-network":
+            for raw in sequence(document.require("ports")):
+                port = table(raw)
+                rows.append(
+                    (
+                        str(port.require("name")),
+                        pair(port) + ", " + quantity(port.require("reference_impedance")),
+                    )
+                )
+            sweep = table(document.require("sweep"))
+            rows.append(
+                (
+                    "Sweep",
+                    quantity(sweep.require("start"))
+                    + " to "
+                    + quantity(sweep.require("stop"))
+                    + ", "
+                    + str(sweep.require("sampling")),
+                )
+            )
+            for name, binding in table(document.require("materials")).entries:
+                rows.append(("Material " + name, str(table(binding).require("source"))))
+            rows.append(("Output", str(table(document.require("output")).require("status"))))
+        readiness = document.get("readiness")
+        if isinstance(readiness, Table):
+            rows.append(("Readiness", str(readiness.require("status"))))
+            for raw in sequence(readiness.require("issues")):
+                item = table(raw)
+                rows.append(
+                    (
+                        "Cannot run",
+                        str(item.require("code"))
+                        + ": "
+                        + str(item.require("message"))
+                        + " "
+                        + str(item.require("remedy")),
+                    )
+                )
+        return tuple(rows)
     circuit = table(document.require("circuit_semantics"))
     resistor = table(circuit.require("resistor"))
     capacitor = table(circuit.require("capacitor"))
@@ -927,7 +1324,7 @@ def descriptors() -> tuple[Descriptor, ...]:
         Descriptor(
             "analysis",
             "analysis",
-            (SourceType(SCHEMA),),
+            (SourceType(SCHEMA), SourceType("plaineda/dielectric-characterization/1")),
             load,
             summary=summary,
             reference=provide,
