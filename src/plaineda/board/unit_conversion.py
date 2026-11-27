@@ -1502,6 +1502,7 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
         for section in footprint.padstacks:
             recipe = Padstack.read(section.document)
             replacements.setdefault(recipe.name, []).append((recipe, footprint.units))
+    index = start
     for component in board.placement.components:
         if Fraction(component.rotation) % 90:
             continue
@@ -1511,6 +1512,8 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
         )
         overrides = {item.pin: item.padstack for item in component.pin_overrides}
         for pin in Pin.read_all(footprint.section("pins")):
+            # Excluded pins retain their structural slot across quantization.
+            index += 1
             net = membership.get(component.refdes + "." + pin.number)
             if net is None or pin.kind != "NUMBERED" or pin.mirrored:
                 continue
@@ -1599,7 +1602,7 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
                         tuple(Line(corners[i], corners[(i + 1) % 4]) for i in range(4)), closed=True
                     ),
                 )
-            result.append((layer, net, geometry, Decimal(0), start + len(result)))
+            result.append((layer, net, geometry, Decimal(0), index - 1))
     return result
 
 
@@ -1622,11 +1625,12 @@ def _rectangle_edges(shape: m.CopperShape) -> tuple[Line, ...] | None:
 
 
 def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
-    """Require possible source contacts to remain provably connected after rounding.
+    """Preserve same-net partitions and certified component contact separation.
 
     Structural positions correspond across this traversal, not across source edits.
     Uncertified curved/filled contacts use an upper source graph and a lower target
     graph; uncertainty can refuse conversion, never certify a disconnected result.
+    Distinct-net component separation uses the opposite contact bounds.
     """
 
     def items(board: m.Board) -> list[_TopologyItem]:
@@ -1714,8 +1718,22 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
 
     source_items, target_items = items(original), items(converted)
     count = max((item[4] for item in source_items), default=-1) + 1
+    component_count = len(_component_contact_items(original, 0))
+    component_ids: set[int] = (
+        {item[4] for item in source_items[-component_count:]} if component_count else set()
+    )
+    source_by_owner = {(item[4], item[0]): item for item in source_items}
+    target_items = [item for item in target_items if (item[4], item[0]) in source_by_owner]
+    if {(item[4], item[0]) for item in target_items} != source_by_owner.keys():
+        raise PlainEDAError(
+            "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
+            "A source contact has no certified converted counterpart.",
+            "placement.components",
+        )
 
-    def partition(entries: list[_TopologyItem], *, upper: bool) -> list[int]:
+    def partition(
+        entries: list[_TopologyItem], *, upper: bool, separation: bool = False
+    ) -> list[int]:
         parents = list(range(count))
 
         def connected(shape: m.CopperShape) -> bool:
@@ -1754,7 +1772,7 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                 index = parents[index]
             return index
 
-        def contact(a: _TopologyItem, b: _TopologyItem) -> bool:
+        def contact(a: _TopologyItem, b: _TopologyItem, *, upper: bool = upper) -> bool:
             ga, gb = a[2], b[2]
             # Filled circles have the same contact geometry as disks. Void-bearing
             # copper and noncircular pads remain uncertified by this disk proof.
@@ -1919,7 +1937,7 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                 max(Fraction(p.y) for p in points) + radius,
                 item,
             )
-            buckets.setdefault((item[0], item[1]), []).append(bounds)
+            buckets.setdefault((item[0], "" if separation else item[1]), []).append(bounds)
         for bucket in buckets.values():
             active: list[tuple[Fraction, Fraction, Fraction, Fraction, _TopologyItem]] = []
             for current in sorted(bucket, key=lambda entry: (entry[0], entry[4][4])):
@@ -1927,12 +1945,35 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                 for other in active:
                     if other[3] < current[2] or current[3] < other[2]:
                         continue
+                    if separation:
+                        first, second = current[4], other[4]
+                        if (
+                            first[1] == second[1]
+                            or not first[1]
+                            or not second[1]
+                            or not ({first[4], second[4]} & component_ids)
+                        ):
+                            continue
+                        # A possible target contact requires a proven source contact.
+                        if contact(first, second) and not contact(
+                            source_by_owner[first[4], first[0]],
+                            source_by_owner[second[4], second[0]],
+                            upper=False,
+                        ):
+                            raise PlainEDAError(
+                                "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
+                                "Unit quantization may introduce a distinct-net component contact.",
+                                "placement.components",
+                            )
+                        continue
                     a, b = root(current[4][4]), root(other[4][4])
                     if a != b and contact(current[4], other[4]):
                         parents[max(a, b)] = min(a, b)
                 active.append(current)
         return [root(index) for index in range(count)]
 
+    if component_ids:
+        partition(target_items, upper=True, separation=True)
     before, after = partition(source_items, upper=True), partition(target_items, upper=False)
     retained: dict[int, int] = {}
     for index, component in enumerate(before):
