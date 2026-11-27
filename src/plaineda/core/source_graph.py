@@ -15,11 +15,13 @@ from plaineda.core.composition import (
     Edit,
     EditKind,
     Origin,
+    field_part,
     field_path,
     instructions,
     lookup,
     relationship,
     resolve,
+    selector_parts,
 )
 from plaineda.core.composition import Resolved as Composed
 from plaineda.core.composition import Source as Overlay
@@ -377,7 +379,7 @@ class SourceGraph:
         original: tuple[object, ...], selector: str, collection: str
     ) -> Table | None:
         """Resolve a projected row by its authored key or structural query."""
-        selected_key, explicit, selected_value = selector.partition("=")
+        selected_key, explicit, selected_value = selector_parts(selector)
         if explicit and selected_key == "index":
             if not selected_value.isascii() or not selected_value.isdecimal():
                 raise PlainEDAError(
@@ -395,7 +397,7 @@ class SourceGraph:
             candidate = original[index]
             return candidate if isinstance(candidate, Table) else None
         if not explicit:
-            selected_key, selected_value = "id", selector
+            selected_key = "id"
         matches = tuple(
             item
             for item in original
@@ -418,7 +420,7 @@ class SourceGraph:
     def _selector_owner(self, document: Table, path: tuple[str, ...], fallback: Path) -> Path:
         if not path:
             return fallback
-        field = path[-1].partition("[")[0]
+        field, _ = field_part(path[-1])
         parent = lookup(document, path[:-1]) if len(path) > 1 else document
         return self.field_owner(parent, field, fallback) if isinstance(parent, Table) else fallback
 

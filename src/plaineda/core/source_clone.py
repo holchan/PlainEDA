@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from plaineda.core.composition import field_path, lookup, relationship
+from plaineda.core.composition import field_part, field_path, lookup, relationship
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, dumps, sequence, table, text
 from plaineda.core.source_graph import Compose, File, Snapshot, SourceGraph
@@ -508,12 +508,12 @@ def clone(
 
         def rewrite_set(field: str, payload: Value) -> Value:
             fields = field_path(field)
-            if any(part.partition("[")[0] in _LITERAL_FIELDS for part in fields):
+            if any(field_part(part)[0] in _LITERAL_FIELDS for part in fields):
                 return payload
             if (
                 relocation is None
                 and isinstance(payload, str)
-                and fields[-1] in {"file", "ref", "source", "convert_file"}
+                and field_part(fields[-1])[0] in {"file", "ref", "source", "convert_file"}
             ):
                 selected = source_value(value)
                 if isinstance(selected, Compose):

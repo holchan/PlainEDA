@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -55,85 +56,109 @@ class Source:
 Operation = Edit | Source
 
 
+def _quoted(value: str, start: int) -> tuple[str, int]:
+    end = start + 1
+    while end < len(value):
+        if value[end] == "\\":
+            end += 2
+            continue
+        if value[end] == '"':
+            end += 1
+            try:
+                decoded = tomllib.loads("value = " + value[start:end])["value"]
+            except tomllib.TOMLDecodeError as error:
+                raise PlainEDAError("INVALID_EDIT_PATH", str(error), value) from None
+            if not isinstance(decoded, str):
+                raise PlainEDAError("INVALID_EDIT_PATH", "Expected a TOML basic string.", value)
+            return decoded, end
+        end += 1
+    raise PlainEDAError("INVALID_EDIT_PATH", "Unterminated quoted path segment.", value)
+
+
 def field_path(value: str) -> tuple[str, ...]:
-    """Read dotted fields with optional stable-ID selectors, including dots inside IDs."""
+    """Read field tokens, retaining quoted literals separately from selectors."""
     result: list[str] = []
-    start = 0
-    in_quote = False
-    escape = False
-    in_selector = False
-    bracket_depth = 0
-
-    for i, char in enumerate(value):
-        if in_quote:
-            if escape:
-                escape = False
-            elif char == "\\":
-                escape = True
-            elif char == '"':
-                in_quote = False
+    start = index = depth = 0
+    closed = False
+    while index < len(value):
+        char = value[index]
+        if char == '"':
+            _, index = _quoted(value, index)
             continue
-        if char == '"' and in_selector:
-            in_quote = True
-            continue
-
         if char == "[":
-            in_selector = True
-            bracket_depth += 1
+            if closed:
+                raise PlainEDAError("INVALID_EDIT_PATH", "Repeated entity selector.", value)
+            depth += 1
         elif char == "]":
-            if bracket_depth > 0:
-                # Only decrement to 0 if this ']' is followed by '.' or end-of-string
-                if bracket_depth == 1:
-                    if i == len(value) - 1 or value[i + 1] == ".":
-                        bracket_depth = 0
-                        in_selector = False
-                else:
-                    bracket_depth -= 1
-        elif char == "." and not in_selector and bracket_depth == 0:
-            result.append(value[start:i])
-            start = i + 1
-
-    if in_selector or bracket_depth != 0 or in_quote:
-        raise PlainEDAError("INVALID_EDIT_PATH", "Unbalanced or nested entity selector.")
+            depth -= 1
+            if depth < 0:
+                raise PlainEDAError("INVALID_EDIT_PATH", "Unexpected selector terminator.", value)
+            closed = depth == 0
+        elif char == "." and depth == 0:
+            result.append(value[start:index])
+            start = index + 1
+            closed = False
+        elif closed:
+            raise PlainEDAError("INVALID_EDIT_PATH", "Text after entity selector.", value)
+        index += 1
+    if depth:
+        raise PlainEDAError("INVALID_EDIT_PATH", "Unterminated entity selector.", value)
     result.append(value[start:])
-    if any(not part for part in result):
-        raise PlainEDAError("INVALID_EDIT_PATH", "Invalid field path.")
     for part in result:
-        _part(part)
+        if not part:
+            raise PlainEDAError("INVALID_EDIT_PATH", "Empty path segment.", value)
+        field_part(part)
     return tuple(result)
 
 
-def _part(value: str) -> tuple[str, str]:
-    if "[" in value:
-        field, _, rest = value.partition("[")
-        if not rest.endswith("]") or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", field):
+def field_part(value: str) -> tuple[str, str]:
+    """Decode one path token into a literal field and optional semantic selector."""
+    if value.startswith('"'):
+        field, end = _quoted(value, 0)
+    else:
+        match = re.match(r"[A-Za-z_][A-Za-z0-9_-]*", value)
+        if match is None:
+            raise PlainEDAError("INVALID_EDIT_PATH", "Invalid field name.", value)
+        field, end = match.group(), match.end()
+    rest = value[end:]
+    if not rest:
+        return field, ""
+    if not rest.startswith("[") or not rest.endswith("]"):
+        raise PlainEDAError("INVALID_EDIT_PATH", "Invalid entity selector.", value)
+    selector = rest[1:-1]
+    if selector.startswith('"'):
+        selected, end = _quoted(selector, 0)
+        if end != len(selector) or not selected:
+            raise PlainEDAError("INVALID_EDIT_PATH", "Invalid quoted identity.", value)
+        return field, selector
+    if "=" in selector:
+        key, _, selected = selector.partition("=")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", key) or not selected:
+            raise PlainEDAError("INVALID_EDIT_PATH", "Invalid selector key or value.", value)
+        if selected.startswith('"'):
+            selected, end = _quoted(selected, 0)
+            if end != len(selector.partition("=")[2]) or not selected:
+                raise PlainEDAError("INVALID_EDIT_PATH", "Invalid quoted selector value.", value)
+        elif key != "facts" and '"' in selected:
             raise PlainEDAError(
-                "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
+                "INVALID_EDIT_PATH", "A quoted selector value must begin with its quote.", value
             )
-        selector = rest[:-1]
-        if not selector:
+        if key == "index" and (not selected.isascii() or not selected.isdecimal()):
             raise PlainEDAError(
-                "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
+                "INVALID_FIELD_SELECTOR", "A structural index must be a nonnegative integer.", value
             )
-        if "=" in selector:
-            key, _, val = selector.partition("=")
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", key) or not val:
-                raise PlainEDAError(
-                    "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
-                )
-            return field, selector
-        if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]*", selector):
-            return field, selector
-        raise PlainEDAError(
-            "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
-        )
-    if "]" in value:
-        raise PlainEDAError(
-            "INVALID_EDIT_PATH", "An entity selector requires its semantic identity."
-        )
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", value):
-        raise PlainEDAError("INVALID_EDIT_PATH", "Invalid field name.")
-    return value, ""
+        return field, key + "=" + selected
+    if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]*", selector):
+        return field, selector
+    raise PlainEDAError("INVALID_EDIT_PATH", "Invalid entity identity.", value)
+
+
+def selector_parts(identity: str) -> tuple[str, bool, str]:
+    """Separate native-key selection from an implicit identity, decoding quoted IDs."""
+    if identity.startswith('"'):
+        return "id", False, _quoted(identity, 0)[0]
+    key, explicit, selected = identity.partition("=")
+    return (key, True, selected) if explicit else ("id", False, identity)
 
 
 @dataclass(frozen=True)
@@ -160,12 +185,12 @@ def lookup(document: Table, path: tuple[str, ...]) -> Value | None:
     for part in path:
         if not isinstance(current, Table):
             return None
-        name, identity = _part(part)
+        name, identity = field_part(part)
         item = current.get(name)
         if identity:
             if not isinstance(item, tuple):
                 return None
-            key, explicit, selected = identity.partition("=")
+            key, explicit, selected = selector_parts(identity)
             if explicit and key == "index":
                 if not selected.isascii() or not selected.isdecimal():
                     raise PlainEDAError(
@@ -187,7 +212,7 @@ def lookup(document: Table, path: tuple[str, ...]) -> Value | None:
                 and (
                     canonical_json(row.without("id", "index")) == selected
                     if explicit and key == "facts"
-                    else row.get(key if explicit else "id") == (selected if explicit else identity)
+                    else row.get(key if explicit else "id") == selected
                 )
             )
             if len(matches) > 1:
@@ -207,7 +232,7 @@ def _projection(
     observer: Callable[[Table, Table, tuple[str, str]], None] | None = None,
 ) -> Table:
     """Keep entity identity while projecting a field from an entity array."""
-    name, identity = _part(path[0])
+    name, identity = field_part(path[0])
     value = document.get(name)
     if value is None:
         raise PlainEDAError("FILTER_TARGET_NOT_FOUND", ".".join(path))
@@ -217,8 +242,8 @@ def _projection(
             raise PlainEDAError("FILTER_TARGET_NOT_FOUND", ".".join(path))
         row = table(selected)
         if len(path) > 1:
-            if "=" in identity:
-                key, _, val = identity.partition("=")
+            key, explicit, val = selector_parts(identity)
+            if explicit:
                 if key == "facts":
                     stub = Table()
                 elif name == "documents":
@@ -226,7 +251,7 @@ def _projection(
                 else:
                     stub = Table(((key, val),))
             else:
-                stub = Table((("id", identity),))
+                stub = Table((("id", val),))
             value = (merge(stub, _projection(row, path[1:], observer)),)
         else:
             value = (row,)
@@ -254,10 +279,10 @@ def apply(
 
     def change(current: Table, remaining: tuple[str, ...]) -> Table:
         first, *rest = remaining
-        name, identity = _part(first)
+        name, identity = field_part(first)
         if identity:
-            if "=" in identity:
-                key, _, selected = identity.partition("=")
+            key, explicit, selected = selector_parts(identity)
+            if explicit:
                 if key == "index":
                     raise PlainEDAError(
                         "COMPOSITION_SELECTOR_UNSUPPORTED",
@@ -309,7 +334,7 @@ def apply(
                 )
             entities = sequence(current.get(name), name)
             matches = [
-                index for index, row in enumerate(entities) if table(row).get("id") == identity
+                index for index, row in enumerate(entities) if table(row).get("id") == selected
             ]
             if (
                 not matches
@@ -324,7 +349,7 @@ def apply(
                     "Edit the layer source or replace the entities collection as a whole.",
                 )
             if not matches and not rest and edit.kind is EditKind.SET:
-                if table(replacement).get("id") != identity:
+                if table(replacement).get("id") != selected:
                     raise PlainEDAError(
                         "ENTITY_ID_CHANGE", "Created identity must match its selector."
                     )
@@ -337,7 +362,7 @@ def apply(
                 )
             index = matches[0]
             updated = change(table(entities[index]), tuple(rest)) if rest else replacement
-            if updated is not None and table(updated).get("id") != identity:
+            if updated is not None and table(updated).get("id") != selected:
                 raise PlainEDAError(
                     "ENTITY_ID_CHANGE",
                     "Changing identity requires an explicit remove/create operation.",
@@ -354,18 +379,18 @@ def apply(
                 not rest,
             )
         if not rest:
-            if edit.kind is EditKind.DELETE and current.get(first) is None:
+            if edit.kind is EditKind.DELETE and current.get(name) is None:
                 raise PlainEDAError(
                     "EDIT_TARGET_NOT_FOUND", f"Cannot remove missing field {first!r}."
                 )
-            return changed(current, current.with_field(first, replacement), first, True)
-        nested = current.get(first)
+            return changed(current, current.with_field(name, replacement), name, True)
+        nested = current.get(name)
         if nested is None and edit.kind is EditKind.SET:
             nested = Table()
         return changed(
             current,
-            current.with_field(first, change(table(nested, ".".join(edit.path)), tuple(rest))),
-            first,
+            current.with_field(name, change(table(nested, ".".join(edit.path)), tuple(rest))),
+            name,
             False,
         )
 

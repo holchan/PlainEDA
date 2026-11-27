@@ -3,7 +3,15 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from plaineda.core.composition import Composition, Edit, EditKind, Origin, lookup
+from plaineda.core.composition import (
+    Composition,
+    Edit,
+    EditKind,
+    Origin,
+    field_part,
+    lookup,
+    selector_parts,
+)
 from plaineda.core.composition import relationship as is_relationship
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, freeze, table
@@ -39,6 +47,22 @@ def composed(
         operation = operations.operations[origin.operation]
         return isinstance(operation, Edit) and operation.kind is EditKind.DEFAULT
 
+    def semantic(parts: tuple[str, ...]) -> tuple[tuple[str, tuple[str, str] | None], ...]:
+        result: list[tuple[str, tuple[str, str] | None]] = []
+        for name, selector in map(field_part, parts):
+            key, _, value = selector_parts(selector)
+            result.append((name, (key, value) if selector else None))
+        return tuple(result)
+
+    selected_path = semantic(path)
+
+    def overlaps(origin: Origin) -> bool:
+        authored = semantic(origin.path)
+        return (
+            authored[: len(selected_path)] == selected_path
+            or selected_path[: len(authored)] == authored
+        )
+
     return tuple(
         Provenance(
             "default/derived"
@@ -51,7 +75,7 @@ def composed(
             origin.operation,
         )
         for origin in origins
-        if origin.path[: len(path)] == path or path[: len(origin.path)] == origin.path
+        if overlaps(origin)
     )
 
 
@@ -119,8 +143,8 @@ def explain(
         # Expected-ID selectors are optional on owned/shared declarations. Resolve
         # their semantic key from the already consumed child rather than requiring
         # redundant IDs in authored relationship records.
-        if child is None and "[" in part:
-            name = part.partition("[")[0]
+        name, selector = field_part(part)
+        if child is None and selector:
             rows = current.get(name)
             matches: list[Table] = []
             if isinstance(rows, tuple):
@@ -136,7 +160,7 @@ def explain(
             child = matches[0] if matches else None
         if child is None:
             return (Provenance("default/derived", field=(*local, *remaining)),)
-        context = graph.field_owner(current, part.partition("[")[0], context)
+        context = graph.field_owner(current, name, context)
         if not rest and not isinstance(child, Table):
             return (Provenance(relationship, str(context), (*local, part)),)
         return walk(child, tuple(rest), context, relationship, (*local, part), active)
