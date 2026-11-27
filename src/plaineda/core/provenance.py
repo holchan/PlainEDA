@@ -105,27 +105,26 @@ def explain(
         context: Path,
         relationship: str,
         local: tuple[str, ...] = (),
-        active: tuple[Path, ...] = (),
+        active: tuple[tuple[Path, tuple[str, ...]], ...] = (),
     ) -> tuple[Provenance, ...]:
         if not isinstance(current, Table):
             return (Provenance(relationship, str(context), local),)
         selected = source(current) if is_relationship(current) else Inline(current)
         if isinstance(selected, File | Ref):
             target = graph.locator(selected.locator, graph.owner(current, context))
-            if target in active:
+            selection = (target, selected.section)
+            if selection in active:
                 raise PlainEDAError(
                     "DEPENDENCY_CYCLE", "A provenance source contains a cycle.", str(target)
                 )
             raw = graph.document(target)
-            if selected.section:
-                raw = table(lookup(graph.resolve_table(target), selected.section))
             return walk(
                 raw,
-                remaining,
+                (*selected.section, *remaining),
                 target,
                 "owned-file" if isinstance(selected, File) else "shared-ref",
                 (),
-                (*active, target),
+                (*active, selection),
             )
         if isinstance(selected, Compose):
             resolved, origins = graph.composition_resolution(selected, context)
@@ -139,7 +138,9 @@ def explain(
                 else result or nested
             )
         if selected.document is not current:
-            return walk(selected.document, remaining, context, relationship, local, active)
+            return walk(
+                selected.document, remaining, context, relationship, (*local, "inline"), active
+            )
         if not remaining:
             return (Provenance(relationship, str(context), local),)
         part, *rest = remaining
