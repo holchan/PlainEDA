@@ -35,7 +35,7 @@ No sibling-directory or whole-filesystem scan discovers consumers. Select other 
 
 == What changes
 
-Unit keys update physical mappings and selected Schematic consumers. A standalone Convert Unit selected as primary binds through its exact declared Normal/Convert pair when the owning Symbol is explicitly selected. Shared declarations with ambiguous paired owners still refuse; selecting a primary source does not make every related declaration writable.
+Unit keys update physical mappings and selected Schematic consumers. A standalone Convert Unit selected as primary binds through its exact declared Normal/Convert pair when the owning Symbol is explicitly selected. Selected pairs sharing the same authored declaration form one rename closure, including pairs reached through File/Ref aliases. Equal values at independent declarations do not establish a binding; selecting a primary source does not make every related declaration writable.
 Pin keys update the selected view's instance and occurrence terminal overrides; native numeric positions, pin names and physical numbers remain independent.
 Page keys update scene membership, relationship assertions and Page segments in occurrence paths.
 Instance package references update selected device occurrences in that Page.
