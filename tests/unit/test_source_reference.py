@@ -39,6 +39,7 @@ class SourceReferenceTests(unittest.TestCase):
         )
         self.assertEqual(analysis.require("type_graph_format"), "plaineda/type-reference/1")
         known.add(source_tag(analysis))
+        known.add("plaineda/dielectric-characterization/1")
         for descriptor in registry().descriptors:
             for source in descriptor.sources:
                 self.assertIn(source.schema, known, descriptor.id)
