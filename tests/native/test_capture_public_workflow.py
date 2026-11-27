@@ -498,10 +498,10 @@ class NativeCapturePublicWorkflowTests(unittest.TestCase):
                 for instance in page.instances
             },
             {
-                "U1": ("Driver", point(100, 100), 0),
-                "R1": ("Resistor", point(200, 100), 0),
-                "U2": ("Load", point(320, 100), 0),
-                "U3": ("Load", point(150, 200), 90),
+                "U1": ("normal:Driver", point(100, 100), 0),
+                "R1": ("normal:Resistor", point(200, 100), 0),
+                "U2": ("normal:Load", point(320, 100), 0),
+                "U3": ("normal:Load", point(150, 200), 90),
             },
         )
         self.assertEqual(len(connectivity.nets), 2)
