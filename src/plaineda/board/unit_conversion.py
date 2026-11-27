@@ -1457,27 +1457,105 @@ def _exact_track_contact(
     )
 
 
-def _exact_arc_disk_contact(
-    arc: Arc, arc_width: Decimal, disk: Circle, disk_width: Decimal
-) -> bool | None:
-    """Compare disk distance to a swept Arc with squared rational bounds."""
+def _exact_arc_point_contact(arc: Arc, point: Point, allowance: Fraction) -> bool | None:
+    """Compare point distance to a swept Arc with squared rational bounds."""
     cx, cy = Fraction(arc.center.x), Fraction(arc.center.y)
     ax, ay = Fraction(arc.start.x) - cx, Fraction(arc.start.y) - cy
     bx, by = Fraction(arc.end.x) - cx, Fraction(arc.end.y) - cy
     radius_squared = ax * ax + ay * ay
     if radius_squared == 0 or radius_squared != bx * bx + by * by:
         return None
-    px, py = Fraction(disk.center.x) - cx, Fraction(disk.center.y) - cy
-    allowance = Fraction(disk.radius) + (Fraction(arc_width) + Fraction(disk_width)) / 2
+    px, py = Fraction(point.x) - cx, Fraction(point.y) - cy
     threshold = allowance * allowance
     if min((px - ax) ** 2 + (py - ay) ** 2, (px - bx) ** 2 + (py - by) ** 2) <= threshold:
         return True
-    if not allegro_copper.point_in_arc_sector(disk.center, arc):
+    if not allegro_copper.point_in_arc_sector(point, arc):
         return False
     distance_squared = px * px + py * py
     remainder = distance_squared + radius_squared - threshold
     # Preserve the sign before squaring the two-radical distance inequality.
     return remainder <= 0 or remainder * remainder <= 4 * distance_squared * radius_squared
+
+
+def _exact_arc_disk_contact(
+    arc: Arc, arc_width: Decimal, disk: Circle, disk_width: Decimal
+) -> bool | None:
+    return _exact_arc_point_contact(
+        arc, disk.center, Fraction(disk.radius) + (Fraction(arc_width) + Fraction(disk_width)) / 2
+    )
+
+
+def _exact_arc_rectangle_contact(arc: Arc, width: Decimal, edges: tuple[Line, ...]) -> bool | None:
+    """Compare a circular stroke with a filled axis-aligned rectangle exactly."""
+    cx, cy = Fraction(arc.center.x), Fraction(arc.center.y)
+    ax, ay = Fraction(arc.start.x) - cx, Fraction(arc.start.y) - cy
+    bx, by = Fraction(arc.end.x) - cx, Fraction(arc.end.y) - cy
+    radius_squared = ax * ax + ay * ay
+    if not radius_squared or radius_squared != bx * bx + by * by:
+        return None
+    allowance = Fraction(width) / 2
+    xmin, xmax = min(Fraction(e.start.x) for e in edges), max(Fraction(e.start.x) for e in edges)
+    ymin, ymax = min(Fraction(e.start.y) for e in edges), max(Fraction(e.start.y) for e in edges)
+
+    def sign(a: Fraction, b: Fraction, q: Fraction) -> int:
+        # Preserve the sign before comparing the squared radical terms.
+        if not b or not q:
+            return (a > 0) - (a < 0)
+        if not a or (a > 0) == (b > 0):
+            return (b > 0) - (b < 0)
+        difference = a * a - b * b * q
+        return ((difference > 0) - (difference < 0)) * ((a > 0) - (a < 0))
+
+    def in_sweep(x: Fraction, u: Fraction, y: Fraction, v: Fraction, q: Fraction) -> bool:
+        # The candidate direction is (x + u*sqrt(q), y + v*sqrt(q)).
+        left = sign(ax * y - ay * x, ax * v - ay * u, q)
+        right = sign(x * by - y * bx, u * by - v * bx, q)
+        if arc.clockwise:
+            left, right = -right, -left
+        sweep_cross = (bx * ay - by * ax) if arc.clockwise else (ax * by - ay * bx)
+        return left >= 0 and right >= 0 if sweep_cross >= 0 else left >= 0 or right >= 0
+
+    for endpoint in (arc.start, arc.end):
+        x, y = Fraction(endpoint.x), Fraction(endpoint.y)
+        dx, dy = max(xmin - x, Fraction(0), x - xmax), max(ymin - y, Fraction(0), y - ymax)
+        if dx * dx + dy * dy <= allowance * allowance:
+            return True
+    for edge in edges:
+        if _exact_arc_point_contact(arc, edge.start, allowance):
+            return True
+
+    zero = Fraction(0)
+    for horizontal, fixed, low, high in (
+        (True, ymin - cy, xmin - cx, xmax - cx),
+        (True, ymax - cy, xmin - cx, xmax - cx),
+        (False, xmin - cx, ymin - cy, ymax - cy),
+        (False, xmax - cx, ymin - cy, ymax - cy),
+    ):
+        remaining = radius_squared - fixed * fixed
+        for direction in (Fraction(-1), Fraction(1)):
+            # Centerline crossings have one rational and one radical coordinate.
+            if (
+                remaining >= 0
+                and sign(-low, direction, remaining) >= 0
+                and sign(-high, direction, remaining) <= 0
+            ):
+                candidate = (
+                    (zero, direction, fixed, zero) if horizontal else (fixed, zero, zero, direction)
+                )
+                if in_sweep(*candidate, remaining):
+                    return True
+            # An interior edge minimum away from a crossing is at a cardinal extremum.
+            if (
+                low <= 0 <= high
+                and sign(allowance - fixed, direction, radius_squared) >= 0
+                and sign(-allowance - fixed, direction, radius_squared) <= 0
+            ):
+                candidate = (
+                    (zero, zero, direction, zero) if horizontal else (direction, zero, zero, zero)
+                )
+                if in_sweep(*candidate, zero):
+                    return True
+    return False
 
 
 _TopologyItem = tuple[str, str, Line | Arc | Circle | m.CopperShape, Decimal, int]
@@ -1832,6 +1910,9 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                         edge.start.y for edge in edges
                     )
 
+                if isinstance(other, Arc):
+                    exact = _exact_arc_rectangle_contact(other, width, edges)
+                    return upper if exact is None else exact
                 if isinstance(other, Line | Circle):
                     witnesses = (
                         (other.start, other.end) if isinstance(other, Line) else (other.center,)
