@@ -771,7 +771,7 @@ def generated_preview(
         drawing = table(value.require("design"))
         if {key for key, _ in drawing.entries} != {"comps"}:
             return False
-        if drawing.get("comps") != (Table(),) and not _geometry_preview(
+        if not _geometry_preview(
             drawing.get("comps"), observed, decoded, pin_outline_layers=pin_outline_layers
         ):
             return False
