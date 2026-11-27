@@ -685,9 +685,13 @@ def compile(schematic: Schematic) -> Connectivity:
             (primary_bus_expressions[node] for node in nodes if node in primary_bus_expressions),
             default=None,
         )
+        primary_bus = Bus.parse(primary[1]) if primary is not None else None
+        primary_is_complete = primary_bus is not None and {
+            union.root(member_node(member)) for member in primary_bus.members
+        } == {union.root(member_node(member)) for bus in expressions for member in bus.members}
         selected = (
-            Bus.parse(primary[1])
-            if primary is not None
+            primary_bus
+            if primary_is_complete and primary_bus is not None
             else min(expressions, key=lambda bus: (-len(bus.indices), bus.name.casefold()))
         )
         ordered_members: list[str] = []
@@ -698,7 +702,8 @@ def compile(schematic: Schematic) -> Connectivity:
                 if member_root not in seen_roots:
                     seen_roots.add(member_root)
                     ordered_members.append(member)
-        bus_member_names[root] = tuple(ordered_members)
+        if primary_is_complete:
+            bus_member_names[root] = tuple(ordered_members)
         anchors = tuple(member_node(member) for member in ordered_members)
         member_anchors_by_root[root] = {
             member.casefold(): member_node(member) for bus in expressions for member in bus.members
@@ -775,6 +780,10 @@ def compile(schematic: Schematic) -> Connectivity:
     groups: dict[_Node, list[_Node]] = {}
     for node in union.parents:
         groups.setdefault(union.root(node), []).append(node)
+    member_names = {
+        union.root(node): tuple(sorted({name for item in nodes for name in names.get(item, ())}))
+        for node, nodes in groups.items()
+    }
     nets: list[Net] = []
     dangling: list[ResolvedPin] = []
     net_by_root: dict[_Node, str] = {}
@@ -785,7 +794,11 @@ def compile(schematic: Schematic) -> Connectivity:
         bus_root = next(
             (bus_root_by_node[node] for node in group if node in bus_root_by_node), None
         )
-        members = bus_member_names.get(bus_root, ()) if bus_root is not None else ()
+        order = next((member_order[node] for node in group if node in member_order), ())
+        members = bus_member_names.get(
+            bus_root or (),
+            tuple(dict.fromkeys(member_names[union.root(node)][0] for node in order)),
+        )
         if not connected_wires and not net_names and len(connected_pins) <= 1:
             dangling.extend(connected_pins)
             continue
