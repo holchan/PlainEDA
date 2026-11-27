@@ -12,9 +12,11 @@ from plaineda.board import model as m
 from plaineda.board.source import data, from_data
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import dumps, load, sequence, table
 from plaineda.core.geometry import Circle, Line, Path, Point
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.contacts import Drill, Pad, Padstack, PadstackRef, Pin, PinText
+from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.sources import Sources
 
 
@@ -325,3 +327,31 @@ def test_metric_replacement_on_imperial_footprint_keeps_exact_contact(
     result = convert_board_units(board, Units("mm", 1), source_only=True).board
     assert accepted(result) == result
     assert result.padstacks[0].pads[0].width == D(".6")
+
+
+@pytest.mark.parametrize("shape", ["CIRCLE", "RECTANGLE"])
+@pytest.mark.parametrize("reference", ["contact", "LegacyContact", "legacycontact"])
+def test_accepted_pin_recipe_alias_does_not_skip_contact_certificate(
+    tmp_path: FilePath, shape: str, reference: str
+) -> None:
+    board = contact_board(tmp_path, shape)
+    footprint = board.footprints[0].footprint
+    recipe = footprint.padstacks[0].path
+    assert recipe is not None
+    recipe.write_text(dumps(load(recipe).with_field("id", "LegacyContact")), encoding="utf-8")
+    pins = next(section.path for section in footprint.sections if section.name == "pins")
+    assert pins is not None
+    document = load(pins)
+    document = document.with_field(
+        "pins",
+        tuple(
+            table(row).with_field("padstack", reference)
+            for row in sequence(document.require("pins"))
+        ),
+    )
+    pins.write_text(dumps(document), encoding="utf-8")
+    footprint = read_footprint(footprint.root)
+    board = accepted(replace(board, footprints=(m.FootprintDefinition(footprint.id, footprint),)))
+    with pytest.raises(PlainEDAError) as caught:
+        convert_board_units(board, Units("mm", 1), source_only=True)
+    assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
