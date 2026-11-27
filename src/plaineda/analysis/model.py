@@ -1,10 +1,11 @@
-"""Immutable source values for the offline circuit-transient study slice."""
+"""Immutable source values for the offline analysis study slices."""
 
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
+from plaineda.board.model import Board
 from plaineda.core.document import Table
 
 InitialState = Literal["device-initial-conditions", "equilibrium"]
@@ -21,6 +22,82 @@ class Quantity:
     @property
     def spice_literal(self) -> str:
         return self.number_text + self.authored_unit
+
+
+@dataclass(frozen=True)
+class BoardContact:
+    authored: str
+    refdes: str
+    pin: str
+    net: str
+    members: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DielectricPoint:
+    frequency: Quantity
+    relative_permittivity: Decimal
+    loss_tangent: Decimal
+
+
+@dataclass(frozen=True)
+class DielectricCharacterization:
+    path: Path
+    locator: str
+    document: Table
+    material: str
+    temperature: Quantity
+    interpolation: str
+    points: tuple[DielectricPoint, ...]
+    raw: bytes
+
+
+@dataclass(frozen=True)
+class BoardMaterialBinding:
+    board_material: str
+    characterization: DielectricCharacterization
+    board_value: Decimal | None
+    layers: tuple[Table, ...]
+    evaluations: tuple[Table, ...]
+
+
+@dataclass(frozen=True)
+class BoardDcDropStudy:
+    path: Path
+    board_path: Path
+    board_locator: str
+    document: Table
+    board: Board
+    temperature: Quantity
+    source: tuple[BoardContact, BoardContact]
+    source_voltage: Quantity
+    sink: tuple[BoardContact, BoardContact]
+    sink_current: Quantity
+    return_status: str
+
+
+@dataclass(frozen=True)
+class BoardPort:
+    name: str
+    positive: BoardContact
+    negative: BoardContact
+    reference_impedance: Quantity
+
+
+@dataclass(frozen=True)
+class BoardNetworkStudy:
+    path: Path
+    board_path: Path
+    board_locator: str
+    document: Table
+    board: Board
+    temperature: Quantity
+    material_bindings: tuple[BoardMaterialBinding, ...]
+    ports: tuple[BoardPort, ...]
+    sweep_start: Quantity
+    sweep_stop: Quantity
+    sampling: str
+    return_status: str
 
 
 @dataclass(frozen=True)
@@ -82,3 +159,6 @@ class CircuitTransientStudy:
 class DeckPlan:
     directives: tuple[str, ...]
     deck: bytes
+
+
+Study = CircuitTransientStudy | BoardDcDropStudy | BoardNetworkStudy
