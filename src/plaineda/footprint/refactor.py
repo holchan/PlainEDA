@@ -1,5 +1,6 @@
 """Bind Footprint declaration keys and explicit cross-domain relationships."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
@@ -12,6 +13,7 @@ from plaineda.footprint.contacts import (
     Pin,
     Via,
     padstack_registry,
+    pin_padstack,
     pin_source_reference,
     via_source_reference,
 )
@@ -62,6 +64,22 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
         key = ids[selector] if selected.get("id") is not None else padstack_names[selector]
         index.links(key, relationship, context)
     pins = value.section("pins")
+    recipes = tuple(Padstack.read(section.document) for section in value.padstacks)
+    registry = padstack_registry(
+        recipes, documents=tuple(section.document for section in value.padstacks)
+    )
+
+    def pin_key(reference: str) -> int:
+        if reference in padstacks:
+            return padstacks[reference]
+        recipe = pin_padstack(reference, registry)
+        if recipe is None:
+            raise PlainEDAError("PIN_PADSTACK_NOT_FOUND", "Pin uses a missing padstack.")
+        aliases = [
+            key for name, key in padstacks.items() if name.casefold() == reference.casefold()
+        ]
+        return aliases[0]
+
     for row, pin in zip(rows(pins, "pins"), Pin.read_all(pins), strict=True):
         if row.get("id") is not None:
             claim(row, "pin")
@@ -70,7 +88,7 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
             selector = f"pin:number:{pin.number}"
             ids[selector] = key
             reference_prefixes[selector] = "pin:number:"
-        index.use(padstacks[text(row.require("padstack"))], row, "padstack")
+        index.use(pin_key(text(row.require("padstack"))), row, "padstack", casefold=True)
     for row in rows(pins, "vias"):
         if row.get("id") is not None:
             claim(row, "via")
@@ -110,7 +128,7 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
     for row in rows(electrical, "nets"):
         claim(row, "net")
         net_names[text(row.require("name"))] = claim(row, "net-name", "name")
-    _contact_targets(index, value, padstacks, padstack_names, net_names)
+    _contact_targets(index, value, padstack_names, net_names, pin_key)
     for row in rows(value.section("step"), "models"):
         claim(row, "model")
     for row in rows(electrical, "relations"):
@@ -220,9 +238,9 @@ def master_path(value: Footprint, identity: str) -> Path:
 def _contact_targets(
     index: Index,
     value: Footprint,
-    padstacks: dict[str, int],
     padstack_names: dict[str, int],
     net_names: dict[str, int],
+    pin_key: Callable[[str], int],
 ) -> None:
     assignments = tuple(
         row
@@ -237,26 +255,37 @@ def _contact_targets(
 
         for row in assignments:
             if row.get("target") == selector:
-                index.use(key, row, "target", renderer=render)
+                index.use(key, row, "target", renderer=render, casefold=True)
         for row in relations:
             for ordinal, member in enumerate(sequence(row.require("members"))):
                 if member == selector:
-                    index.use(key, row, "members", offset=ordinal, renderer=render)
+                    index.use(key, row, "members", offset=ordinal, renderer=render, casefold=True)
 
     pins = value.section("pins")
+    recipes = tuple(Padstack.read(section.document) for section in value.padstacks)
+    registry = padstack_registry(
+        recipes, documents=tuple(section.document for section in value.padstacks)
+    )
     for pin in Pin.read_all(pins):
         if pin.kind == "MECHANICAL":
             bind(
-                padstacks[pin.padstack.value],
+                pin_key(pin.padstack.value),
                 pin_source_reference(pin),
                 "pin:facts:",
                 pin.document(),
                 "padstack",
             )
-    recipes = tuple(Padstack.read(section.document) for section in value.padstacks)
-    registry = padstack_registry(
-        recipes, documents=tuple(section.document for section in value.padstacks)
-    )
+            recipe = pin_padstack(pin.padstack.value, registry)
+            if recipe is not None and pin_source_reference(pin, recipes) != pin_source_reference(
+                pin
+            ):
+                bind(
+                    padstack_names[recipe.name],
+                    pin_source_reference(pin, recipes),
+                    "pin:facts:",
+                    pin.document().with_field("padstack", recipe.name),
+                    "padstack",
+                )
     for via in Via.read_all(pins):
         name = registry[via.padstack.value].name
         selector = via_source_reference(via, recipes)

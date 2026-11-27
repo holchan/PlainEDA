@@ -391,6 +391,22 @@ def padstack_registry(
     return result
 
 
+def pin_padstack(reference: str, registry: Mapping[str, Padstack]) -> Padstack | None:
+    """Preserve exact reference precedence before the accepted Pin case fallback."""
+    if reference in registry:
+        return registry[reference]
+    matches = {
+        recipe.name: recipe
+        for key, recipe in registry.items()
+        if key.casefold() == reference.casefold()
+    }
+    if len(matches) > 1:
+        raise PlainEDAError(
+            "PADSTACK_REFERENCE_CONFLICT", "A padstack reference is ambiguous.", reference
+        )
+    return next(iter(matches.values()), None)
+
+
 def padstack_targets(
     document: Table, recipes: tuple[Padstack, ...], *, bind: bool = False
 ) -> Table:
@@ -415,15 +431,18 @@ def padstack_references(document: Table, recipes: tuple[Padstack, ...]) -> Table
     """Canonicalize only typed padstack reference fields; never rewrite literal strings."""
     registry = padstack_registry(recipes)
 
-    def name(value: str) -> str:
-        return registry[value].name if value in registry else value
+    def name(value: str, *, pin: bool = False) -> str:
+        recipe = pin_padstack(value, registry) if pin else registry.get(value)
+        return recipe.name if recipe is not None else value
 
     for collection in ("pins", "vias"):
         if document.get(collection) is not None:
             document = document.with_field(
                 collection,
                 tuple(
-                    row.with_field("padstack", name(text(row.require("padstack"))))
+                    row.with_field(
+                        "padstack", name(text(row.require("padstack")), pin=collection == "pins")
+                    )
                     for raw in sequence(document.require(collection))
                     for row in (table(raw),)
                 ),
@@ -752,7 +771,7 @@ class Via:
         return tuple(result)
 
 
-def pin_source_reference(pin: Pin) -> str:
+def pin_source_reference(pin: Pin, recipes: tuple[Padstack, ...] = ()) -> str:
     """Return a source selector made only from native Pin facts.
 
     Numbered Pins have a real native key. Mechanical Pins have no native name,
@@ -761,7 +780,11 @@ def pin_source_reference(pin: Pin) -> str:
     """
     if pin.kind == "NUMBERED":
         return f"pin:number:{pin.number}"
-    return "pin:facts:" + canonical_json(pin.document())
+    recipe = pin_padstack(pin.padstack.value, padstack_registry(recipes)) if recipes else None
+    facts = pin.document()
+    if recipe is not None:
+        facts = facts.with_field("padstack", recipe.name)
+    return "pin:facts:" + canonical_json(facts)
 
 
 def via_source_reference(via: Via, recipes: tuple[Padstack, ...] = ()) -> str:
@@ -781,7 +804,7 @@ def contact_reference_matches(
     """Resolve a source selector or legacy alias to execution-local owner handles."""
     matches: list[EntityId] = []
     for pin in pins:
-        if target in {pin.id.value, pin_source_reference(pin)}:
+        if target in {pin.id.value, pin_source_reference(pin), pin_source_reference(pin, recipes)}:
             matches.append(pin.id)
     for via in vias:
         if target in {via.id.value, via_source_reference(via, recipes)}:

@@ -355,13 +355,15 @@ class Sources:
                 )
         padstacks = tuple(self.padstacks)
         owner_references: dict[str, str] = {}
+        factual_references: dict[str, str] = {}
         reference_counts: dict[str, int] = {}
         for pin in self.pins:
             if pin.id.value in owner_references:
                 raise PlainEDAError(
                     "DUPLICATE_ID", "Duplicate contact owner identity.", pin.id.value
                 )
-            reference = pin_source_reference(pin)
+            reference = pin_source_reference(pin, padstacks)
+            factual_references[pin_source_reference(pin)] = reference
             owner_references[pin.id.value] = reference
             reference_counts[reference] = reference_counts.get(reference, 0) + 1
         for via in self.vias:
@@ -370,13 +372,16 @@ class Sources:
                     "DUPLICATE_ID", "Duplicate contact owner identity.", via.id.value
                 )
             reference = via_source_reference(via, padstacks)
+            factual_references[via_source_reference(via)] = reference
             owner_references[via.id.value] = reference
             reference_counts[reference] = reference_counts.get(reference, 0) + 1
 
         master_targets = {master.id.value: master.source_key for master in self.masters}
 
         def owner_source_target(target: str) -> str:
-            reference = master_targets.get(target, owner_references.get(target, target))
+            reference = master_targets.get(
+                target, owner_references.get(target, factual_references.get(target, target))
+            )
             if reference_counts.get(reference, 0) > 1:
                 raise PlainEDAError(
                     "AMBIGUOUS_CONTACT_OWNER_REFERENCE",

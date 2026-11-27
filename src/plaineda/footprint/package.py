@@ -46,6 +46,7 @@ from plaineda.footprint.contacts import (
     padstack_references,
     padstack_registry,
     padstack_targets,
+    pin_padstack,
     pin_source_reference,
     via_source_reference,
 )
@@ -401,7 +402,7 @@ class Footprint:
             identity = matches[0]
             pin = next((item for item in contact_pins if item.id == identity), None)
             if pin is not None:
-                return pin_source_reference(pin)
+                return pin_source_reference(pin, recipes)
             via = next((item for item in contact_vias if item.id == identity), None)
             if via is not None:
                 return via_source_reference(via, recipes)
@@ -640,13 +641,12 @@ def validate_state(footprint: Footprint) -> None:
             "ASSET_OWNERSHIP_MISMATCH", "Every STEP model needs exactly one resolved asset."
         )
 
-    padstacks_ci = {name.casefold() for name in padstacks}
     for row in sequence(footprint.section("pins").get("pins")):
         pin = table(row)
         if pin.get("id") is not None:
             claim(text(pin.require("id")))
         reference = text(pin.get("padstack"))
-        if reference.casefold() not in padstacks_ci:
+        if pin_padstack(reference, padstacks) is None:
             raise PlainEDAError(
                 "PIN_PADSTACK_NOT_FOUND",
                 f"Pin {pin.get('number')!r} uses missing padstack {reference!r}.",
