@@ -1,0 +1,32 @@
+schema = "plaineda/board/1"
+id = "repeated-rail-load"
+name = "Repeated rail load"
+units = "mm"
+accuracy = 4
+
+[[footprints]]
+id = "six-contact"
+file = "footprint.toml"
+
+[placement]
+schema = "plaineda/board-placement/1"
+components = [
+  { refdes = "J1", footprint = "six-contact", at = [0, 0] },
+  { refdes = "U1", footprint = "six-contact", at = [10, 0] },
+  { refdes = "U10", footprint = "six-contact", at = [20, 0] },
+]
+
+[logical]
+schema = "plaineda/board-logical/1"
+
+[[logical.nets]]
+name = "VCORE"
+pins = ["J1.P1", "U1.P1", "U1.P2", "U1.P3", "U10.P1", "U10.P2", "U10.P3"]
+
+[[logical.nets]]
+name = "VIO"
+pins = ["U1.P4", "U10.P4"]
+
+[[logical.nets]]
+name = "GND"
+pins = ["J1.G1", "U1.G1", "U1.G2", "U10.G1", "U10.G2"]

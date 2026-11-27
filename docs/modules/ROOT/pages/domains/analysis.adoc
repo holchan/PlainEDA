@@ -74,7 +74,68 @@ A `board-dc-drop` study refers to an existing Board using `board = "../controlle
 Its `[source]` table selects signed physical contacts with `positive = "J1.1"`, `negative = "J1.2"` and `voltage = "1 V"`.
 Its `[sink]` table selects `positive = "R1.2"`, `negative = "R1.1"` and `current = "100 mA"`.
 Contact names use the Board component and physical-pin vocabulary; unknown contacts and coincident endpoints are refused.
-Grouped contacts are unsupported.
+The source contacts and network ports retain their individually declared meanings.
+
+=== Occurrence-scoped load groups
+
+A sink can instead select physical pins of one exact Board occurrence.
+Both polarities then use arrays of complete local pin numbers or tables selecting one exact Board net within that occurrence.
+An explicit `distribution` is required even when each group currently contains one contact.
+For a fixed pair on a single occurrence:
+
+[source,toml]
+----
+[sink]
+component = "R1"
+positive = ["2"]
+negative = ["1"]
+current = "100 mA"
+distribution = "equal-current-per-pin"
+----
+
+For a package with several power and return pins:
+
+[source,toml]
+----
+[sink]
+component = "U1"
+positive = { net = "VCORE", exclude = ["P3"] }
+negative = { net = "GND" }
+current = "1 A"
+distribution = "equal-current-per-pin"
+----
+
+This selects only U1, even when U10 shares its Footprint and nets.
+Net selectors follow Board membership changes; fixed arrays follow the named physical pins.
+Every exclusion must belong to the selected occurrence/net before exclusion.
+Stale exclusions fail explicitly rather than silently changing the experiment.
+Each side requires a nonempty unique set of connected numbered electrical pins on one net, and the polarity nets must differ.
+Mechanical, unassigned and explicitly no-connect pins are unusable electrical members.
+A fixed group that spans rails fails with `CONTACT_GROUP_MULTIPLE_NETS`, naming the side and nets.
+Unknown occurrences, pin numbers and nets, duplicate members, stale exclusions, empty groups, conflicting polarities and missing or unsupported distributions have located `CONTACT_*` diagnostics with repairs.
+Scalar contacts cannot be mixed with scoped locators.
+Names and pin numbers are exact and case-sensitive; dots inside either remain part of their structural identity.
+
+Inspection preserves the authored selectors, exclusions, declaring `sink.source` path, total current and distribution alongside `sink.resolved.positive` and `sink.resolved.negative` arrays of `{component, pin, net}`, sorted by exact component/pin string order.
+`equal-current-per-pin` requests the total current divided independently by each side's count.
+Each `*_current_per_pin` record retains the exact total quantity, integer `divisor`, `sign` and direction; these are requested boundary conditions, not measured currents.
+For two positive and three return pins at 1 A the requests are exactly 1/2 A into the sink at each positive and 1/3 A out at each return.
+No rounded decimal replaces those fractions.
+`equipotential` requests a separate common potential within each polarity; individual pin currents remain unavailable until a qualified solve.
+
+`why STUDY sink.resolved.positive` identifies the study choices and the Board source owning the selected net members, including split logical sources.
+Semantic comparison keys group membership by the structural component/pin pair: a same-count pin swap produces separate removed and added entries, and moving a fixed group together to another rail changes its recorded net.
+Reordering fixed arrays or Board net members preserves electrical semantics; exact authored-byte identity can change.
+Selector spelling belongs to source inspection and provenance, while resolved memberships and distribution determine the load's electrical comparison.
+Duplicating a study for another occurrence does not edit its shared Footprint.
+
+Group constraints do not prove a conducting path or bridge an open return.
+Readiness stays blocked with unverified physical continuity and an unqualified backend.
+There are no solved per-pin potentials, currents or load-voltage reductions in this offline profile.
+For distributed currents a future result needs an explicit pair or named mean/envelope reduction; equipotential groups have one differential potential.
+No native solve or saved-result operation is available.
+
+=== Network and material bindings
 
 A `board-network` study refers to the same Board and temperature, and declares exactly two ordered `[[ports]]` tables.
 Each port has a unique `name`, signed `positive` and `negative` contacts and `reference_impedance = "50 ohm"`.
