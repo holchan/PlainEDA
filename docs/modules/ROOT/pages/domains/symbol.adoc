@@ -24,6 +24,9 @@ Each view declares its own pins by logical position; the usual case shares those
 The view writes pin rows in position order. Rearranging rows leaves the authored positions and per-device mappings intact.
 An alternate view can explicitly use a different position without creating a hidden pin in the other view.
 Physical mappings connect the positions declared by either view to package pin numbers and device designators.
+When every mapping declares an explicit device designator, authoring comparison treats mapping records as keyed facts independent of declaration order.
+An omitted designator retains declaration order because its positional device default can change.
+These comparison rules preserve authored mapping order, source digests, Unit order and each mapping's numbers, swaps and exclusions.
 An instance uses the pins and overrides of its selected view.
 Each mapping's `excluded` list removes terminal positions from that device's electrical interface while retaining their definition in the reusable view.
 Multiple physical devices can reuse one native cell without collapsing their distinct logical Units.
