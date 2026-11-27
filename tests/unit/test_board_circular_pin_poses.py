@@ -290,7 +290,7 @@ def test_same_net_alternate_path_survives(
 @pytest.mark.parametrize(
     "excluded", ["offset_x", "offset_y", "rectangle", "multi", "through", "flash"]
 )
-def test_other_local_pose_recipes_remain_excluded(
+def test_local_pose_recipe_certificate(
     tmp_path: Path, local: tuple[str, bool], excluded: str
 ) -> None:
     value = board(tmp_path, local)
@@ -316,9 +316,28 @@ def test_other_local_pose_recipes_remain_excluded(
     value = public(
         replace(value, footprints=(m.FootprintDefinition(fp.id, fp),)), tmp_path / "authored"
     )
-    assert _component_contact_items(value, 0) == []
+    contacts = _component_contact_items(value, 0)
+    supported = local == ("90", False) and excluded in {"offset_x", "offset_y", "rectangle"}
+    assert len(contacts) == int(supported)
+    if supported:
+        geometry = contacts[0][2]
+        if excluded == "rectangle":
+            assert isinstance(geometry, m.CopperShape)
+            assert {segment.start for segment in geometry.boundary.segments} == {
+                point(".038", ".018"),
+                point(".158", ".018"),
+                point(".158", ".078"),
+                point(".038", ".078"),
+            }
+        else:
+            center = point(".098", ".058") if excluded == "offset_x" else point(".088", ".048")
+            assert geometry == Circle(center, D(".03"))
     getcontext().clear_flags()
-    convert_board_units(value, Units("mm", 1), source_only=True)
+    if supported and excluded in {"offset_x", "rectangle"}:
+        with pytest.raises(PlainEDAError, match="physical same-net partition"):
+            convert_board_units(value, Units("mm", 1), source_only=True)
+    else:
+        convert_board_units(value, Units("mm", 1), source_only=True)
     assert not any(getcontext().flags.values())
 
 
