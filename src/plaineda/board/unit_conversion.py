@@ -1471,6 +1471,13 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
     definitions = {item.id.value: item.footprint for item in board.footprints}
     membership = {pin: net.name for net in board.logical.nets for pin in net.pins}
     shared = padstack_registry(board.padstacks)
+    replacements: dict[str, list[tuple[Padstack, Units]]] = {
+        key: [(recipe, board.units)] for key, recipe in shared.items()
+    }
+    for footprint in definitions.values():
+        for section in footprint.padstacks:
+            recipe = Padstack.read(section.document)
+            replacements.setdefault(recipe.name, []).append((recipe, footprint.units))
     for component in board.placement.components:
         if Fraction(component.rotation) % 90:
             continue
@@ -1484,15 +1491,23 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
             if net is None or pin.kind != "NUMBERED" or pin.rotation or pin.mirrored:
                 continue
             replacement = overrides.get(pin.number)
-            recipe = (
-                recipes.get(replacement)
-                if replacement
-                else pin_padstack(pin.padstack.value, recipes)
-            )
+            recipe = pin_padstack(pin.padstack.value, recipes)
             units = footprint.units
-            if replacement in shared:
-                recipe = shared[replacement]
-                units = board.units
+            if replacement:
+                candidates = replacements.get(replacement, [])
+                if not candidates:
+                    continue
+                recipe, units = candidates[0]
+                if any(
+                    owner_units != units
+                    or candidate.document(compact=False) != recipe.document(compact=False)
+                    for candidate, owner_units in candidates[1:]
+                ):
+                    raise PlainEDAError(
+                        "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
+                        "A replacement contact has conflicting declared recipe owners or units.",
+                        f"placement.components[{component.refdes}].pin_overrides[{pin.number}]",
+                    )
             if recipe is None or recipe.usage != "SMD" or recipe.drill.kind != "NONE":
                 continue
             pads = [pad for pad in recipe.pads if pad.category == "REGULAR"]
