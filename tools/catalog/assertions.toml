@@ -20,9 +20,9 @@ reason = "validate(document) applies the constraints schema before reading each 
 file = "src/plaineda/footprint/contacts.py"
 scope = "Pin.read_all"
 kind = "A"
-sha256 = "17f1e24dfb41436f84f5b4b118ac223f941a4f3076d285840fbcbd3b9a2c48d5"
+sha256 = "4d789e0b68dcceb68201109e8a1781de17304a099503f940d4003e9380b07930"
 expressions = ["isinstance(block, int | Decimal)", "raw_index is None or isinstance(raw_index, int | Decimal)", "isinstance(mirrored, bool) and isinstance(text_mirrored, bool)"]
-reason = "validate(document) proves text_block, optional legacy index, and Boolean presentation fields have their declared types; absent presentation defaults are typed constants."
+reason = "validate(document) proves text_block, optional legacy index, physical mirrored and presentation mirrored have their declared types. Missing numbered-pin mirrored and presentation values use typed Boolean constants; mechanical pose remains required."
 
 [[scopes]]
 file = "src/plaineda/footprint/contacts.py"
