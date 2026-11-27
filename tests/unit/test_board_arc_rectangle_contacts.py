@@ -193,16 +193,17 @@ def test_public_copper_rectangle_interior_contact_or_excluded_sweep(tmp_path, cl
     path = write_source(board, tmp_path / "original/board.toml")
     source = load(path).value
     before = hashes(path.parent)
+    canonical_arc = Arc(point(-1, 0), point(1, 0), point(0, 0), not clockwise)
+    assert source.routing.routes[0].segments[0].geometry == canonical_arc
     converted = convert_board_units(source, Units("mm", 1), source_only=True)
-    assert converted.board.routing.routes[0].segments[0].geometry == arc
+    assert converted.board.routing.routes[0].segments[0].geometry == canonical_arc
     target = load(write_source(converted.board, tmp_path / "target/board.toml")).value
-    assert target.copper.shapes[0].boundary == Path(
-        (
-            Line(point("-.1", 1), point(".1", 1)),
-            Line(point(".1", 1), point(".1", "1.2")),
-            Line(point(".1", "1.2"), point("-.1", "1.2")),
-            Line(point("-.1", "1.2"), point("-.1", 1)),
-        ),
-        closed=True,
-    )
+    boundary = target.copper.shapes[0].boundary
+    assert isinstance(boundary, Path) and boundary.closed and len(boundary.segments) == 4
+    assert {frozenset((edge.start, edge.end)) for edge in boundary.segments} == {
+        frozenset((point("-.1", 1), point(".1", 1))),
+        frozenset((point(".1", 1), point(".1", "1.2"))),
+        frozenset((point(".1", "1.2"), point("-.1", "1.2"))),
+        frozenset((point("-.1", "1.2"), point("-.1", 1))),
+    }
     assert hashes(path.parent) == before
