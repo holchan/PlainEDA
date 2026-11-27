@@ -9,9 +9,11 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
+from plaineda.analysis.application import resolve_study
 from plaineda.board.source import load as load_board
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
+from plaineda.core.source_graph import SourceGraph
 from plaineda.footprint.artwork import artwork_from_data
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.properties import Assignment, Definition, validate_assignments
@@ -108,6 +110,8 @@ def validate(*, canonical: bool = True) -> list[str]:
                     artwork_from_data(table(freeze(data)))
                 elif tag == "plaineda/board/1":
                     pass  # Checked above with its complete explicit dependency closure.
+                elif tag == "plaineda/analysis/1":
+                    resolve_study(path, SourceGraph(portable=True))
                 elif isinstance(tag, str) and tag.startswith("plaineda/board-"):
                     if path.resolve() not in contextual_board_sources:
                         errors.append(

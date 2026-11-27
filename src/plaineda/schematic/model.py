@@ -1082,7 +1082,12 @@ def from_data(
         scenes.append(
             Scene(
                 text(scene.require("name"), f"{location}.name"),
-                tuple(text(page) for page in sequence(scene.require("pages"), f"{location}.pages")),
+                tuple(
+                    text(page, f"{location}.pages[{page_index}]")
+                    for page_index, page in enumerate(
+                        sequence(scene.require("pages"), f"{location}.pages")
+                    )
+                ),
             )
         )
     return Schematic(

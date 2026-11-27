@@ -130,6 +130,32 @@ class AnalysisRCTests(unittest.TestCase):
         finally:
             temporary.cleanup()
 
+    def test_plan_inserts_before_end_and_preserves_trailing_comments_and_line_endings(self) -> None:
+        for ending in (b"\n", b"\r\n", b"\r"):
+            deck = ending.join(
+                (
+                    b"RC trailing comments",
+                    b"R1 out 0 1k",
+                    b"C1 out 0 1n IC=1",
+                    b".END",
+                    b"* trailing comment",
+                    b"",
+                    b"",
+                )
+            )
+            temporary, root = self._case(deck=deck)
+            try:
+                resolver = context().resolver
+                graph = resolver.source_graph(portable=True)
+                study = resolve_study(resolver.select(root / "transient.toml", graph), graph)
+                plan = plan_deck(study)
+                inserted = ending.join(item.encode("ascii") for item in plan.directives) + ending
+                with self.subTest(ending=ending):
+                    self.assertEqual(plan.deck, deck.replace(b".END", inserted + b".END"))
+                    self.assertEqual((root / "discharge.cir").read_bytes(), deck)
+            finally:
+                temporary.cleanup()
+
     def test_suffixes_signed_vectors_and_capacitor_polarity_are_preserved(self) -> None:
         manifest = (
             (FIXTURE / "transient.toml")
