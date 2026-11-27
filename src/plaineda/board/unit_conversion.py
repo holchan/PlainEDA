@@ -1461,11 +1461,11 @@ _TopologyItem = tuple[str, str, Line | Arc | Circle | m.CopperShape, Decimal, in
 
 
 def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
-    """Resolve single-layer plain SMD contacts at unmirrored, unrotated pins.
+    """Resolve single-layer plain SMD contacts with certified local pin poses.
 
-    Component quarter turns use the shared physical-position transform. Other
-    recipes and pin poses have no certificate here; no drill or thermal geometry
-    is inferred from the terminal origin.
+    Centered circles are invariant under local pin rotation and mirror. Other
+    pads require unmirrored, unrotated pins. Component quarter turns use the shared
+    physical-position transform; no drill or thermal geometry is inferred.
     """
     result: list[_TopologyItem] = []
     definitions = {item.id.value: item.footprint for item in board.footprints}
@@ -1488,7 +1488,7 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
         overrides = {item.pin: item.padstack for item in component.pin_overrides}
         for pin in Pin.read_all(footprint.section("pins")):
             net = membership.get(component.refdes + "." + pin.number)
-            if net is None or pin.kind != "NUMBERED" or pin.rotation or pin.mirrored:
+            if net is None or pin.kind != "NUMBERED":
                 continue
             replacement = overrides.get(pin.number)
             recipe = pin_padstack(pin.padstack.value, recipes)
@@ -1519,6 +1519,10 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
                 layer not in {"TOP", "BOTTOM"}
                 or pad.shape not in {"CIRCLE", "RECTANGLE"}
                 or pad.flash
+                or (
+                    (pin.rotation or pin.mirrored)
+                    and (pad.shape != "CIRCLE" or pad.offset.x or pad.offset.y)
+                )
             ):
                 continue
             if component.side == m.Side.BOTTOM:
