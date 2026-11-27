@@ -37,7 +37,13 @@ from plaineda.core.values import (
     number,
 )
 from plaineda.footprint.constraints import cset_catalog
-from plaineda.footprint.contacts import Padstack, Pin, convert_contact_units, padstack_registry
+from plaineda.footprint.contacts import (
+    Padstack,
+    Pin,
+    convert_contact_units,
+    padstack_registry,
+    pin_padstack,
+)
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro.board import copper as allegro_copper
@@ -1478,7 +1484,11 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
             if net is None or pin.kind != "NUMBERED" or pin.rotation or pin.mirrored:
                 continue
             replacement = overrides.get(pin.number)
-            recipe = recipes.get(replacement or pin.padstack.value)
+            recipe = (
+                recipes.get(replacement)
+                if replacement
+                else pin_padstack(pin.padstack.value, recipes)
+            )
             units = footprint.units
             if replacement in shared:
                 recipe = shared[replacement]
