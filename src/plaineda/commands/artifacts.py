@@ -16,7 +16,7 @@ from plaineda.application import (
     Result,
 )
 from plaineda.commands.footprint import CommandGroup
-from plaineda.core.composition import field_path, lookup
+from plaineda.core.composition import field_path
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, digest, freeze, sequence, table
 from plaineda.core.project import Project
@@ -296,13 +296,13 @@ def source_operation(
         output = value.display
     elif action == "why":
         selected_path = field_path(field)
-        selected = lookup(value.display, selected_path)
-        if selected is None:
-            raise PlainEDAError("FIELD_NOT_FOUND", "Resolved field does not exist.", field)
-        output = table(freeze({"field": field, "value": selected})).with_field(
+        reading = selected_registry.read(value, selected_path)
+        output = table(freeze({"field": field, "value": reading.value})).with_field(
             "origins",
-            tuple(origin.document() for origin in selected_registry.explain(value, selected_path)),
+            tuple(origin.document() for origin in reading.origins),
         )
+        if reading.unit:
+            output = output.with_field("unit", reading.unit)
     else:
         output = table(
             freeze(
@@ -354,7 +354,11 @@ def human(value: Loaded, action: str, output: Table, path: Path) -> str:
     descriptor = application.registry().descriptor(value.source_type)
     rows = [f"{descriptor.id.replace('-', ' ').title()}: {title}"]
     if action == "why":
-        rows.append(f"{output.require('field')} = {_display(output.get('value'))}")
+        unit = output.get("unit", "")
+        rows.append(
+            f"{output.require('field')} = {_display(output.get('value'))}"
+            + (f" {unit}" if unit else "")
+        )
         origins = tuple(table(row) for row in sequence(output.require("origins")))
         labels = {
             "inline": "Authored inline",
@@ -367,7 +371,11 @@ def human(value: Loaded, action: str, output: Table, path: Path) -> str:
         for origin in origins:
             label = labels.get(str(origin.get("category")), str(origin.get("category")))
             source = origin.get("source", "")
-            rows.append(f"  {label}" + (f": {source}" if source else ""))
+            owner_field = origin.get("field")
+            location = f": {source}" if source else ""
+            if source and owner_field and owner_field != output.get("field"):
+                location += f" ({owner_field})"
+            rows.append(f"  {label}{location}")
     elif action in {"graph", "refs"}:
         rows.append(f"{len(value.snapshot.inputs)} declared inputs")
         labels = {
