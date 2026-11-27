@@ -17,6 +17,8 @@ from plaineda.core.comparison import compare as differences
 from plaineda.core.document import Table, freeze, table
 from plaineda.core.source_graph import Inline
 from plaineda.core.values import Units
+from plaineda.footprint.contacts import Padstack
+from plaineda.footprint.recipe_comparison import comparison_recipes
 
 
 def technology_state(value: BoardTechnology, defaults: BoardTechnology) -> BoardTechnology:
@@ -121,6 +123,15 @@ def _embedded_footprint_state(definition: FootprintDefinition, board_units: Unit
     )
     normalized, _ = convert_footprint(resolved, board_units, source_only=True)
     state = normalized.footprint.definition_state
+    state = state.with_field(
+        "padstacks",
+        tuple(
+            recipe.document(compact=False).without("schema")
+            for recipe in comparison_recipes(
+                tuple(Padstack.read(section.document) for section in normalized.footprint.padstacks)
+            )
+        ),
+    )
     design = table(state.require("design")).without("extents")
     state = state.with_field("design", design)
     for section in ("constraints", "electrical"):
