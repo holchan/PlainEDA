@@ -3,11 +3,18 @@
 from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, sequence, table, text
+from plaineda.core.document import Table, canonical_json, sequence, table, text
 from plaineda.core.refactor import Index, rows
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_graph import source
-from plaineda.footprint.contacts import Pin
+from plaineda.footprint.contacts import (
+    Padstack,
+    Pin,
+    Via,
+    padstack_registry,
+    pin_source_reference,
+    via_source_reference,
+)
 from plaineda.footprint.package import Footprint, read
 
 
@@ -28,12 +35,15 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
         return key
 
     padstacks: dict[str, int] = {}
+    padstack_names: dict[str, int] = {}
     for section in value.padstacks:
         name = text(section.document.require("name"))
         key = claim(section.document, "padstack", "name")
         padstacks[name] = key
+        padstack_names[name] = key
         if section.document.get("id") is not None:
-            padstacks[text(section.document.require("id"))] = claim(section.document, "padstack-id")
+            identity = text(section.document.require("id"))
+            padstacks.setdefault(identity, claim(section.document, "padstack-id"))
         for domain in ("properties", "constraints"):
             for assignment in rows(value.section(domain), "assignments"):
                 if assignment.get("target") == f"padstacks[name={name}]":
@@ -49,7 +59,8 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
         context = index.graph.owner(relationship, path)
         selected = index.graph.resolve_table(source(relationship), owner=context)
         selector = text(selected.get("id", selected.require("name")))
-        index.links(padstacks[selector], relationship, context)
+        key = ids[selector] if selected.get("id") is not None else padstack_names[selector]
+        index.links(key, relationship, context)
     pins = value.section("pins")
     for row, pin in zip(rows(pins, "pins"), Pin.read_all(pins), strict=True):
         if row.get("id") is not None:
@@ -99,6 +110,7 @@ def collect(index: Index, path: Path, resolver: Resolver) -> None:
     for row in rows(electrical, "nets"):
         claim(row, "net")
         net_names[text(row.require("name"))] = claim(row, "net-name", "name")
+    _contact_targets(index, value, padstacks, padstack_names, net_names)
     for row in rows(value.section("step"), "models"):
         claim(row, "model")
     for row in rows(electrical, "relations"):
@@ -205,9 +217,59 @@ def master_path(value: Footprint, identity: str) -> Path:
     return dict(section.resources)[identity]
 
 
+def _contact_targets(
+    index: Index,
+    value: Footprint,
+    padstacks: dict[str, int],
+    padstack_names: dict[str, int],
+    net_names: dict[str, int],
+) -> None:
+    assignments = tuple(
+        row
+        for domain in ("properties", "constraints")
+        for row in rows(value.section(domain), "assignments")
+    )
+    relations = rows(value.section("electrical"), "relations")
+
+    def bind(key: int, selector: str, prefix: str, facts: Table, field: str) -> None:
+        def render(new: str) -> str:
+            return prefix + canonical_json(facts.with_field(field, new))
+
+        for row in assignments:
+            if row.get("target") == selector:
+                index.use(key, row, "target", renderer=render)
+        for row in relations:
+            for ordinal, member in enumerate(sequence(row.require("members"))):
+                if member == selector:
+                    index.use(key, row, "members", offset=ordinal, renderer=render)
+
+    pins = value.section("pins")
+    for pin in Pin.read_all(pins):
+        if pin.kind == "MECHANICAL":
+            bind(
+                padstacks[pin.padstack.value],
+                pin_source_reference(pin),
+                "pin:facts:",
+                pin.document(),
+                "padstack",
+            )
+    recipes = tuple(Padstack.read(section.document) for section in value.padstacks)
+    registry = padstack_registry(
+        recipes, documents=tuple(section.document for section in value.padstacks)
+    )
+    for via in Via.read_all(pins):
+        name = registry[via.padstack.value].name
+        selector = via_source_reference(via, recipes)
+        facts = via.document().with_field("padstack", name)
+        bind(padstack_names[name], selector, "via:facts:", facts, "padstack")
+        if via.net:
+            bind(net_names[via.net], selector, "via:facts:", facts, "net")
+
+
 def _layers(index: Index, value: Footprint, scope: str) -> None:
     full: dict[str, tuple[int, str]] = {}
     bare: dict[str, int] = {}
+    masks: dict[str, int] = {}
     for collection in ("layers", "stackup"):
         for row in rows(value.section("technology"), collection):
             name = text(row.get("name", ""))
@@ -226,6 +288,8 @@ def _layers(index: Index, value: Footprint, scope: str) -> None:
                             suffix="]",
                         )
             bare[name.upper()] = key
+            if row.get("kind") == "PAD_MASK":
+                masks[name.split("/", 1)[1].upper()] = key
             if "/" in name:
                 full[name.upper()] = (key, "")
             elif row.get("kind") in {"CONDUCTOR", "PLANE"}:
@@ -256,6 +320,14 @@ def _layers(index: Index, value: Footprint, scope: str) -> None:
             selector = text(pad.require("selector"))
             if selector.upper() in bare:
                 index.use(bare[selector.upper()], pad, "selector", casefold=True)
+            elif selector.upper() in masks:
+                index.use(
+                    masks[selector.upper()],
+                    pad,
+                    "selector",
+                    casefold=True,
+                    renderer=lambda name: name.split("/", 1)[1],
+                )
     for definition in rows(value.section("constraints"), "sets"):
         for parameter in rows(definition, "values"):
             name = text(parameter.get("layer", ""))
