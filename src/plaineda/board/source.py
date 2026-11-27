@@ -374,7 +374,14 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
             )
             resolved = resolved.with_field(name, selected)
             if isinstance(declared, Ref):
-                refs.append((name, "", declared, graph.owner(selected, path)))
+                refs.append(
+                    (
+                        name,
+                        "",
+                        declared,
+                        graph.locator(declared.locator, graph.owner(relationship, path)),
+                    )
+                )
     definitions: list[m.FootprintDefinition] = []
     for raw in sequence(document.get("footprints", ())):
         row = table(raw)
@@ -655,21 +662,26 @@ def write_source(board: m.Board, path: Path) -> Path:
             continue
         child = package.child(name + ".toml")
         _write(child, table(canonical_value(selected)).with_field("schema", section_schema(name)))
-        root = root.with_field(
-            name,
-            Table(
-                (
-                    ("file", child.relative_to(path.parent).as_posix()),
-                    ("schema", section_schema(name)),
-                )
-            ),
-        )
+        relationship = Table((("file", child.relative_to(path.parent).as_posix()),))
+        if name not in {"copper", "drawing", "logical", "placement", "routing"}:
+            relationship = relationship.with_field("schema", section_schema(name))
+        root = root.with_field(name, relationship)
     definitions: list[Table] = []
     definition_names = filenames(
         tuple((definition.id.value, definition.id.value) for definition in board.footprints)
     )
     for definition in sorted(board.footprints, key=lambda item: item.id.value):
         relationship = definition.relationship
+        if (
+            isinstance(relationship, File | Ref)
+            and relationship.schema
+            and relationship.schema != "plaineda/footprint/1"
+        ):
+            raise PlainEDAError(
+                "SOURCE_DOMAIN_MISMATCH",
+                "Wrong Footprint relationship schema.",
+                definition.id.value,
+            )
         if isinstance(relationship, Ref):
             # Keep the explicit provider locator; never deduce it from equal content.
             locator = relationship.locator
@@ -723,7 +735,6 @@ def write_source(board: m.Board, path: Path) -> Path:
                                 (child_root / "footprint.toml").relative_to(path.parent).as_posix(),
                             ),
                             ("id", definition.id.value),
-                            ("schema", "plaineda/footprint/1"),
                         )
                     )
                 )
