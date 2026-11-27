@@ -10,6 +10,7 @@ from plaineda.core.values import (
     QuantizationPolicy,
     Units,
     convert_length,
+    decimal_text,
     number,
 )
 from plaineda.footprint.schema import validate
@@ -63,6 +64,17 @@ class Model:
             )
         ):
             raise PlainEDAError("INVALID_MATERIAL_MODEL", "Material coefficient rows are invalid.")
+        if self.kind in {"metal", "dielectric"}:
+            coordinates: set[Decimal] = set()
+            axis = "temperature" if self.kind == "metal" else "frequency"
+            for row in self.rows:
+                coordinate = row[0]
+                if coordinate in coordinates:
+                    raise PlainEDAError(
+                        "DUPLICATE_MATERIAL_COORDINATE",
+                        f"Duplicate {self.kind} {axis} coordinate {decimal_text(coordinate)}.",
+                    )
+                coordinates.add(coordinate)
         if (self.enabled is not None) != (self.kind in SWITCHED_MODELS) or (
             self.enabled is not None and type(self.enabled) is not bool
         ):
@@ -157,15 +169,17 @@ class Library:
         result: list[Material] = []
         for raw in sequence(document.require("materials")):
             row = table(raw)
+            name = text(row.require("name"))
             models: list[Model] = []
             for raw_model in sequence(row.require("models")):
                 model = table(raw_model)
+                kind = text(model.require("type"))
                 enabled = model.get("enabled")
                 assert enabled is None or isinstance(enabled, bool)
                 reference = model.get("reference_temperature")
-                models.append(
-                    Model(
-                        text(model.require("type")),
+                try:
+                    decoded = Model(
+                        kind,
                         tuple(
                             tuple(number(value) for value in sequence(values))
                             for values in sequence(model.require("rows"))
@@ -173,11 +187,20 @@ class Library:
                         enabled,
                         number(reference) if reference is not None else None,
                     )
-                )
+                except PlainEDAError as exc:
+                    diagnostic = exc.diagnostic
+                    raise PlainEDAError(
+                        diagnostic.code,
+                        diagnostic.message,
+                        f"material[name={name}].model[type={kind}]",
+                        diagnostic.remedy,
+                        diagnostic.report_path,
+                    ) from exc
+                models.append(decoded)
             thickness = row.get("thickness")
             result.append(
                 Material(
-                    text(row.require("name")),
+                    name,
                     tuple(text(flag) for flag in sequence(row.require("flags"))),
                     tuple(models),
                     number(thickness) if thickness is not None else None,

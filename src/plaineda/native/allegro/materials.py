@@ -182,7 +182,12 @@ def read(payload: bytes) -> Library:
         paths: set[str] = set()
 
         def visit(
-            element: ET.Element, path: str, paths: set[str], flags: list[str], models: list[Model]
+            element: ET.Element,
+            path: str,
+            paths: set[str],
+            flags: list[str],
+            models: list[Model],
+            material_name: str = name,
         ) -> None:
             if path in paths:
                 raise PlainEDAError(
@@ -252,7 +257,18 @@ def read(payload: bytes) -> Library:
             reference = (
                 number(element.attrib["RefTemperature"]) if "RefTemperature" in expected else None
             )
-            models.append(Model(kind, rows, enabled, reference))
+            try:
+                decoded = Model(kind, rows, enabled, reference)
+            except PlainEDAError as exc:
+                diagnostic = exc.diagnostic
+                raise PlainEDAError(
+                    diagnostic.code,
+                    diagnostic.message,
+                    f"material[name={material_name}].model[type={kind}]",
+                    diagnostic.remedy,
+                    diagnostic.report_path,
+                ) from exc
+            models.append(decoded)
 
         for child in material:
             visit(child, child.tag, paths, flags, models)
