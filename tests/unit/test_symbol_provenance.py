@@ -152,10 +152,7 @@ def test_split_view_hotspot_has_declared_alternate_owner(
     )
     assert result.category == "owned-file"
     assert result.source == str(tmp_path / "alternate.toml")
-    assert result.field == (
-        "pins[id=return]" if pin_selector == "id=return" else "pins[index=1]",
-        "hotspot",
-    )
+    assert result.field == ('pins[id="return"]', "hotspot")
     assert lookup(load(tmp_path / "alternate.toml"), result.field) == (3, 6)
     normal_result, _ = origin(
         path, f"{prefix}units[id=main].views[name=normal].pins[id=return].hotspot"
@@ -195,3 +192,77 @@ def test_section_cycle_refuses_and_snapshot_stays_guarded(tmp_path):
     with pytest.raises(PlainEDAError) as error:
         selected_registry.explain(value, field_path(prefix + "mappings[index=0].excluded[index=0]"))
     assert error.value.diagnostic.code == "INPUT_CHANGED"
+
+
+@pytest.mark.parametrize("combined", (False, True))
+@pytest.mark.parametrize("convert", (False, True))
+@pytest.mark.parametrize("field", ("start", "hotspot", "hotspot[index=1]", "visible"))
+def test_standalone_pin_origins_follow_identity_and_editable_point(
+    tmp_path, combined, convert, field
+):
+    unit = symbol()["units"][0]
+    key = 'return.["A"]'
+    unit["pins"][1]["id"] = key
+    unit["pins"][1]["visible"] = True
+    view_index = 1 if combined and convert else 0
+    if combined:
+        pins = unit.pop("pins")
+        unit["views"] = [{"name": "normal", "pins": deepcopy(pins)}]
+        if convert:
+            unit["views"].append({"name": "convert", "pins": pins})
+    elif convert:
+        unit["convert"] = True
+    path = write(tmp_path / "unit.toml", unit)
+    query = f"views[index={view_index}].pins[index=0]."
+    result, value = origin(path, query + field)
+    assert result.source == str(path)
+    assert result.category == "inline"
+    literal = load(path)
+    row = lookup(literal, result.field[:-1])
+    assert row.require("id") == key
+    leaf = field.split("[")[0]
+    assert result.field[-1] == leaf
+    assert lookup(literal, result.field) == lookup(value.display, field_path(query + leaf))
+    # Follow the reported editable point, then reload the same structural selection.
+    replacement = False if leaf == "visible" else [17, 23]
+    rows = unit["views"][view_index]["pins"] if combined else unit["pins"]
+    rows[1][leaf] = replacement
+    write(path, unit)
+    _, changed = origin(path, query + leaf)
+    expected = False if leaf == "visible" else (17, 23)
+    assert lookup(changed.display, field_path(query + leaf)) == expected
+    with pytest.raises(PlainEDAError) as error:
+        registry().explain(value, field_path(query + leaf))
+    assert error.value.diagnostic.code == "INPUT_CHANGED"
+
+
+@pytest.mark.parametrize("coordinate", (False, True))
+@pytest.mark.parametrize("combined", (False, True))
+def test_compose_equal_point_edit_retains_operation_for_structural_pin(
+    tmp_path, coordinate, combined
+):
+    unit = symbol()["units"][0]
+    unit["convert"] = True
+    point = 'pins[id="return"].hotspot'
+    if combined:
+        unit.pop("convert")
+        pins = unit.pop("pins")
+        unit["views"] = [
+            {"name": "normal", "pins": deepcopy(pins)},
+            {"name": "convert", "pins": pins},
+        ]
+        point = "views[name=convert]." + point
+    write(tmp_path / "base.toml", unit)
+    path = write(
+        tmp_path / "unit.toml",
+        {"compose": [{"source": "base.toml"}, {"set": {point: [0, 0]}}]},
+    )
+    query = f"views[index={1 if combined else 0}].pins[index=0].hotspot"
+    query += "[index=1]" if coordinate else ""
+    selected_registry = registry()
+    value = selected_registry.load(path, Context(EMPTY_RESOLVER), portable=True)
+    result = selected_registry.explain(value, field_path(query))[-1]
+    assert result.category == "compose-edit"
+    assert result.source == str(path)
+    assert result.operation == 1
+    assert result.field == field_path(point)

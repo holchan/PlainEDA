@@ -57,6 +57,9 @@ Each pin owns its property displays, including placement, orientation, color and
 Normal and Convert views can present those properties differently.
 For Symbol view queries, `why` follows the selected representation to its declared source, including an owned `convert_file` beside a shared Normal source.
 Flat representation sources own their scene fields directly; the resolved `views` path does not add a source wrapper.
+Standalone Units use the same view queries, with a standalone Convert at `views[index=0]`.
+Pin queries follow the selected pin's ID within its view, even when a structural index selects a different row order from the authored source.
+For `start` and `hotspot`, a coordinate query identifies the containing editable point; a Compose point edit retains its operation, including an explicit equal-valued set.
 A drawing that resembles a pin does not acquire electrical behavior.
 
 Fonts, display settings and view defaults belong to their typed owners.
