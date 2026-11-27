@@ -759,9 +759,7 @@ class TitleBlockOccurrenceOverride:
     def __post_init__(self) -> None:
         key(self.page)
         if self.index < 0:
-            raise PlainEDAError(
-                "INVALID_TITLEBLOCK_INDEX", "A TitleBlock selector is nonnegative."
-            )
+            raise PlainEDAError("INVALID_TITLEBLOCK_INDEX", "A TitleBlock selector is nonnegative.")
         properties(self.properties)
 
 
@@ -1074,6 +1072,17 @@ def from_data(
     SCHEMATIC.check_fields(value)
     if value.get("schema") != SCHEMA:
         raise PlainEDAError("SOURCE_DOMAIN_MISMATCH", "Expected a Schematic source.")
+    scenes: list[Scene] = []
+    for index, item in enumerate(sequence(value.get("scenes", SCHEMATIC.default("scenes")))):
+        location = f"scenes[{index}]"
+        scene = table(item, location)
+        fields(scene, {"name", "pages"}, location)
+        scenes.append(
+            Scene(
+                text(scene.require("name"), f"{location}.name"),
+                tuple(text(page) for page in sequence(scene.require("pages"), f"{location}.pages")),
+            )
+        )
     return Schematic(
         text(value.require("id")),
         text(value.require("name")),
@@ -1097,13 +1106,7 @@ def from_data(
                 value.get("occurrence_overrides", SCHEMATIC.default("occurrence_overrides"))
             )
         ),
-        tuple(
-            Scene(
-                text(table(item).require("name")),
-                tuple(text(page) for page in sequence(table(item).require("pages"))),
-            )
-            for item in sequence(value.get("scenes", SCHEMATIC.default("scenes")))
-        ),
+        tuple(scenes),
     )
 
 
