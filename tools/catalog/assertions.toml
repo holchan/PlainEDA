@@ -356,7 +356,7 @@ reason = "Override rule values are validated against the RuleCatalog spec before
 file = "src/plaineda/board/unit_conversion.py"
 scope = "_component_contact_items"
 kind = "D"
-sha256 = "1580fa8253c27a9b1f66953d62c2d3d9145991b11128b0dc58f795e3136a6b4f"
+sha256 = "4634179bbebbd56a1087bbd6ef9f1307fde5800b547a9e2882bdcf050608afbc"
 expressions = ["anchor is not None"]
 reason = "Only quarter-turn components reach the shared physical pin-position transform. Its quarter-turn branch returns an exact Point or raises a numeric diagnostic; the assertion narrows the optional return type without checking or repairing input."
 
@@ -364,6 +364,6 @@ reason = "Only quarter-turn components reach the shared physical pin-position tr
 file = "src/plaineda/board/unit_conversion.py"
 scope = "_verify_preserved_partitions.partition.contact"
 kind = "D"
-sha256 = "5c3fd794ab3293b7099045e8510c74b5148005db02da0c752db34f31cbfe96c5"
+sha256 = "4470d46aa09695d17ddace50bed6a1981d26270bf28c81411045e1f6eb2ddf05"
 expressions = ["edges is not None"]
 reason = "The enclosing branch requires at least one recognized rectangle edge tuple. The conditional expression chooses that non-None tuple; this assertion only narrows the resulting optional annotation before exact geometric witnesses are evaluated."
