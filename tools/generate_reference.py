@@ -105,7 +105,8 @@ def schema_reference() -> str:
         "Unknown fields are rejected in closed objects; TOML has no native null literal.",
         "See xref:footprint/value-states.adoc[value states] for reset and patch semantics.",
         "Field paths accept TOML double-quoted segments for literal property names with "
-        "dots, spaces or brackets; see xref:footprint/value-states.adoc#quoted-field-paths[quoted field paths].",
+        "dots, spaces or brackets; see "
+        "xref:footprint/value-states.adoc#quoted-field-paths[quoted field paths].",
         "",
     ]
     for path in sorted((ROOT / "src/plaineda/footprint/schemas/v1").glob("*.schema.json")):
