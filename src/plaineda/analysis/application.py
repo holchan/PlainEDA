@@ -1,7 +1,8 @@
-"""Domain-owned source descriptor and offline RC deck planner."""
+"""Domain-owned analysis source descriptors and offline study planning."""
 
 import re
-from decimal import Decimal, InvalidOperation
+from dataclasses import replace
+from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from typing import NoReturn, cast
 
@@ -12,19 +13,54 @@ from plaineda.analysis.circuit import (
     validate_vectors,
 )
 from plaineda.analysis.model import (
+    BoardContact,
+    BoardDcDropStudy,
+    BoardMaterialBinding,
+    BoardNetworkStudy,
+    BoardPort,
     CircuitTransientStudy,
     DeckPlan,
+    DielectricCharacterization,
+    DielectricPoint,
     InitialState,
     Quantity,
+    Study,
 )
 from plaineda.application import Context, Descriptor, Loaded, SourceType
+from plaineda.board import model as board_model
+from plaineda.board import source as board_source
+from plaineda.board.validation import pin_selector_map
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, freeze, sequence, table
-from plaineda.core.source_graph import SourceGraph
+from plaineda.core.document import Table, Value, digest, freeze, sequence, table
+from plaineda.core.source_graph import Ref, SourceGraph
 
 SCHEMA = "plaineda/analysis/1"
-_ROOT_FIELDS = frozenset({"schema", "kind", "circuit", "initial_state", "time", "save"})
+_RC_ROOT_FIELDS = frozenset({"schema", "kind", "circuit", "initial_state", "time", "save"})
+_DC_ROOT_FIELDS = frozenset(
+    {"schema", "kind", "board", "temperature", "source", "sink"}
+)
+_NETWORK_ROOT_FIELDS = frozenset(
+    {"schema", "kind", "board", "temperature", "materials", "ports", "sweep"}
+)
 _TIME_FIELDS = frozenset({"stop", "maximum_step", "output_step"})
+_DC_SOURCE_FIELDS = frozenset({"positive", "negative", "voltage"})
+_DC_SINK_FIELDS = frozenset({"positive", "negative", "current"})
+_PORT_FIELDS = frozenset({"name", "positive", "negative", "reference_impedance"})
+_SWEEP_FIELDS = frozenset({"start", "stop", "sampling"})
+_CHARACTERIZATION_FIELDS = frozenset(
+    {"schema", "material", "temperature", "interpolation", "points"}
+)
+_CHARACTERIZATION_POINT_FIELDS = frozenset(
+    {"frequency", "relative_permittivity", "loss_tangent"}
+)
+_CANONICAL_UNIT = {
+    "time": "s",
+    "frequency": "Hz",
+    "voltage": "V",
+    "current": "A",
+    "resistance": "ohm",
+    "temperature": "degC",
+}
 _QUANTITY = re.compile(
     r"(?P<number>[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
     r"[ ]+(?P<unit>[A-Za-z]+)\Z"
@@ -138,7 +174,7 @@ def _quantity(value: Value, path: Path, field: str, dimension: str) -> Quantity:
             field,
         )
     normalized = _scale_decimal(number, selected[1])
-    return Quantity(value, normalized, "s", match.group("number"), unit)
+    return Quantity(value, normalized, _CANONICAL_UNIT[dimension], match.group("number"), unit)
 
 
 def _circuit_path(locator: str, path: Path, graph: SourceGraph) -> Path:
@@ -163,11 +199,339 @@ def _circuit_path(locator: str, path: Path, graph: SourceGraph) -> Path:
     return target
 
 
-def resolve_study(path: Path, graph: SourceGraph) -> CircuitTransientStudy:
+def _board_path(locator: str, path: Path, graph: SourceGraph) -> Path:
+    """Resolve the explicit Board reference without inferring folder ownership."""
+    try:
+        target = graph.locator(locator, path)
+    except PlainEDAError as error:
+        diagnostic = error.diagnostic
+        raise PlainEDAError(
+            diagnostic.code,
+            diagnostic.message,
+            _location(path, "board"),
+            diagnostic.remedy or "Use a relative Board source locator.",
+        ) from error
+    if target.is_dir():
+        target = target / "board.toml"
+    if target.suffix.casefold() != ".toml":
+        _fail(
+            "BOARD_SOURCE_REQUIRED",
+            "The board field must name a Board TOML source or package directory.",
+            path,
+            "board",
+            "Select a relative board.toml source.",
+        )
+    return target
+
+
+def _decimal(value: Value, path: Path, field: str) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, (Decimal, int)):
+        _fail("EXPECTED_NUMBER", "Expected a finite decimal number.", path, field)
+    number = Decimal(value)
+    if not number.is_finite():
+        _fail("NONFINITE_NUMBER", "The number must be finite.", path, field)
+    return number
+
+
+def _contact(
+    value: Value,
+    path: Path,
+    field: str,
+    board: board_model.Board,
+    selector_map: dict[str, tuple[str, str]],
+    nets: dict[str, tuple[str, ...]],
+) -> BoardContact:
+    selector = _text(value, path, field)
+    selected = selector_map.get(selector)
+    if selected is None:
+        _fail(
+            "CONTACT_NOT_FOUND",
+            f"Board physical contact {selector!r} is not declared.",
+            path,
+            field,
+            "Choose an existing component physical pin such as J1.1.",
+        )
+    refdes, pin = selected
+    matches = [(name, members) for name, members in nets.items() if selector in members]
+    if not matches:
+        _fail(
+            "CONTACT_NOT_CONNECTED",
+            f"Board physical contact {selector!r} has no logical Net membership.",
+            path,
+            field,
+            "Assign the physical pin to a named electrical Net before selecting it.",
+        )
+    if len(matches) != 1:
+        _fail(
+            "CONTACT_NET_AMBIGUOUS",
+            f"Board physical contact {selector!r} belongs to multiple Nets.",
+            path,
+            field,
+            "Keep one unambiguous logical Net membership for the physical pin.",
+        )
+    net, members = matches[0]
+    return BoardContact(selector, refdes, pin, net, members)
+
+
+def _contacts(
+    row: Table,
+    path: Path,
+    prefix: str,
+    board: board_model.Board,
+    selector_map: dict[str, tuple[str, str]],
+    nets: dict[str, tuple[str, ...]],
+) -> tuple[BoardContact, BoardContact]:
+    positive = _contact(
+        _required(row, "positive", path, prefix), path, f"{prefix}.positive", board, selector_map, nets
+    )
+    negative = _contact(
+        _required(row, "negative", path, prefix), path, f"{prefix}.negative", board, selector_map, nets
+    )
+    if positive.authored == negative.authored:
+        _fail(
+            "COINCIDENT_CONTACTS",
+            "Positive and negative contacts must be distinct physical pins.",
+            path,
+            prefix,
+            "Select two distinct Board contacts for the differential pair.",
+        )
+    return positive, negative
+
+
+def _board_and_nets(
+    locator: str, path: Path, graph: SourceGraph
+) -> tuple[Path, str, board_model.Board, dict[str, tuple[str, ...]]]:
+    board_path = _board_path(locator, path, graph)
+    graph.record(str(path), str(board_path), "ref")
+    try:
+        resolved = board_source.load(board_path, graph)
+    except PlainEDAError as error:
+        diagnostic = error.diagnostic
+        raise PlainEDAError(
+            diagnostic.code,
+            diagnostic.message,
+            _location(path, "board"),
+            diagnostic.remedy or "Repair the referenced Board source closure.",
+        ) from error
+    board = resolved.value
+    nets = {net.name: tuple(net.pins) for net in board.logical.nets}
+    return board_path, locator, board, nets
+
+
+def _return_status(board: board_model.Board, contacts: tuple[BoardContact, ...]) -> str:
+    """Contact membership alone does not certify a geometric conducting path."""
+    return "unverified"
+
+
+def _characterization(
+    locator: str,
+    path: Path,
+    field: str,
+    graph: SourceGraph,
+) -> DielectricCharacterization:
+    try:
+        target = graph.locator(locator, path)
+        graph.record(str(path), str(target), "ref")
+        raw = graph.read_bytes(target)
+        document = graph.resolve_table(
+            Ref(locator), owner=path, expected_schema="plaineda/dielectric-characterization/1"
+        )
+    except PlainEDAError as error:
+        diagnostic = error.diagnostic
+        raise PlainEDAError(
+            diagnostic.code,
+            diagnostic.message,
+            _location(path, field),
+            diagnostic.remedy or "Restore the declared dielectric characterization source.",
+        ) from error
+    owner = graph.owner(document, target)
+    _fields(document, _CHARACTERIZATION_FIELDS, owner, "")
+    material = _text(_required(document, "material", owner), owner, "material")
+    temperature = _quantity(
+        _required(document, "temperature", owner), owner, "temperature", "temperature"
+    )
+    interpolation = _text(_required(document, "interpolation", owner), owner, "interpolation")
+    if interpolation != "linear-in-frequency":
+        _fail(
+            "INTERPOLATION_UNSUPPORTED",
+            "Only linear-in-frequency dielectric interpolation is supported.",
+            owner,
+            "interpolation",
+            "Choose linear-in-frequency.",
+        )
+    rows = sequence(_required(document, "points", owner), _location(owner, "points"))
+    if len(rows) < 2:
+        _fail(
+            "CHARACTERIZATION_TOO_FEW_POINTS",
+            "A dielectric characterization needs at least two frequency points.",
+            owner,
+            "points",
+        )
+    points: list[DielectricPoint] = []
+    previous: Decimal | None = None
+    for index, raw_point in enumerate(rows):
+        point = table(raw_point, _location(owner, f"points[{index}]"))
+        prefix = f"points[{index}]"
+        _fields(point, _CHARACTERIZATION_POINT_FIELDS, owner, prefix)
+        frequency = _quantity(
+            _required(point, "frequency", owner, prefix),
+            owner,
+            f"{prefix}.frequency",
+            "frequency",
+        )
+        if frequency.value <= 0:
+            _fail("FREQUENCY_NOT_POSITIVE", "Frequencies must be positive.", owner, f"{prefix}.frequency")
+        if previous is not None and frequency.value <= previous:
+            code = "DUPLICATE_FREQUENCY" if frequency.value == previous else "FREQUENCY_NOT_ASCENDING"
+            _fail(code, "Dielectric frequencies must be unique and ascending.", owner, f"{prefix}.frequency")
+        permittivity = _decimal(
+            _required(point, "relative_permittivity", owner, prefix),
+            owner,
+            f"{prefix}.relative_permittivity",
+        )
+        if permittivity <= 0:
+            _fail(
+                "PERMITTIVITY_NOT_POSITIVE",
+                "Relative permittivity must be positive.",
+                owner,
+                f"{prefix}.relative_permittivity",
+            )
+        loss = _decimal(
+            _required(point, "loss_tangent", owner, prefix), owner, f"{prefix}.loss_tangent"
+        )
+        if loss < 0:
+            _fail(
+                "LOSS_TANGENT_NEGATIVE",
+                "Loss tangent must be nonnegative.",
+                owner,
+                f"{prefix}.loss_tangent",
+            )
+        points.append(DielectricPoint(frequency, permittivity, loss))
+        previous = frequency.value
+    return DielectricCharacterization(
+        target.resolve(), locator, document, material, temperature, interpolation, tuple(points), raw
+    )
+
+
+def _material_binding(
+    key: str,
+    relation: Table,
+    path: Path,
+    board: board_model.Board,
+    graph: SourceGraph,
+    evaluation_frequencies: tuple[Quantity, ...],
+) -> BoardMaterialBinding:
+    _fields(relation, frozenset({"ref"}), path, f"materials.{key}")
+    locator = _text(
+        _required(relation, "ref", path, f"materials.{key}"), path, f"materials.{key}.ref"
+    )
+    characterization = _characterization(locator, path, f"materials.{key}.ref", graph)
+    if characterization.material != key:
+        _fail(
+            "MATERIAL_IDENTITY_MISMATCH",
+            f"Characterization material {characterization.material!r} does not match Board identity {key!r}.",
+            path,
+            f"materials.{key}.ref",
+            "Bind a characterization whose material identity is declared by the Board.",
+        )
+    board_material = next((item for item in board.technology.materials if item.name == key), None)
+    if board_material is None:
+        _fail(
+            "MATERIAL_IDENTITY_NOT_FOUND",
+            f"Board material identity {key!r} is not declared by the referenced Board.",
+            path,
+            f"materials.{key}",
+            "Use the exact material identity from Board Technology.",
+        )
+    layers = tuple(
+        table(
+            freeze(
+                {
+                    "name": layer.name,
+                    "function": layer.function.value,
+                    "material": layer.material,
+                    "board_scalar": board_material.dielectric_constant,
+                    "conductivity": layer.conductivity,
+                    "frequency": layer.frequency,
+                    "disposition": "bound" if layer.material == key else "not-selected",
+                }
+            )
+        )
+        for layer in board.technology.layers
+        if layer.material == key or layer.frequency is not None
+    )
+    evaluations = tuple(
+        _evaluate_characterization(characterization, frequency, path, "sweep")
+        for frequency in evaluation_frequencies
+        if characterization.points[0].frequency.value
+        <= frequency.value
+        <= characterization.points[-1].frequency.value
+    )
+    return BoardMaterialBinding(
+        key,
+        characterization,
+        board_material.dielectric_constant,
+        layers,
+        evaluations,
+    )
+
+
+def _midpoint(start: Decimal, stop: Decimal) -> Decimal:
+    with localcontext() as context:
+        context.prec = 256
+        return (start + stop) / 2
+
+
+def _evaluate_characterization(
+    model: DielectricCharacterization,
+    frequency: Quantity,
+    path: Path,
+    location: str,
+) -> Table:
+    points = model.points
+    exact = next((point for point in points if point.frequency.value == frequency.value), None)
+    if exact is not None:
+        permittivity, loss, method = exact.relative_permittivity, exact.loss_tangent, "exact"
+        basis = f"{model.path}:points[{points.index(exact)}]"
+    else:
+        lower = next(
+            (point for point, upper in zip(points, points[1:]) if point.frequency.value < frequency.value <= upper.frequency.value),
+            None,
+        )
+        if lower is None:
+            _fail("MODEL_OUT_OF_RANGE", "The requested frequency is outside the characterization.", path, location)
+        upper = next(point for point in points if point.frequency.value > lower.frequency.value)
+        with localcontext() as context:
+            context.prec = 200
+            ratio = (frequency.value - lower.frequency.value) / (
+                upper.frequency.value - lower.frequency.value
+            )
+            permittivity = lower.relative_permittivity + ratio * (
+                upper.relative_permittivity - lower.relative_permittivity
+            )
+            loss = lower.loss_tangent + ratio * (upper.loss_tangent - lower.loss_tangent)
+        method = "interpolated"
+        basis = f"{model.path}:points[{points.index(lower)}:{points.index(upper)}]"
+    return table(
+        freeze(
+            {
+                "frequency": {"value": frequency.value, "unit": frequency.unit},
+                "relative_permittivity": permittivity,
+                "loss_tangent": loss,
+                "evaluation": method,
+                "source": str(model.path),
+                "model": model.material,
+                "basis": basis,
+            }
+        )
+    )
+
+
+def _resolve_circuit_study(path: Path, graph: SourceGraph) -> CircuitTransientStudy:
     """Resolve a source and its raw circuit asset into one immutable typed study."""
     source = graph.resolve_table(path, expected_schema=SCHEMA, allow_compose=False)
     path = graph.owner(source, path)
-    _fields(source, _ROOT_FIELDS, path)
+    _fields(source, _RC_ROOT_FIELDS, path)
     schema = _text(_required(source, "schema", path), path, "schema")
     if schema != SCHEMA:
         _fail("SOURCE_DOMAIN_MISMATCH", f"Expected {SCHEMA!r}.", path, "schema")
@@ -265,11 +629,161 @@ def resolve_study(path: Path, graph: SourceGraph) -> CircuitTransientStudy:
     )
 
 
+def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
+    source = graph.resolve_table(path, expected_schema=SCHEMA, allow_compose=False)
+    path = graph.owner(source, path)
+    _fields(source, _DC_ROOT_FIELDS, path)
+    kind = _text(_required(source, "kind", path), path, "kind")
+    if kind != "board-dc-drop":
+        _fail("UNSUPPORTED_ANALYSIS_KIND", f"Analysis kind {kind!r} is not supported.", path, "kind")
+    locator = _text(_required(source, "board", path), path, "board")
+    board_path, board_locator, board, nets = _board_and_nets(locator, path, graph)
+    selectors = pin_selector_map(board)
+    temperature = _quantity(
+        _required(source, "temperature", path), path, "temperature", "temperature"
+    )
+    source_row = table(_required(source, "source", path), _location(path, "source"))
+    _fields(source_row, _DC_SOURCE_FIELDS, path, "source")
+    sink_row = table(_required(source, "sink", path), _location(path, "sink"))
+    _fields(sink_row, _DC_SINK_FIELDS, path, "sink")
+    source_contacts = _contacts(source_row, path, "source", board, selectors, nets)
+    sink_contacts = _contacts(sink_row, path, "sink", board, selectors, nets)
+    voltage = _quantity(
+        _required(source_row, "voltage", path, "source"), path, "source.voltage", "voltage"
+    )
+    current = _quantity(
+        _required(sink_row, "current", path, "sink"), path, "sink.current", "current"
+    )
+    if voltage.value <= 0:
+        _fail("VOLTAGE_NOT_POSITIVE", "The source voltage must be positive.", path, "source.voltage")
+    if current.value <= 0:
+        _fail("CURRENT_NOT_POSITIVE", "The sink current must be positive.", path, "sink.current")
+    return BoardDcDropStudy(
+        path.resolve(),
+        board_path.resolve(),
+        board_locator,
+        source,
+        board,
+        temperature,
+        source_contacts,
+        voltage,
+        sink_contacts,
+        current,
+        _return_status(board, (*source_contacts, *sink_contacts)),
+    )
+
+
+def _resolve_board_network(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
+    source = graph.resolve_table(path, expected_schema=SCHEMA, allow_compose=False)
+    path = graph.owner(source, path)
+    _fields(source, _NETWORK_ROOT_FIELDS, path)
+    kind = _text(_required(source, "kind", path), path, "kind")
+    if kind != "board-network":
+        _fail("UNSUPPORTED_ANALYSIS_KIND", f"Analysis kind {kind!r} is not supported.", path, "kind")
+    locator = _text(_required(source, "board", path), path, "board")
+    board_path, board_locator, board, nets = _board_and_nets(locator, path, graph)
+    selectors = pin_selector_map(board)
+    temperature = _quantity(
+        _required(source, "temperature", path), path, "temperature", "temperature"
+    )
+    materials = table(_required(source, "materials", path), _location(path, "materials"))
+    if not materials.entries:
+        _fail("MATERIAL_BINDING_REQUIRED", "At least one dielectric binding is required.", path, "materials")
+    ports_rows = sequence(_required(source, "ports", path), _location(path, "ports"))
+    if len(ports_rows) != 2:
+        _fail("PORT_COUNT_UNSUPPORTED", "The first Board network profile needs exactly two ports.", path, "ports")
+    sweep = table(_required(source, "sweep", path), _location(path, "sweep"))
+    _fields(sweep, _SWEEP_FIELDS, path, "sweep")
+    sweep_start = _quantity(
+        _required(sweep, "start", path, "sweep"), path, "sweep.start", "frequency"
+    )
+    sweep_stop = _quantity(
+        _required(sweep, "stop", path, "sweep"), path, "sweep.stop", "frequency"
+    )
+    for field, value in (("sweep.start", sweep_start), ("sweep.stop", sweep_stop)):
+        if value.value <= 0:
+            _fail("FREQUENCY_NOT_POSITIVE", "Sweep frequencies must be positive.", path, field)
+    if sweep_start.value >= sweep_stop.value:
+        _fail("SWEEP_NOT_ASCENDING", "Sweep start must be lower than sweep stop.", path, "sweep")
+    sampling = _text(_required(sweep, "sampling", path, "sweep"), path, "sweep.sampling")
+    if sampling != "adaptive":
+        _fail("SAMPLING_UNSUPPORTED", "The first Board network profile requires adaptive sampling.", path, "sweep.sampling")
+    ports: list[BoardPort] = []
+    names: set[str] = set()
+    for index, raw_port in enumerate(ports_rows):
+        port = table(raw_port, _location(path, f"ports[{index}]"))
+        prefix = f"ports[{index}]"
+        _fields(port, _PORT_FIELDS, path, prefix)
+        name = _text(_required(port, "name", path, prefix), path, f"{prefix}.name")
+        if not name or name.casefold() in names:
+            _fail("PORT_NAME_DUPLICATE", "Port names must be non-empty and unique.", path, f"{prefix}.name")
+        names.add(name.casefold())
+        contacts = _contacts(port, path, prefix, board, selectors, nets)
+        impedance = _quantity(
+            _required(port, "reference_impedance", path, prefix),
+            path,
+            f"{prefix}.reference_impedance",
+            "resistance",
+        )
+        if impedance.value <= 0:
+            _fail("REFERENCE_IMPEDANCE_NOT_POSITIVE", "Reference impedance must be positive.", path, f"{prefix}.reference_impedance")
+        ports.append(BoardPort(name, contacts[0], contacts[1], impedance))
+    evaluation_frequencies = (
+        sweep_start,
+        Quantity("sweep midpoint", _midpoint(sweep_start.value, sweep_stop.value), "Hz", "", "Hz"),
+        sweep_stop,
+    )
+    bindings: list[BoardMaterialBinding] = []
+    for key, raw_binding in materials.entries:
+        if not isinstance(raw_binding, Table):
+            _fail("EXPECTED_TABLE", "A material binding must be a table.", path, f"materials.{key}")
+        bindings.append(
+            _material_binding(key, raw_binding, path, board, graph, evaluation_frequencies)
+        )
+    all_contacts = tuple(
+        contact for port in ports for contact in (port.positive, port.negative)
+    )
+    return BoardNetworkStudy(
+        path.resolve(),
+        board_path.resolve(),
+        board_locator,
+        source,
+        board,
+        temperature,
+        tuple(bindings),
+        tuple(ports),
+        sweep_start,
+        sweep_stop,
+        sampling,
+        _return_status(board, all_contacts),
+    )
+
+
+def resolve_study(path: Path, graph: SourceGraph) -> Study:
+    """Dispatch one analysis root while retaining the RC resolver's public API."""
+    source = graph.resolve_table(path, expected_schema=SCHEMA, allow_compose=False)
+    path = graph.owner(source, path)
+    kind = _text(_required(source, "kind", path), path, "kind")
+    if kind == "circuit-transient":
+        return _resolve_circuit_study(path, graph)
+    if kind == "board-dc-drop":
+        return _resolve_board_dc_drop(path, graph)
+    if kind == "board-network":
+        return _resolve_board_network(path, graph)
+    _fail(
+        "UNSUPPORTED_ANALYSIS_KIND",
+        f"Analysis kind {kind!r} is not supported by this source slice.",
+        path,
+        "kind",
+        "Choose circuit-transient, board-dc-drop, or board-network.",
+    )
+
+
 def _quantity_document(quantity: Quantity) -> Table:
     return table(freeze({"value": quantity.value, "unit": quantity.unit}))
 
 
-def _semantic(study: CircuitTransientStudy) -> Table:
+def _circuit_semantic(study: CircuitTransientStudy) -> Table:
     circuit = study.circuit
     resistor_nodes = tuple(sorted((circuit.resistor.positive, circuit.resistor.negative)))
     return table(
@@ -309,7 +823,7 @@ def _semantic(study: CircuitTransientStudy) -> Table:
     )
 
 
-def _inspection(study: CircuitTransientStudy) -> Table:
+def _circuit_inspection(study: CircuitTransientStudy) -> Table:
     circuit = study.circuit
     issue = table(
         freeze(
