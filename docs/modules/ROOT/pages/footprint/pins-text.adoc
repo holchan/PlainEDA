@@ -11,6 +11,24 @@ A Pin can include number/name semantics, location, rotation, padstack reference,
 
 Numbered and non-numbered/mechanical pins are not forced into one display assumption.
 
+A numbered pin can omit physical `rotation` and `mirrored`; their effective defaults are `0` and `false` independently.
+Canonical source retains an explicitly authored zero or false, while leaving an implicit neutral field absent.
+Mechanical pins require both fields because their full physical pose participates in factual selectors.
+These fields are independent of pin-text presentation.
+
+[source,toml]
+----
+pins = [
+  { number = "P1", kind = "NUMBERED", x = -2, y = 1, padstack = "LAND" },
+  { number = "P2", kind = "NUMBERED", x = 2, y = 1, padstack = "LAND", rotation = 0 },
+]
+----
+
+In Compose, an explicit local set to zero or false remains an authored override.
+`default` restores the active blank's value; `delete` removes the inherited field and lets the numbered-pin model default apply.
+For a scalar explicitly restored from an external blank, `why` identifies its declaring leaf source and the default operation.
+A model default has no source filename.
+
 Allegro's physical `pin->name` is the padstack basename.
 It is resolved through the padstack reference, independently from the pin number.
 An optional canonical logical name is a separate concept and requires a backend that can preserve it.

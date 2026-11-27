@@ -171,6 +171,7 @@ class Origin:
     path: tuple[str, ...]
     source: str
     operation: int
+    default_source: str = ""
 
 
 @dataclass(frozen=True)
@@ -486,6 +487,7 @@ def resolve(
     merge_observer: Callable[[Table, Table, Table], None] | None = None,
     edit_observer: Callable[[Table, Table, Edit, str, bool], None] | None = None,
     projection_observer: Callable[[Table, Table, tuple[str, str]], None] | None = None,
+    default_source: Callable[[tuple[str, ...]], str] | None = None,
 ) -> Resolved:
     """Resolve a single ordered instruction stream without privileging local edits."""
     origins: list[Origin] = []
@@ -512,7 +514,16 @@ def resolve(
                     blank,
                     observe_edit(operation),
                 )
-                origins.append(Origin(operation.path, active[-1] if active else "local", index))
+                origins.append(
+                    Origin(
+                        operation.path,
+                        active[-1] if active else "local",
+                        index,
+                        default_source(operation.path)
+                        if operation.kind is EditKind.DEFAULT and default_source is not None
+                        else "",
+                    )
+                )
                 continue
             reference = operation.reference
             if not reference:

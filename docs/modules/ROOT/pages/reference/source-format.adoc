@@ -3594,11 +3594,11 @@ Required
 |Use the semantic contract for field meaning.
 |`pins[].rotation`
 |number +
-Required
+Optional
 |Use the semantic contract for field meaning.
 |`pins[].mirrored`
 |boolean +
-Required
+Optional
 |Use the semantic contract for field meaning.
 |`pins[].presentation`
 |object +
@@ -3683,6 +3683,12 @@ Rule on `pins[]`:
   "then": {
     "required": [
       "number"
+    ]
+  },
+  "else": {
+    "required": [
+      "rotation",
+      "mirrored"
     ]
   }
 }

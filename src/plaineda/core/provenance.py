@@ -70,7 +70,11 @@ def composed(
             else "compose-edit"
             if origin.source in {"local", str(owner)}
             else "compose-source",
-            "" if reset(origin) else str(owner) if origin.source == "local" else origin.source,
+            origin.default_source
+            if reset(origin)
+            else str(owner)
+            if origin.source == "local"
+            else origin.source,
             origin.path,
             origin.operation,
         )

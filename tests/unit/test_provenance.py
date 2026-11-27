@@ -26,6 +26,73 @@ def invoke(*arguments):
 
 
 class ProvenanceTests(unittest.TestCase):
+    def test_default_seed_selector_uses_declaring_leaf_without_value_matching(self):
+        with temporary_directory() as root:
+            for name in ("seed", "decoy"):
+                (root / f"{name}.toml").write_text(
+                    'pins=[{number="P.1",rotation=45}]\n', encoding="utf-8"
+                )
+            owner = root / "owner.toml"
+            owner.write_text(
+                'blank={ref="seed.toml"}\n'
+                'compose=[{source="decoy.toml"},'
+                "{default=['pins[number=\"P.1\"].rotation']},"
+                "{set={'pins[number=\"P.1\"].rotation'=45}}]\n",
+                encoding="utf-8",
+            )
+            graph = SourceGraph()
+            graph.resolve_table(owner)
+            result = explain(
+                graph, graph.document(owner), field_path('pins[number="P.1"].rotation'), owner
+            )
+            reset = next(row for row in result if row.category == "default/derived")
+            self.assertEqual(reset.source, str(root / "seed.toml"))
+            self.assertEqual(reset.operation, 1)
+            self.assertEqual(result[-1].source, str(owner))
+            self.assertEqual(result[-1].operation, 2)
+
+            (root / "seed.toml").write_text('pins=[{number="P.1"}]\n', encoding="utf-8")
+            graph = SourceGraph()
+            graph.resolve_table(owner)
+            result = explain(
+                graph, graph.document(owner), field_path('pins[number="P.1"].rotation'), owner
+            )
+            reset = next(row for row in result if row.category == "default/derived")
+            self.assertEqual(reset.source, "")
+            self.assertEqual(reset.operation, 1)
+            self.assertEqual(result[-1].category, "compose-edit")
+
+    def test_external_blank_leaf_owner_survives_later_equal_set_and_renumbering(self):
+        from plaineda.core.document import load
+        from plaineda.core.provenance import composed
+        from plaineda.core.source_documents import resolve_document
+        from plaineda.core.source_graph import source as relationship
+
+        with temporary_directory() as root:
+            leaf = root / "leaf.toml"
+            leaf.write_text('schema="test/1"\n[child]\n"quoted.name"=45\n', encoding="utf-8")
+            seed = root / "seed.toml"
+            seed.write_text('ref="leaf.toml"\n', encoding="utf-8")
+            owner = root / "owner.toml"
+            path = field_path('child."quoted.name"')
+            for relation in ("file", "ref"):
+                owner.write_text(
+                    f'blank={{{relation}="seed.toml"}}\n'
+                    'compose=[{set={child={"quoted.name"=90}}},'
+                    "{default=['child.\"quoted.name\"']},"
+                    "{set={'child.\"quoted.name\"'=45}}]\n",
+                    encoding="utf-8",
+                )
+                graph = SourceGraph()
+                selected = relationship(graph.document(owner))
+                result = resolve_document(graph, selected, load(leaf).without("child"), owner=owner)
+                events = composed(result.origins, path, owner, selected.operations)
+                reset = next(row for row in events if row.operation == 1 and row.field == path)
+                self.assertEqual(reset.category, "default/derived")
+                self.assertEqual(reset.source, str(leaf))
+                self.assertEqual(events[-1].source, str(owner))
+                self.assertEqual(events[-1].category, "compose-edit")
+
     def test_inline_and_model_default_are_distinct_in_symbol(self):
         with temporary_directory() as root:
             source = root / "symbol.toml"

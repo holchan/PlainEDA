@@ -451,6 +451,13 @@ class SourceGraph:
                     if isinstance(child, Table) and id(child) not in self._owners:
                         self._bind(child, context)
 
+        def default_source(path: tuple[str, ...]) -> str:
+            value = lookup(blank, path)
+            if value is None or isinstance(value, Table | tuple):
+                return ""
+            context = self._selector_owner(blank, path, owner)
+            return str(context) if context != owner else ""
+
         return resolve(
             composition,
             blank,
@@ -459,6 +466,7 @@ class SourceGraph:
             source_provider=source_provider,
             merge_observer=lambda base, overlay, result: self._merged(base, overlay, result, owner),
             edit_observer=edited,
+            default_source=default_source,
             projection_observer=lambda before, after, selector: self._projected(
                 before, after, owner, selector
             ),

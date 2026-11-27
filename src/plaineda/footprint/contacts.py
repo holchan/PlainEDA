@@ -599,6 +599,7 @@ class Pin:
     presentation: PinText
     empty_text: bool = False
     presentation_fields: frozenset[str] | None = field(default=None, compare=False, repr=False)
+    pose_fields: frozenset[str] = field(default=frozenset(), compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "padstack", PadstackRef(self.padstack.value))
@@ -629,10 +630,15 @@ class Pin:
         return result
 
     def source_document(self) -> Table:
-        """Write authored presentation without promoting absent model defaults."""
+        """Preserve authored contact fields and omit implicit numbered-pin defaults."""
         from plaineda.core.source_encoding import omit
 
         result = self.document()
+        if self.kind == "NUMBERED":
+            if "rotation" not in self.pose_fields:
+                result = omit(result, rotation=0)
+            if "mirrored" not in self.pose_fields:
+                result = omit(result, mirrored=False)
         raw = result.get("presentation")
         if not isinstance(raw, Table):
             return result
@@ -665,7 +671,7 @@ class Pin:
             raw_index = row.get("index")
             assert isinstance(block, int | Decimal)
             assert raw_index is None or isinstance(raw_index, int | Decimal)
-            mirrored = row.require("mirrored")
+            mirrored = row.get("mirrored", False)
             text_mirrored = presentation.get("mirrored", False)
             assert isinstance(mirrored, bool) and isinstance(text_mirrored, bool)
             kind = text(row.require("kind"))
@@ -702,6 +708,7 @@ class Pin:
                     ),
                     kind == "MECHANICAL" and row.get("presentation") is not None,
                     frozenset(key for key, _ in presentation.entries),
+                    frozenset(key for key in ("rotation", "mirrored") if row.get(key) is not None),
                 )
             )
         return tuple(result)

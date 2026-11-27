@@ -53,10 +53,12 @@
             "type": "number"
           },
           "rotation": {
-            "type": "number"
+            "type": "number",
+            "description": "Physical rotation in degrees. A numbered pin defaults to 0 when omitted."
           },
           "mirrored": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Physical pin mirror. A numbered pin defaults to false when omitted."
           },
           "presentation": {
             "type": "object",
@@ -93,9 +95,7 @@
           "kind",
           "padstack",
           "x",
-          "y",
-          "rotation",
-          "mirrored"
+          "y"
         ],
         "allOf": [
           {
@@ -109,6 +109,12 @@
             "then": {
               "required": [
                 "number"
+              ]
+            },
+            "else": {
+              "required": [
+                "rotation",
+                "mirrored"
               ]
             }
           }
