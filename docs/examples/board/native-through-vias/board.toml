@@ -6,7 +6,6 @@ units = "mm"
 accuracy = 4
 
 [logical]
-schema = "plaineda/board-logical/1"
 file = "board.sources/logical.toml"
 
 [[padstacks]]
@@ -14,5 +13,4 @@ schema = "plaineda/footprint-padstack/1"
 file = "board.sources/padstacks/BOARD_THROUGH.toml"
 
 [routing]
-schema = "plaineda/board-routing/1"
 file = "board.sources/routing.toml"

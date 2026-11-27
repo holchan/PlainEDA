@@ -6,14 +6,11 @@ units = "mm"
 accuracy = 4
 
 [[footprints]]
-schema = "plaineda/footprint/1"
 id = "R0402"
 file = "board.sources/footprints/R0402/footprint.toml"
 
 [logical]
-schema = "plaineda/board-logical/1"
 file = "board.sources/logical.toml"
 
 [placement]
-schema = "plaineda/board-placement/1"
 file = "board.sources/placement.toml"

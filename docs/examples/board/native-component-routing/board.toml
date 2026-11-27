@@ -6,16 +6,13 @@ units = "mm"
 accuracy = 4
 
 [copper]
-schema = "plaineda/board-copper/1"
 file = "board.sources/copper.toml"
 
 [[footprints]]
-schema = "plaineda/footprint/1"
 id = "R0402"
 file = "board.sources/footprints/R0402/footprint.toml"
 
 [logical]
-schema = "plaineda/board-logical/1"
 file = "board.sources/logical.toml"
 
 [[padstacks]]
@@ -23,9 +20,7 @@ schema = "plaineda/footprint-padstack/1"
 file = "board.sources/padstacks/BOARD_THROUGH.toml"
 
 [placement]
-schema = "plaineda/board-placement/1"
 file = "board.sources/placement.toml"
 
 [routing]
-schema = "plaineda/board-routing/1"
 file = "board.sources/routing.toml"
