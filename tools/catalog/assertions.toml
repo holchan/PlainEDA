@@ -364,6 +364,6 @@ reason = "Only quarter-turn components reach the shared physical pin-position tr
 file = "src/plaineda/board/unit_conversion.py"
 scope = "_verify_preserved_partitions.partition.contact"
 kind = "D"
-sha256 = "52219ff4b4c3420d2e32c63c0eb1b7cf75c809f614ed3dbe377109fff8635248"
+sha256 = "1ca3c40972edef859a267e932939a86ab48f170dff07355dd69f9be3c14421f3"
 expressions = ["edges is not None"]
 reason = "The enclosing branch requires at least one recognized rectangle edge tuple. The conditional expression chooses that non-None tuple; this assertion only narrows the resulting optional annotation before exact geometric witnesses are evaluated."
