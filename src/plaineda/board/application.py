@@ -15,7 +15,7 @@ from plaineda.application import (
     create_source,
 )
 from plaineda.board import engine, source
-from plaineda.core.composition import lookup
+from plaineda.core.composition import field_part, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
 from plaineda.core.provenance import Provenance, explain
@@ -102,9 +102,9 @@ def _source_query(
             return None
         raw = graph.resolve_table(relationship(raw), owner=graph.owner(raw, owner))
         selected = lookup(view, (part,))
-        name = part.partition("[")[0]
+        name, selector = field_part(part)
         mapped_part = part
-        if "[" in part:
+        if selector:
             candidates = sequence(raw.get(name, ()))
             natural = next(
                 (

@@ -71,6 +71,17 @@ class BoardApplicationTests(unittest.TestCase):
         self.assertEqual(result["origins"][0]["category"], "owned-file")
         self.assertTrue(result["origins"][0]["source"].replace("\\", "/").endswith("design.toml"))
 
+    def test_why_quoted_board_field_retains_owned_source(self):
+        for query in ('"routing".routes[index=0].width', 'routing."routes"[index=0].width'):
+            with self.subTest(query=query):
+                status, result = invoke(["board", "why", str(EXAMPLE / "board.toml"), query])
+                self.assertEqual(status, 0)
+                self.assertEqual(result["value"], 0.2)
+                self.assertEqual(result["origins"][0]["category"], "owned-file")
+                self.assertTrue(
+                    result["origins"][0]["source"].replace("\\", "/").endswith("routing.toml")
+                )
+
     def test_native_preflight_unsupported_drawing_visible_in_source_inspect(self):
         with temporary_directory() as root:
             base = source.load(EXAMPLE / "board.toml").value

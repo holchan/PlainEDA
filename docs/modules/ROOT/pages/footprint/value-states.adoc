@@ -70,6 +70,31 @@ An operation has one primary action: source, set, default, or delete.
 Filters apply only to a source operation and are evaluated before that source's patches.
 Unknown selectors, wrong field types, and cross-domain writes fail before native construction.
 
+== Quoted field paths
+
+Field paths use dots between fields and brackets for semantic selectors.
+Use a TOML double-quoted segment for a literal field containing spaces, dots or brackets.
+`properties."Vendor.Name"` selects one key; `properties.Vendor.Name` traverses two fields.
+`properties."Value[1]"` selects a literal key, while `properties.Value[1]` selects an entity by ID.
+`properties."Part Number"` selects the property with that exact name.
+Quoted segments use TOML basic-string escapes, including escaped quotes, backslashes and Unicode escapes.
+The same paths apply to composition edits, include/exclude filters and `why` explanations.
+
+[source,toml]
+----
+[[compose]]
+[compose.set]
+'properties."Vendor.Name"' = "Example supplier"
+'properties."Part Number"' = "R-10K"
+----
+
+Here the outer TOML literal key retains the double quotes used by the field-path grammar.
+Selectors can quote their values: `rows[id="a.b[1]"]` selects that exact identity.
+`[index=N]` remains a structural query, not a composition editing identity.
+Malformed quotes, escapes and selectors fail before mutation.
+Quoting changes field spelling only: SET retains its existing permission to add a field, while DELETE and existing-target operations retain their missing-target refusals.
+Whole-artifact composition remains unsupported.
+
 == Blank at any point
 
 An explicit blank source resets the selected domain at that position.
