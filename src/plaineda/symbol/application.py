@@ -16,7 +16,7 @@ from plaineda.application import (
 from plaineda.capture.report import CaptureExtractionReport, record_runtime_failure
 from plaineda.core.composition import field_part, lookup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, freeze, sequence, table
+from plaineda.core.document import Table, canonical_json, freeze, sequence, table
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import Inline, SourceGraph, source
 from plaineda.core.values import integer
@@ -59,12 +59,34 @@ def load_unit(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     return Loaded("unit", document, unit_state(document), value.snapshot, value.origins)
 
 
+def _view_query(representation: Table, view: Table, tail: tuple[str, ...]) -> tuple[str, ...]:
+    prefix = (
+        (f"views[name={view.require('name')}]",) if representation.get("views") is not None else ()
+    )
+    if tail and field_part(tail[0])[0] == "pins" and field_part(tail[0])[1]:
+        pin = table(lookup(view, tail[:1]))
+        tail = (f"pins[id={canonical_json(pin.require('id'))}]", *tail[1:])
+        if len(tail) == 2 and field_part(tail[1])[0] in {"start", "hotspot"}:
+            tail = (tail[0], field_part(tail[1])[0])
+    return (*prefix, *tail)
+
+
 def symbol_provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     """Translate canonical mapping positions and view paths to authored source fields."""
     graph, owner = value.graph, value.path
     if graph is None or owner is None:
         raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Provenance requires a source closure.")
+    value.snapshot.verify()
     root = graph.document(owner)
+    if (
+        value.source_type == "unit"
+        and path
+        and field_part(path[0])[0] == "views"
+        and field_part(path[0])[1]
+    ):
+        representation = graph.resolve_table(owner)
+        view = table(lookup(value.document, path[:1]))
+        return explain(graph, root, _view_query(representation, view, path[1:]), owner)
     collection_member = value.source_type == "symbol-collection"
     parts = path[1:] if collection_member else path
     if len(parts) < 2 or (collection_member and field_part(path[0])[0] != "symbols"):
@@ -104,30 +126,7 @@ def symbol_provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance,
         view = table(lookup(unit, parts[1:2]))
         alternate = len(documents) == 2 and view.require("name") == "convert"
         authored = documents[1] if alternate else documents[0]
-        tail = parts[2:]
-        view_prefix: tuple[str, ...] = ()
-        if authored.get("views") is not None:
-            views = sequence(authored.require("views"))
-            view_index = next(
-                index
-                for index, row in enumerate(views)
-                if table(row).require("name") == view.require("name")
-            )
-            authored = table(views[view_index])
-            view_prefix = (f"views[name={view.require('name')}]",)
-        if tail and field_part(tail[0])[0] == "pins" and field_part(tail[0])[1]:
-            pin = table(lookup(view, tail[:1]))
-            pin_index = next(
-                index
-                for index, row in enumerate(sequence(authored.require("pins")))
-                if integer(table(row).require("position")) == integer(pin.require("position"))
-            )
-            authored_pin = lookup(authored, tail[:1])
-            if not isinstance(authored_pin, Table) or integer(
-                authored_pin.require("position")
-            ) != integer(pin.require("position")):
-                tail = (f"pins[index={pin_index}]", *tail[1:])
-        query = (*view_prefix, *tail)
+        query = _view_query(authored, view, parts[2:])
         if alternate:
             relationship = Table((("file", declaration.require("convert_file")),))
             context = graph.field_owner(declaration, "convert_file", context)
@@ -339,6 +338,7 @@ def descriptors() -> tuple[Descriptor, ...]:
             (SourceType("plaineda/symbol-unit/1"),),
             load_unit,
             container="Symbol",
+            provenance=symbol_provenance,
             summary=inspect_summary,
             reference=provide,
         ),
