@@ -1,0 +1,16 @@
+schema = "plaineda/analysis/1"
+kind = "board-dc-drop"
+board = "board.toml"
+temperature = "20 degC"
+
+[source]
+positive = "J1.P1"
+negative = "J1.G1"
+voltage = "1 V"
+
+[sink]
+component = "U1"
+positive = { net = "VCORE", exclude = ["P3"] }
+negative = { net = "GND" }
+current = "1 A"
+distribution = "equal-current-per-pin"

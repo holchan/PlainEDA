@@ -106,7 +106,39 @@ _BINDING_TYPE = _record(
     (Field("ref", "string", True, relationships=("ref",), structure=node("string")),),
 )
 _SOURCE_TYPE = _record("VoltageSource", (*_CONTACT_FIELDS, _quantity_field("voltage", "V|mV")))
-_SINK_TYPE = _record("CurrentSink", (*_CONTACT_FIELDS, _quantity_field("current", "A|mA|uA")))
+_PIN_GROUP_TYPE = _record(
+    "NetPinGroup",
+    (
+        Field("net", "string", True),
+        Field("exclude", "array", structure=node("array", items=node("string"))),
+    ),
+    "Exact Board net within sink.component; every excluded local pin must be a member.",
+)
+_SINK_CONTACT = node(
+    "union",
+    variants=(
+        node("string", format="component.physical-pin"),
+        node("array", items=node("string")),
+        reference("NetPinGroup"),
+    ),
+)
+_SINK_TYPE = _record(
+    "CurrentSink",
+    (
+        Field("component", "string"),
+        Field("positive", "string|array|table", True, structure=_SINK_CONTACT),
+        Field("negative", "string|array|table", True, structure=_SINK_CONTACT),
+        _quantity_field("current", "A|mA|uA"),
+        Field(
+            "distribution",
+            "string",
+            structure=node("string", choices=("equal-current-per-pin", "equipotential")),
+        ),
+    ),
+    "Without component, both contacts are scalar and distribution is absent. With component, "
+    "both contacts are local pin arrays or net selectors and distribution is required. "
+    "Each side selects a nonempty unique single-net set; polarity nets are distinct.",
+)
 _PORT_TYPE = _record(
     "Port",
     (
@@ -249,6 +281,7 @@ def provide(request: ReferenceRequest) -> Table:
                         ("CurrentSink", _SINK_TYPE),
                         ("DielectricPoint", _POINT_TYPE),
                         ("MaterialBinding", _BINDING_TYPE),
+                        ("NetPinGroup", _PIN_GROUP_TYPE),
                         ("Port", _PORT_TYPE),
                         ("Sweep", _SWEEP_TYPE),
                         ("TimeIntervals", _TIME_TYPE),

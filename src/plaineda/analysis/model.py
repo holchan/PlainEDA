@@ -34,6 +34,14 @@ class BoardContact:
 
 
 @dataclass(frozen=True)
+class GroupedSink:
+    component: str
+    positive: tuple[BoardContact, ...]
+    negative: tuple[BoardContact, ...]
+    distribution: Literal["equal-current-per-pin", "equipotential"]
+
+
+@dataclass(frozen=True)
 class DielectricPoint:
     frequency: Quantity
     relative_permittivity: Decimal
@@ -71,7 +79,7 @@ class BoardDcDropStudy:
     temperature: Quantity
     source: tuple[BoardContact, BoardContact]
     source_voltage: Quantity
-    sink: tuple[BoardContact, BoardContact]
+    sink: tuple[BoardContact, BoardContact] | GroupedSink
     sink_current: Quantity
     return_status: str
 

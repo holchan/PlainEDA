@@ -3,7 +3,7 @@
 import re
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
-from typing import NoReturn, cast
+from typing import Literal, NoReturn, cast
 
 from plaineda.analysis.circuit import (
     parse_circuit,
@@ -21,6 +21,7 @@ from plaineda.analysis.model import (
     DeckPlan,
     DielectricCharacterization,
     DielectricPoint,
+    GroupedSink,
     InitialState,
     Quantity,
     Study,
@@ -31,7 +32,9 @@ from plaineda.board import source as board_source
 from plaineda.board.validation import pin_selector_map
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, freeze, sequence, table
+from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import Ref, SourceGraph
+from plaineda.footprint.contacts import Pin
 
 SCHEMA = "plaineda/analysis/1"
 _RC_ROOT_FIELDS = frozenset({"schema", "kind", "circuit", "initial_state", "time", "save"})
@@ -41,7 +44,7 @@ _NETWORK_ROOT_FIELDS = frozenset(
 )
 _TIME_FIELDS = frozenset({"stop", "maximum_step", "output_step"})
 _DC_SOURCE_FIELDS = frozenset({"positive", "negative", "voltage"})
-_DC_SINK_FIELDS = frozenset({"positive", "negative", "current"})
+_DC_SINK_FIELDS = frozenset({"positive", "negative", "current", "component", "distribution"})
 _PORT_FIELDS = frozenset({"name", "positive", "negative", "reference_impedance"})
 _SWEEP_FIELDS = frozenset({"start", "stop", "sampling"})
 _CHARACTERIZATION_FIELDS = frozenset(
@@ -315,6 +318,140 @@ def _contacts(
             "Select contacts on separate Board Nets for a differential quantity.",
         )
     return positive, negative
+
+
+def _grouped_sink(
+    row: Table,
+    path: Path,
+    board: board_model.Board,
+    selectors: dict[str, tuple[str, str]],
+    nets: dict[str, tuple[str, ...]],
+) -> GroupedSink:
+    component = _text(_required(row, "component", path, "sink"), path, "sink.component")
+    occurrence = next(
+        (item for item in board.placement.components if item.refdes == component), None
+    )
+
+    def fail(code: str, message: str, field: str) -> NoReturn:
+        _fail(
+            code,
+            message,
+            path,
+            field,
+            "Choose exact local numbered pins or a Board net within this occurrence; "
+            "correct the selector, exclusions or Board membership.",
+        )
+
+    if occurrence is None:
+        fail(
+            "CONTACT_COMPONENT_UNKNOWN",
+            f"Unknown exact Board occurrence {component!r}.",
+            "sink.component",
+        )
+    distribution = row.get("distribution")
+    if distribution is None:
+        _fail(
+            "CONTACT_DISTRIBUTION_REQUIRED",
+            "A scoped sink requires an explicit distribution.",
+            path,
+            "sink.distribution",
+            "Set distribution to equal-current-per-pin or equipotential.",
+        )
+    distribution = _text(distribution, path, "sink.distribution")
+    if distribution not in {"equal-current-per-pin", "equipotential"}:
+        _fail(
+            "CONTACT_DISTRIBUTION_UNSUPPORTED",
+            f"Unsupported distribution {distribution!r}.",
+            path,
+            "sink.distribution",
+            "Choose equal-current-per-pin or equipotential.",
+        )
+    footprint = next(
+        item.footprint for item in board.footprints if item.id.value == occurrence.footprint
+    )
+    numbered = {
+        pin.number for pin in Pin.read_all(footprint.section("pins")) if pin.kind == "NUMBERED"
+    }
+    disconnected = {
+        override.pin for override in occurrence.pin_overrides if override.no_connect is True
+    }
+    local = {pin: selector for selector, (owner, pin) in selectors.items() if owner == component}
+
+    def pin_list(value: Value, field: str) -> tuple[str, ...]:
+        pins = tuple(
+            _text(item, path, f"{field}[{index}]")
+            for index, item in enumerate(sequence(value, _location(path, field)))
+        )
+        if len(set(pins)) != len(pins):
+            fail("CONTACT_MEMBER_DUPLICATE", "Duplicate local pin number.", field)
+        return pins
+
+    def side(name: str) -> tuple[BoardContact, ...]:
+        field = "sink." + name
+        value = _required(row, name, path, "sink")
+        if isinstance(value, Table):
+            _fields(value, frozenset({"net", "exclude"}), path, field)
+            net = _text(_required(value, "net", path, field), path, field + ".net")
+            if net not in nets:
+                fail("CONTACT_NET_UNKNOWN", f"Unknown exact Board net {net!r}.", field + ".net")
+            pins = tuple(
+                pin
+                for pin, selector in local.items()
+                if pin in numbered and pin not in disconnected and selector in nets[net]
+            )
+            exclusion_value = value.get("exclude")
+            excluded = pin_list(
+                exclusion_value if exclusion_value is not None else (), field + ".exclude"
+            )
+            for pin in excluded:
+                if pin not in pins:
+                    fail(
+                        "CONTACT_EXCLUSION_NOT_MEMBER",
+                        f"Excluded {component}.{pin} is not a usable member of {net!r}.",
+                        field + ".exclude",
+                    )
+            pins = tuple(pin for pin in pins if pin not in excluded)
+        else:
+            pins = pin_list(value, field)
+        if not pins:
+            fail("CONTACT_GROUP_EMPTY", f"{field} selects no usable contacts.", field)
+        contacts: list[BoardContact] = []
+        for pin in sorted(pins):
+            if pin not in local:
+                fail("CONTACT_PIN_UNKNOWN", f"Unknown local pin {component}.{pin}.", field)
+            if (
+                pin not in numbered
+                or pin in disconnected
+                or not any(local[pin] in members for members in nets.values())
+            ):
+                fail(
+                    "CONTACT_PIN_UNCONNECTED",
+                    f"{component}.{pin} is not a connected numbered electrical pin.",
+                    field,
+                )
+            contacts.append(_contact(local[pin], path, field, board, selectors, nets))
+        selected_nets = {contact.net for contact in contacts}
+        if len(selected_nets) != 1:
+            fail(
+                "CONTACT_GROUP_MULTIPLE_NETS",
+                f"{field} spans nets {', '.join(sorted(selected_nets))}.",
+                field,
+            )
+        return tuple(contacts)
+
+    positive, negative = side("positive"), side("negative")
+    if positive[0].net == negative[0].net:
+        fail(
+            "CONTACT_POLARITY_CONFLICT",
+            "Positive and negative groups must belong to distinct nets.",
+            "sink",
+        )
+    return GroupedSink(
+        component,
+        positive,
+        negative,
+        cast('Literal["equal-current-per-pin", "equipotential"]', distribution),
+    )
 
 
 def _board_and_nets(
@@ -705,7 +842,12 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
     sink_row = table(_required(source, "sink", path), _location(path, "sink"))
     _fields(sink_row, _DC_SINK_FIELDS, path, "sink")
     source_contacts = _contacts(source_row, path, "source", board, selectors, nets)
-    sink_contacts = _contacts(sink_row, path, "sink", board, selectors, nets)
+    sink_contacts: tuple[BoardContact, BoardContact] | GroupedSink
+    if sink_row.get("component") is not None:
+        sink_contacts = _grouped_sink(sink_row, path, board, selectors, nets)
+    else:
+        _fields(sink_row, frozenset({"positive", "negative", "current"}), path, "sink")
+        sink_contacts = _contacts(sink_row, path, "sink", board, selectors, nets)
     voltage = _quantity(
         _required(source_row, "voltage", path, "source"), path, "source.voltage", "voltage"
     )
@@ -729,7 +871,17 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
         voltage,
         sink_contacts,
         current,
-        _return_status(board, (*source_contacts, *sink_contacts)),
+        _return_status(
+            board,
+            (
+                *source_contacts,
+                *(
+                    (*sink_contacts.positive, *sink_contacts.negative)
+                    if isinstance(sink_contacts, GroupedSink)
+                    else sink_contacts
+                ),
+            ),
+        ),
     )
 
 
@@ -995,6 +1147,64 @@ def _characterization_document(model: DielectricCharacterization) -> Table:
     )
 
 
+def _sink_document(study: BoardDcDropStudy, *, authored: bool = False) -> Table:
+    sink = study.sink
+    if not isinstance(sink, GroupedSink):
+        return table(
+            freeze(
+                {
+                    "positive": _contact_document(sink[0]),
+                    "negative": _contact_document(sink[1]),
+                    "current": _quantity_document(study.sink_current),
+                }
+            )
+        )
+    resolved: dict[str, Value] = {}
+    for name, contacts, sign in (("positive", sink.positive, 1), ("negative", sink.negative, -1)):
+        resolved[name] = tuple(
+            table(
+                freeze(
+                    {
+                        "component": contact.refdes,
+                        "pin": contact.pin,
+                        "net": contact.net,
+                    }
+                )
+            )
+            for contact in contacts
+        )
+        if sink.distribution == "equal-current-per-pin":
+            resolved[name + "_current_per_pin"] = table(
+                freeze(
+                    {
+                        "total": _quantity_document(study.sink_current),
+                        "divisor": len(contacts),
+                        "sign": sign,
+                        "direction": "into-sink" if sign == 1 else "out-of-sink",
+                        "status": "requested",
+                    }
+                )
+            )
+        else:
+            resolved[name + "_constraint"] = "common-potential"
+    result = table(
+        freeze(
+            {
+                "component": sink.component,
+                "distribution": sink.distribution,
+                "current": _quantity_document(study.sink_current),
+                "resolved": Table(tuple(sorted(resolved.items()))),
+            }
+        )
+    )
+    if authored:
+        source = table(study.document.require("sink"))
+        result = result.with_field("source", str(study.path))
+        result = result.with_field("positive", source.require("positive"))
+        result = result.with_field("negative", source.require("negative"))
+    return result
+
+
 def _board_experiment(study: BoardDcDropStudy | BoardNetworkStudy) -> Table:
     common = table(
         freeze(
@@ -1019,15 +1229,7 @@ def _board_experiment(study: BoardDcDropStudy | BoardNetworkStudy) -> Table:
             ),
         ).with_field(
             "sink",
-            table(
-                freeze(
-                    {
-                        "positive": _contact_document(study.sink[0]),
-                        "negative": _contact_document(study.sink[1]),
-                        "current": _quantity_document(study.sink_current),
-                    }
-                )
-            ),
+            _sink_document(study),
         )
     return (
         common.with_field(
@@ -1084,7 +1286,28 @@ def _semantic(study: Study) -> Table:
         for net in sequence(logical.get("nets"), "Nets")
     )
     board = board.with_field("logical", logical.with_field("nets", nets))
-    return _board_experiment(study).with_field("board", board)
+    experiment = _board_experiment(study)
+    if isinstance(study, BoardDcDropStudy) and isinstance(study.sink, GroupedSink):
+        sink = table(experiment.require("sink"))
+        resolved = table(sink.require("resolved"))
+        for side, contacts in (
+            ("positive", study.sink.positive),
+            ("negative", study.sink.negative),
+        ):
+            resolved = resolved.with_field(
+                side,
+                table(
+                    freeze(
+                        {
+                            study.sink.component: {
+                                contact.pin: {"net": contact.net} for contact in contacts
+                            }
+                        }
+                    )
+                ),
+            )
+        experiment = experiment.with_field("sink", sink.with_field("resolved", resolved))
+    return experiment.with_field("board", board)
 
 
 def _inspection(study: Study) -> Table:
@@ -1119,6 +1342,8 @@ def _inspection(study: Study) -> Table:
         "Verify conducting geometry, contact layers and return transitions independently.",
     )
     result = _board_experiment(study).with_field("board", study.board_locator)
+    if isinstance(study, BoardDcDropStudy):
+        result = result.with_field("sink", _sink_document(study, authored=True))
     result = result.with_field("board_source", str(study.board_path))
     result = result.with_field(
         "continuity",
@@ -1236,6 +1461,34 @@ def plan_deck(study: CircuitTransientStudy) -> DeckPlan:
     )
 
 
+def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
+    """Explain expanded sink members through the study and Board source owners."""
+    if value.graph is None or value.path is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Explanation requires a source closure.")
+    graph, owner = value.graph, value.path
+    if len(path) >= 2 and path[:2] == ("sink", "resolved"):
+        study = resolve_study(owner, graph)
+        if isinstance(study, BoardDcDropStudy) and isinstance(study.sink, GroupedSink):
+            sides = ("positive", "negative")
+            if len(path) > 2:
+                sides = tuple(side for side in sides if path[2].startswith(side))
+            origins: list[Provenance] = []
+            for side in sides:
+                for field in (side, "component", "distribution", "current"):
+                    origins.extend(explain(graph, graph.document(owner), ("sink", field), owner))
+                contacts = study.sink.positive if side == "positive" else study.sink.negative
+                origins.extend(
+                    explain(
+                        graph,
+                        graph.document(study.board_path),
+                        ("logical", f"nets[name={contacts[0].net}]", "pins"),
+                        study.board_path,
+                    )
+                )
+            return tuple(dict.fromkeys(origins))
+    return explain(graph, graph.document(owner), path, owner)
+
+
 def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
     document = value.display
     if document.get("kind") != "circuit-transient":
@@ -1264,7 +1517,46 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
                 ("Sink", "sink", "current"),
             ):
                 item = table(document.require(field))
-                rows.append((label, pair(item) + ", " + quantity(item.require(setting))))
+                if field == "sink" and item.get("resolved") is not None:
+                    rows.append(
+                        (
+                            "Load " + str(item.require("component")),
+                            quantity(item.require("current"))
+                            + ", "
+                            + str(item.require("distribution")),
+                        )
+                    )
+                    resolved = table(item.require("resolved"))
+                    for side in ("positive", "negative"):
+                        contacts = tuple(table(row) for row in sequence(resolved.require(side)))
+                        names = ", ".join(
+                            str(row.require("component")) + "." + str(row.require("pin"))
+                            for row in contacts
+                        )
+                        constraint = (
+                            quantity(item.require("current"))
+                            + f" / {len(contacts)} at each "
+                            + ("into sink" if side == "positive" else "out of sink")
+                            if item.require("distribution") == "equal-current-per-pin"
+                            else "common potential; individual currents unavailable"
+                        )
+                        rows.append(
+                            (
+                                side.capitalize() + " · " + str(contacts[0].require("net")),
+                                names + "; " + constraint,
+                            )
+                        )
+                        selector = item.get(side)
+                        if isinstance(selector, Table) and selector.get("exclude"):
+                            excluded = ", ".join(
+                                str(item.require("component")) + "." + str(pin)
+                                for pin in sequence(selector.require("exclude"))
+                            )
+                            rows.append(
+                                ("Excluded", excluded + " on " + str(selector.require("net")))
+                            )
+                else:
+                    rows.append((label, pair(item) + ", " + quantity(item.require(setting))))
         elif document.get("kind") == "board-network":
             for raw in sequence(document.require("ports")):
                 port = table(raw)
@@ -1327,6 +1619,7 @@ def descriptors() -> tuple[Descriptor, ...]:
             (SourceType(SCHEMA), SourceType("plaineda/dielectric-characterization/1")),
             load,
             summary=summary,
+            provenance=provenance,
             reference=provide,
         ),
     )
