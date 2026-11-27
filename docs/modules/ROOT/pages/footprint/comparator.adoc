@@ -83,6 +83,15 @@ Readable extraction retains the geometry actually observed in the selected nativ
 Exact discrete state, identifiers, enum values, hashes, authored/default flags, and payload bytes are compared exactly.
 Geometric coordinates can use a rigorously defined quantum-aware tolerance where exact native equality is not the semantic contract.
 
+== Recipe inventories
+
+Footprint and embedded-Board comparison share one typed recipe projection.
+Recipes are sorted by case-folded names, and pad slots by case-folded selector plus category.
+Every occurrence is retained; entries with equal sort keys retain their authored order.
+An explicit `FLASH` aperture alias equal case-insensitively to its named figure master is redundant.
+Other aperture references, recipe names, geometry, dimensions, offsets, controls and multiplicity remain independent facts.
+Comparison does not rewrite source documents or their digests.
+
 == Attachments
 
 PlainEDA-owned binary attachments compare canonical bytes after exactly-one-sentinel normalization.
