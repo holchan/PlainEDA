@@ -283,3 +283,45 @@ def test_rectangle_copper_tangent_witness_survives(kind: str) -> None:
     route = replace(route, width=D(".21"))
     board = accepted(replace(board, routing=m.BoardRouting((route,))))
     convert_board_units(board, Units("mm", 1))
+
+
+@pytest.mark.parametrize("shape", ["CIRCLE", "RECTANGLE"])
+def test_metric_replacement_on_imperial_footprint_keeps_exact_contact(
+    tmp_path: FilePath, shape: str
+) -> None:
+    getcontext().clear_flags()
+    board = contact_board(tmp_path, shape, override=True)
+    local = Sources.resolved(board.footprints[0].footprint)
+    recipe = local.padstacks[0]
+    local = replace(
+        local,
+        design=local.design.with_field("units", "mil"),
+        padstacks=(replace(recipe, pads=(replace(recipe.pads[0], width=D(60), height=D(60)),)),),
+    )
+    footprint = local.write(tmp_path / "imperial", tmp_path / "state")
+    shared = board.padstacks[0]
+    board = accepted(
+        replace(
+            board,
+            footprints=(m.FootprintDefinition(footprint.id, footprint),),
+            padstacks=(
+                replace(
+                    shared,
+                    pads=(replace(shared.pads[0], width=D(".6"), height=D(".6")),),
+                ),
+            ),
+            routing=m.BoardRouting(
+                (
+                    replace(
+                        board.routing.routes[0],
+                        segments=(m.RouteSegment(Line(point(".1"), point(".1", 1))),),
+                    ),
+                )
+            ),
+        )
+    )
+    # The source center is .04 mm + .04 mil + .04 mm = .081016 mm.
+    # The x=.1 mm track stays inside the .6 mm replacement before and after rounding.
+    result = convert_board_units(board, Units("mm", 1), source_only=True).board
+    assert accepted(result) == result
+    assert result.padstacks[0].pads[0].width == D(".6")

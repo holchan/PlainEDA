@@ -351,3 +351,19 @@ kind = "A"
 sha256 = "89605f7a0f00f848c2ffb753d31518e01e9a9d6d6c92baec7d708593408d9cd0"
 expressions = ["isinstance(value, Decimal)"]
 reason = "Override rule values are validated against the RuleCatalog spec before narrowing Decimal values for native SKILL literal emission."
+
+[[scopes]]
+file = "src/plaineda/board/unit_conversion.py"
+scope = "_component_contact_items"
+kind = "D"
+sha256 = "712779db06b60116d1ba82ac25817dc7ae396f0a1f18c222067c27856c7a3dd9"
+expressions = ["anchor is not None"]
+reason = "Only quarter-turn components reach the shared physical pin-position transform. Its quarter-turn branch returns an exact Point or raises a numeric diagnostic; the assertion narrows the optional return type without checking or repairing input."
+
+[[scopes]]
+file = "src/plaineda/board/unit_conversion.py"
+scope = "_verify_preserved_partitions.partition.contact"
+kind = "D"
+sha256 = "ed665ad3ca46141d8e0b4b970fb8a2162c824881f0852a73c2765901143a09e0"
+expressions = ["edges is not None"]
+reason = "The enclosing branch requires at least one recognized rectangle edge tuple. The conditional expression chooses that non-None tuple; this assertion only narrows the resulting optional annotation before exact geometric witnesses are evaluated."
