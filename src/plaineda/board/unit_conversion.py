@@ -1486,10 +1486,10 @@ _TopologyItem = tuple[str, str, Line | Arc | Circle | m.CopperShape, Decimal, in
 def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
     """Resolve single-layer plain SMD contacts with certified local pin poses.
 
-    Unmirrored centered circles are invariant under local pin rotation. Other
-    pads require unrotated pins; mirrored pins remain uncertified. Component
-    quarter turns use the shared physical-position transform; no drill or thermal
-    geometry is inferred.
+    Unmirrored centered circles are invariant under local pin rotation. Exact
+    local quarter turns also certify offset circles and centered rectangles.
+    Mirrored pins remain uncertified. Component quarter turns use the shared
+    physical-position transform; no drill or thermal geometry is inferred.
     """
     result: list[_TopologyItem] = []
     definitions = {item.id.value: item.footprint for item in board.footprints}
@@ -1539,11 +1539,19 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
                 continue
             pad = pads[0]
             layer = pad.selector.upper()
+            local_turns = Fraction(pin.rotation) / 90
+            local_steps = int(local_turns) % 4 if local_turns.denominator == 1 else 0
+            rotated_pad_supported = (
+                pad.shape == "CIRCLE" and not (pad.offset.x or pad.offset.y)
+            ) or (
+                local_turns.denominator == 1
+                and (pad.shape == "CIRCLE" or not (pad.offset.x or pad.offset.y))
+            )
             if (
                 layer not in {"TOP", "BOTTOM"}
                 or pad.shape not in {"CIRCLE", "RECTANGLE"}
                 or pad.flash
-                or (pin.rotation and (pad.shape != "CIRCLE" or pad.offset.x or pad.offset.y))
+                or (pin.rotation and not rotated_pad_supported)
             ):
                 continue
             if component.side == m.Side.BOTTOM:
@@ -1559,8 +1567,11 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
                 anchor: Point = anchor,
                 scale: Fraction = scale,
                 component: m.Component = component,
+                local_steps: int = local_steps,
             ) -> Point:
                 x, y = x * scale, y * scale
+                for _ in range(local_steps):
+                    x, y = -y, x
                 if component.side == m.Side.BOTTOM:
                     x = -x
                 for _ in range(int(Fraction(component.rotation) / 90) % 4):
