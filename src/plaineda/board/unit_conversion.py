@@ -1740,6 +1740,27 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                 gb = gb.boundary
             if isinstance(ga, Line | Circle) and isinstance(gb, Line | Circle):
                 return _exact_track_contact(ga, a[3], gb, b[3])
+            # An arc endpoint disk is a subset of its stroke, for either sweep.
+            if isinstance(ga, Arc) and isinstance(gb, Line | Circle):
+                return upper or any(
+                    _exact_track_contact(
+                        Circle(p, decimal_from_fraction(Fraction(a[3]) / 2)),
+                        Decimal(0),
+                        gb,
+                        b[3],
+                    )
+                    for p in (ga.start, ga.end)
+                )
+            if isinstance(gb, Arc) and isinstance(ga, Line | Circle):
+                return upper or any(
+                    _exact_track_contact(
+                        ga,
+                        a[3],
+                        Circle(p, decimal_from_fraction(Fraction(b[3]) / 2)),
+                        Decimal(0),
+                    )
+                    for p in (gb.start, gb.end)
+                )
             ea = _rectangle_edges(ga) if isinstance(ga, m.CopperShape) else None
             eb = _rectangle_edges(gb) if isinstance(gb, m.CopperShape) else None
             if ea is not None or eb is not None:
