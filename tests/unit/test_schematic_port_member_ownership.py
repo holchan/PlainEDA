@@ -398,6 +398,34 @@ class SchematicPortMemberOwnershipTests(unittest.TestCase):
             self.assertEqual(error.exception.diagnostic.code, "BUS_MEMBER_COLLISION")
             self.assertFalse(any(getcontext().flags.values()))
 
+    def test_port_does_not_reject_preexisting_alias_contacts_without_bus_entries(self) -> None:
+        connector = Symbol(
+            "port",
+            "Port",
+            (Unit("main", (View("normal", pins=(Pin("p", "P", 0, point(0), point(0)),)),)),),
+            role=Role.PORT,
+        )
+        value = Schematic(
+            "existing-aliases",
+            "Existing aliases",
+            (
+                Page(
+                    "p",
+                    "Page",
+                    wires=(
+                        Wire((point(0), point(100)), bus=True, name="D[1..0]"),
+                        Wire((point(60, 10), point(60, 50)), name="D0"),
+                        Wire((point(60, 50), point(60, 90)), name="D1"),
+                    ),
+                    connections=(Connection(ConnectionRole.PORT, "D0", "port", point(60, 10)),),
+                ),
+            ),
+            symbols=(connector,),
+        )
+        with TemporaryDirectory() as temporary:
+            _, _, result, _ = compile_source(value, Path(temporary) / "source")
+            self.assertTrue(any({"D0", "D1"} <= set(net.names) for net in result.nets))
+
 
 if __name__ == "__main__":
     unittest.main()
