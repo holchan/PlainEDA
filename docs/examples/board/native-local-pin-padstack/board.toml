@@ -6,7 +6,6 @@ units = "mm"
 accuracy = 4
 
 [[footprints]]
-schema = "plaineda/footprint/1"
 id = "R0402"
 file = "board.sources/footprints/R0402/footprint.toml"
 
@@ -15,5 +14,4 @@ schema = "plaineda/footprint-padstack/1"
 file = "board.sources/padstacks/LOCAL_PAD.toml"
 
 [placement]
-schema = "plaineda/board-placement/1"
 file = "board.sources/placement.toml"

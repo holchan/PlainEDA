@@ -6,15 +6,12 @@ units = "mm"
 accuracy = 4
 
 [copper]
-schema = "plaineda/board-copper/1"
 file = "board.sources/copper.toml"
 
 [logical]
-schema = "plaineda/board-logical/1"
 file = "board.sources/logical.toml"
 
 [routing]
-schema = "plaineda/board-routing/1"
 file = "board.sources/routing.toml"
 
 [technology]

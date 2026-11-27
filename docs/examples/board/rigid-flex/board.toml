@@ -6,7 +6,6 @@ units = "mm"
 accuracy = 4
 
 [drawing]
-schema = "plaineda/board-drawing/1"
 file = "board.sources/drawing.toml"
 
 [technology]

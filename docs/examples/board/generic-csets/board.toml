@@ -10,5 +10,4 @@ schema = "plaineda/board-constraints/1"
 file = "board.sources/constraints.toml"
 
 [logical]
-schema = "plaineda/board-logical/1"
 file = "board.sources/logical.toml"

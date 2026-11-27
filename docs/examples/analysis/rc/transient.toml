@@ -1,10 +1,11 @@
 schema = "plaineda/analysis/1"
+
 kind = "circuit-transient"
 circuit = "discharge.cir"
 initial_state = "device-initial-conditions"
 save = ["V(out,0)"]
 
 [time]
-stop = "5 us"
 maximum_step = "10 ns"
 output_step = "50 ns"
+stop = "5 us"
