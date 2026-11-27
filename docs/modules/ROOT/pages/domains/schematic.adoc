@@ -31,6 +31,10 @@ The class is explicit and is never inferred from appearance.
 
 Text placement, font/style, pin presentation, page settings and explicit defaults retain their owning scope.
 Independent text labels form an unordered collection; their multiplicity and complete presentation remain meaningful.
+Standalone Pages and Pages within a Schematic use the same authoring comparison rules.
+Keyed pin overrides, property displays, device mappings and occurrence TitleBlock overrides compare independently of declaration order, retaining every record and its facts.
+TitleBlock connections retain their relative order because occurrence overrides select them by their ordinal among TitleBlocks; changing that order can change an override's target.
+Comparison normalization does not rewrite authored source order or input digests.
 For Page text, declare `bounds` when its rectangle is part of the design; otherwise the rectangle is unspecified.
 Explicit bounds remain authored and exact; extraction records the independently observed rectangle, which can be degenerate.
 Raster images are naturally external assets; their source references and placements are authored state.
