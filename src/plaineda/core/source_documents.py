@@ -216,7 +216,12 @@ def resolve_document(
         for document in provided:
             origins.extend(document.origins)
         origins.extend(
-            Origin(item.path, str(owner) if item.source == "local" else item.source, ordinal)
+            Origin(
+                item.path,
+                str(owner) if item.source == "local" else item.source,
+                ordinal,
+                item.default_source,
+            )
             for item in resolved.origins
         )
         if not resource_field:

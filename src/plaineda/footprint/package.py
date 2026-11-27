@@ -220,7 +220,12 @@ class Footprint:
     @property
     def origins(self) -> tuple[Origin, ...]:
         return tuple(
-            Origin((section.name, *origin.path), origin.source, origin.operation)
+            Origin(
+                (section.name, *origin.path),
+                origin.source,
+                origin.operation,
+                origin.default_source,
+            )
             for section in self.sections
             for origin in section.origins
         )
@@ -887,7 +892,7 @@ def _read(
     def section_file(selected: Source | Table, domain: str, owner: Path) -> Section:
         def locate(reference: str, context: Path):
             if reference.partition(":")[0].partition("@")[0] != "footprint":
-                return graph.locator(reference, context), context
+                return Ref(reference), context
             logical = Reference.parse(reference)
             if logical.section not in {"", domain} or domain == "padstack":
                 raise PlainEDAError("SOURCE_DOMAIN_MISMATCH", "Select the same declared section.")
