@@ -138,6 +138,20 @@ class SceneCaptureValidationTests(unittest.TestCase):
                 )
                 self.assertIn("review_typo", caught.exception.diagnostic.message)
 
+    def test_invalid_scene_page_identifies_its_authored_index(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "schematic.toml"
+            path.write_text(
+                SCHEMATIC + PAGE + '[[scenes]]\nname = "main"\npages = ["main", 42]\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                load_schematic(path)
+            self.assertEqual(caught.exception.diagnostic.code, "EXPECTED_TEXT")
+            self.assertEqual(
+                caught.exception.diagnostic.location, f"{path.resolve()}: scenes[0].pages[1]"
+            )
+
     def test_shared_default_consumers_refuse_invalid_values_before_xml_mutation(self):
         cases = (
             "[defaults.page]\nMadeUp = 1",

@@ -172,6 +172,23 @@ class BoardOwnedSourceEncodingTests(unittest.TestCase):
             path = root / "authored/board.toml"
             write(path, document.with_field("footprints", (shared, rows[1])))
             loaded = source.load(path)
+            shared_definition, other = loaded.value.footprints
+            changed_sections = tuple(
+                replace(section, document=section.document.with_field("accuracy", 3))
+                if section.name == "design"
+                else section
+                for section in shared_definition.footprint.sections
+            )
+            changed_definition = replace(
+                shared_definition,
+                footprint=replace(shared_definition.footprint, sections=changed_sections),
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                source.write_source(
+                    replace(loaded.value, footprints=(changed_definition, other)),
+                    root / "changed-shared/board.toml",
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_SHARED_SOURCE_CHANGED")
             output = source.write_source(loaded.value, root / "relocated/deep/board.toml")
             reopened = source.load(output)
             self.assertEqual(reopened.document, loaded.document)

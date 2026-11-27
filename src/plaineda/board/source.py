@@ -403,6 +403,8 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
         context = graph.owner(manifest, owner)
         footprint = read_footprint(context, graph=graph, manifest=manifest)
         definitions.append(m.FootprintDefinition(footprint.id, footprint, selected))
+        if isinstance(selected, Ref):
+            refs.append(("footprints", footprint.id.value, selected, context))
     for name, schema in (
         ("padstacks", "plaineda/footprint-padstack/1"),
         ("module_definitions", section_schema("module")),
@@ -683,6 +685,18 @@ def write_source(board: m.Board, path: Path) -> Path:
                 definition.id.value,
             )
         if isinstance(relationship, Ref):
+            binding = bindings.get(("footprints", definition.id.value))
+            if (
+                binding is not None
+                and binding.relationship == relationship
+                and digest(canonical_value(definition.footprint.semantic_state)) != binding.digest
+            ):
+                raise PlainEDAError(
+                    "BOARD_SHARED_SOURCE_CHANGED",
+                    "The shared Footprint changed without an explicit relationship edit.",
+                    f"footprints[id={definition.id.value}]",
+                    "Edit the shared source deliberately or replace its Ref with owned source.",
+                )
             # Keep the explicit provider locator; never deduce it from equal content.
             locator = relationship.locator
             if (
@@ -827,6 +841,8 @@ def _binding_values(board: m.Board) -> dict[tuple[str, str], Value]:
     result: dict[tuple[str, str], Value] = {
         (name, ""): _section_encoded(getattr(board, name)) for name in m.SECTIONS
     }
+    for definition in board.footprints:
+        result["footprints", definition.id.value] = definition.footprint.semantic_state
     for scope in ("padstacks", "module_definitions", "via_structure_definitions"):
         for value in cast(tuple[object, ...], getattr(board, scope)):
             row = table(encode(value))
