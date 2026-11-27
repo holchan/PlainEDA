@@ -49,6 +49,9 @@ Unknown native state cannot be hidden in a generic metadata or XML field.
 Connectivity is compiled from authored endpoints, junctions, pin placements, names, bus syntax, hierarchy and applicable global connection rules.
 A crossing without a junction follows the domain's crossing rule; matching coordinates alone do not authorize joining every wire.
 Bus order and lexical member meaning remain explicit.
+An explicit Port member is a case-insensitive electrical interface within its Scene.
+Reversed or overlapping bus ranges and scalar Ports exposing the same member share its net; Page and connector declaration order do not select an interface owner.
+Port unification that shorts distinct members of one bus refuses with `BUS_MEMBER_COLLISION`.
 A bus Wire's explicit name, or its first nonblank alias when unnamed, defines its member order.
 Connected Wires retain their own member indices even when their declared ranges run in opposite directions.
 Ranges accept two periods or a colon between signed endpoints, and a hyphen between unsigned endpoints, for example `DATA[3-0]` or `ADDR[0-3]`.
