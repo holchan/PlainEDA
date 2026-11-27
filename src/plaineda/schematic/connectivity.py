@@ -373,6 +373,8 @@ def compile(schematic: Schematic) -> Connectivity:
     pin_nodes: dict[_Node, ResolvedPin] = {}
     names: dict[_Node, set[str]] = {}
     buses: dict[_Node, tuple[str, ...]] = {}
+    primary_bus_expressions: dict[_Node, tuple[int, str]] = {}
+    bus_expression_order = 0
     named: dict[tuple[str, str, bool, str], _Node] = {}
     typed_connections: dict[tuple[str, ConnectionRole, bool, str], _Node] = {}
     bus_entry_links: list[tuple[_Node, tuple[_Node, ...], str]] = []
@@ -421,9 +423,13 @@ def compile(schematic: Schematic) -> Connectivity:
                 named_join(node, wire.name, page.id, bus=wire.bus)
             if wire.bus:
                 buses[node] = ()
-                expression = wire.name or next((alias.name for alias in wire.aliases), "")
+                expression = wire.name or next(
+                    (alias.name for alias in wire.aliases if alias.name.strip()), ""
+                )
                 if expression:
                     buses[node] = Bus.parse(expression).members
+                    primary_bus_expressions[node] = (bus_expression_order, expression)
+                    bus_expression_order += 1
         wire_bounds: list[tuple[Decimal, Decimal, Decimal, Decimal, _Node, Wire]] = []
         for node, wire in wires.items():
             xs = [pt.x for pt in wire.points]
@@ -475,6 +481,8 @@ def compile(schematic: Schematic) -> Connectivity:
                     names.setdefault(node, set()).add(pin.name)
                 if pin.bus:
                     buses[node] = Bus.parse(pin.name).members
+                    primary_bus_expressions[node] = (bus_expression_order, pin.name)
+                    bus_expression_order += 1
         page_physical_pins.sort(key=lambda item: item[0])
         pin_xs = [item[0] for item in page_physical_pins]
         for min_x, max_x, min_y, max_y, wire_node, wire in wire_bounds:
@@ -511,6 +519,8 @@ def compile(schematic: Schematic) -> Connectivity:
             is_bus = bus is not None
             if is_bus:
                 buses[node] = ()
+                primary_bus_expressions[node] = (bus_expression_order, connection.name)
+                bus_expression_order += 1
             at = transform(
                 pins[0].hotspot,
                 connection.at,
@@ -592,6 +602,8 @@ def compile(schematic: Schematic) -> Connectivity:
         for node in scalar_nodes
     }
     member_order: dict[_Node, tuple[_Node, ...]] = {}
+    wire_member_order: dict[_Node, tuple[_Node, ...]] = {}
+    bus_member_names: dict[_Node, tuple[str, ...]] = {}
     bus_root_by_node: dict[_Node, _Node] = {}
     member_anchors_by_root: dict[_Node, dict[str, _Node]] = {}
     entry_members: dict[_Node, dict[str, _Node]] = {}
@@ -669,7 +681,15 @@ def compile(schematic: Schematic) -> Connectivity:
                         f"{sorted(bucket)}.",
                         bus.base,
                     )
-        selected = min(expressions, key=lambda bus: (-len(bus.indices), bus.name.casefold()))
+        primary = min(
+            (primary_bus_expressions[node] for node in nodes if node in primary_bus_expressions),
+            default=None,
+        )
+        selected = (
+            Bus.parse(primary[1])
+            if primary is not None
+            else min(expressions, key=lambda bus: (-len(bus.indices), bus.name.casefold()))
+        )
         ordered_members: list[str] = []
         seen_roots: set[_Node] = set()
         for bus in (selected, *expressions):
@@ -678,6 +698,7 @@ def compile(schematic: Schematic) -> Connectivity:
                 if member_root not in seen_roots:
                     seen_roots.add(member_root)
                     ordered_members.append(member)
+        bus_member_names[root] = tuple(ordered_members)
         anchors = tuple(member_node(member) for member in ordered_members)
         member_anchors_by_root[root] = {
             member.casefold(): member_node(member) for bus in expressions for member in bus.members
@@ -688,6 +709,11 @@ def compile(schematic: Schematic) -> Connectivity:
         }
         for node in nodes:
             member_order[node] = anchors
+            if node in wire_nodes and node in primary_bus_expressions:
+                wire_member_order[node] = tuple(
+                    member_node(member)
+                    for member in Bus.parse(primary_bus_expressions[node][1]).members
+                )
         if any(node in isolated_nodes for node in nodes):
             isolated_nodes.update(anchors)
         for node, member in zip(anchors, ordered_members, strict=True):
@@ -749,10 +775,6 @@ def compile(schematic: Schematic) -> Connectivity:
     groups: dict[_Node, list[_Node]] = {}
     for node in union.parents:
         groups.setdefault(union.root(node), []).append(node)
-    member_names = {
-        union.root(node): tuple(sorted({name for item in nodes for name in names.get(item, ())}))
-        for node, nodes in groups.items()
-    }
     nets: list[Net] = []
     dangling: list[ResolvedPin] = []
     net_by_root: dict[_Node, str] = {}
@@ -760,8 +782,10 @@ def compile(schematic: Schematic) -> Connectivity:
         connected_pins = tuple(pin_nodes[node] for node in sorted(group) if node in pin_nodes)
         connected_wires = tuple(wire_nodes[node] for node in sorted(group) if node in wire_nodes)
         net_names = tuple(sorted({name for node in group for name in names.get(node, ())}))
-        order = next((member_order[node] for node in group if node in member_order), ())
-        members = tuple(dict.fromkeys(member_names[union.root(node)][0] for node in order))
+        bus_root = next(
+            (bus_root_by_node[node] for node in group if node in bus_root_by_node), None
+        )
+        members = bus_member_names.get(bus_root, ()) if bus_root is not None else ()
         if not connected_wires and not net_names and len(connected_pins) <= 1:
             dangling.extend(connected_pins)
             continue
@@ -811,7 +835,9 @@ def compile(schematic: Schematic) -> Connectivity:
     for wire_node, (page_id, selector) in wire_nodes.items():
         if wire_node not in bus_root_by_node:
             continue
-        for idx, anchor in enumerate(member_order.get(wire_node, ())):
+        for idx, anchor in enumerate(
+            wire_member_order.get(wire_node, member_order.get(wire_node, ()))
+        ):
             net_id = net_by_root.get(union.root(anchor))
             if net_id is not None:
                 bus_wire_nets[(page_id, selector, idx)] = net_id
