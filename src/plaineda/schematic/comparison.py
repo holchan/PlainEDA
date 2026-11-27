@@ -4,20 +4,12 @@ from plaineda.core.document import Table, canonical_json, sequence, table
 from plaineda.schematic.model import ConnectionRole, Page, Schematic, data, page_data
 from plaineda.symbol.comparison import normalize_graphic_rows
 from plaineda.symbol.comparison import state as symbol_state
-from plaineda.symbol.model import Symbol
 
 
 def _members(document: Table, field: str) -> Table:
     return document.with_field(
         field, tuple(sorted(sequence(document.require(field)), key=canonical_json))
     )
-
-
-def _symbol_state(symbol: Symbol) -> Table:
-    # Physical mappings are selected by their Unit/device keys. Keep source order
-    # intact while comparing the keyed records independently of row order.
-    document = symbol_state(symbol)
-    return _members(document, "mappings")
 
 
 def page_state(value: Page) -> Table:
@@ -57,7 +49,7 @@ def page_state(value: Page) -> Table:
     return page.with_field(
         "graphics", normalize_graphic_rows(sequence(page.require("graphics")))
     ).with_field(
-        "symbols", tuple(sorted((_symbol_state(s) for s in value.symbols), key=canonical_json))
+        "symbols", tuple(sorted((symbol_state(s) for s in value.symbols), key=canonical_json))
     )
 
 
@@ -67,7 +59,7 @@ def state(value: Schematic) -> Table:
         document.with_field("pages", tuple(page_state(page) for page in value.pages))
         .with_field(
             "symbols",
-            tuple(sorted((_symbol_state(symbol) for symbol in value.symbols), key=canonical_json)),
+            tuple(sorted((symbol_state(symbol) for symbol in value.symbols), key=canonical_json)),
         )
         .with_field(
             "occurrence_overrides",
