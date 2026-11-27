@@ -96,6 +96,11 @@ def unit_state(document: Table) -> Table:
 
 def state(value: Symbol) -> Table:
     document = data(value)
+    # Omitted device designators can acquire meaning from declaration order.
+    if all(mapping.designator for mapping in value.mappings):
+        document = document.with_field(
+            "mappings", tuple(sorted(sequence(document.require("mappings")), key=canonical_json))
+        )
     return document.with_field(
         "units", tuple(unit_state(table(raw)) for raw in sequence(document.require("units")))
     )
