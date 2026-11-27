@@ -38,7 +38,6 @@ from plaineda.core.values import (
 )
 from plaineda.footprint.constraints import cset_catalog
 from plaineda.footprint.contacts import Padstack, Pin, convert_contact_units, padstack_registry
-from plaineda.footprint.package import Footprint
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro.board import copper as allegro_copper
@@ -1499,30 +1498,30 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
                 continue
             if component.side == m.Side.BOTTOM:
                 layer = "BOTTOM" if layer == "TOP" else "TOP"
-            local_scale = Fraction(units.millimeters) / Fraction(footprint.units.millimeters)
+            anchor = component_pin_position(board, component, footprint, pin)
+            assert anchor is not None
+            scale = Fraction(units.millimeters) / Fraction(board.units.millimeters)
 
             def position(
                 x: Fraction,
                 y: Fraction,
                 *,
-                pin: Pin = pin,
-                local_scale: Fraction = local_scale,
+                anchor: Point = anchor,
+                scale: Fraction = scale,
                 component: m.Component = component,
-                footprint: Footprint = footprint,
             ) -> Point:
-                local = Point(
-                    decimal_from_fraction(Fraction(pin.position.x) + x * local_scale),
-                    decimal_from_fraction(Fraction(pin.position.y) + y * local_scale),
+                x, y = x * scale, y * scale
+                if component.side == m.Side.BOTTOM:
+                    x = -x
+                for _ in range(int(Fraction(component.rotation) / 90) % 4):
+                    x, y = -y, x
+                return Point(
+                    decimal_from_fraction(Fraction(anchor.x) + x),
+                    decimal_from_fraction(Fraction(anchor.y) + y),
                 )
-                value = component_pin_position(
-                    board, component, footprint, replace(pin, position=local)
-                )
-                assert value is not None
-                return value
 
             x, y = Fraction(pad.offset.x), Fraction(pad.offset.y)
             if pad.shape == "CIRCLE":
-                scale = Fraction(units.millimeters) / Fraction(board.units.millimeters)
                 geometry: Circle | m.CopperShape = Circle(
                     position(x, y), decimal_from_fraction(Fraction(pad.width) * scale / 2)
                 )
