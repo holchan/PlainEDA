@@ -9,12 +9,14 @@ from plaineda.application import (
     CreateRequest,
     Descriptor,
     ExtractRequest,
+    FieldReading,
     Loaded,
     Result,
     SourceType,
     create_source,
 )
 from plaineda.board import engine, source
+from plaineda.board._codec import route as decode_route
 from plaineda.core.composition import field_part, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
@@ -194,6 +196,55 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     return explain(graph, graph.document(owner), query, owner)
 
 
+def read(value: Loaded, path: tuple[str, ...]) -> FieldReading | None:
+    """Resolve constant segment widths and their unique ordered authored counterpart."""
+    if (
+        len(path) != 4
+        or field_part(path[0]) != ("routing", "")
+        or field_part(path[1])[0] != "routes"
+        or not field_part(path[1])[1]
+        or field_part(path[2])[0] != "segments"
+        or not field_part(path[2])[1]
+        or field_part(path[3]) != ("width", "")
+    ):
+        return None
+    route_row = lookup(value.document, path[:2])
+    segment_row = lookup(value.document, path[:3])
+    if route_row is None or segment_row is None:
+        return None
+    resolved = decode_route(table(route_row))
+    segment_rows = sequence(table(route_row).require("segments"))
+    segment_index = next(index for index, row in enumerate(segment_rows) if row is segment_row)
+    segment = resolved.segments[segment_index]
+    if segment.taper is not None:
+        return None
+    if value.graph is None or value.path is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Reading requires a source closure.")
+    graph, owner = value.graph, value.path
+    graph.snapshot().verify()
+    root = graph.resolve_table(owner, allow_compose=False)
+    declaration = table(root.require("routing"))
+    authored = graph.resolve_table(relationship(declaration), owner=graph.owner(declaration, owner))
+    rows = tuple(table(row) for row in sequence(authored.get("routes", ())))
+    # Decoder equality includes oriented geometry and segment order, but elides
+    # equal width overrides. Inspect raw presence only after this correspondence.
+    matches = [index for index, row in enumerate(rows) if decode_route(row) == resolved]
+    origins = (Provenance("default/derived", field=path),)
+    if len(matches) == 1:
+        index = matches[0]
+        raw_segment = table(sequence(rows[index].require("segments"))[segment_index])
+        query = ("routing", f"routes[index={index}]", "width")
+        if raw_segment.get("width") is not None:
+            query = (*query[:2], f"segments[index={segment_index}]", "width")
+        origins = explain(graph, graph.document(owner), query, owner)
+    graph.snapshot().verify()
+    return FieldReading(
+        segment.width if segment.width is not None else resolved.width,
+        origins,
+        str(value.document.require("units")),
+    )
+
+
 def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
     from plaineda.native.allegro.board.port import connect
 
@@ -305,6 +356,7 @@ def descriptors() -> tuple[Descriptor, ...]:
             summary=inspect_summary,
             reference=provide,
             provenance=provenance,
+            read=read,
             native_inputs=(".brd",),
             native_outputs=(".brd",),
             manifests=("board.toml",),

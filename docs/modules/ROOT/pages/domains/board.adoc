@@ -404,6 +404,12 @@ Use `graph`, `refs`, `why` and `diff` to understand the source closure and chang
 Queries can select natural keys (`placement.components[refdes=U1].at`) or structural positions (`routing.routes[index=0].width`).
 Positions address the canonical inspected view; `why` maps them to authored records without relying on raw TOML array order.
 Repartitioned or normalized records without one exact authored counterpart are reported as derived.
+For a constant-width line or circular arc, `why routing.routes[net=SIGNAL].segments[index=0].width`
+reports the effective numeric width and Board length unit, even when inspection omits the inherited field.
+Its origin identifies the route default or an explicitly authored segment override, including an override equal to the default.
+A unique decoded route with the same oriented geometry and ordered segments is required to identify that declaration.
+Reoriented, split or merged routes without that correspondence retain a derived origin without a single source owner.
+Human output shows a differing owner field beside its declaring source file.
 `--json` exposes the full machine-readable state.
 `--template` copies a complete Board and its owned assets while preserving deliberate shared Refs; it creates no Board inheritance.
 

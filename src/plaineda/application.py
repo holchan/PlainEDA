@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Literal
 
 from plaineda.core.comparison import Change, compare
-from plaineda.core.composition import Origin
+from plaineda.core.composition import Origin, lookup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, dumps, freeze, table
+from plaineda.core.document import Table, Value, dumps, freeze, table
 from plaineda.core.package_layout import PackageLayout
 from plaineda.core.project import Project
 from plaineda.core.provenance import Provenance, explain
@@ -239,6 +239,15 @@ class Result:
 
 
 @dataclass(frozen=True)
+class FieldReading:
+    """A read-only value with its controlling origins and optional dimensional unit."""
+
+    value: Value
+    origins: tuple[Provenance, ...]
+    unit: str = ""
+
+
+@dataclass(frozen=True)
 class SourceType:
     schema: str
     domain: str = ""
@@ -256,6 +265,7 @@ type Editor = Callable[[EditRequest, Context, Loaded], Result]
 type Creator = Callable[[CreateRequest, Context], Result]
 type Summarizer = Callable[[Loaded], tuple[tuple[str, str], ...]]
 type Explainer = Callable[[Loaded, tuple[str, ...]], tuple[Provenance, ...]]
+type Reader = Callable[[Loaded, tuple[str, ...]], FieldReading | None]
 
 
 @dataclass(frozen=True)
@@ -278,6 +288,7 @@ class Descriptor:
     provenance: Explainer | None = None
     reference: ReferenceProvider | None = None
     debug_extraction: bool = False
+    read: Reader | None = None
 
     @property
     def operations(self) -> tuple[str, ...]:
@@ -369,6 +380,21 @@ class Registry:
         if descriptor.provenance is not None:
             return descriptor.provenance(loaded, path)
         return explain(loaded.graph, loaded.graph.document(loaded.path), path, loaded.path)
+
+    def read(self, loaded: Loaded, path: tuple[str, ...]) -> FieldReading:
+        """Read a resolved field without expanding its sparse source representation."""
+        loaded.snapshot.verify()
+        descriptor = self.descriptor(loaded.source_type)
+        result = descriptor.read(loaded, path) if descriptor.read is not None else None
+        if result is None:
+            selected = lookup(loaded.display, path)
+            if selected is None:
+                raise PlainEDAError(
+                    "FIELD_NOT_FOUND", "Resolved field does not exist.", ".".join(path)
+                )
+            result = FieldReading(selected, self.explain(loaded, path))
+        loaded.snapshot.verify()
+        return result
 
     def descriptor(self, identity: str) -> Descriptor:
         for descriptor in self.descriptors:
