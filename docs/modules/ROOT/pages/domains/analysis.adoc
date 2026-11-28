@@ -213,3 +213,28 @@ plaineda reference analysis --blank power-map
 Relocation changes input-byte identity but preserves the resolved study semantics.
 Reordering blocks or expressing the map in equivalent units preserves its semantic digest; changing the power distribution changes it even if total watts remain equal.
 The map and Board are shared references, and the Board retains its Footprint relationship in the complete source graph.
+
+=== Declared return connectivity
+
+Network inspection adds `continuity.return_path` for the two ordered negative port contacts.
+Its `basis = "declared-copper"` identifies a source geometry finding on their common net.
+This finding is independent of projected signal coverage: two pads can each reach copper beneath the signal while landing on separate islands.
+It adds no authored fields and does not change ownership of the Board, Footprints, padstacks or material sources.
+
+`connected` includes a traversable `path` of contact names and resolved Board selectors.
+Reversing the study ports reverses traversal.
+`separated` retains both terminal reports and a reason locating the missing pad-to-via contact, conducting barrel, via-to-shape contact or inter-island connection.
+Each terminal reports its directly contacting same-net TOP vias and BOTTOM shape landings through plated barrels.
+A TOP copper bypass can establish a path independently of those BOTTOM landings.
+Certified foreign-net overlaps in a terminal's return component produce `conflict`, with contacting owner `pairs`.
+Only `connected` carries a conducting path.
+
+The admitted geometry uses centered rectangular SMD lands on quarter-turn component placements, centered rectangular through-via lands with explicit TOP/BOTTOM span and circular drills, and static axis-aligned rectangular copper boundaries and openings.
+There must be one stackup whose conductors are TOP and BOTTOM; dielectric layers are allowed between them.
+Straight orthogonal plain routes use conservative inner and outer bounds for their end caps.
+Drill openings are removed from the admitted copper before constructing contact graphs.
+Positive-area contact in the inner bounds proves connection; disconnection in the outer bounds proves separation.
+Boundary-only or otherwise unresolved contacts produce `unverified` with implicated `fields`.
+Dynamic fill, omitted spans, unsupported pad or route geometry, offsets, additional conductor owners and unsupported stackups also produce located unverified dispositions.
+This bounded geometry finding supplies neither resistance nor return-current distribution, port calibration or solved S-parameters.
+Overall continuity remains unverified, readiness stays blocked and network output remains unavailable until independent execution and electrical evidence qualify them.

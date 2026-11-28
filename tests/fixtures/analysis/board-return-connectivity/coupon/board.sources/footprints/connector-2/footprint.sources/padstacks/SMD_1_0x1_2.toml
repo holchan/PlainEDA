@@ -1,0 +1,34 @@
+schema = "plaineda/footprint-padstack/1"
+
+name = "SMD_1_0x1_2"
+usage = "SMD"
+
+[drill]
+kind = "NONE"
+
+[[pads]]
+width = 1
+height = 1.2
+category = "PASTEMASK"
+offset_x = 0
+offset_y = 0
+selector = "PASTEMASK_TOP"
+shape = "RECTANGLE"
+
+[[pads]]
+width = 1.1
+height = 1.3
+category = "SOLDERMASK"
+offset_x = 0
+offset_y = 0
+selector = "SOLDERMASK_TOP"
+shape = "RECTANGLE"
+
+[[pads]]
+width = 1
+height = 1.2
+category = "REGULAR"
+offset_x = 0
+offset_y = 0
+selector = "TOP"
+shape = "RECTANGLE"

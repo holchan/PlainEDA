@@ -1,0 +1,26 @@
+schema = "plaineda/footprint-padstack/1"
+name = "RETURN_THROUGH"
+usage = "THROUGH_VIA"
+
+[drill]
+kind = "CIRCLE_DRILL"
+diameter = 0.20
+plating = "PLATED"
+
+[[pads]]
+selector = "TOP"
+category = "REGULAR"
+shape = "RECTANGLE"
+width = 0.60
+height = 0.60
+offset_x = 0
+offset_y = 0
+
+[[pads]]
+selector = "BOTTOM"
+category = "REGULAR"
+shape = "RECTANGLE"
+width = 0.60
+height = 0.60
+offset_x = 0
+offset_y = 0
