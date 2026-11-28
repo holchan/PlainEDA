@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
+from plaineda.analysis.em_ports import EmLumpedPortsStudy
 from plaineda.board.model import Board
 from plaineda.core.document import Table
 from plaineda.core.geometry import Point
@@ -206,4 +207,10 @@ class DeckPlan:
     deck: bytes
 
 
-Study = CircuitTransientStudy | BoardDcDropStudy | BoardNetworkStudy | ThermalPowerMapStudy
+Study = (
+    CircuitTransientStudy
+    | BoardDcDropStudy
+    | BoardNetworkStudy
+    | ThermalPowerMapStudy
+    | EmLumpedPortsStudy
+)

@@ -40,6 +40,13 @@ class SourceReferenceTests(unittest.TestCase):
         self.assertEqual(analysis.require("type_graph_format"), "plaineda/type-reference/1")
         known.add(source_tag(analysis))
         known.add("plaineda/dielectric-characterization/1")
+        geometry = registry().reference("analysis", ReferenceRequest(schema="port-geometry"))
+        self.assertEqual(source_tag(geometry), "plaineda/port-geometry/1")
+        self.assertEqual(
+            {table(field).require("name") for field in sequence(geometry.require("fields"))},
+            {"schema", "length_unit", "conductors", "sheets"},
+        )
+        known.add(source_tag(geometry))
         for descriptor in registry().descriptors:
             for source in descriptor.sources:
                 self.assertIn(source.schema, known, descriptor.id)
