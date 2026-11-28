@@ -20,6 +20,29 @@ def _point(at: Point) -> tuple[Decimal, Decimal]:
     return at.x, at.y
 
 
+def validate_arcs(routes: tuple[m.Route, ...]) -> None:
+    """Refuse unequal route arc radii before normalization can erase a joint."""
+    for route_index, route in enumerate(routes):
+        for segment_index, segment in enumerate(route.segments):
+            geometry = segment.geometry
+            if not isinstance(geometry, Arc):
+                continue
+            cx, cy = Fraction(geometry.center.x), Fraction(geometry.center.y)
+            start_squared = (Fraction(geometry.start.x) - cx) ** 2 + (
+                Fraction(geometry.start.y) - cy
+            ) ** 2
+            end_squared = (Fraction(geometry.end.x) - cx) ** 2 + (
+                Fraction(geometry.end.y) - cy
+            ) ** 2
+            if start_squared != end_squared:
+                raise PlainEDAError(
+                    "BOARD_INVALID_ROUTE_ARC",
+                    "Board route arcs require exactly equal start and end radii; "
+                    "normalization will not repair authored geometry.",
+                    f"routing.routes[{route_index}].segments[{segment_index}]",
+                )
+
+
 def _split_segment_at_barriers(
     segment: m.RouteSegment, barriers: frozenset[Point]
 ) -> list[m.RouteSegment]:
@@ -137,6 +160,7 @@ def normalize(
     Chain junctions are derived from exact endpoints. Geometrically crossing
     interiors are not split or interpreted as connectivity here.
     """
+    validate_arcs(routes)
     preserved: list[m.Route] = []
     buckets: dict[tuple[str, str], list[m.RouteSegment]] = {}
     for route in routes:
