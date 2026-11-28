@@ -127,6 +127,7 @@ _SINK_TYPE = _record(
     "CurrentSink",
     (
         Field("component", "string"),
+        Field("occurrence", "array", structure=node("array", items=node("string"))),
         Field("positive", "string|array|table", True, structure=_SINK_CONTACT),
         Field("negative", "string|array|table", True, structure=_SINK_CONTACT),
         _quantity_field("current", "A|mA|uA"),
@@ -136,7 +137,10 @@ _SINK_TYPE = _record(
             structure=node("string", choices=("equal-current-per-pin", "equipotential")),
         ),
     ),
-    "Without component, both contacts are scalar and distribution is absent. With component, "
+    "Choose exactly one design locator, board or project. With occurrence, a Project is required; "
+    "use a full primitive path and scalar Symbol pin IDs, without component or distribution. "
+    "Without component or occurrence, contacts are physical scalars and distribution is absent. "
+    "With component, "
     "both contacts are local pin arrays or net selectors and distribution is required. "
     "Each side selects a nonempty unique single-net set; polarity nets are distinct.",
 )
@@ -279,7 +283,10 @@ _CONTRACTS = {
         "board-dc-drop",
         SCHEMA,
         (
-            *_BOARD_FIELDS,
+            _BOARD_FIELDS[0],
+            Field("board", "string", relationships=("ref",)),
+            Field("project", "string", relationships=("ref",)),
+            _BOARD_FIELDS[2],
             Field("kind", "string", True, structure=node("string", const="board-dc-drop")),
             Field("source", "table", True, structure=reference("VoltageSource")),
             Field("sink", "table", True, structure=reference("CurrentSink")),

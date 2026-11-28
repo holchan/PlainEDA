@@ -9,6 +9,13 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from plaineda.board.model import Board
+    from plaineda.schematic.hierarchy import FlatConnectivity
+    from plaineda.schematic.model import Schematic
+
 from typing import Literal
 
 from plaineda.core.comparison import Change, compare
@@ -716,8 +723,26 @@ def _schematic_footprint(instance: object, symbol: object, override: object = No
     return symbol.footprint.strip()
 
 
+@dataclass(frozen=True)
+class CapturedProject:
+    project: Project
+    schematic: Schematic
+    board: Board
+    schematic_path: Path
+    board_path: Path
+    occurrence_references: tuple[tuple[tuple[str, ...], str], ...]
+    connectivity: FlatConnectivity
+    report: Table
+
+
 def validate_project(project_path: Path, context: Context, *, portable: bool = False) -> Table:
-    """Load Schematic and Board from a Project TOML and verify cross-domain consistency."""
+    """Load Schematic and Board from a Project and verify cross-domain consistency."""
+    graph = context.resolver.source_graph(portable=portable)
+    return capture_project(project_path, graph).report
+
+
+def capture_project(project_path: Path, graph: SourceGraph) -> CapturedProject:
+    """Validate both domains using only the operation's guarded source graph."""
     from plaineda.board import source as board_source
     from plaineda.core.project import load_project
     from plaineda.footprint.contacts import Pin as FootprintPin
@@ -725,22 +750,25 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
     from plaineda.schematic import engine as schematic_engine
     from plaineda.schematic.model import primitive_for, symbol_for
 
-    project = load_project(project_path)
+    project = load_project(project_path, graph)
     if project.schematic is None or project.board is None:
         raise PlainEDAError(
             "PROJECT_CROSS_DOMAIN_INCOMPLETE",
             "Project must declare both 'schematic' and 'board' paths for cross-domain validation.",
             str(project.path),
         )
-    if portable and (Path(project.schematic).is_absolute() or Path(project.board).is_absolute()):
+    if graph.portable and (
+        Path(project.schematic).is_absolute() or Path(project.board).is_absolute()
+    ):
         raise PlainEDAError(
             "PROJECT_PATH_NOT_PORTABLE",
             "Portable validation requires relative schematic and board paths.",
             str(project.path),
         )
-    graph = context.resolver.source_graph(portable=portable)
-    schematic_path = project.resolve_path(project.schematic)
-    board_path = project.resolve_path(project.board)
+    schematic_path = graph.locator(project.schematic, project.path)
+    board_path = graph.locator(project.board, project.path)
+    graph.record(str(project.path), str(schematic_path), "ref")
+    graph.record(str(project.path), str(board_path), "ref")
     schematic = schematic_engine.load(schematic_path, graph).value
     board = board_source.load(board_path, graph).value
 
@@ -1003,7 +1031,7 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
             net_name,
         )
 
-    return table(
+    report = table(
         freeze(
             {
                 "domain": "project",
@@ -1015,4 +1043,16 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
                 "valid": True,
             }
         )
+    )
+
+    graph.snapshot().verify()
+    return CapturedProject(
+        project,
+        schematic,
+        board,
+        schematic_path,
+        board_path,
+        tuple(occ_refdes_map.items()),
+        flat,
+        report,
     )

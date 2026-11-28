@@ -1,0 +1,8 @@
+schema = "plaineda/schematic-page/1"
+id = "channel"
+name = "Channel"
+instances = [{ reference = "R1", definition = "load", unit = "main", at = [0, 0] }]
+connections = [
+  { role = "port", name = "VDD", definition = "port", at = [0, 0] },
+  { role = "port", name = "GND", definition = "port", at = [0, 10] },
+]

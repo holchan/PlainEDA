@@ -1,0 +1,28 @@
+schema = "plaineda/board/1"
+id = "repeated-loads"
+name = "Repeated channel loads"
+units = "mm"
+accuracy = 4
+
+[[footprints]]
+id = "connector-2"
+ref = "../footprints/connector-2/footprint.toml"
+
+[[footprints]]
+id = "r0402"
+ref = "../footprints/r0402/footprint.toml"
+
+[placement]
+schema = "plaineda/board-placement/1"
+components = [
+  { refdes = "J1", footprint = "connector-2", at = [0, 0] },
+  { refdes = "R101", footprint = "r0402", at = [10, 0] },
+  { refdes = "R201", footprint = "r0402", at = [30, 0] },
+]
+
+[logical]
+schema = "plaineda/board-logical/1"
+nets = [
+  { name = "VDD", pins = ["J1.1", "R101.1", "R201.1"] },
+  { name = "GND", pins = ["J1.2", "R101.2", "R201.2"] },
+]

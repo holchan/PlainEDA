@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.source_graph import SourceGraph
 from plaineda.core.values import Units
 from plaineda.core.workspace import Workspace
 
@@ -29,7 +30,7 @@ class Project:
         return candidate if candidate.is_absolute() else (self.path.parent / candidate).resolve()
 
 
-def load_project(path: Path) -> Project:
+def load_project(path: Path, graph: SourceGraph | None = None) -> Project:
     """Load one explicitly selected Project TOML file without discovering a Project."""
     selected = path.resolve()
     if not selected.is_file():
@@ -39,7 +40,11 @@ def load_project(path: Path) -> Project:
             str(selected),
         )
     try:
-        parsed = tomllib.loads(selected.read_text(encoding="utf-8"))
+        parsed = (
+            tomllib.loads(graph.read_bytes(selected).decode("utf-8"))
+            if graph is not None
+            else tomllib.loads(selected.read_text(encoding="utf-8"))
+        )
     except (OSError, tomllib.TOMLDecodeError, ValueError) as exc:
         raise PlainEDAError(
             "PROJECT_READ_FAILED", f"Cannot read Project TOML: {exc}", str(selected)

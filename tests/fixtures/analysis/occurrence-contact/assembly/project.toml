@@ -1,0 +1,4 @@
+schema = "plaineda/project/1"
+name = "Repeated channel loads"
+schematic = "schematic.toml"
+board = "board.toml"

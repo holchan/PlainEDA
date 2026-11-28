@@ -9,6 +9,7 @@ from plaineda.analysis.em_ports import EmLumpedPortsStudy
 from plaineda.board.model import Board
 from plaineda.core.document import Table
 from plaineda.core.geometry import Point
+from plaineda.core.provenance import Provenance
 
 InitialState = Literal["device-initial-conditions", "equilibrium"]
 
@@ -33,6 +34,8 @@ class BoardContact:
     pin: str
     net: str
     members: tuple[str, ...]
+    logical_pin: str | None = None
+    origins: tuple[Provenance, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,7 @@ class BoardDcDropStudy:
     sink: tuple[BoardContact, BoardContact] | GroupedSink
     sink_current: Quantity
     return_status: str
+    occurrence: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
