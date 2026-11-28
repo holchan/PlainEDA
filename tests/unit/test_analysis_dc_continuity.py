@@ -1,0 +1,226 @@
+"""Scalar DC rails use captured Board copper without asserting a native solve."""
+
+import json
+import shutil
+import tomllib
+import unittest
+from decimal import Decimal as D
+from decimal import Inexact, Rounded, localcontext
+from pathlib import Path
+from unittest.mock import patch
+
+from plaineda.analysis.application import summary
+from plaineda.application import Context, registry
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import canonical_json, dumps, freeze, table
+from plaineda.core.resolution import Resolver
+from plaineda.core.source_graph import SourceGraph
+from tests.support import temporary_directory
+from tests.unit.test_analysis_return_connectivity import rectangle
+
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/board-return-connectivity"
+
+
+class DcContinuityTests(unittest.TestCase):
+    def setUp(self):
+        self.root = self.enterContext(temporary_directory()) / "relocated"
+        shutil.copytree(FIXTURE, self.root)
+        self.package = self.root / "board-return-connectivity"
+        self.write(
+            "study.toml",
+            {
+                "schema": "plaineda/analysis/1",
+                "kind": "board-dc-drop",
+                "board": "board.toml",
+                "temperature": "20 degC",
+                "source": {"positive": "J1.1", "negative": "J1.2", "voltage": "1 V"},
+                "sink": {"positive": "J2.1", "negative": "J2.2", "current": "100 mA"},
+            },
+        )
+        self.edit("board.toml", lambda doc: doc.pop("routing"))
+        self.write(
+            "copper.toml",
+            {
+                "schema": "plaineda/board-copper/1",
+                "shapes": [
+                    {"net": net, "layer": "TOP", "boundary": rectangle(left, low, right, high)}
+                    for net, low, high in (("SIGNAL", "4.5", "5.5"), ("GND", "6.4", "7.4"))
+                    for left, right in (("1.4", "12.1"), ("11.9", "22.6"))
+                ],
+            },
+        )
+
+    def write(self, name, document):
+        (self.package / name).write_text(dumps(table(freeze(document))), encoding="utf-8")
+
+    def edit(self, name, change):
+        doc = tomllib.loads((self.package / name).read_text(encoding="utf-8"), parse_float=D)
+        change(doc)
+        self.write(name, doc)
+
+    def inspect(self):
+        loaded = registry().load(self.package / "study.toml", Context(Resolver(())), portable=True)
+        doc = json.loads(canonical_json(loaded.display))
+        self.assertEqual(doc["readiness"]["status"], "blocked")
+        self.assertEqual(doc["continuity"]["status"], "unverified")
+        self.assertIn(
+            "NATIVE_EXECUTION_UNQUALIFIED", {i["code"] for i in doc["readiness"]["issues"]}
+        )
+        self.assertNotIn("output", doc)
+        for key in ("supply_path", "return_path"):
+            rail = doc["continuity"][key]
+            self.assertEqual(rail["basis"], "declared-copper")
+            if rail["status"] != "connected":
+                self.assertNotIn("path", rail)
+        return doc, loaded
+
+    def test_signed_order_and_canonical_selectors(self):
+        doc, loaded = self.inspect()
+        for key, net, contacts in (
+            ("supply_path", "SIGNAL", ["J1.1", "J2.1"]),
+            ("return_path", "GND", ["J1.2", "J2.2"]),
+        ):
+            rail = doc["continuity"][key]
+            self.assertEqual(
+                (rail["net"], rail["contacts"], rail["status"]), (net, contacts, "connected")
+            )
+            self.assertEqual((rail["path"][0], rail["path"][-1]), tuple(contacts))
+            self.assertEqual(len(rail["path"]), 4)
+            human = dict(summary(loaded))[key.replace("_", " ").capitalize()]
+            self.assertTrue(all(word in human for word in (*contacts, net, "connected")))
+        self.edit("copper.toml", lambda d: d["shapes"].reverse())
+        reordered, _ = self.inspect()
+        self.assertEqual(doc["continuity"], reordered["continuity"])
+
+        def reverse_direction(doc):
+            source, sink = doc["source"], doc["sink"]
+            doc["source"] = {
+                "positive": sink["positive"],
+                "negative": sink["negative"],
+                "voltage": "1 V",
+            }
+            doc["sink"] = {
+                "positive": source["positive"],
+                "negative": source["negative"],
+                "current": "100 mA",
+            }
+
+        self.edit("study.toml", reverse_direction)
+        reverse, _ = self.inspect()
+        for key in ("supply_path", "return_path"):
+            self.assertEqual(
+                reverse["continuity"][key]["path"], doc["continuity"][key]["path"][::-1]
+            )
+
+    def test_polarities_exchange_the_rails(self):
+        original, _ = self.inspect()
+
+        def exchange(doc):
+            for side in ("source", "sink"):
+                doc[side]["positive"], doc[side]["negative"] = (
+                    doc[side]["negative"],
+                    doc[side]["positive"],
+                )
+
+        self.edit("study.toml", exchange)
+        exchanged, _ = self.inspect()
+        self.assertEqual(
+            exchanged["continuity"]["supply_path"], original["continuity"]["return_path"]
+        )
+        self.assertEqual(
+            exchanged["continuity"]["return_path"], original["continuity"]["supply_path"]
+        )
+
+    def test_continuity_is_independent_of_caller_decimal_precision(self):
+        expected, _ = self.inspect()
+        with localcontext() as context:
+            context.prec = 2
+            context.traps[Inexact] = True
+            context.traps[Rounded] = True
+            context.clear_flags()
+            actual, _ = self.inspect()
+            self.assertFalse(any(context.flags.values()))
+        self.assertEqual(actual["continuity"], expected["continuity"])
+
+    def test_shared_via_and_route_extraction(self):
+        for name in ("board.toml", "copper.toml"):
+            shutil.copyfile(FIXTURE / "board-return-connectivity" / name, self.package / name)
+        doc, _ = self.inspect()
+        for key in ("supply_path", "return_path"):
+            self.assertEqual(doc["continuity"][key]["status"], "connected")
+        self.assertIn("routing.vias[index=0]", doc["continuity"]["return_path"]["path"])
+        self.assertIn("routing.routes[index=0]", doc["continuity"]["supply_path"]["path"])
+
+    def test_each_open_rail_and_boundary_contact(self):
+        for index, key, code, low, high in (
+            (1, "supply_path", "SUPPLY_PATH_OPEN", "4.5", "5.5"),
+            (3, "return_path", "RETURN_PATH_OPEN", "6.4", "7.4"),
+        ):
+            original = (self.package / "copper.toml").read_bytes()
+            for left, status, reason in (
+                ("12.1001", "separated", "coplanar-gap"),
+                ("12.1", "unverified", "contact-unresolved"),
+                ("12.0999", "connected", None),
+            ):
+                with self.subTest(key=key, left=left):
+                    self.edit(
+                        "copper.toml",
+                        lambda d, index=index, left=left, low=low, high=high: d["shapes"][
+                            index
+                        ].update(boundary=rectangle(left, low, "22.6", high)),
+                    )
+                    doc, _ = self.inspect()
+                    rail = doc["continuity"][key]
+                    self.assertEqual((rail["status"], rail.get("reason")), (status, reason))
+                    issues = [i for i in doc["readiness"]["issues"] if i["code"] == code]
+                    self.assertEqual(bool(issues), status == "separated")
+                    if status != "connected":
+                        self.assertEqual(len(rail["fields"]), 2)
+                    if issues:
+                        self.assertTrue(issues[0]["location"] and issues[0]["remedy"])
+            (self.package / "copper.toml").write_bytes(original)
+
+    def test_layer_dynamic_and_foreign_net_guards(self):
+        copper = self.package / "copper.toml"
+        original = copper.read_bytes()
+        for change, status, reason in (
+            ({"layer": "BOTTOM"}, "separated", "layer-discontinuity"),
+            ({"kind": "dynamic"}, "unverified", "unresolved-fill"),
+        ):
+            self.edit("copper.toml", lambda d, change=change: d["shapes"][3].update(change))
+            doc, _ = self.inspect()
+            rail = doc["continuity"]["return_path"]
+            self.assertEqual((rail["status"], rail["reason"]), (status, reason))
+            self.assertEqual(len(rail["fields"]), 1)
+            copper.write_bytes(original)
+        self.edit(
+            "copper.toml",
+            lambda d: d["shapes"].append(
+                {"net": "GND", "layer": "TOP", "boundary": rectangle("8", "5.4", "9", "6.5")}
+            ),
+        )
+        doc, _ = self.inspect()
+        for key in ("supply_path", "return_path"):
+            rail = doc["continuity"][key]
+            self.assertEqual((rail["status"], rail["reason"]), ("conflict", "distinct-net-contact"))
+            self.assertEqual(len(rail["pairs"]), 1)
+
+    def test_single_capture_and_stale_input_guard(self):
+        consumed = []
+        original = SourceGraph.read_bytes
+
+        def read(graph, path):
+            consumed.append(path)
+            return original(graph, path)
+
+        with patch.object(SourceGraph, "read_bytes", read):
+            _, loaded = self.inspect()
+        self.assertEqual(len(consumed), len(set(consumed)))
+        for source in loaded.snapshot.inputs:
+            original_bytes = source.path.read_bytes()
+            source.path.write_bytes(original_bytes + b"\n# edited after capture\n")
+            with self.assertRaises(PlainEDAError) as caught:
+                loaded.snapshot.verify()
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            source.path.write_bytes(original_bytes)
+        loaded.snapshot.verify()

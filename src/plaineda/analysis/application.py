@@ -4,7 +4,7 @@ import re
 from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from decimal import Decimal, DecimalException, InvalidOperation, localcontext
+from decimal import Decimal, DecimalException, Inexact, InvalidOperation, Rounded, localcontext
 from pathlib import Path
 from typing import Literal, NoReturn, cast
 
@@ -1208,20 +1208,53 @@ def _return_pin_metals(
 
 
 def _return_path_document(study: BoardNetworkStudy) -> Table:
-    negative = tuple(port.negative for port in study.ports)
+    return _contact_path_document(study.board, tuple(port.negative for port in study.ports))
+
+
+def _scalar_dc_path_document(
+    board: board_model.Board, contacts: tuple[BoardContact, BoardContact]
+) -> Table:
+    try:
+        with localcontext(prec=200) as context:
+            context.traps[Inexact] = True
+            context.traps[Rounded] = True
+            return _contact_path_document(board, contacts, scalar_dc=True)
+    except DecimalException:
+        return table(
+            freeze(
+                {
+                    "net": contacts[0].net,
+                    "contacts": tuple(contact.authored for contact in contacts),
+                    "basis": "declared-copper",
+                    "status": "unverified",
+                    "reason": "exact-arithmetic-unavailable",
+                    "fields": ("board",),
+                }
+            )
+        )
+
+
+def _contact_path_document(
+    board: board_model.Board,
+    contacts: tuple[BoardContact, ...],
+    *,
+    scalar_dc: bool = False,
+) -> Table:
     result: dict[str, object] = {
-        "net": negative[0].net,
-        "contacts": tuple(contact.authored for contact in negative),
+        "net": contacts[0].net,
+        "contacts": tuple(contact.authored for contact in contacts),
         "basis": "declared-copper",
     }
 
     def unavailable(reason: str, *fields: str) -> Table:
         return table(freeze({**result, "status": "unverified", "reason": reason, "fields": fields}))
 
-    if len(negative) != 2 or len({contact.net for contact in negative}) != 1:
-        return unavailable("incompatible-ports", "ports")
+    if len(contacts) != 2 or len({contact.net for contact in contacts}) != 1:
+        return unavailable(
+            "incompatible-contacts" if scalar_dc else "incompatible-ports",
+            "sink" if scalar_dc else "ports",
+        )
     try:
-        board = study.board
         for field, values in (
             ("placement.modules", board.placement.modules),
             ("placement.via_structures", board.placement.via_structures),
@@ -1401,14 +1434,14 @@ def _return_path_document(study: BoardNetworkStudy) -> Table:
         upper, upper_pieces, upper_by_owner, upper_collisions = _return_graph(
             all_metals, frozenset(via_owners), frozenset(plated_vias), definite=False
         )
-        start_pieces = lower_by_owner.get((negative[0].authored, "TOP"), ())
-        end_pieces = lower_by_owner.get((negative[1].authored, "TOP"), ())
+        start_pieces = lower_by_owner.get((contacts[0].authored, "TOP"), ())
+        end_pieces = lower_by_owner.get((contacts[1].authored, "TOP"), ())
         if not start_pieces or not end_pieces:
             return unavailable(
                 "unsupported-terminal-layer",
                 *(
                     contact.authored
-                    for contact in negative
+                    for contact in contacts
                     if not lower_by_owner.get((contact.authored, "TOP"))
                 ),
             )
@@ -1453,11 +1486,11 @@ def _return_path_document(study: BoardNetworkStudy) -> Table:
             }
 
         terminals = [
-            terminal(negative[0], tuple(lower_pieces[i] for i in start_pieces), lower_by_owner),
-            terminal(negative[1], tuple(lower_pieces[i] for i in end_pieces), lower_by_owner),
+            terminal(contacts[0], tuple(lower_pieces[i] for i in start_pieces), lower_by_owner),
+            terminal(contacts[1], tuple(lower_pieces[i] for i in end_pieces), lower_by_owner),
         ]
-        upper_starts = upper_by_owner[(negative[0].authored, "TOP")]
-        upper_ends = upper_by_owner[(negative[1].authored, "TOP")]
+        upper_starts = upper_by_owner[(contacts[0].authored, "TOP")]
+        upper_ends = upper_by_owner[(contacts[1].authored, "TOP")]
         lower_route = _return_path(lower, start_pieces, end_pieces)
         upper_route = _return_path(upper, upper_starts, upper_ends)
         lower_component = _return_reachable(lower, start_pieces + end_pieces)
@@ -1533,6 +1566,49 @@ def _return_path_document(study: BoardNetworkStudy) -> Table:
                     }
                 )
             )
+        if scalar_dc and not board.routing.vias and not board.routing.routes:
+            rail_shapes = tuple(
+                metal
+                for metal in metals
+                if metal.net == contacts[0].net and metal.owner.startswith("copper.shapes[")
+            )
+            if len(rail_shapes) == 2 and not any(metal.holes for metal in rail_shapes):
+                first, second = rail_shapes
+                terminal_metals = tuple(
+                    next(metal for metal in metals if metal.owner == contact.authored)
+                    for contact in contacts
+                )
+                aligned = any(
+                    _return_box_contact(terminal_metals[0].box, left.box, boundary=False)
+                    and _return_box_contact(terminal_metals[1].box, right.box, boundary=False)
+                    for left, right in ((first, second), (second, first))
+                )
+                if aligned:
+                    fields = tuple(sorted(metal.owner for metal in rail_shapes))
+                    if first.layer == second.layer == "TOP":
+                        return table(
+                            freeze(
+                                {
+                                    **result,
+                                    "status": "separated",
+                                    "reason": "coplanar-gap",
+                                    "fields": fields,
+                                }
+                            )
+                        )
+                    if _return_box_contact(first.box, second.box, boundary=False):
+                        return table(
+                            freeze(
+                                {
+                                    **result,
+                                    "status": "separated",
+                                    "reason": "layer-discontinuity",
+                                    "fields": tuple(
+                                        metal.owner for metal in rail_shapes if metal.layer != "TOP"
+                                    ),
+                                }
+                            )
+                        )
         if any(not item["top_vias"] for item in terminals):
             reason = "no-pad-via-contact"
         elif any(
@@ -3014,6 +3090,22 @@ def _inspection(study: Study) -> Table:
             )
         ),
     )
+    if isinstance(study, BoardDcDropStudy) and not isinstance(study.sink, GroupedSink):
+        continuity = table(result.require("continuity"))
+        for index, key, code in (
+            (0, "supply_path", "SUPPLY_PATH_OPEN"),
+            (1, "return_path", "RETURN_PATH_OPEN"),
+        ):
+            path = _scalar_dc_path_document(study.board, (study.source[index], study.sink[index]))
+            continuity = continuity.with_field(key, path)
+            if path.require("status") == "separated":
+                issue(
+                    code,
+                    "sink." + ("positive" if index == 0 else "negative"),
+                    f"Declared copper separates the {key.replace('_', ' ')}.",
+                    "Inspect the reported conductors, gaps and contact layers; repair the rail.",
+                )
+        result = result.with_field("continuity", continuity)
     if isinstance(study, BoardNetworkStudy):
         bindings: list[tuple[str, Value]] = []
         for binding in study.material_bindings:
@@ -3516,6 +3608,15 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
             continuity = table(document.require("continuity"))
             rows.append(("Physical continuity", str(continuity.require("status"))))
         if document.get("kind") == "board-dc-drop":
+            dc_continuity = table(document.require("continuity"))
+            for key in ("supply_path", "return_path"):
+                path = dc_continuity.get(key)
+                if isinstance(path, Table):
+                    names = " -> ".join(str(item) for item in sequence(path.require("contacts")))
+                    detail = f"{path.require('net')}: {names}, {path.require('status')}"
+                    if path.get("reason") is not None:
+                        detail += f" ({path.require('reason')})"
+                    rows.append((key.replace("_", " ").capitalize(), detail))
             for name, raw in table(document.get("materials", Table(()))).entries:
                 binding = table(raw)
                 detail = str(binding.require("material"))

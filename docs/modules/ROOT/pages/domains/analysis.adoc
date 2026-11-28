@@ -98,6 +98,38 @@ Its `[sink]` table selects `positive = "R1.2"`, `negative = "R1.1"` and `current
 Contact names use the Board component and physical-pin vocabulary; unknown contacts and coincident endpoints are refused.
 The source contacts and network ports retain their individually declared meanings.
 
+=== Scalar DC conductor continuity
+
+Scalar DC inspection reports `continuity.supply_path` for the positive source and sink
+contacts and `continuity.return_path` for the negative contacts.
+Each names its net, ordered source-to-sink contacts, `basis = "declared-copper"` and status.
+No additional source fields, dielectric model or frequency sweep are required.
+The bounded proof uses the same exact conductor extraction and foreign-net collision
+guards as network return inspection: rectangular static copper, supported rectangular
+SMD contacts, straight axis-aligned routes and characterized rectangular through-via
+lands on an unzoned TOP/BOTTOM stackup.
+Unsupported geometry or unresolved fill remains `unverified` with its source selectors.
+
+A `connected` rail includes a conducting `path` through canonical Board selectors in
+traversal order. These selectors address the inspected Board, including after source-row
+reordering. Reversing source and sink reverses traversal; exchanging both polarities
+exchanges supply and return. Other statuses carry no conducting witness.
+Definite foreign-net contact reports `conflict` and the colliding owner pairs;
+possible contact remains unverified. Boundary-only contact identifies uncertain owners.
+
+For two void-free rectangular rail shapes without routing or vias, separated TOP
+pieces attached to the two terminals report `coplanar-gap` with both shape selectors.
+An otherwise overlapping pair with a terminal's shape on another layer reports
+`layer-discontinuity` and identifies the displaced shape. Other separations retain
+the shared conductor proof's contact, barrel or island diagnosis.
+A separated rail adds a located `SUPPLY_PATH_OPEN` or `RETURN_PATH_OPEN` readiness
+issue with a repair. Human inspection lists each rail's net, ordered contacts and status.
+
+These are source-only conductor facts, not physical certification or a voltage solve.
+Overall continuity stays `unverified`, native readiness stays `blocked`, and measured
+voltage and current remain unavailable. Grouped sinks require separate per-pin proofs
+and do not receive these scalar rail summaries.
+
 === Logical occurrence contacts
 
 A DC study may declare `project = "assembly/project.toml"` instead of `board`.
