@@ -32,6 +32,17 @@ class RepositoryTests(unittest.TestCase):
     def test_complete_examples(self):
         self.assertEqual(validate(), [])
 
+    def test_power_map_example_requires_a_checked_study(self):
+        with temporary_directory() as root:
+            target = root / "docs/examples/unbound.toml"
+            target.parent.mkdir(parents=True)
+            target.write_text('schema = "plaineda/power-map/1"\n', encoding="utf-8")
+            with patch("validate_examples.ROOT", root):
+                self.assertEqual(
+                    validate(canonical=False),
+                    [f"Power map has no checked study owner: {target.relative_to(root)}"],
+                )
+
     def test_catalog_requires_real_locations_for_available_and_partial_code(self):
         with temporary_directory() as root:
             catalog = root / "tools/catalog/implementation.toml"

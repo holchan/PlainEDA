@@ -10,6 +10,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 from plaineda.analysis.application import resolve_study
+from plaineda.analysis.model import ThermalPowerMapStudy
 from plaineda.board.source import load as load_board
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
@@ -75,7 +76,16 @@ def validate(*, canonical: bool = True) -> list[str]:
     paths = sorted((ROOT / "docs/examples").rglob("*.toml"))
     contextual_pages: set[Path] = set()
     contextual_board_sources: set[Path] = set()
+    contextual_power_maps: set[Path] = set()
     for path in paths:
+        if load(path).get("schema") == "plaineda/analysis/1":
+            try:
+                graph = SourceGraph(portable=True)
+                study = resolve_study(path, graph)
+                if isinstance(study, ThermalPowerMapStudy):
+                    contextual_power_maps.add(study.power_map.path)
+            except (PlainEDAError, OSError) as exc:
+                errors.append(f"{path.relative_to(ROOT)}: {exc}")
         if load(path).get("schema") == "plaineda/board/1":
             try:
                 board = load_board(path)
@@ -108,10 +118,13 @@ def validate(*, canonical: bool = True) -> list[str]:
                     pass  # Checked above, including every declared Page and definition.
                 elif tag == "plaineda/artwork/1":
                     artwork_from_data(table(freeze(data)))
-                elif tag == "plaineda/board/1":
+                elif tag in {"plaineda/board/1", "plaineda/analysis/1"}:
                     pass  # Checked above with its complete explicit dependency closure.
-                elif tag == "plaineda/analysis/1":
-                    resolve_study(path, SourceGraph(portable=True))
+                elif tag == "plaineda/power-map/1":
+                    if path.resolve() not in contextual_power_maps:
+                        errors.append(
+                            f"Power map has no checked study owner: {path.relative_to(ROOT)}"
+                        )
                 elif isinstance(tag, str) and tag.startswith("plaineda/board-"):
                     if path.resolve() not in contextual_board_sources:
                         errors.append(

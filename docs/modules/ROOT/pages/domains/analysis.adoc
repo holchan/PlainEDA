@@ -176,7 +176,8 @@ Uncovered Footprint area contributes no watts.
 Inspection converts map lengths and Board placement coordinates independently to millimeters and power to watts.
 It mirrors local X for a BOTTOM component, rotates by the Board placement angle, then translates to Board XY.
 The output preserves all four transformed corners in boundary order, including tilted polygons, and reports each block's area, uniform density and representative center.
-The total power and all blocks tied at peak density are reported in stable name order.
+The total power and all blocks tied at positive peak density are reported in stable name order.
+An all-zero map reports zero total power, zero peak density and no peak blocks.
 `why STUDY power_map.blocks[name=core].power` identifies the authored block value and map unit.
 For `center` or `corners`, provenance also includes the study's selected component, map origin, size and length unit, Board unit, and the selected component's authored pose.
 

@@ -1,6 +1,7 @@
 schema = "plaineda/analysis/1"
+
 kind = "thermal-power-map"
-board = "board.toml"
+board = "board/board.toml"
 
 [power_map]
 component = "U1"

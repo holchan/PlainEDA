@@ -1,0 +1,55 @@
+schema = "plaineda/footprint-pins/1"
+
+[[pins]]
+kind = "NUMBERED"
+number = "G1"
+rotation = 0
+padstack = "LAND"
+mirrored = false
+x = 0
+y = -1
+
+[[pins]]
+kind = "NUMBERED"
+number = "G2"
+rotation = 0
+padstack = "LAND"
+mirrored = false
+x = 2
+y = -1
+
+[[pins]]
+kind = "NUMBERED"
+number = "P1"
+rotation = 0
+padstack = "LAND"
+mirrored = false
+x = -2
+y = 1
+
+[[pins]]
+kind = "NUMBERED"
+number = "P2"
+rotation = 0
+padstack = "LAND"
+mirrored = false
+x = 0
+y = 1
+
+[[pins]]
+kind = "NUMBERED"
+number = "P3"
+rotation = 0
+padstack = "LAND"
+mirrored = false
+x = 2
+y = 1
+
+[[pins]]
+kind = "NUMBERED"
+number = "P4"
+rotation = 0
+padstack = "LAND"
+mirrored = false
+x = -2
+y = -1

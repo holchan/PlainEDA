@@ -1,0 +1,16 @@
+schema = "plaineda/footprint-padstack/1"
+
+name = "LAND"
+usage = "SMD"
+
+[drill]
+kind = "NONE"
+
+[[pads]]
+width = 1
+height = 1
+category = "REGULAR"
+offset_x = 0
+offset_y = 0
+selector = "TOP"
+shape = "RECTANGLE"
