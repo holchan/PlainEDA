@@ -8,6 +8,7 @@ from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.board._codec import mergeable
 from plaineda.board.routing import normalize
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Point
 from tests.support import temporary_directory
 
@@ -68,7 +69,9 @@ class BoardArcNormalizationTests(unittest.TestCase):
         second = m.RouteSegment(Arc(first.geometry.end, Point(D(0), D(5)), center))
         self.assertFalse(mergeable(first, second))
         route = m.Route("N", "TOP", D("0.2"), (first, second))
-        self.assertEqual(len(normalize((route,))[0].segments), 2)
+        with self.assertRaises(PlainEDAError) as caught:
+            normalize((route,))
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_ROUTE_ARC")
 
     def test_near_full_revolution_keeps_its_exact_gap(self):
         center = Point(D(0), D(0))
