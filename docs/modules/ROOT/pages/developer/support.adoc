@@ -63,3 +63,16 @@ units and report/line/column provenance from one immutable byte snapshot.
 Malformed or incomplete evidence is refused; this does not qualify native
 execution, transient Print, stepped runs or a Board solver.
 See xref:domains/analysis.adoc[Analysis] for the stable result contract.
+
+
+== Stored two-port readback
+
+The offline `result` operation also reads bounded one-line two-port Touchstone
+S RI exports with an explicit common positive real reference. Immutable
+snapshots retain the byte digest, ordered labels or ordinals, original numeric
+tokens and exact row/column provenance. Public controls exercise directional
+matrix order, malformed and conflicting basis refusals, exact coordinates,
+relocation, snapshot capture and Decimal-context independence.
+This qualifies stored-data readback only. Phasor convention, internal solver
+samples, physical port assignments and solver fidelity remain unknown.
+See xref:domains/analysis.adoc[Analysis] for the stable contract.

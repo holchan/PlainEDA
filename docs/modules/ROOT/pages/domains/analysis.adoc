@@ -556,3 +556,64 @@ DEC validation uses an owned 160-digit decimal context; caller precision,
 rounding and traps cannot change a stored lookup or unit conversion.
 No native execution, transient qualification or Board solver support follows
 from offline AC report readback.
+
+
+== Stored two-port Touchstone results
+
+Read a standalone export without a Board, wrapper, Workspace or simulator:
+
+[source,shell]
+----
+plaineda result network.s2p
+plaineda --json result network.s2p S21 --at '1 GHz'
+----
+
+The bounded ASCII reader requires one explicit option such as `# GHz S RI R 50`:
+`Hz`, `kHz`, `MHz` or `GHz` (case-insensitive in the export), S parameters,
+real-imaginary encoding and one common positive real reference in ohms.
+Each data line contains a frequency followed by four RI pairs in
+*S11, S21, S12, S22* order. Matrix axes are outgoing port, incident port.
+For example, `1 0 0 0.25 -0.5 0 0.125 0 0` records S21 as
+`0.25 - 0.5j` and S12 as `0 + 0.125j` at 1 GHz with that option.
+An optional ordered pair of pre-option comments, `!Port1::input` and
+`!Port2::output`, supplies display labels. Without labels, `ports` is
+`[null, null]`; coefficient names and one-based port ordinals retain identity.
+Labels do not establish physical terminals, polarity, reference planes or
+Board-to-solver geometry fidelity. The standalone export reports
+`phasor_time_convention = "unspecified"` and `solver_samples = "unknown"`.
+No phasor or solver behavior is inferred from its labels or numeric values.
+
+Inventory JSON contains `sha256`, `quantities` (all four entries with unit `1`),
+`ports`, the original `reference_ohm` token, normalized `frequency_unit`,
+`samples`, one-based `option_line`, `matrix_axes` and the two unknown-basis
+fields above. A sample adds `quantity`, `unit = "1"`, the two original
+component tokens in `value`, `encoding = "real-imaginary"`, `outgoing_port`,
+`incident_port`, original `frequency_token`, exactly normalized `at_hz`,
+`sampling = "stored-export"` and `origin`. Origin contains one-based
+`data_line` and both token `columns`, counting frequency as column 1.
+Thus S21 occupies columns 4 and 5, while S12 occupies columns 6 and 7.
+Human sample output names the coefficient and displays both components.
+
+The entire immutable byte snapshot is validated before inventory or lookup.
+Coordinates are nonnegative and strictly increasing; zero is supported here
+without changing the AC Print requirement for positive frequencies.
+Queries use the shared exact, case-sensitive frequency syntax described above.
+They select only stored normalized coordinates. An absent coordinate returns
+`RESULT_FREQUENCY_UNAVAILABLE` with adjacent stored Hz, or the nearest endpoint
+outside the axis. An absent coefficient returns `RESULT_QUANTITY_UNAVAILABLE`.
+Readback performs no interpolation, renormalization or matrix transformation.
+
+Incomplete or repeated options, malformed rows, partial or late labels,
+conflicting wave-basis declarations, nonfinite numbers, unsupported encoding,
+Touchstone keyword blocks, continuation rows and noise data return located
+`RESULT_TOUCHSTONE_INVALID` diagnostics. The recognized optional
+`TouchstoneFormatFlag = 1` comment may appear once before the option.
+Other free comments carry no interpreted semantics.
+Files ending in `.s2p`, or snapshots starting with `!`, `#` or `[`, select
+this reader; the recognized content remains usable under another filename.
+LF, CRLF and CR retain row positions; byte changes change the SHA-256.
+Exports are limited to 16 MiB and 100000 matrices. Numeric tokens have at most
+160 characters and 128 significant digits, explicit exponents within -300
+through 300, and normalized nonzero decimal orders within -99 through 99.
+Conversion and lookup do not depend on caller Decimal precision, rounding or traps.
+Native execution and physical or numerical solver qualification remain separate.

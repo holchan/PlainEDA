@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -383,10 +384,15 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
                     )
                 workspace_context, _ = initialize_workspace(checkout / "workspace")
         if args.command == "result":
-            from plaineda.analysis.pspice_readback import ReportError, parse_frequency, read
+            from plaineda.analysis import pspice_readback, touchstone_readback
+            from plaineda.analysis.readback import ReportError, parse_frequency
 
             try:
-                report = read(args.report.read_bytes())
+                raw = args.report.read_bytes()
+                touchstone = args.report.suffix.lower() == ".s2p" or raw.lstrip().startswith(
+                    (b"!", b"#", b"[")
+                )
+                report = touchstone_readback.read(raw) if touchstone else pspice_readback.read(raw)
                 if args.quantity is None:
                     if args.at is not None or args.at_hz is not None:
                         raise PlainEDAError(
@@ -407,15 +413,23 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
                     hz = parse_frequency(
                         args.at_hz if args.at_hz is not None else args.at,
                         bare_hz=args.at_hz is not None,
+                        allow_zero=touchstone,
                     )
                     sample = report.query(args.quantity, hz)
                     result = sample.document()
                     if not args.json:
-                        print(
-                            f"{sample.quantity}: {sample.value} {sample.unit} at {sample.at_hz} Hz"
+                        value = (
+                            f"{sample.value[0]} + ({sample.value[1]})j"
+                            if isinstance(sample, touchstone_readback.Sample)
+                            else sample.value
                         )
+                        print(f"{sample.quantity}: {value} {sample.unit} at {sample.at_hz} Hz")
                         return 0
-                print(canonical_json(result))
+                print(
+                    json.dumps(result, sort_keys=True, separators=(",", ":"))
+                    if isinstance(result, dict)
+                    else canonical_json(result)
+                )
                 return 0
             except ReportError as exc:
                 diagnostic = exc.diagnostic
