@@ -26,6 +26,43 @@ def invoke(*arguments):
 
 
 class ProvenanceTests(unittest.TestCase):
+    def test_nested_composition_uses_declaring_owner_for_relative_source(self):
+        from plaineda.core.document import load
+        from plaineda.core.source_graph import source
+
+        with temporary_directory() as root:
+            nested = root / "nested"
+            nested.mkdir()
+            leaf = (
+                'schema="plaineda/symbol-unit/1"\n'
+                'id="sense"\n'
+                'pins=[{id="return",start=[7,8],hotspot=[3,6]}]\n'
+            )
+            (nested / "leaf.toml").write_text(leaf, encoding="utf-8")
+            (root / "leaf.toml").write_text(leaf.replace("[7,8]", "[1,2]"), encoding="utf-8")
+            (nested / "compose.toml").write_text(
+                'schema="plaineda/composition/1"\n'
+                '[[compose]]\nsource="leaf.toml"\n',
+                encoding="utf-8",
+            )
+            owner = root / "outer.toml"
+            owner.write_text(
+                'schema="plaineda/composition/1"\n'
+                '[[compose]]\nsource="nested/compose.toml"\n',
+                encoding="utf-8",
+            )
+            graph = SourceGraph()
+            raw = load(owner)
+            graph.resolve_table(source(raw), owner=owner)
+            result = explain(
+                graph, raw, field_path('pins[id="return"].start'), owner
+            )
+            self.assertEqual(
+                result[0].source,
+                str((nested / "leaf.toml").resolve()),
+            )
+            self.assertEqual(result[0].category, "compose-source")
+
     def test_default_seed_selector_uses_declaring_leaf_without_value_matching(self):
         with temporary_directory() as root:
             for name in ("seed", "decoy"):
