@@ -99,6 +99,37 @@ Its `[sink]` table selects `positive = "R1.2"`, `negative = "R1.1"` and `current
 Contact names use the Board component and physical-pin vocabulary; unknown contacts and coincident endpoints are refused.
 The source contacts and network ports retain their individually declared meanings.
 
+=== Scalar regulator sense contacts
+
+`source.positive` and `source.negative` select the force contacts that inject current.
+`source.voltage` requests the positive-minus-negative differential at the sense pair.
+Omitting `source.sense` dynamically selects the force pair, including after force edits.
+For a scalar physical-pin sink, select feedback contacts independently:
+
+[source,toml]
+----
+[source.sense]
+positive = "R1.2"
+negative = "R1.1"
+----
+
+Both selectors are required, even when one lead stays at a force contact.
+An explicitly local pair such as `positive = "J1.1"`, `negative = "J1.2"` keeps
+those authored pins when force contacts change. Each lead resolves in the same captured
+Board as force and load. The sense pins must be distinct and belong to distinct named
+nets; a sense net may differ from its corresponding force net without implying continuity.
+Free layout nodes, partial pairs and additional compensation fields are refused.
+Explicit sense with grouped or occurrence-selected sinks is unsupported; their existing
+omitted-sense contracts remain unchanged.
+
+Inspection reports `source.sense.selection` as `explicit` or `force-contacts`, with
+the resolved signed contacts. Human inspection identifies the sense pair and setpoint.
+`why STUDY source.sense.positive` identifies the authored sense selector, or
+`source.positive` when inherited; the negative lead follows the same rule.
+Explicit selection remains semantically distinct even when it equals the force pair.
+Sense contacts never replace current-injection or scalar continuity endpoints.
+Readiness stays blocked and solved current, voltage and loss remain unavailable.
+
 === Scalar DC conductor continuity
 
 Scalar DC inspection reports `continuity.supply_path` for the positive source and sink

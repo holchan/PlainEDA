@@ -91,6 +91,7 @@ class BoardDcDropStudy:
     return_status: str
     occurrence: tuple[str, ...] = ()
     material_bindings: tuple[MetalBinding, ...] = ()
+    sense: tuple[BoardContact, BoardContact] | None = None
 
 
 @dataclass(frozen=True)

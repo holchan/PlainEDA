@@ -116,7 +116,22 @@ _METAL_BINDING_TYPE = _record(
     "Exact Board material key selects an explicit library metal member, case-insensitively. "
     "Omitting material uses the Board key; between-row temperatures require interpolation.",
 )
-_SOURCE_TYPE = _record("VoltageSource", (*_CONTACT_FIELDS, _quantity_field("voltage", "V|mV")))
+_SENSE_TYPE = _record(
+    "SenseContacts",
+    _CONTACT_FIELDS,
+    "Two distinct physical Board pins on distinct named nets; no continuity is inferred.",
+)
+_SOURCE_TYPE = _record(
+    "VoltageSource",
+    (
+        *_CONTACT_FIELDS,
+        _quantity_field("voltage", "V|mV"),
+        Field("sense", "table", structure=reference("SenseContacts")),
+    ),
+    "Voltage is the requested positive-minus-negative sense differential. Omitted sense "
+    "inherits the force contacts. Explicit sense requires a scalar physical sink; both "
+    "leads retain independent authorship, including local leads.",
+)
 _PIN_GROUP_TYPE = _record(
     "NetPinGroup",
     (
@@ -446,6 +461,7 @@ def provide(request: ReferenceRequest) -> Table:
                         ("PinCurrent", _PIN_CURRENT_TYPE),
                         ("Port", _PORT_TYPE),
                         ("PowerBlock", _POWER_BLOCK_TYPE),
+                        ("SenseContacts", _SENSE_TYPE),
                         ("Sweep", _SWEEP_TYPE),
                         ("ThermalPowerMapBinding", _THERMAL_BINDING_TYPE),
                         ("TimeIntervals", _TIME_TYPE),
