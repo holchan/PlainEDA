@@ -1,0 +1,273 @@
+"""Declared return topology is distinct from projected coverage and native readiness."""
+
+import json
+import shutil
+import tomllib
+import unittest
+from decimal import Decimal as D
+from pathlib import Path
+
+from plaineda.analysis.application import summary
+from plaineda.application import Context, registry
+from plaineda.core.document import canonical_json, dumps, freeze, table
+from plaineda.core.resolution import Resolver
+from tests.support import temporary_directory
+
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/board-return-connectivity"
+
+
+def rectangle(left, bottom, right, top):
+    return {
+        "type": "path",
+        "closed": True,
+        "start": [D(left), D(bottom)],
+        "segments": [
+            {"kind": "line", "to": [D(x), D(y)]}
+            for x, y in ((right, bottom), (right, top), (left, top), (left, bottom))
+        ],
+    }
+
+
+class ReturnConnectivityTests(unittest.TestCase):
+    def setUp(self):
+        self.root = self.enterContext(temporary_directory()) / "relocated"
+        shutil.copytree(FIXTURE, self.root, ignore=shutil.ignore_patterns("*.py", "*.md"))
+        self.package = self.root / "board-return-connectivity"
+
+    def edit(self, name, change):
+        path = self.package / name
+        document = tomllib.loads(path.read_text(encoding="utf-8"), parse_float=D)
+        change(document)
+        path.write_text(dumps(table(freeze(document))), encoding="utf-8")
+
+    def inspect(self):
+        loaded = registry().load(self.package / "study.toml", Context(Resolver(())), portable=True)
+        report = json.loads(canonical_json(loaded.display))
+        self.assertEqual(report["readiness"]["status"], "blocked")
+        self.assertIn(
+            "NATIVE_EXECUTION_UNQUALIFIED",
+            {issue["code"] for issue in report["readiness"]["issues"]},
+        )
+        self.assertEqual(report["output"]["status"], "unavailable")
+        self.assertEqual(report["continuity"]["status"], "unverified")
+        result = report["continuity"]["return_path"]
+        self.assertEqual(result["basis"], "declared-copper")
+        self.assertEqual(result["net"], "GND")
+        if result["status"] != "connected":
+            self.assertNotIn("path", result)
+        return result, loaded
+
+    def test_connected_terminals_path_and_reverse(self):
+        result, loaded = self.inspect()
+        expected = [
+            "J1.2",
+            "routing.vias[index=0]",
+            "copper.shapes[index=0]",
+            "copper.shapes[index=1]",
+            "copper.shapes[index=2]",
+            "routing.vias[index=1]",
+            "J2.2",
+        ]
+        self.assertEqual(result["status"], "connected")
+        self.assertEqual(result["path"], expected)
+        self.assertEqual(result["contacts"], ["J1.2", "J2.2"])
+        for i, shape in ((0, 0), (1, 2)):
+            self.assertEqual(
+                result["terminals"][i],
+                {
+                    "contact": f"J{i + 1}.2",
+                    "top_vias": [f"routing.vias[index={i}]"],
+                    "landings": [
+                        {
+                            "via": f"routing.vias[index={i}]",
+                            "layer": "BOTTOM",
+                            "shape": f"copper.shapes[index={shape}]",
+                        }
+                    ],
+                },
+            )
+        human = dict(summary(loaded))["Return path"]
+        self.assertTrue(all(word in human for word in ("J1.2", "J2.2", "GND", "BOTTOM")))
+        self.edit("study.toml", lambda doc: doc["ports"].reverse())
+        reverse, _ = self.inspect()
+        self.assertEqual(reverse["path"], expected[::-1])
+        self.assertEqual(reverse["terminals"], result["terminals"][::-1])
+
+    def test_bridge_gap_boundary_and_positive_sliver(self):
+        for end, status, reason in (
+            ("21.3999", "separated", "separate-islands"),
+            ("21.4", "unverified", "contact-unresolved"),
+            ("21.4001", "connected", None),
+        ):
+            with self.subTest(end=end):
+                self.edit(
+                    "copper.toml",
+                    lambda doc, end=end: doc["shapes"][2].update(
+                        boundary=rectangle("19.5", "6.65", end, "7.15")
+                    ),
+                )
+                result, _ = self.inspect()
+                self.assertEqual(result["status"], status)
+                self.assertEqual(result.get("reason"), reason)
+                self.assertTrue(all(t["landings"] for t in result["terminals"]))
+                if status == "unverified":
+                    self.assertEqual(
+                        result["fields"], ["copper.shapes[index=1]", "copper.shapes[index=2]"]
+                    )
+
+    def test_pad_gap_retains_both_terminal_reports(self):
+        self.edit(
+            "board.toml", lambda doc: doc["routing"]["vias"][0].update(at=[D("2.9001"), D("6.9")])
+        )
+        result, _ = self.inspect()
+        self.assertEqual((result["status"], result["reason"]), ("separated", "no-pad-via-contact"))
+        self.assertEqual(
+            result["terminals"][0], {"contact": "J1.2", "top_vias": [], "landings": []}
+        )
+        self.assertEqual(len(result["terminals"][1]["landings"]), 1)
+
+    def test_plating_and_removed_bore_do_not_create_vertical_edges(self):
+        self.edit("through.toml", lambda doc: doc["drill"].update(plating="NON_PLATED"))
+        result, _ = self.inspect()
+        self.assertEqual(result["reason"], "no-conducting-barrel")
+        self.assertTrue(all(t["top_vias"] and not t["landings"] for t in result["terminals"]))
+        self.edit("through.toml", lambda doc: doc["drill"].update(plating="PLATED"))
+        self.edit(
+            "copper.toml",
+            lambda doc: doc["shapes"][1].update(
+                boundary=rectangle("21.97", "6.87", "22.03", "6.93")
+            ),
+        )
+        result, _ = self.inspect()
+        self.assertEqual(result["reason"], "no-via-shape-contact")
+        self.assertEqual(result["terminals"][1]["landings"], [])
+
+    def test_foreign_net_contacts_are_located_conflicts(self):
+        self.edit("copper.toml", lambda doc: doc["shapes"][2].update(net="SIGNAL"))
+        result, _ = self.inspect()
+        self.assertEqual((result["status"], result["reason"]), ("conflict", "distinct-net-contact"))
+        self.assertEqual(
+            result["pairs"],
+            [
+                ["copper.shapes[index=0]", "copper.shapes[index=1]"],
+                ["copper.shapes[index=1]", "copper.shapes[index=2]"],
+            ],
+        )
+
+    def test_unresolved_fill_span_and_offset_refuse_with_fields(self):
+        self.edit("copper.toml", lambda doc: doc["shapes"][2].update(kind="dynamic"))
+        result, _ = self.inspect()
+        self.assertEqual(
+            (result["status"], result["reason"], result["fields"]),
+            ("unverified", "unresolved-fill", ["copper.shapes[index=1]"]),
+        )
+        self.edit("copper.toml", lambda doc: doc["shapes"][2].pop("kind"))
+        self.edit(
+            "board.toml",
+            lambda doc: (
+                doc["routing"]["vias"][0].pop("from_layer"),
+                doc["routing"]["vias"][0].pop("to_layer"),
+            ),
+        )
+        result, _ = self.inspect()
+        self.assertEqual(
+            (result["reason"], result["fields"]), ("unresolved-span", ["routing.vias[index=0]"])
+        )
+        self.edit(
+            "board.toml",
+            lambda doc: doc["routing"]["vias"][0].update(from_layer="TOP", to_layer="BOTTOM"),
+        )
+        self.edit("through.toml", lambda doc: doc["drill"].update(offset_x=D(".01")))
+        result, _ = self.inspect()
+        self.assertEqual(
+            (result["reason"], result["fields"]), ("unsupported-contact", ["routing.vias[index=0]"])
+        )
+
+    def test_opening_removal_alternate_top_path_and_reorder(self):
+        self.edit("copper.toml", lambda doc: doc["shapes"].pop())
+        separated, _ = self.inspect()
+        self.assertEqual(separated["reason"], "separate-islands")
+        self.edit(
+            "copper.toml",
+            lambda doc: doc["shapes"].append(
+                {"net": "GND", "layer": "TOP", "boundary": rectangle("1.8", "6.5", "22.8", "7.3")}
+            ),
+        )
+        connected, _ = self.inspect()
+        self.assertEqual(connected["path"], ["J1.2", "copper.shapes[index=1]", "J2.2"])
+        self.edit("copper.toml", lambda doc: doc["shapes"].reverse())
+        reordered, _ = self.inspect()
+        self.assertEqual(connected, reordered)
+        self.edit("copper.toml", lambda doc: doc["shapes"].pop(0))
+        self.edit("copper.toml", lambda doc: doc["shapes"][1].pop("voids"))
+        direct, _ = self.inspect()
+        self.assertEqual(direct["status"], "connected")
+
+    def test_route_cap_ambiguity_does_not_supply_definite_contact(self):
+        self.edit("copper.toml", lambda doc: doc["shapes"].pop())
+        self.edit(
+            "board.toml",
+            lambda doc: doc["routing"]["routes"].append(
+                {
+                    "net": "GND",
+                    "layer": "TOP",
+                    "width": D(".2"),
+                    "start": [D("2.8"), D("6.9")],
+                    "segments": [{"kind": "line", "to": [D("21.31"), D("6.9")]}],
+                }
+            ),
+        )
+        result, _ = self.inspect()
+        self.assertEqual((result["status"], result["reason"]), ("unverified", "contact-unresolved"))
+        self.assertIn("routing.routes[index=1]", result["fields"])
+
+    def test_different_bore_bounds_do_not_share_graph_node_indexes(self):
+        self.edit(
+            "board.toml", lambda doc: doc["routing"]["vias"][0].update(at=[D("2.69"), D("6.9")])
+        )
+        for end, status in (("21.3999", "separated"), ("21.4", "unverified")):
+            with self.subTest(end=end):
+                self.edit(
+                    "copper.toml",
+                    lambda doc, end=end: doc["shapes"][2].update(
+                        boundary=rectangle("19.5", "6.65", end, "7.15")
+                    ),
+                )
+                result, _ = self.inspect()
+                self.assertEqual(result["status"], status)
+                self.assertEqual(result["terminals"][0]["top_vias"], ["routing.vias[index=0]"])
+
+    def test_one_unplated_terminal_is_not_hidden_by_another_plated_via(self):
+        recipe = tomllib.loads(
+            (self.package / "through.toml").read_text(encoding="utf-8"), parse_float=D
+        )
+        recipe["name"] = "UNPLATED_RETURN"
+        recipe["drill"]["plating"] = "NON_PLATED"
+        (self.package / "unplated.toml").write_text(dumps(table(freeze(recipe))), encoding="utf-8")
+        self.edit(
+            "board.toml",
+            lambda doc: (
+                doc["padstacks"].append({"file": "unplated.toml"}),
+                doc["routing"]["vias"][0].update(padstack="UNPLATED_RETURN"),
+            ),
+        )
+        result, _ = self.inspect()
+        self.assertEqual(
+            (result["status"], result["reason"]), ("separated", "no-conducting-barrel")
+        )
+        self.assertEqual(result["terminals"][0]["landings"], [])
+        self.assertTrue(result["terminals"][1]["landings"])
+
+    def test_overlapping_drills_refuse_unmodeled_barrel_geometry(self):
+        self.edit(
+            "board.toml", lambda doc: doc["routing"]["vias"][1].update(at=[D("2.85"), D("6.9")])
+        )
+        result, _ = self.inspect()
+        self.assertEqual(
+            (result["status"], result["reason"], result["fields"]),
+            (
+                "unverified",
+                "unsupported-drill-overlap",
+                ["routing.vias[index=0]", "routing.vias[index=1]"],
+            ),
+        )

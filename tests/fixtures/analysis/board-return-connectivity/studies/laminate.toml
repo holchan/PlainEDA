@@ -1,0 +1,14 @@
+schema = "plaineda/dielectric-characterization/1"
+material = "COUPON_LAM"
+temperature = "20 degC"
+interpolation = "linear-in-frequency"
+
+[[points]]
+frequency = "1 GHz"
+relative_permittivity = 4.2
+loss_tangent = 0.020
+
+[[points]]
+frequency = "10 GHz"
+relative_permittivity = 3.6
+loss_tangent = 0.025

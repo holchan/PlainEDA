@@ -1,0 +1,57 @@
+schema = "plaineda/board-copper/1"
+
+[[shapes]]
+net = "GND"
+layer = "BOTTOM"
+
+[shapes.boundary]
+type = "path"
+closed = true
+start = [0.5, 3]
+segments = [
+  { kind = "line", to = [24.5, 3] },
+  { kind = "line", to = [24.5, 9] },
+  { kind = "line", to = [0.5, 9] },
+  { kind = "line", to = [0.5, 3] },
+]
+
+[[shapes.voids]]
+type = "path"
+closed = true
+start = [20, 6]
+segments = [
+  { kind = "line", to = [24, 6] },
+  { kind = "line", to = [24, 8.5] },
+  { kind = "line", to = [20, 8.5] },
+  { kind = "line", to = [20, 6] },
+]
+
+[[shapes]]
+net = "GND"
+layer = "BOTTOM"
+
+[shapes.boundary]
+type = "path"
+closed = true
+start = [21.4, 6.3]
+segments = [
+  { kind = "line", to = [22.6, 6.3] },
+  { kind = "line", to = [22.6, 7.5] },
+  { kind = "line", to = [21.4, 7.5] },
+  { kind = "line", to = [21.4, 6.3] },
+]
+
+[[shapes]]
+net = "GND"
+layer = "BOTTOM"
+
+[shapes.boundary]
+type = "path"
+closed = true
+start = [19.5, 6.65]
+segments = [
+  { kind = "line", to = [21.6, 6.65] },
+  { kind = "line", to = [21.6, 7.15] },
+  { kind = "line", to = [19.5, 7.15] },
+  { kind = "line", to = [19.5, 6.65] },
+]

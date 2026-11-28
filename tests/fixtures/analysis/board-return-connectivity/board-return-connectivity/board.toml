@@ -1,0 +1,73 @@
+schema = "plaineda/board/1"
+id = "return-islands"
+name = "Two-port return islands"
+units = "mm"
+accuracy = 4
+
+[technology]
+ref = "../coupon/board.sources/technology.toml"
+
+[drawing]
+ref = "../coupon/board.sources/drawing.toml"
+
+[[footprints]]
+id = "connector-2"
+ref = "../coupon/board.sources/footprints/connector-2/footprint.toml"
+
+[[padstacks]]
+file = "through.toml"
+
+[placement]
+schema = "plaineda/board-placement/1"
+
+[[placement.components]]
+refdes = "J1"
+footprint = "connector-2"
+at = [2, 5.95]
+rotation = 90
+
+[[placement.components]]
+refdes = "J2"
+footprint = "connector-2"
+at = [22, 5.95]
+rotation = 90
+
+[logical]
+schema = "plaineda/board-logical/1"
+
+[[logical.nets]]
+name = "GND"
+pins = ["J1.2", "J2.2"]
+
+[[logical.nets]]
+name = "SIGNAL"
+pins = ["J1.1", "J2.1"]
+
+[routing]
+schema = "plaineda/board-routing/1"
+
+[[routing.routes]]
+net = "SIGNAL"
+layer = "TOP"
+start_pin = "J1.1"
+end_pin = "J2.1"
+start = [2, 5]
+width = 0.20
+segments = [{ kind = "line", to = [22, 5] }]
+
+[[routing.vias]]
+net = "GND"
+at = [2.75, 6.9]
+padstack = "RETURN_THROUGH"
+from_layer = "TOP"
+to_layer = "BOTTOM"
+
+[[routing.vias]]
+net = "GND"
+at = [22, 6.9]
+padstack = "RETURN_THROUGH"
+from_layer = "TOP"
+to_layer = "BOTTOM"
+
+[copper]
+file = "copper.toml"
