@@ -10,7 +10,14 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from run_unit_tests import ProcessResult, _mode_record, run_process
+from run_unit_tests import (
+    ProcessResult,
+    _collections_match,
+    _mode_record,
+    revision_fingerprints,
+    run_process,
+)
+from unit_test_worker import UnitTestReportPlugin
 
 from tests.support import temporary_directory
 
@@ -82,6 +89,7 @@ class UnitTestRunnerTests(unittest.TestCase):
                 "failure_cases": ["suite.Test.test_failed"],
                 "error_cases": [],
                 "skipped_cases": ["suite.Test.test_skipped", "suite.Other.test_skip"],
+                "collection_sha256": "c" * 64,
             }
             result = ProcessResult("FAILED", 1, 1.25, summary, stdout, stderr, "a" * 64, "b" * 64)
             record = _mode_record("normal", result, root)
@@ -91,6 +99,112 @@ class UnitTestRunnerTests(unittest.TestCase):
             )
             self.assertEqual(record["failure_cases"], ["suite.Test.test_failed"])
             self.assertEqual(record["logs"]["stdout"]["sha256"], "a" * 64)
+            self.assertEqual(record["collection_sha256"], "c" * 64)
+
+    def test_normal_and_optimized_collections_must_match(self):
+        records = [
+            {"mode": "normal", "collection_sha256": "a" * 64},
+            {"mode": "optimized", "collection_sha256": "a" * 64},
+        ]
+        self.assertTrue(_collections_match(records))
+        records[1]["collection_sha256"] = "b" * 64
+        self.assertFalse(_collections_match(records))
+        records[1]["collection_sha256"] = None
+        self.assertFalse(_collections_match(records))
+
+    def test_harness_fingerprint_includes_pytest_worker_config_and_dev_lock(self):
+        with temporary_directory() as root:
+            for directory in ("src", "tests/unit", "tests/fixtures", "tools"):
+                (root / directory).mkdir(parents=True, exist_ok=True)
+            fixed_files = (
+                "tools/run_unit_tests.py",
+                "tools/unit_test_worker.py",
+                "conftest.py",
+                "pyproject.toml",
+                "tools/requirements-dev.txt",
+                "tests/conftest.py",
+            )
+            for relative in fixed_files:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("initial", encoding="utf-8")
+
+            with patch("run_unit_tests.ROOT", root):
+                previous = revision_fingerprints(None)["harness"]
+                for relative in fixed_files:
+                    path = root / relative
+                    path.write_text("changed", encoding="utf-8")
+                    current = revision_fingerprints(None)["harness"]
+                    self.assertNotEqual(current, previous, relative)
+                    previous = current
+
+    def test_collection_failure_is_classified_as_worker_infrastructure_error(self):
+        summary = {
+            "schema": "plaineda/unit-run/1",
+            "tests": 0,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "collection_complete": False,
+            "infrastructure_error": True,
+            "infrastructure_message": "Pytest collected no unit tests.",
+            "successful": False,
+        }
+        source = f"print({json.dumps(summary)!r}, flush=True)\nraise SystemExit(5)\n"
+        with temporary_directory() as root:
+            result = self.invoke(root, source)
+            self.assertEqual(result.status, "ERRORED")
+            self.assertIn("collected no unit tests", result.error or "")
+
+    def test_duplicate_node_ids_reject_collection(self):
+        plugin = UnitTestReportPlugin(ROOT)
+        node_id = "tests/unit/test_fixture.py::test_same"
+        item = type("Item", (), {"nodeid": node_id})()
+        session = type("Session", (), {"items": [item, item], "shouldfail": None})()
+
+        plugin.pytest_collection_finish(session)
+        summary = plugin.summary(2)
+
+        self.assertEqual(summary["tests"], 1)
+        self.assertTrue(summary["infrastructure_error"])
+        self.assertNotIn("collection_sha256", summary)
+        self.assertIsNotNone(session.shouldfail)
+
+    def test_setup_and_teardown_errors_count_once_with_error_precedence(self):
+        plugin = UnitTestReportPlugin(ROOT)
+        node_id = "tests/unit/test_fixture.py::test_case"
+        plugin.node_ids = [node_id]
+        plugin.collection_complete = True
+        for phase in ("call", "teardown"):
+            report = type(
+                "Report",
+                (),
+                {"nodeid": node_id, "when": phase, "outcome": "failed"},
+            )()
+            plugin.pytest_runtest_logreport(report)
+
+        plugin.pytest_sessionfinish(None, 1)
+        summary = plugin.summary(1)
+
+        self.assertEqual(summary["failures"], 0)
+        self.assertEqual(summary["errors"], 1)
+        self.assertEqual(summary["error_cases"], [node_id])
+        self.assertFalse(summary["infrastructure_error"])
+
+    def test_import_and_empty_collection_fail_without_a_digest(self):
+        plugin = UnitTestReportPlugin(ROOT)
+        report = type(
+            "CollectionReport", (), {"failed": True, "nodeid": "tests/unit/test_bad.py"}
+        )()
+        plugin.pytest_collectreport(report)
+        session = type("Session", (), {"items": [], "shouldfail": None})()
+        plugin.pytest_collection_finish(session)
+
+        summary = plugin.summary(2)
+
+        self.assertEqual(summary["tests"], 0)
+        self.assertTrue(summary["infrastructure_error"])
+        self.assertNotIn("collection_sha256", summary)
 
     def test_worker_crash_without_summary_is_infrastructure_error(self):
         with temporary_directory() as root:

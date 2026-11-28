@@ -1,0 +1,157 @@
+"""Collect and execute the repository's unit tests through pytest hooks."""
+
+from __future__ import annotations
+
+import hashlib
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any
+
+
+class UnitTestReportPlugin:
+    """Retain one terminal outcome for each repository-relative pytest item."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve()
+        self.node_ids: list[str] = []
+        self.reports: dict[str, list[Any]] = defaultdict(list)
+        self.collection_complete = False
+        self.collection_errors: list[str] = []
+        self.infrastructure_messages: list[str] = []
+        self.session_exit_code: int | None = None
+
+    def _relative_nodeid(self, nodeid: str) -> str:
+        path_text, separator, suffix = nodeid.replace("\\", "/").partition("::")
+        candidate = Path(path_text)
+        if not candidate.is_absolute():
+            candidate = self.root / candidate
+        try:
+            relative = candidate.resolve().relative_to(self.root).as_posix()
+        except ValueError as exc:
+            raise ValueError("A collected item is outside the repository root.") from exc
+        if not relative.startswith("tests/unit/"):
+            raise ValueError("A collected item is outside tests/unit.")
+        return f"{relative}{'::' + suffix if separator else ''}"
+
+    def pytest_collectreport(self, report: Any) -> None:
+        if report.failed:
+            self.collection_errors.append(str(report.nodeid))
+
+    def pytest_collection_finish(self, session: Any) -> None:
+        self.collection_complete = True
+        collected: list[str] = []
+        for item in session.items:
+            try:
+                collected.append(self._relative_nodeid(str(item.nodeid)))
+            except ValueError as exc:
+                self.infrastructure_messages.append(str(exc))
+
+        duplicates = sorted(node_id for node_id, count in Counter(collected).items() if count > 1)
+        if duplicates:
+            self.infrastructure_messages.append(
+                f"Duplicate pytest node IDs: {', '.join(duplicates)}"
+            )
+            session.shouldfail = "Duplicate pytest node IDs were rejected."
+        self.node_ids = sorted(set(collected))
+
+    def pytest_runtest_logreport(self, report: Any) -> None:
+        try:
+            node_id = self._relative_nodeid(str(report.nodeid))
+        except ValueError as exc:
+            self.infrastructure_messages.append(str(exc))
+            return
+        self.reports[node_id].append(report)
+
+    def pytest_sessionfinish(self, session: Any, exitstatus: int) -> None:
+        self.session_exit_code = int(exitstatus)
+
+    def summary(self, exit_code: int) -> dict[str, Any]:
+        collection_successful = (
+            self.collection_complete
+            and not self.collection_errors
+            and not self.infrastructure_messages
+            and bool(self.node_ids)
+        )
+        failure_cases: list[str] = []
+        error_cases: list[str] = []
+        skipped_cases: list[str] = []
+
+        for node_id in self.node_ids:
+            reports = self.reports.get(node_id, [])
+            failed = [report for report in reports if report.outcome == "failed"]
+            phase_error = any(report.when in {"setup", "teardown"} for report in failed)
+            call_failure = any(report.when == "call" for report in failed)
+            skipped = any(report.outcome == "skipped" for report in reports)
+            if phase_error or not reports:
+                error_cases.append(node_id)
+            elif call_failure:
+                failure_cases.append(node_id)
+            elif skipped:
+                skipped_cases.append(node_id)
+
+        if self.collection_errors:
+            self.infrastructure_messages.append(
+                "Pytest collection reported an import or collection error."
+            )
+        if not self.collection_complete:
+            self.infrastructure_messages.append("Pytest did not complete unit collection.")
+        if self.session_exit_code is None:
+            self.infrastructure_messages.append("Pytest did not finish its session.")
+        elif self.session_exit_code != exit_code:
+            self.infrastructure_messages.append("Pytest worker and session exit codes differ.")
+        if not self.node_ids:
+            self.infrastructure_messages.append("Pytest collected no unit tests.")
+        if exit_code not in {0, 1}:
+            self.infrastructure_messages.append(
+                f"Pytest exited with infrastructure code {exit_code}."
+            )
+        if exit_code == 1 and not failure_cases and not error_cases:
+            self.infrastructure_messages.append("Pytest failed without a failing item report.")
+
+        infrastructure_error = bool(self.infrastructure_messages)
+        successful = (
+            exit_code == 0
+            and collection_successful
+            and not failure_cases
+            and not error_cases
+            and not infrastructure_error
+        )
+        summary: dict[str, Any] = {
+            "schema": "plaineda/unit-run/1",
+            "optimized": sys.flags.optimize > 0,
+            "tests": len(self.node_ids),
+            "failures": len(failure_cases),
+            "errors": len(error_cases),
+            "skipped": len(skipped_cases),
+            "failure_cases": failure_cases,
+            "error_cases": error_cases,
+            "skipped_cases": skipped_cases,
+            "collection_complete": self.collection_complete,
+            "successful": successful,
+            "infrastructure_error": infrastructure_error,
+        }
+        if collection_successful:
+            digest_input = "".join(f"{node_id}\n" for node_id in self.node_ids)
+            summary["collection_sha256"] = hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
+        if infrastructure_error:
+            summary["infrastructure_message"] = "; ".join(sorted(set(self.infrastructure_messages)))
+        return summary
+
+
+def run_unit_tests(root: Path) -> tuple[dict[str, Any], int]:
+    """Run tests/unit once and return a hook-derived summary and worker exit code."""
+    import pytest
+
+    repository = root.resolve()
+    plugin = UnitTestReportPlugin(repository)
+    exit_code = int(
+        pytest.main(
+            ["--rootdir", str(repository), "--color=no", str(repository / "tests/unit")],
+            plugins=[plugin],
+        )
+    )
+    summary = plugin.summary(exit_code)
+    if summary["successful"]:
+        return summary, 0
+    return summary, exit_code if exit_code else 1
