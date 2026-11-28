@@ -166,7 +166,7 @@ def test_pass(): pass
     def test_single_worker_modes_keep_fingerprints_and_source_mutation_invalidates(self):
         with temporary_directory() as root:
             self.prepare(root, "def test_one(): pass\n")
-            serial = self.invoke(root, "--jobs", "1")
+            serial = self.invoke(root, "--jobs", "2")
             parallel = self.invoke(root, "--jobs", "4")
             self.assertEqual(serial["fingerprints"], parallel["fingerprints"])
             self.assertEqual(serial["counts"], parallel["counts"])
@@ -238,6 +238,20 @@ def test_pass(): pass
                     (root / "normal.stderr.log").unlink()
             with self.assertRaises(ValueError):
                 _validate_shards("normal", results[:1])
+
+    def test_combined_mode_refuses_a_serial_process_budget(self):
+        with temporary_directory() as root:
+            self.prepare(root, "def test_one(): pass\n")
+            completed = subprocess.run(
+                [sys.executable, str(root / "tools/run_unit_tests.py"), "--jobs", "1"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(completed.returncode, 2)
+            self.assertIn("requires at least two jobs", completed.stderr)
+            self.assertFalse((root / ".plaineda/unit-tests").exists())
 
     def test_cancellation_event_terminates_worker_without_accepting_summary(self):
         with temporary_directory() as root:

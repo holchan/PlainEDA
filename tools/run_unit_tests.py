@@ -492,6 +492,8 @@ def main() -> int:
         return worker(args.shard_index, args.shard_count)
     if not 1 <= args.jobs <= 16:
         parser.error("--jobs must be between 1 and 16")
+    if args.mode == "both" and args.jobs < 2:
+        parser.error("--mode both requires at least two jobs for concurrent Python modes")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     if args.spec_fingerprint is not None and not re.fullmatch(
