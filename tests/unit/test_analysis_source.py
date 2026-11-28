@@ -51,8 +51,8 @@ class AnalysisSourceTests(unittest.TestCase):
         descriptor = self.application.descriptor("analysis")
         self.assertEqual(descriptor.sources[0].schema, SCHEMA)
         self.assertEqual(descriptor.domain, "analysis")
-        self.assertIsNone(descriptor.build)
-        self.assertIsNone(descriptor.extract)
+        self.assertIsNotNone(descriptor.build)
+        self.assertIsNotNone(descriptor.extract)
 
         reference = self.application.reference(
             "analysis", ReferenceRequest(schema="circuit-transient")

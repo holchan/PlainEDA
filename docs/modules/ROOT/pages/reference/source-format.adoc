@@ -7703,7 +7703,7 @@ Legacy `id` is accepted and discarded on decode. Canonical source has no replace
 |`validate`, `inspect`, `graph`, `refs`, `why`, `diff`, `new`, `build`, `extract`
 |.brd
 |`analysis`
-|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`
-|None
+|`validate`, `inspect`, `graph`, `refs`, `why`, `diff`, `build`, `extract`
+|.cir
 |===
 
