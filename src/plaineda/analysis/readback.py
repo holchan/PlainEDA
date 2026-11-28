@@ -11,6 +11,8 @@ from plaineda.core.diagnostics import PlainEDAError
 type ResultCode = Literal[
     "RESULT_PRINT_INVALID",
     "RESULT_TOUCHSTONE_INVALID",
+    "RESULT_CSDF_INVALID",
+    "RESULT_TIME_UNAVAILABLE",
     "RESULT_QUANTITY_UNAVAILABLE",
     "RESULT_FREQUENCY_UNAVAILABLE",
 ]
