@@ -84,7 +84,7 @@ _POWER_LENGTH_SCALE = {
 }
 _POWER_SCALE = {"uW": Decimal("0.000001"), "mW": Decimal("0.001"), "W": Decimal(1)}
 _TIME_FIELDS = frozenset({"stop", "maximum_step", "output_step"})
-_DC_SOURCE_FIELDS = frozenset({"positive", "negative", "voltage"})
+_DC_SOURCE_FIELDS = frozenset({"positive", "negative", "voltage", "sense"})
 _DC_SINK_FIELDS = frozenset(
     {"positive", "negative", "current", "component", "distribution", "occurrence"}
 )
@@ -2425,6 +2425,19 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
     else:
         _fields(sink_row, frozenset({"positive", "negative", "current"}), path, "sink")
         sink_contacts = resolve_contacts(sink_row, path, "sink", board, selectors, nets)
+    sense = None
+    if source_row.get("sense") is not None:
+        if isinstance(sink_contacts, GroupedSink) or occurrence:
+            _fail(
+                "UNSUPPORTED_SENSE_CONTACTS",
+                "Explicit sense requires a scalar physical Board pin sink.",
+                path,
+                "source.sense",
+                "Use scalar physical sink contacts or omit source.sense.",
+            )
+        sense_row = table(source_row.require("sense"), _location(path, "source.sense"))
+        _fields(sense_row, frozenset({"positive", "negative"}), path, "source.sense")
+        sense = resolve_contacts(sense_row, path, "source.sense", board, selectors, nets)
     voltage = _quantity(
         _required(source_row, "voltage", path, "source"), path, "source.voltage", "voltage"
     )
@@ -2470,6 +2483,7 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
         metal_characterization.resolve(
             source, path, board, temperature.value, graph, board_path=board_path
         ),
+        sense,
     )
 
 
@@ -2825,6 +2839,13 @@ def _board_experiment(study: BoardDcDropStudy | BoardNetworkStudy) -> Table:
                         "positive": _contact_document(study.source[0]),
                         "negative": _contact_document(study.source[1]),
                         "voltage": _quantity_document(study.source_voltage),
+                        "sense": {
+                            "selection": "explicit"
+                            if study.sense is not None
+                            else "force-contacts",
+                            "positive": _contact_document((study.sense or study.source)[0]),
+                            "negative": _contact_document((study.sense or study.source)[1]),
+                        },
                     }
                 )
             ),
@@ -3336,6 +3357,14 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     if value.document.get("schema") == port_geometry.SCHEMA:
         return explain(graph, value.document, path, owner)
     study = resolve_study(owner, graph)
+    if (
+        isinstance(study, BoardDcDropStudy)
+        and len(path) >= 3
+        and path[:2] == ("source", "sense")
+        and path[2] in {"positive", "negative"}
+    ):
+        target = ("source", "sense", path[2]) if study.sense is not None else ("source", path[2])
+        return explain(graph, graph.document(owner), target, owner)
     if isinstance(study, BoardDcDropStudy) and len(path) >= 3 and path[0] == "materials":
         name, _ = field_part(path[1])
         binding = next(
@@ -3612,6 +3641,11 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
             continuity = table(document.require("continuity"))
             rows.append(("Physical continuity", str(continuity.require("status"))))
         if document.get("kind") == "board-dc-drop":
+            source = table(document.require("source"))
+            sense = table(source.require("sense"))
+            rows.append(
+                ("Sense", pair(sense) + ", setpoint " + quantity(source.require("voltage")))
+            )
             dc_continuity = table(document.require("continuity"))
             for key in ("supply_path", "return_path"):
                 path = dc_continuity.get(key)
@@ -3628,8 +3662,8 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
                     detail += "; " + quantity(table(evaluation).require("conductivity"))
                 rows.append(("Material " + name, detail))
             for label, field, setting in (
-                ("Source", "source", "voltage"),
-                ("Sink", "sink", "current"),
+                ("Force", "source", "voltage"),
+                ("Load", "sink", "current"),
             ):
                 item = table(document.require(field))
                 if field == "sink" and item.get("resolved") is not None:
@@ -3684,7 +3718,10 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
                                 ("Excluded", excluded + " on " + str(selector.require("net")))
                             )
                 else:
-                    rows.append((label, pair(item) + ", " + quantity(item.require(setting))))
+                    detail = pair(item)
+                    if field == "sink":
+                        detail += ", " + quantity(item.require(setting))
+                    rows.append((label, detail))
         elif document.get("kind") == "board-network":
             network_continuity = table(document.require("continuity"))
             for raw in sequence(document.require("ports")):
