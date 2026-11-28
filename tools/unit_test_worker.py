@@ -12,7 +12,12 @@ from typing import Any
 class UnitTestReportPlugin:
     """Retain one terminal outcome for each repository-relative pytest item."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, shard_index: int = 0, shard_count: int = 1) -> None:
+        if not 0 <= shard_index < shard_count:
+            raise ValueError("Invalid unit shard coordinates.")
+        self.shard_index = shard_index
+        self.shard_count = shard_count
+        self.collection_node_ids: list[str] = []
         self.root = root.resolve()
         self.node_ids: list[str] = []
         self.reports: dict[str, list[Any]] = defaultdict(list)
@@ -53,7 +58,14 @@ class UnitTestReportPlugin:
                 f"Duplicate pytest node IDs: {', '.join(duplicates)}"
             )
             session.shouldfail = "Duplicate pytest node IDs were rejected."
-        self.node_ids = sorted(set(collected))
+        self.collection_node_ids = sorted(set(collected))
+        self.node_ids = self.collection_node_ids[self.shard_index :: self.shard_count]
+        selected = set(self.node_ids)
+        session.items[:] = [
+            item
+            for item, node_id in zip(session.items, collected, strict=True)
+            if node_id in selected
+        ]
 
     def pytest_runtest_logreport(self, report: Any) -> None:
         try:
@@ -61,6 +73,8 @@ class UnitTestReportPlugin:
         except ValueError as exc:
             self.infrastructure_messages.append(str(exc))
             return
+        if node_id not in self.node_ids:
+            self.infrastructure_messages.append(f"Unexpected pytest item report: {node_id}")
         self.reports[node_id].append(report)
 
     def pytest_sessionfinish(self, session: Any, exitstatus: int) -> None:
@@ -71,11 +85,12 @@ class UnitTestReportPlugin:
             self.collection_complete
             and not self.collection_errors
             and not self.infrastructure_messages
-            and bool(self.node_ids)
+            and bool(self.collection_node_ids or self.node_ids)
         )
         failure_cases: list[str] = []
         error_cases: list[str] = []
         skipped_cases: list[str] = []
+        completed_node_ids: list[str] = []
 
         for node_id in self.node_ids:
             reports = self.reports.get(node_id, [])
@@ -87,6 +102,8 @@ class UnitTestReportPlugin:
                 report.when == "setup" and report.outcome == "passed" for report in terminal_reports
             )
             complete = {"setup", "teardown"} <= phases and (not setup_passed or "call" in phases)
+            if complete:
+                completed_node_ids.append(node_id)
             if not complete:
                 self.infrastructure_messages.append(f"Incomplete pytest item reports: {node_id}")
             failed = [report for report in reports if report.outcome == "failed"]
@@ -110,9 +127,11 @@ class UnitTestReportPlugin:
             self.infrastructure_messages.append("Pytest did not finish its session.")
         elif self.session_exit_code != exit_code:
             self.infrastructure_messages.append("Pytest worker and session exit codes differ.")
-        if not self.node_ids:
+        if not (self.collection_node_ids or self.node_ids):
             self.infrastructure_messages.append("Pytest collected no unit tests.")
-        if exit_code not in {0, 1}:
+        if exit_code not in {0, 1} and not (
+            exit_code == 5 and collection_successful and not self.node_ids
+        ):
             self.infrastructure_messages.append(
                 f"Pytest exited with infrastructure code {exit_code}."
             )
@@ -121,7 +140,7 @@ class UnitTestReportPlugin:
 
         infrastructure_error = bool(self.infrastructure_messages)
         successful = (
-            exit_code == 0
+            exit_code in {0, 5}
             and collection_successful
             and not failure_cases
             and not error_cases
@@ -130,6 +149,19 @@ class UnitTestReportPlugin:
         summary: dict[str, Any] = {
             "schema": "plaineda/unit-run/1",
             "optimized": sys.flags.optimize > 0,
+            "shard_index": self.shard_index,
+            "shard_count": self.shard_count,
+            "collection_node_ids": self.collection_node_ids or self.node_ids,
+            "assigned_node_ids": self.node_ids,
+            "completed_node_ids": completed_node_ids,
+            "subtests": dict(
+                Counter(
+                    report.outcome
+                    for reports in self.reports.values()
+                    for report in reports
+                    if getattr(report, "context", None) is not None
+                )
+            ),
             "tests": len(self.node_ids),
             "failures": len(failure_cases),
             "errors": len(error_cases),
@@ -142,22 +174,33 @@ class UnitTestReportPlugin:
             "infrastructure_error": infrastructure_error,
         }
         if collection_successful:
-            digest_input = "".join(f"{node_id}\n" for node_id in self.node_ids)
+            digest_input = "".join(
+                f"{node_id}\n" for node_id in (self.collection_node_ids or self.node_ids)
+            )
             summary["collection_sha256"] = hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
         if infrastructure_error:
             summary["infrastructure_message"] = "; ".join(sorted(set(self.infrastructure_messages)))
         return summary
 
 
-def run_unit_tests(root: Path) -> tuple[dict[str, Any], int]:
+def run_unit_tests(
+    root: Path, shard_index: int = 0, shard_count: int = 1
+) -> tuple[dict[str, Any], int]:
     """Run tests/unit once and return a hook-derived summary and worker exit code."""
     import pytest
 
     repository = root.resolve()
-    plugin = UnitTestReportPlugin(repository)
+    plugin = UnitTestReportPlugin(repository, shard_index, shard_count)
     exit_code = int(
         pytest.main(
-            ["--rootdir", str(repository), "--color=no", str(repository / "tests/unit")],
+            [
+                "--rootdir",
+                str(repository),
+                "--color=no",
+                "-p",
+                "no:cacheprovider",
+                str(repository / "tests/unit"),
+            ],
             plugins=[plugin],
         )
     )
