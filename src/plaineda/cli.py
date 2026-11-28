@@ -160,6 +160,7 @@ def command_interface() -> CommandInterface:
         init,
         status,
         docs,
+        result,
         *footprint,
         reference,
         conversion,

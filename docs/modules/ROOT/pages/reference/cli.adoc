@@ -110,6 +110,26 @@ options:
   --library NAME=PATH  Add an explicit library provider
 ----
 
+== result
+
+[source,text]
+----
+usage: plaineda result [-h] [--at AT] [--json] [--workspace PATH]
+                       [--library NAME=PATH]
+                       report [quantity]
+
+positional arguments:
+  report
+  quantity
+
+options:
+  -h, --help           show this help message and exit
+  --at AT
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
 == footprint
 
 [source,text]
