@@ -373,8 +373,13 @@ def human(value: Loaded, action: str, output: Table, path: Path) -> str:
             source = origin.get("source", "")
             owner_field = origin.get("field")
             location = f": {source}" if source else ""
-            if source and owner_field and owner_field != output.get("field"):
-                location += f" ({owner_field})"
+            details: list[str] = []
+            if owner_field and owner_field != output.get("field"):
+                details.append(str(owner_field))
+            if origin.get("operation") is not None:
+                details.append(f"operation {origin.require('operation')}")
+            if details:
+                location += f" ({', '.join(details)})"
             rows.append(f"  {label}{location}")
     elif action in {"graph", "refs"}:
         rows.append(f"{len(value.snapshot.inputs)} declared inputs")
