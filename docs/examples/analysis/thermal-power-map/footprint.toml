@@ -1,0 +1,30 @@
+schema = "plaineda/footprint/1"
+id = "six-contact"
+name = "Six-contact example package"
+
+[domains.design]
+schema = "plaineda/footprint-design/1"
+units = "mm"
+accuracy = 4
+design_type = "PACKAGE"
+extents = { min_x = -4, min_y = -3, max_x = 4, max_y = 3 }
+
+[[domains.padstacks]]
+schema = "plaineda/footprint-padstack/1"
+name = "LAND"
+usage = "SMD"
+drill = { kind = "NONE" }
+pads = [
+  { selector = "TOP", category = "REGULAR", shape = "RECTANGLE", width = 1, height = 1, offset_x = 0, offset_y = 0 },
+]
+
+[domains.pins]
+schema = "plaineda/footprint-pins/1"
+pins = [
+  { number = "P1", kind = "NUMBERED", x = -2, y = 1, padstack = "LAND", rotation = 0, mirrored = false },
+  { number = "P2", kind = "NUMBERED", x = 0, y = 1, padstack = "LAND", rotation = 0, mirrored = false },
+  { number = "P3", kind = "NUMBERED", x = 2, y = 1, padstack = "LAND", rotation = 0, mirrored = false },
+  { number = "P4", kind = "NUMBERED", x = -2, y = -1, padstack = "LAND", rotation = 0, mirrored = false },
+  { number = "G1", kind = "NUMBERED", x = 0, y = -1, padstack = "LAND", rotation = 0, mirrored = false },
+  { number = "G2", kind = "NUMBERED", x = 2, y = -1, padstack = "LAND", rotation = 0, mirrored = false },
+]

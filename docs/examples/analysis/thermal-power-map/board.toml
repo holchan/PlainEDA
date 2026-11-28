@@ -1,0 +1,25 @@
+schema = "plaineda/board/1"
+id = "thermal-carrier"
+name = "Processor placement"
+units = "mm"
+accuracy = 4
+
+[[footprints]]
+id = "six-contact"
+ref = "footprint.toml"
+
+[placement]
+schema = "plaineda/board-placement/1"
+
+[[placement.components]]
+refdes = "U10"
+footprint = "six-contact"
+at = [20, 8]
+side = "bottom"
+
+[[placement.components]]
+refdes = "U1"
+footprint = "six-contact"
+at = [10, 5]
+side = "top"
+rotation = 90

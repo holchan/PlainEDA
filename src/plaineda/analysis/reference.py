@@ -164,6 +164,94 @@ _POINT_TYPE = _record(
         Field("loss_tangent", "number", True),
     ),
 )
+_POWER_BLOCK_TYPE = _record(
+    "PowerBlock",
+    (
+        Field("name", "string", True),
+        Field(
+            "origin",
+            "array",
+            True,
+            structure=node("array", items=node("number"), length=2),
+        ),
+        Field(
+            "size",
+            "array",
+            True,
+            structure=node("array", items=node("number"), length=2),
+        ),
+        Field("power", "number", True),
+    ),
+    "A positive-size rectangle in the selected Footprint's local XY frame with nonnegative "
+    "uniform dissipated power.",
+)
+_THERMAL_BINDING_TYPE = _record(
+    "ThermalPowerMapBinding",
+    (
+        Field("component", "string", True),
+        Field("ref", "string", True, relationships=("ref",), structure=node("string")),
+    ),
+    "One exact placed Board component and one shared rectangular power map.",
+)
+_POWER_MAP_CONTRACT = Contract(
+    "power-map",
+    "plaineda/power-map/1",
+    (
+        Field(
+            "schema",
+            "string",
+            True,
+            structure=node("string", const="plaineda/power-map/1"),
+        ),
+        Field("footprint", "string", True),
+        Field("frame", "string", True, structure=node("string", const="footprint-xy")),
+        Field(
+            "length_unit",
+            "string",
+            True,
+            structure=node("string", choices=("um", "mm", "cm", "mil", "in")),
+        ),
+        Field(
+            "power_unit",
+            "string",
+            True,
+            structure=node("string", choices=("uW", "mW", "W")),
+        ),
+        Field(
+            "blocks",
+            "array",
+            True,
+            items="PowerBlock",
+            structure=node("array", items=reference("PowerBlock")),
+        ),
+    ),
+    "Shared rectangular power map with finite coordinates, positive dimensions, nonnegative "
+    "watts, unique names, and no positive-area overlap.",
+    natural_key="footprint",
+)
+_THERMAL_CONTRACT = Contract(
+    "thermal-power-map",
+    SCHEMA,
+    (
+        Field("schema", "string", True, structure=node("string", const=SCHEMA)),
+        Field(
+            "kind",
+            "string",
+            True,
+            structure=node("string", const="thermal-power-map"),
+        ),
+        Field("board", "string", True, relationships=("ref",), structure=node("string")),
+        Field(
+            "power_map",
+            "table",
+            True,
+            structure=reference("ThermalPowerMapBinding"),
+        ),
+    ),
+    "Offline projection of a shared Footprint-local power map onto one placed Board occurrence. "
+    "Temperature results and native execution are unavailable.",
+    natural_key="kind",
+)
 _MODEL_FIELDS = (
     Field(
         "schema",
@@ -184,6 +272,8 @@ _MODEL_FIELDS = (
 )
 _CONTRACTS = {
     "circuit-transient": _CONTRACT,
+    "thermal-power-map": _THERMAL_CONTRACT,
+    "power-map": _POWER_MAP_CONTRACT,
     "board-dc-drop": Contract(
         "board-dc-drop",
         SCHEMA,
@@ -262,11 +352,41 @@ def _board_blank(kind: str) -> Table:
     )
 
 
+def _thermal_blank() -> Table:
+    return table(
+        freeze(
+            {
+                "schema": SCHEMA,
+                "kind": "thermal-power-map",
+                "board": "board.toml",
+                "power_map": {"component": "U1", "ref": "power-map.toml"},
+            }
+        )
+    )
+
+
+def _power_map_blank() -> Table:
+    return table(
+        freeze(
+            {
+                "schema": "plaineda/power-map/1",
+                "footprint": "package-id",
+                "frame": "footprint-xy",
+                "length_unit": "mm",
+                "power_unit": "W",
+                "blocks": ({"name": "core", "origin": [0, 0], "size": [1, 1], "power": 1},),
+            }
+        )
+    )
+
+
 def provide(request: ReferenceRequest) -> Table:
     if request.schema:
         selected = "circuit-transient" if request.schema == SCHEMA else request.schema
         if selected == "plaineda/dielectric-characterization/1":
             selected = "dielectric-characterization"
+        if selected == "plaineda/power-map/1":
+            selected = "power-map"
         contract = _CONTRACTS.get(selected)
         if contract is None:
             raise PlainEDAError(
@@ -283,7 +403,9 @@ def provide(request: ReferenceRequest) -> Table:
                         ("MaterialBinding", _BINDING_TYPE),
                         ("NetPinGroup", _PIN_GROUP_TYPE),
                         ("Port", _PORT_TYPE),
+                        ("PowerBlock", _POWER_BLOCK_TYPE),
                         ("Sweep", _SWEEP_TYPE),
+                        ("ThermalPowerMapBinding", _THERMAL_BINDING_TYPE),
                         ("TimeIntervals", _TIME_TYPE),
                         ("VoltageSource", _SOURCE_TYPE),
                     )
@@ -292,6 +414,10 @@ def provide(request: ReferenceRequest) -> Table:
             .with_field("type_graph_format", "plaineda/type-reference/1")
         )
     if request.blank:
+        if request.blank == "thermal-power-map":
+            return _thermal_blank()
+        if request.blank in {"power-map", "plaineda/power-map/1"}:
+            return _power_map_blank()
         if request.blank in {"board-dc-drop", "board-network"}:
             return _board_blank(request.blank)
         if request.blank == "dielectric-characterization":

@@ -48,6 +48,28 @@ def _native_grid(value: Decimal, quantum: Decimal) -> Decimal | None:
         return scaled.to_integral_value(rounding=ROUND_HALF_UP) * quantum
 
 
+def component_point_position_mm(board: m.Board, component: m.Component, point: Point) -> Point:
+    """Transform a continuous component-local millimeter point into Board XY millimeters."""
+    with localcontext(Context(prec=200)):
+        x = point.x
+        y = point.y
+        if component.side == m.Side.BOTTOM:
+            x = -x
+        turns = Fraction(component.rotation) / 90
+        if turns.denominator == 1:
+            for _ in range(int(turns) % 4):
+                x, y = -y, x
+            return Point(
+                component.at.x * board.units.millimeters + x,
+                component.at.y * board.units.millimeters + y,
+            )
+        sine, cosine = _sin_cos_degrees(component.rotation)
+        return Point(
+            component.at.x * board.units.millimeters + x * cosine - y * sine,
+            component.at.y * board.units.millimeters + x * sine + y * cosine,
+        )
+
+
 def component_pin_position(
     board: m.Board, component: m.Component, footprint: Footprint, pin: Pin
 ) -> Point | None:

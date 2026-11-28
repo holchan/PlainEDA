@@ -1,0 +1,23 @@
+schema = "plaineda/power-map/1"
+footprint = "six-contact"
+frame = "footprint-xy"
+length_unit = "um"
+power_unit = "mW"
+
+[[blocks]]
+name = "logic"
+origin = [-2000, -1000]
+size = [2000, 2000]
+power = 800
+
+[[blocks]]
+name = "core"
+origin = [0, 0]
+size = [1000, 1000]
+power = 600
+
+[[blocks]]
+name = "io"
+origin = [1000, -2000]
+size = [1000, 4000]
+power = 400
