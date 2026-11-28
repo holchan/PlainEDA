@@ -1604,7 +1604,11 @@ def _contact_path_document(
                                     "status": "separated",
                                     "reason": "layer-discontinuity",
                                     "fields": tuple(
-                                        metal.owner for metal in rail_shapes if metal.layer != "TOP"
+                                        sorted(
+                                            metal.owner
+                                            for metal in rail_shapes
+                                            if metal.layer != "TOP"
+                                        )
                                     ),
                                 }
                             )
