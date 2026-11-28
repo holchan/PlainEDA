@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from plaineda.board import model as m
 from plaineda.board.placement import component_pin_position
+from plaineda.board.routing import validate_arcs
 from plaineda.core.constraints import CSet, normalize_cset
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
@@ -603,6 +604,7 @@ def _validate_groups_properties_and_nested(
 
 
 def validate(board: m.Board) -> None:
+    validate_arcs(board.routing.routes)
     layers = {layer.name for layer in board.technology.effective_layers}
     nets = {net.name for net in board.logical.nets}
     definitions = {definition.id.value: definition.footprint for definition in board.footprints}
