@@ -93,6 +93,43 @@ class RepositoryTests(unittest.TestCase):
             self.assertTrue(any("Invalid implementation location" in error for error in errors))
             self.assertTrue(any("Duplicate implementation area" in error for error in errors))
 
+    def test_result_help_is_retained_and_generated_verbatim(self):
+        interface = command_interface()
+        commands = [parser for parser in interface.commands if parser.prog == "plaineda result"]
+        self.assertEqual(len(commands), 1)
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream), self.assertRaises(SystemExit) as exit:
+            interface.root.parse_args(["result", "--help"])
+        self.assertEqual(exit.exception.code, 0)
+        help_text = stream.getvalue()
+        self.assertEqual(help_text, commands[0].format_help())
+        for option in ("--at", "--json", "--workspace", "--library"):
+            self.assertIn(option, help_text)
+        self.assertNotIn("--at-hz", help_text)
+        reference = rendered_outputs()["cli.adoc"]
+        section = reference.split("\n== result\n", 1)[1].split("\n== ", 1)[0]
+        self.assertEqual(section.strip(), f"[source,text]\n----\n{help_text.rstrip()}\n----")
+        self.assertEqual(reference.count("\n== result\n"), 1)
+        self.assertIn("result", interface.root.format_help())
+
+    def test_result_common_flags_and_hidden_frequency_alias_parse(self):
+        parser = command_interface().root
+        flags = ["--json", "--workspace", "workspace path", "--library", "parts=library path"]
+        query = ["result", "saved network.s2p", "S21", "--at", "1 GHz"]
+        for arguments in (flags + query, query + flags):
+            with self.subTest(arguments=arguments):
+                args = parser.parse_args(arguments)
+                self.assertTrue(args.json)
+                self.assertEqual(args.workspace, Path("workspace path"))
+                self.assertEqual(args.library, ["parts=library path"])
+                self.assertEqual(args.report, Path("saved network.s2p"))
+                self.assertEqual(args.quantity, "S21")
+                self.assertEqual(args.at, "1 GHz")
+                self.assertIsNone(args.at_hz)
+        args = parser.parse_args(["result", "network.s2p", "S21", "--at-hz", "1e9"])
+        self.assertEqual(args.at_hz, "1e9")
+        self.assertIsNone(args.at)
+
     def test_documented_invocations_use_the_actual_parser(self):
         parser = command_interface().root
         count = 0
