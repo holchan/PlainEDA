@@ -1,4 +1,4 @@
-﻿"""Independent slot/backdrill reopen facts and relocated TOML-only reconstruction."""
+"""Independent slot/backdrill reopen facts and relocated TOML-only reconstruction."""
 
 import os
 import shutil

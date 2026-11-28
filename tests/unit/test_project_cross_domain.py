@@ -1,4 +1,4 @@
-﻿"""Unit tests for project.toml cross-domain Schematic <-> Board validation."""
+"""Unit tests for project.toml cross-domain Schematic <-> Board validation."""
 
 from __future__ import annotations
 
