@@ -14,7 +14,7 @@ from plaineda.application import (
     create_source,
 )
 from plaineda.capture.report import CaptureExtractionReport, record_runtime_failure
-from plaineda.core.composition import field_part, lookup
+from plaineda.core.composition import field_part, lookup, selector_parts
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, sequence, table
 from plaineda.core.provenance import Provenance, explain
@@ -68,6 +68,22 @@ def _view_query(representation: Table, view: Table, tail: tuple[str, ...]) -> tu
         tail = (f"pins[id={canonical_json(pin.require('id'))}]", *tail[1:])
         if len(tail) == 2 and field_part(tail[1])[0] in {"start", "hotspot"}:
             tail = (tail[0], field_part(tail[1])[0])
+    if tail and field_part(tail[0])[0] == "images" and field_part(tail[0])[1]:
+        field, selector = field_part(tail[0])
+        key, explicit, _ = selector_parts(selector)
+        if explicit and key == "index":
+            authored_view = representation
+            if representation.get("views") is not None:
+                authored_view = table(
+                    lookup(representation, (f"views[name={view.require('name')}]",))
+                )
+            authored = lookup(authored_view, tail[:1])
+            if (
+                isinstance(authored, Table)
+                and isinstance(authored.get("id"), str)
+                and authored.get("id")
+            ):
+                tail = (f"{field}[id={canonical_json(authored.require('id'))}]", *tail[1:])
     return (*prefix, *tail)
 
 

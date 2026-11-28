@@ -8,10 +8,12 @@ import pytest
 from plaineda.application import Context, registry
 from plaineda.core.composition import field_path, lookup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import dumps, freeze, load, table
+from plaineda.core.document import dumps, freeze, load, sequence, table
 from plaineda.core.provenance import explain
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.source_graph import SourceGraph
+from plaineda.symbol.images import Bitmap
+from tests.fixtures.capture_images import bitmap
 
 
 def write(path, document):
@@ -266,3 +268,67 @@ def test_compose_equal_point_edit_retains_operation_for_structural_pin(
     assert result.source == str(path)
     assert result.operation == 1
     assert result.field == field_path(point)
+
+
+@pytest.mark.parametrize("field", ("ref", "sha256"))
+def test_compose_image_why_maps_canonical_index_to_authored_identity(tmp_path, field):
+    red, blue = bitmap(), bitmap(0, 0, 255)
+    shared = tmp_path / "shared" / "unit.toml"
+    shared.parent.mkdir()
+    (shared.parent / "old.bmp").write_bytes(red)
+    (tmp_path / "new.bmp").write_bytes(blue)
+    write(
+        shared,
+        {
+            "schema": "plaineda/symbol-unit/1",
+            "id": "main",
+            "images": [
+                {
+                    "id": "logo",
+                    "at": [2, 3],
+                    "bounds": [[0, 0], [10, 20]],
+                    "asset": {
+                        "ref": "old.bmp",
+                        "sha256": Bitmap.decode(red).digest,
+                        "media_type": "image/bmp",
+                    },
+                }
+            ],
+        },
+    )
+    local = write(
+        tmp_path / "symbol.toml",
+        {
+            "schema": "plaineda/symbol/1",
+            "id": "part",
+            "name": "Part",
+            "units": [
+                {
+                    "compose": [
+                        {"source": "shared/unit.toml"},
+                        {
+                            "set": {
+                                "images[logo].asset.ref": "new.bmp",
+                                "images[logo].asset.sha256": Bitmap.decode(blue).digest,
+                            }
+                        },
+                    ]
+                }
+            ],
+        },
+    )
+    query = f"units[index=0].views[name=normal].images[index=0].asset.{field}"
+    selected_registry = registry()
+    value = selected_registry.load(local, Context(EMPTY_RESOLVER), portable=True)
+    before = {item.path: item.path.read_bytes() for item in value.snapshot.inputs}
+    result = selected_registry.explain(value, field_path(query))[-1]
+    assert {path: path.read_bytes() for path in before} == before
+    value.snapshot.verify()
+    assert result.category == "compose-edit"
+    assert result.source == str(local)
+    assert result.operation == (1 if field == "ref" else 2)
+    assert result.field == field_path(f"images[logo].asset.{field}")
+    raw_unit = table(lookup(load(Path(result.source)), field_path("units[index=0]")))
+    operation = table(sequence(raw_unit.require("compose"))[1])
+    authored_value = table(operation.require("set")).get(".".join(result.field))
+    assert authored_value == lookup(value.display, field_path(query))
