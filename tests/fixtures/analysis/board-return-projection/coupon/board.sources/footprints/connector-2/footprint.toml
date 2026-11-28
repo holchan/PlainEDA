@@ -1,0 +1,13 @@
+schema = "plaineda/footprint/1"
+
+id = "connector-2"
+name = "Connector 2"
+
+[domains]
+design = "footprint.sources/design.toml"
+padstacks = ["footprint.sources/padstacks/SMD_1_0x1_2.toml"]
+pins = "footprint.sources/pins.toml"
+properties = "footprint.sources/properties.toml"
+
+[requires]
+allegro_profile = "25.1-2025-s010"

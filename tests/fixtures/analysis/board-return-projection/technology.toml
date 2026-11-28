@@ -1,0 +1,50 @@
+schema = "plaineda/board-technology/1"
+
+[[materials]]
+name = "COUPON_CU"
+conductivity = 580000
+
+[[materials]]
+name = "COUPON_LAM"
+dielectric_constant = 4.2
+loss_tangent = 0.02
+
+[[layers]]
+name = "TOP"
+function = "signal"
+material = "COUPON_CU"
+thickness = 0.035
+
+[[layers]]
+name = "CORE"
+function = "dielectric"
+material = "COUPON_LAM"
+thickness = 0.2
+
+[[layers]]
+name = "BOTTOM"
+function = "signal"
+material = "COUPON_CU"
+thickness = 0.035
+
+[[stackups]]
+name = "PRIMARY"
+layers = ["TOP", "CORE", "BOTTOM"]
+
+[[stackups]]
+name = "FLEX"
+layers = ["TOP", "CORE"]
+
+[[zones]]
+name = "WINDOW"
+stackup = "FLEX"
+[zones.boundary]
+type = "path"
+closed = true
+start = [9, 3]
+segments = [
+  { kind = "line", to = [13, 3] },
+  { kind = "line", to = [13, 7] },
+  { kind = "line", to = [9, 7] },
+  { kind = "line", to = [9, 3] },
+]

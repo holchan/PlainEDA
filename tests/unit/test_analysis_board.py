@@ -17,6 +17,7 @@ from plaineda.core.source_reference import ReferenceRequest
 from tests.support import temporary_directory
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/board"
+RETURN_FIXTURE = FIXTURE.parent / "board-return-projection"
 
 
 def load(path):
@@ -70,6 +71,124 @@ class BoardStudyTests(unittest.TestCase):
         )
         self.assertEqual(table(view.require("output")).get("status"), "unavailable")
         self.assertFalse(any(getcontext().flags.values()))
+
+    def test_network_return_projection_is_derived_and_keeps_evidence_gates(self):
+        value = load(RETURN_FIXTURE / "study.toml")
+        report = value.display
+        projection = table(report.require("return_projection"))
+        self.assertEqual(projection.get("status"), "described")
+        self.assertEqual(projection.get("route"), "routing.routes[index=0]")
+        self.assertEqual(projection.get("signal_net"), "SIGNAL")
+        self.assertEqual(projection.get("signal_layer"), "TOP")
+        self.assertEqual(projection.get("return_net"), "GND")
+        self.assertEqual(projection.get("return_layer"), "BOTTOM")
+        self.assertEqual(
+            dict(table(projection.require("lengths")).entries),
+            {
+                "covered": Decimal(14),
+                "opening": Decimal(2),
+                "layer-absent": Decimal(4),
+                "uncovered": Decimal(0),
+            },
+        )
+        intervals = tuple(table(row) for row in sequence(projection.require("intervals")))
+        self.assertEqual(intervals[2].get("from"), (Decimal(7), Decimal(5)))
+        self.assertEqual(intervals[2].get("to"), (Decimal(8), Decimal(5)))
+        self.assertEqual(intervals[2].get("copper"), ("copper.shapes[index=1]",))
+        self.assertEqual(
+            intervals[2].get("openings"),
+            ("copper.shapes[index=0].voids[index=0]",),
+        )
+        self.assertEqual(intervals[4].get("stackup"), "FLEX")
+        self.assertEqual(intervals[4].get("zone"), "WINDOW")
+        scopes = tuple(table(row) for row in sequence(projection.require("width_scopes")))
+        self.assertEqual(len(scopes), 3)
+        self.assertEqual(scopes[1].get("precedence"), "unresolved")
+        overlap = tuple(table(row) for row in sequence(scopes[1].require("rules")))
+        self.assertEqual(tuple(row.get("region") for row in overlap), ("JOIN", "NECK"))
+        self.assertEqual(tuple(row.get("below_minimum") for row in overlap), (True, False))
+        self.assertIsNone(value.semantic.get("return_projection"))
+        self.assertEqual(table(report.require("continuity")).get("status"), "unverified")
+        self.assertEqual(table(report.require("output")).get("status"), "unavailable")
+        self.assertEqual(table(report.require("readiness")).get("status"), "blocked")
+        from plaineda.analysis.application import summary
+
+        summary_rows = summary(value)
+        human = dict(summary_rows)
+        self.assertIn("14 mm", human["Return coverage"])
+        self.assertIn("2 mm", human["Return coverage"])
+        self.assertIn("4 mm", human["Return coverage"])
+        summary_text = " ".join(text for _, text in summary_rows)
+        self.assertTrue(
+            all(name in summary_text for name in ("BOTTOM", "WINDOW", "JOIN", "NECK")),
+            summary_text,
+        )
+        self.assertFalse(any(getcontext().flags.values()))
+
+    def test_network_return_projection_refuses_ambiguous_geometry(self):
+        cases = (
+            (
+                "ambiguous-route",
+                "routing.routes",
+                "board.toml",
+                "\n[[routing.routes]]\nnet = \"SIGNAL\"\nlayer = \"TOP\"\n"
+                "start_pin = \"J1.1\"\nend_pin = \"J2.1\"\nstart = [2, 5]\n"
+                "width = 0.20\nsegments = [{ kind = \"line\", to = [22, 5] }]\n",
+            ),
+            (
+                "ambiguous-stackup",
+                "technology.zones",
+                "technology.toml",
+                "\n[[zones]]\nname = \"SECOND\"\nstackup = \"PRIMARY\"\n"
+                "[zones.boundary]\ntype = \"path\"\nclosed = true\nstart = [11, 3]\n"
+                "segments = [{ kind = \"line\", to = [15, 3] }, { kind = \"line\", to = [15, 7] }, "
+                "{ kind = \"line\", to = [11, 7] }, { kind = \"line\", to = [11, 3] }]\n",
+            ),
+            (
+                "ambiguous-return-layer",
+                "copper.shapes",
+                "copper.toml",
+                "\n[[shapes]]\nnet = \"GND\"\nlayer = \"TOP\"\n[shapes.boundary]\n"
+                "type = \"path\"\nclosed = true\nstart = [2, 2]\nsegments = "
+                "[{ kind = \"line\", to = [3, 2] }, { kind = \"line\", to = [3, 3] }, "
+                "{ kind = \"line\", to = [2, 3] }, { kind = \"line\", to = [2, 2] }]\n",
+            ),
+            (
+                "unsupported-geometry",
+                "copper.shapes[index=0].voids[index=0]",
+                "copper.toml",
+                "[[shapes.voids]]\ntype = \"path\"\nclosed = true\nstart = [6, 4]\nsegments = [\n"
+                "  { kind = \"line\", to = [10, 4] },\n  { kind = \"line\", to = [10, 6] },\n"
+                "  { kind = \"line\", to = [6, 6] },\n  { kind = \"line\", to = [6, 4] },\n]\n",
+                "[[shapes.voids]]\ntype = \"circle\"\ncenter = [8, 5]\nradius = 1\n",
+            ),
+        )
+        for reason, field, filename, append in cases[:3]:
+            with self.subTest(reason=reason), temporary_directory() as root:
+                package = root / "package"
+                shutil.copytree(RETURN_FIXTURE, package)
+                target = package / filename
+                target.write_text(target.read_text() + append)
+                projection = table(
+                    load(package / "study.toml").display.require("return_projection")
+                )
+                self.assertEqual(
+                    dict(projection.entries),
+                    {"status": "unavailable", "reason": reason, "field": field},
+                )
+        reason, field, filename, old, new = cases[3]
+        with self.subTest(reason=reason), temporary_directory() as root:
+            package = root / "package"
+            shutil.copytree(RETURN_FIXTURE, package)
+            target = package / filename
+            source = target.read_text()
+            self.assertIn(old, source)
+            target.write_text(source.replace(old, new))
+            projection = table(load(package / "study.toml").display.require("return_projection"))
+            self.assertEqual(
+                dict(projection.entries),
+                {"status": "unavailable", "reason": reason, "field": field},
+            )
 
     def test_public_reference_blanks_and_why(self):
         for kind in ("board-dc-drop", "board-network", "dielectric-characterization"):

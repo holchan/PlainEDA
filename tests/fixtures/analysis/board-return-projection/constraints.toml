@@ -1,0 +1,25 @@
+schema = "plaineda/board-constraints/1"
+
+[[net_classes]]
+name = "CHANNEL"
+domain = "physical"
+
+[[csets]]
+name = "NECK_WIDTH"
+family = "physical"
+rules = { width_min = 0.18 }
+
+[[csets]]
+name = "JOIN_WIDTH"
+family = "physical"
+rules = { width_min = 0.24 }
+
+[[regions]]
+name = "NECK"
+shapes = [{ layer = "CONSTRAINT REGION/OUTER_LAYERS", geometry = { type = "rectangle", origin = [4, 3], size = [8, 4] } }]
+class_rules = [{ domain = "physical", class = "CHANNEL", cset = "NECK_WIDTH" }]
+
+[[regions]]
+name = "JOIN"
+shapes = [{ layer = "CONSTRAINT REGION/OUTER_LAYERS", geometry = { type = "rectangle", origin = [8, 4], size = [8, 3] } }]
+class_rules = [{ domain = "physical", class = "CHANNEL", cset = "JOIN_WIDTH" }]
