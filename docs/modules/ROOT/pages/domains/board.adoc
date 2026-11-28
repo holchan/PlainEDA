@@ -391,6 +391,10 @@ Build resolves the complete source closure, checks required native capabilities 
 It closes and independently reopens that candidate, compares the requested authored semantics and publishes only a verified result.
 A failed operation preserves the previous destination.
 When Board extraction requests a unit conversion, its conversion report keeps measured field changes separate from the canonical source.
+The source-only connectivity guard accepts literal SQUARE regular lands as exact square contacts: one undrilled SMD regular square pad on TOP or BOTTOM, including exact local and component quarter-turn poses, and regular via lands on layers the via spans.
+SMD offsets rotate with exact local quarter turns; via conversion retains the declared recipe usage, drill and layer span.
+Conversion still refuses quantization that opens an existing same-net contact or creates a distinct-net contact.
+Pin-level mirrors, arbitrary-angle pin or component rotations, flashed or multiple regular contacts, drilled SMD recipes and unsupported via pad figures remain outside this proof.
 If a native proof generation times out or is cancelled, the report records the interrupted stage as inconclusive, leaves later stages not run, and the CLI keeps the original diagnostic and exposes the report path.
 The extracted source is not published on that interrupted conversion.
 Extraction stages and reloads the complete source package before publishing it.
