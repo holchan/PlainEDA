@@ -1,0 +1,16 @@
+schema = "plaineda/board-placement/1"
+
+[[components]]
+refdes = "J1"
+at = [0, 0]
+footprint = "six-contact"
+
+[[components]]
+refdes = "U1"
+at = [10, 0]
+footprint = "six-contact"
+
+[[components]]
+refdes = "U10"
+at = [20, 0]
+footprint = "six-contact"

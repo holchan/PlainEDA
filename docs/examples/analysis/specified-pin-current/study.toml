@@ -1,0 +1,26 @@
+schema = "plaineda/analysis/1"
+
+kind = "board-dc-drop"
+board = "board/board.toml"
+temperature = "20 degC"
+
+[sink]
+component = "U1"
+distribution = "specified-current-per-pin"
+
+[[sink.negative]]
+pin = "G1"
+current = "10 mA"
+
+[[sink.negative]]
+pin = "G2"
+current = "40 mA"
+
+[[sink.positive]]
+pin = "P1"
+current = "50 mA"
+
+[source]
+negative = "J1.G1"
+positive = "J1.P1"
+voltage = "1 V"

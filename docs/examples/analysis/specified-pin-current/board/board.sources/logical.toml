@@ -1,0 +1,13 @@
+schema = "plaineda/board-logical/1"
+
+[[nets]]
+name = "GND"
+pins = ["J1.G1", "U1.G1", "U1.G2", "U10.G1", "U10.G2"]
+
+[[nets]]
+name = "VCORE"
+pins = ["J1.P1", "U1.P1", "U1.P2", "U1.P3", "U10.P1", "U10.P2", "U10.P3"]
+
+[[nets]]
+name = "VIO"
+pins = ["U1.P4", "U10.P4"]

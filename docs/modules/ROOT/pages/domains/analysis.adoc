@@ -186,6 +186,31 @@ For two positive and three return pins at 1 A the requests are exactly 1/2 A int
 No rounded decimal replaces those fractions.
 `equipotential` requests a separate common potential within each polarity; individual pin currents remain unavailable until a qualified solve.
 
+`specified-current-per-pin` assigns a positive current magnitude to each literal local pin.
+Both sides require nonempty arrays of records; net selectors and a second `sink.current` are refused.
+The two sums must balance exactly in amperes, including all authored decimal digits.
+The total is derived from these entries:
+
+[source,toml]
+----
+[sink]
+component = "U1"
+distribution = "specified-current-per-pin"
+positive = [{ pin = "P1", current = "50 mA" }]
+negative = [{ pin = "G1", current = "10 mA" }, { pin = "G2", current = "40 mA" }]
+----
+
+For a larger supply group, replace the positive array with
+`[{ pin = "P1", current = "30 mA" }, { pin = "P2", current = "20 mA" }]`.
+Each local pin and its current have one authored owner in the study.
+Inspection reports the derived positive magnitude in `sink.current` and a signed
+`requested_current = {value, unit}` in amperes on each resolved contact.
+Negative requests denote current out of the sink; these requests supply no measured pin voltage.
+Reordering records or expressing `50 mA` as `0.05 A` preserves electrical semantics.
+Exchanging currents between pins or selecting another occurrence changes the semantic digest.
+`why STUDY sink.current` points to the authored side records.
+The complete portable example is `docs/examples/analysis/specified-pin-current/study.toml`.
+
 `why STUDY sink.resolved.positive` identifies the study choices and the Board source owning the selected net members, including split logical sources.
 Semantic comparison keys group membership by the structural component/pin pair: a same-count pin swap produces separate removed and added entries, and moving a fixed group together to another rail changes its recorded net.
 Reordering fixed arrays or Board net members preserves electrical semantics; exact authored-byte identity can change.

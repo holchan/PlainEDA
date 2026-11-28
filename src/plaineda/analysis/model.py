@@ -36,6 +36,7 @@ class BoardContact:
     members: tuple[str, ...]
     logical_pin: str | None = None
     origins: tuple[Provenance, ...] = ()
+    requested_current: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ class GroupedSink:
     component: str
     positive: tuple[BoardContact, ...]
     negative: tuple[BoardContact, ...]
-    distribution: Literal["equal-current-per-pin", "equipotential"]
+    distribution: Literal["equal-current-per-pin", "equipotential", "specified-current-per-pin"]
 
 
 @dataclass(frozen=True)
