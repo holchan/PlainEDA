@@ -1558,6 +1558,21 @@ def _exact_arc_rectangle_contact(arc: Arc, width: Decimal, edges: tuple[Line, ..
     return False
 
 
+def _exact_arc_line_contact(
+    arc: Arc, arc_width: Decimal, line: Line, line_width: Decimal
+) -> bool | None:
+    """Compare a circular stroke with an axis-aligned straight stroke exactly."""
+    if line.start.x != line.end.x and line.start.y != line.end.y:
+        return None
+    # A segment is a degenerate axis-aligned rectangle. The two stroke radii
+    # sum to the distance allowance, including both round endpoint caps.
+    return _exact_arc_rectangle_contact(
+        arc,
+        decimal_from_fraction(Fraction(arc_width) + Fraction(line_width)),
+        (line, Line(line.end, line.start)),
+    )
+
+
 _TopologyItem = tuple[str, str, Line | Arc | Circle | m.CopperShape, Decimal, int]
 
 
@@ -1884,6 +1899,9 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                 return upper if exact is None else exact
             # An arc endpoint disk is a subset of its stroke, for either sweep.
             if isinstance(ga, Arc) and isinstance(gb, Line):
+                exact = _exact_arc_line_contact(ga, a[3], gb, b[3])
+                if exact is not None:
+                    return exact
                 return upper or any(
                     _exact_track_contact(
                         Circle(p, decimal_from_fraction(Fraction(a[3]) / 2)),
@@ -1894,6 +1912,9 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                     for p in (ga.start, ga.end)
                 )
             if isinstance(gb, Arc) and isinstance(ga, Line):
+                exact = _exact_arc_line_contact(gb, b[3], ga, a[3])
+                if exact is not None:
+                    return exact
                 return upper or any(
                     _exact_track_contact(
                         ga,

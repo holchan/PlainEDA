@@ -178,7 +178,7 @@ def test_new_cross_net_endpoint_collision_is_still_refused(kind: str) -> None:
 
 @pytest.mark.parametrize("bridge", [False, True])
 @pytest.mark.parametrize("y", ["2.04", "2.08"])
-def test_curved_interior_remains_uncertified_without_alternate_path(bridge: bool, y: str) -> None:
+def test_curved_interior_axis_line_preserves_or_opens_partition(bridge: bool, y: str) -> None:
     arc = arc_route()
     tangent = m.Route("A", "TOP", D("1.04"), (m.RouteSegment(Line(point(-3, y), point(3, y))),))
     routes = (arc, tangent)
@@ -189,7 +189,7 @@ def test_curved_interior_remains_uncertified_without_alternate_path(bridge: bool
     value = public(board(*routes))
     assert F(y) - (F(".04") + 1) <= F("1.04")
     getcontext().clear_flags()
-    if bridge:
+    if bridge or y == "2.04":
         assert convert_board_units(value, Units("mm", 1)).board.units == Units("mm", 1)
     else:
         with pytest.raises(PlainEDAError, match="physical same-net partition"):
