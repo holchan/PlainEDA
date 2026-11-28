@@ -38,7 +38,7 @@ Canonical TOML examples organized by domain. Use them as authoring templates, fi
 
 == Composition
 
-* `composition/` — ordered semantic `compose` operations across `parameters.toml` and `company-parameters.toml`.
+* `composition/` — ordered semantic `compose` operations across `parameters.toml` and `base-parameters.toml`.
 
 == Validation
 

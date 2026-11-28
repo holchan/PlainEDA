@@ -12,7 +12,7 @@ source = ""
 
 [[compose]]
 include = ["text_blocks"]
-source = "company-parameters.toml"
+source = "base-parameters.toml"
 
 [[compose]]
 
