@@ -50,6 +50,23 @@ def load_project(path: Path, graph: SourceGraph | None = None) -> Project:
             "PROJECT_READ_FAILED", f"Cannot read Project TOML: {exc}", str(selected)
         ) from exc
 
+    return _project(selected, parsed)
+
+
+def project_at_root(path: Path, graph: SourceGraph) -> Project | None:
+    """Recognize a Project family declaration in the selected manifest's guarded TOML."""
+    payload = graph.read_bytes(path)
+    try:
+        parsed = tomllib.loads(payload.decode("utf-8"))
+    except ValueError as exc:
+        raise PlainEDAError("INVALID_TOML", str(exc), str(path)) from exc
+    schema = parsed.get("schema")
+    if isinstance(schema, str) and schema.startswith("plaineda/project/"):
+        return _project(path, parsed)
+    return None
+
+
+def _project(selected: Path, parsed: dict[str, object]) -> Project:
     required = {"schema", "name"}
     allowed = required | {"units", "accuracy", "schematic", "board"}
     missing = sorted(required - parsed.keys())

@@ -268,26 +268,24 @@ def source_operation(
     field: str = "",
     domain: str | None = None,
 ) -> int:
-    if action == "validate" and domain is None and path.suffix.casefold() == ".toml":
-        try:
-            loaded_check = path.is_file() and 'schema = "plaineda/project/' in path.read_text(
-                encoding="utf-8"
-            )
-        except OSError:
-            loaded_check = False
-        if loaded_check:
-            output = application.validate_project(path, context, portable=portable)
-            if machine:
-                print(canonical_json(output))
-            else:
-                print(
-                    f"Project: {output.require('project')}\n"
-                    f"Schematic <-> Board cross-domain validation passed "
-                    f"({output.require('components')} components, {output.require('nets')} nets)"
-                )
-            return 0
     selected_registry = application.registry()
-    value = selected_registry.load(path, context, portable=portable)
+    selected = (
+        selected_registry.validate(path, context, portable=portable)
+        if action == "validate" and domain is None
+        else selected_registry.load(path, context, portable=portable)
+    )
+    if isinstance(selected, application.CapturedProject):
+        output = selected.report
+        if machine:
+            print(canonical_json(output))
+        else:
+            print(
+                f"Project: {output.require('project')}\n"
+                f"Schematic <-> Board cross-domain validation passed "
+                f"({output.require('components')} components, {output.require('nets')} nets)"
+            )
+        return 0
+    value = selected
     if domain is not None and selected_registry.descriptor(value.source_type).domain != domain:
         raise PlainEDAError(
             "SOURCE_DOMAIN_MISMATCH", "Select a source in the requested domain.", domain

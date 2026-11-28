@@ -23,7 +23,7 @@ from plaineda.core.composition import Origin, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, dumps, freeze, table
 from plaineda.core.package_layout import PackageLayout
-from plaineda.core.project import Project
+from plaineda.core.project import Project, load_project, project_at_root
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_clone import DocumentRewriter
@@ -468,6 +468,20 @@ class Registry:
 
     def load(self, source: Path, context: Context, *, portable: bool = False) -> Loaded:
         graph = context.resolver.source_graph(portable=portable)
+        path = self._manifest(source, context, graph)
+        return self._load_manifest(path, context, graph)
+
+    def validate(
+        self, source: Path, context: Context, *, portable: bool = False
+    ) -> Loaded | CapturedProject:
+        graph = context.resolver.source_graph(portable=portable)
+        path = self._manifest(source, context, graph)
+        project = project_at_root(path, graph)
+        if project is not None:
+            return _capture_project(project, graph)
+        return self._load_manifest(path, context, graph)
+
+    def _manifest(self, source: Path, context: Context, graph: SourceGraph) -> Path:
         path = context.resolver.select(source, graph)
         if path.is_dir():
             manifests = {
@@ -485,7 +499,9 @@ class Registry:
                     "Pass the artifact's TOML file instead of its directory.",
                 )
             path = next(iter(candidates))
-        path = path.resolve()
+        return path.resolve()
+
+    def _load_manifest(self, path: Path, context: Context, graph: SourceGraph) -> Loaded:
         descriptor = self.detect(graph.resolve_table(path))
         result = descriptor.load(path, context, graph)
         # Capability identity is owned by the registry, not by a loader's spelling.
@@ -743,14 +759,16 @@ def validate_project(project_path: Path, context: Context, *, portable: bool = F
 
 def capture_project(project_path: Path, graph: SourceGraph) -> CapturedProject:
     """Validate both domains using only the operation's guarded source graph."""
+    return _capture_project(load_project(project_path, graph), graph)
+
+
+def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
     from plaineda.board import source as board_source
-    from plaineda.core.project import load_project
     from plaineda.footprint.contacts import Pin as FootprintPin
     from plaineda.schematic import connectivity, hierarchy
     from plaineda.schematic import engine as schematic_engine
     from plaineda.schematic.model import primitive_for, symbol_for
 
-    project = load_project(project_path, graph)
     if project.schematic is None or project.board is None:
         raise PlainEDAError(
             "PROJECT_CROSS_DOMAIN_INCOMPLETE",
