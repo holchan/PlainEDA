@@ -21,20 +21,34 @@ It excludes the rendered manual, workspaces, local runtime state, dependency ins
 Choose a new output filename when one already exists.
 
 The unit gate collects and executes exactly `tests/unit/` through the pinned pytest development
-dependency in separate normal and `python -O` processes. The two modes must collect the same
-repository-relative node IDs before a combined run can pass.
+dependency in separate normal and `python -O` processes. The two modes run concurrently and must collect the same
+repository-relative node IDs before a combined run can pass. `--jobs` bounds the total
+worker processes across both modes (1-16, default: available CPUs capped at four).
+With both modes selected, each receives half that budget, rounded down with a minimum
+of one shard. `--jobs 1` runs the two modes sequentially for constrained machines.
+Each shard collects the complete suite and executes its deterministic slice of sorted
+node IDs. No slow tests are excluded. The parent requires matching full collections,
+exact shard assignments and complete item reports before accepting the aggregate.
+Module/session fixtures run independently in each shard; tests must not depend on
+another item's execution or share mutable external state. Use `--jobs 1` to diagnose
+such dependencies. External pytest plugin autoload and inherited pytest options are
+disabled for this gate; repository configuration and conftest plugins remain active.
 Each process must report its results and exit within the deadline; printing a passing summary alone does not complete the gate.
 The same gate runs on Windows and Linux in CI.
 For a focused diagnostic run, use `python tools/run_unit_tests.py --mode normal` or `--mode optimized`.
 
 `tools/run_unit_tests.py` retains complete stdout and stderr for each mode in a unique
-`.plaineda/unit-tests/<run-id>/` directory and writes `result.json` with per-mode counts,
+`.plaineda/unit-tests/<run-id>/` directory, with separate shard logs and combined mode logs,
+and writes `result.json` with per-mode counts, shard outcomes and subtest counts,
 exit status, the sorted repository-relative pytest collection digest, source/test/harness
 fingerprints, the supplied spec fingerprint, an environment fingerprint, and log hashes. A mode
 with a collection/import failure or no selected tests is an infrastructure error; setup and
 teardown failures remain item errors. Bind a run with `--spec-fingerprint <sha256>` (or
 `PLAINEDA_SPEC_FINGERPRINT`).
-The `--timeout` value remains a process-exit deadline per mode. A missing spec fingerprint leaves
+The `--timeout` value remains a process-exit deadline for every concurrent worker; each
+mode completes only after all of its workers exit. A timeout, cancellation or failed shard
+prevents success, while the other requested mode still retains its outcome. Elapsed run
+seconds measure wall time rather than the sum of overlapping workers. A missing spec fingerprint leaves
 the run unbound to a product specification. A passing runner result does not promote any
 product acceptance criterion; the acceptance status remains unchanged.
 

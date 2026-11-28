@@ -11,10 +11,12 @@ import re
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from threading import Event
+from typing import Any, cast
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,13 +38,13 @@ class ProcessResult:
     error: str | None = None
 
 
-def worker() -> int:
+def worker(shard_index: int = 0, shard_count: int = 1) -> int:
     """Execute the complete pytest unit collection in one Python mode."""
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "src"))
     from unit_test_worker import run_unit_tests
 
-    summary, exit_code = run_unit_tests(ROOT)
+    summary, exit_code = run_unit_tests(ROOT, shard_index, shard_count)
     print(
         json.dumps(summary, separators=(",", ":")),
         flush=True,
@@ -128,8 +130,11 @@ def _worker_summary(stdout: bytes) -> dict[str, Any] | None:
             value = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(value, dict) and value.get("schema") == "plaineda/unit-run/1":
-            return value
+        if (
+            isinstance(value, dict)
+            and cast(dict[str, Any], value).get("schema") == "plaineda/unit-run/1"
+        ):
+            return cast(dict[str, Any], value)
     return None
 
 
@@ -145,6 +150,7 @@ def run_process(
     stdout_path: Path,
     stderr_path: Path,
     environment: dict[str, str],
+    cancellation: Event | None = None,
 ) -> ProcessResult:
     """Run one owned unit worker and stream complete output directly to retained logs."""
     started = time.monotonic()
@@ -167,7 +173,20 @@ def run_process(
             stderr.write(f"{type(exc).__name__}: {exc}\n".encode("utf-8", errors="replace"))
         else:
             try:
-                returncode = process.wait(timeout=timeout)
+                if cancellation is None:
+                    returncode = process.wait(timeout=timeout)
+                else:
+                    while True:
+                        if cancellation.is_set():
+                            raise KeyboardInterrupt
+                        remaining = timeout - (time.monotonic() - started)
+                        if remaining <= 0:
+                            raise subprocess.TimeoutExpired(command, timeout)
+                        try:
+                            returncode = process.wait(timeout=min(0.1, remaining))
+                            break
+                        except subprocess.TimeoutExpired:
+                            continue
             except subprocess.TimeoutExpired:
                 process.kill()
                 returncode = process.wait(timeout=15)
@@ -327,6 +346,129 @@ def _collections_match(records: list[dict[str, Any]]) -> bool:
     )
 
 
+def _aggregate_mode(mode: str, results: list[ProcessResult], output: Path) -> dict[str, Any]:
+    validation_error = None
+    try:
+        _validate_shards(mode, results)
+    except (ValueError, TypeError, KeyError) as exc:
+        validation_error = str(exc)
+    shards: list[dict[str, Any]] = []
+    for result in results:
+        try:
+            shards.append(_mode_record(mode, result, output))
+        except (ValueError, TypeError):
+            shards.append(_mode_record(mode, replace(result, summary=None), output))
+    record = dict(shards[0])
+    record["logs"] = dict(record["logs"])
+    record["shards"] = shards
+    record["seconds"] = round(max(result.seconds for result in results), 3)
+    record["runner_status"] = _state(shards)
+    record["returncode"] = next(
+        (result.returncode for result in results if result.returncode != 0), 0
+    )
+    record["counts"] = {
+        key: sum(shard["counts"][key] for shard in shards)
+        for key in ("tests", "passed", "failures", "errors", "skipped")
+    }
+    for key in ("failure_cases", "error_cases", "skipped_cases"):
+        record[key] = sorted(case for shard in shards for case in shard[key])
+    record["subtests"] = {
+        key: sum((result.summary or {}).get("subtests", {}).get(key, 0) for result in results)
+        if validation_error is None
+        else 0
+        for key in ("passed", "failed", "skipped")
+    }
+    for name in ("stdout", "stderr"):
+        path = output / f"{mode}.{name}.log"
+        with path.open("wb") as stream:
+            for result in results:
+                with getattr(result, f"{name}_path").open("rb") as source:
+                    while block := source.read(1024 * 1024):
+                        stream.write(block)
+        record["logs"][name] = {"path": path.name, "sha256": _file_sha256(path)}
+    if validation_error is not None:
+        if record["runner_status"] not in {"TIMED_OUT", "CANCELLED"}:
+            record["runner_status"] = "ERRORED"
+        record["error"] = validation_error
+        record["returncode"] = 1
+    return record
+
+
+def _node_ids(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        raise ValueError("A shard lacks a unique sorted node-ID list.")
+    items = cast(list[object], value)
+    if any(not isinstance(item, str) for item in items):
+        raise ValueError("A shard contains a non-text node ID.")
+    nodes = cast(list[str], items)
+    if nodes != sorted(set(nodes)):
+        raise ValueError("A shard contains duplicate or unsorted node IDs.")
+    return nodes
+
+
+def _validate_shards(mode: str, results: list[ProcessResult]) -> None:
+    if not results:
+        raise ValueError("No unit shards completed.")
+    collection: list[str] | None = None
+    for index, result in enumerate(results):
+        summary = result.summary
+        if summary is None:
+            raise ValueError("A shard has no summary.")
+        nodes = _node_ids(summary.get("collection_node_ids"))
+        if not nodes:
+            raise ValueError("A shard lacks a complete unique collection.")
+        if collection is not None and nodes != collection:
+            raise ValueError("Shard collections differ.")
+        collection = nodes
+        digest = hashlib.sha256("".join(node + "\n" for node in nodes).encode()).hexdigest()
+        assigned = nodes[index :: len(results)]
+        if (
+            summary.get("collection_sha256") != digest
+            or summary.get("collection_complete") is not True
+            or summary.get("shard_index") != index
+            or summary.get("shard_count") != len(results)
+            or summary.get("optimized") is not (mode == "optimized")
+            or summary.get("assigned_node_ids") != assigned
+            or summary.get("completed_node_ids") != assigned
+            or type(summary.get("tests")) is not int
+            or summary.get("tests") != len(assigned)
+        ):
+            raise ValueError("Shard identity, collection or completion is inconsistent.")
+        subtests = cast(dict[str, Any], summary.get("subtests"))
+        if (
+            not isinstance(summary.get("subtests"), dict)
+            or not set(subtests) <= {"passed", "failed", "skipped"}
+            or any(type(value) is not int or value < 0 for value in subtests.values())
+        ):
+            raise ValueError("Shard subtest counts are invalid.")
+        adverse: list[str] = []
+        for count, cases in (
+            ("failures", "failure_cases"),
+            ("errors", "error_cases"),
+            ("skipped", "skipped_cases"),
+        ):
+            values = _node_ids(summary.get(cases))
+            if (
+                not set(values) <= set(assigned)
+                or type(summary.get(count)) is not int
+                or summary.get(count) != len(values)
+            ):
+                raise ValueError("Shard outcome counts are inconsistent.")
+            adverse.extend(values)
+        if subtests.get("failed", 0) and not (summary["failures"] or summary["errors"]):
+            raise ValueError("Failed subtests lack a failed parent outcome.")
+        if len(adverse) != len(set(adverse)):
+            raise ValueError("Shard outcomes overlap.")
+        if result.status == "PASSED" and (
+            summary.get("successful") is not True
+            or summary.get("infrastructure_error") is not False
+            or summary["failures"]
+            or summary["errors"]
+            or result.returncode != 0
+        ):
+            raise ValueError("A shard reports an inconsistent success.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("normal", "optimized", "both"), default="both")
@@ -336,10 +478,20 @@ def main() -> int:
         default=os.environ.get("PLAINEDA_SPEC_FINGERPRINT"),
         help="SHA-256 of the audited product/operations specification package",
     )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=min(4, os.cpu_count() or 1),
+        help="Total worker process budget across modes (1-16; default at most 4)",
+    )
+    parser.add_argument("--shard-index", type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--shard-count", type=int, default=1, help=argparse.SUPPRESS)
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
-        return worker()
+        return worker(args.shard_index, args.shard_count)
+    if not 1 <= args.jobs <= 16:
+        parser.error("--jobs must be between 1 and 16")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     if args.spec_fingerprint is not None and not re.fullmatch(
@@ -354,6 +506,7 @@ def main() -> int:
     environment.pop("PYTHONOPTIMIZE", None)
     environment.pop("PYTEST_ADDOPTS", None)
     environment.pop("PYTEST_PLUGINS", None)
+    environment["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     before = revision_fingerprints(args.spec_fingerprint)
     manifest: dict[str, Any] = {
         "schema": "plaineda/unit-test-run/1",
@@ -386,31 +539,50 @@ def main() -> int:
     _write_json(result_path, manifest)
     selected_modes = ("normal", "optimized") if args.mode == "both" else (args.mode,)
     print(f"Unit run {run_id}: {args.mode}; logs retained in {output}", flush=True)
-    for mode in selected_modes:
-        manifest["runner_status"] = "RUNNING"
-        _write_json(result_path, manifest)
-        command = [
-            sys.executable,
-            *(["-O"] if mode == "optimized" else []),
-            str(Path(__file__).resolve()),
-            "--worker",
-        ]
-        result = run_process(
-            command,
-            timeout=args.timeout,
-            stdout_path=output / f"{mode}.stdout.log",
-            stderr_path=output / f"{mode}.stderr.log",
-            environment=environment,
-        )
-        manifest["modes"].append(_mode_record(mode, result, output))
-        manifest["runner_status"] = result.status
-        _write_json(result_path, manifest)
-        if result.status != "PASSED":
-            break
+    shard_count = max(1, args.jobs // len(selected_modes))
+    manifest["worker_budget"] = args.jobs
+    manifest["shards_per_mode"] = shard_count
+    execution_started = time.monotonic()
+    tasks = [(mode, index) for index in range(shard_count) for mode in selected_modes]
+    cancellation = Event()
+    with ThreadPoolExecutor(max_workers=args.jobs) as executor:
+        futures: dict[tuple[str, int], Future[ProcessResult]] = {}
+        for mode, index in tasks:
+            command = [
+                sys.executable,
+                *(["-O"] if mode == "optimized" else []),
+                str(Path(__file__).resolve()),
+                "--worker",
+                "--shard-index",
+                str(index),
+                "--shard-count",
+                str(shard_count),
+            ]
+            futures[mode, index] = executor.submit(
+                run_process,
+                command,
+                timeout=args.timeout,
+                stdout_path=output / f"{mode}.{index}.stdout.log",
+                stderr_path=output / f"{mode}.{index}.stderr.log",
+                environment=environment,
+                cancellation=cancellation,
+            )
+        try:
+            for mode in selected_modes:
+                results = [futures[mode, index].result() for index in range(shard_count)]
+                manifest["modes"].append(_aggregate_mode(mode, results, output))
+                _write_json(result_path, manifest)
+        except KeyboardInterrupt:
+            cancellation.set()
+            for mode in selected_modes:
+                if any(record["mode"] == mode for record in manifest["modes"]):
+                    continue
+                results = [futures[mode, index].result() for index in range(shard_count)]
+                manifest["modes"].append(_aggregate_mode(mode, results, output))
 
     after = revision_fingerprints(args.spec_fingerprint)
     manifest["completed_at"] = datetime.now(UTC).isoformat()
-    manifest["seconds"] = round(sum(float(record["seconds"]) for record in manifest["modes"]), 3)
+    manifest["seconds"] = round(time.monotonic() - execution_started, 3)
     manifest["requested_modes"] = list(selected_modes)
     completed_modes = {str(record["mode"]) for record in manifest["modes"]}
     manifest["not_run_modes"] = [mode for mode in selected_modes if mode not in completed_modes]
