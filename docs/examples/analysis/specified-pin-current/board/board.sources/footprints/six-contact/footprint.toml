@@ -1,0 +1,12 @@
+schema = "plaineda/footprint/1"
+
+id = "six-contact"
+name = "Six-contact test package"
+
+[domains]
+design = "footprint.sources/design.toml"
+padstacks = ["footprint.sources/padstacks/LAND.toml"]
+pins = "footprint.sources/pins.toml"
+
+[requires]
+allegro_profile = "25.1-2025-s010"

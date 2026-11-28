@@ -115,12 +115,18 @@ _PIN_GROUP_TYPE = _record(
     ),
     "Exact Board net within sink.component; every excluded local pin must be a member.",
 )
+_PIN_CURRENT_TYPE = _record(
+    "PinCurrent",
+    (Field("pin", "string", True), _quantity_field("current", "A|mA|uA")),
+    "One literal local physical pin and positive requested current magnitude.",
+)
 _SINK_CONTACT = node(
     "union",
     variants=(
         node("string", format="component.physical-pin"),
         node("array", items=node("string")),
         reference("NetPinGroup"),
+        node("array", items=reference("PinCurrent")),
     ),
 )
 _SINK_TYPE = _record(
@@ -130,11 +136,16 @@ _SINK_TYPE = _record(
         Field("occurrence", "array", structure=node("array", items=node("string"))),
         Field("positive", "string|array|table", True, structure=_SINK_CONTACT),
         Field("negative", "string|array|table", True, structure=_SINK_CONTACT),
-        _quantity_field("current", "A|mA|uA"),
+        Field(
+            "current", "string", structure=node("string", pattern="positive decimal SPACE A|mA|uA")
+        ),
         Field(
             "distribution",
             "string",
-            structure=node("string", choices=("equal-current-per-pin", "equipotential")),
+            structure=node(
+                "string",
+                choices=("equal-current-per-pin", "equipotential", "specified-current-per-pin"),
+            ),
         ),
     ),
     "Choose exactly one design locator, board or project. With occurrence, a Project is required; "
@@ -142,7 +153,10 @@ _SINK_TYPE = _record(
     "Without component or occurrence, contacts are physical scalars and distribution is absent. "
     "With component, "
     "both contacts are local pin arrays or net selectors and distribution is required. "
-    "Each side selects a nonempty unique single-net set; polarity nets are distinct.",
+    "Each side selects a nonempty unique single-net set; polarity nets are distinct. "
+    "specified-current-per-pin requires pin/current records, exactly balanced side totals "
+    "in amperes "
+    "and no sink.current. Other forms require sink.current.",
 )
 _PORT_TYPE = _record(
     "Port",
@@ -412,6 +426,7 @@ def provide(request: ReferenceRequest) -> Table:
                         ("DielectricPoint", _POINT_TYPE),
                         ("MaterialBinding", _BINDING_TYPE),
                         ("NetPinGroup", _PIN_GROUP_TYPE),
+                        ("PinCurrent", _PIN_CURRENT_TYPE),
                         ("Port", _PORT_TYPE),
                         ("PowerBlock", _POWER_BLOCK_TYPE),
                         ("Sweep", _SWEEP_TYPE),

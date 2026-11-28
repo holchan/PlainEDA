@@ -366,6 +366,17 @@ def resolve_contacts(
     return positive, negative
 
 
+def _current_total(contacts: tuple[BoardContact, ...]) -> Decimal:
+    values = tuple(c.requested_current for c in contacts if c.requested_current is not None)
+    if not values:
+        return Decimal(0)
+    exponent = min(cast(int, value.as_tuple().exponent) for value in values)
+    precision = max(value.adjusted() for value in values) - exponent + len(str(len(values))) + 2
+    with localcontext() as context:
+        context.prec = precision
+        return sum(values, Decimal(0)).copy_abs()
+
+
 def _grouped_sink(
     row: Table,
     path: Path,
@@ -401,16 +412,25 @@ def _grouped_sink(
             "A scoped sink requires an explicit distribution.",
             path,
             "sink.distribution",
-            "Set distribution to equal-current-per-pin or equipotential.",
+            "Choose equal-current-per-pin, equipotential or specified-current-per-pin.",
         )
     distribution = _text(distribution, path, "sink.distribution")
-    if distribution not in {"equal-current-per-pin", "equipotential"}:
+    if distribution not in {"equal-current-per-pin", "equipotential", "specified-current-per-pin"}:
         _fail(
             "CONTACT_DISTRIBUTION_UNSUPPORTED",
             f"Unsupported distribution {distribution!r}.",
             path,
             "sink.distribution",
-            "Choose equal-current-per-pin or equipotential.",
+            "Choose equal-current-per-pin, equipotential or specified-current-per-pin.",
+        )
+    specified = distribution == "specified-current-per-pin"
+    if specified and row.get("current") is not None:
+        _fail(
+            "CONTACT_CURRENT_CONFLICT",
+            "Specified pin currents derive the aggregate; sink.current is not allowed.",
+            path,
+            "sink.current",
+            "Remove sink.current and author each current beside its local pin.",
         )
     footprint = next(
         item.footprint for item in board.footprints if item.id.value == occurrence.footprint
@@ -435,7 +455,51 @@ def _grouped_sink(
     def side(name: str) -> tuple[BoardContact, ...]:
         field = "sink." + name
         value = _required(row, name, path, "sink")
-        if isinstance(value, Table):
+        currents: dict[str, Decimal] = {}
+        if specified:
+            if not isinstance(value, tuple):
+                fail("EXPECTED_ARRAY", "Specify an array of local pin/current records.", field)
+            records = value
+            for index, item in enumerate(records):
+                origin = f"{field}[{index}]"
+                if not isinstance(item, Table):
+                    fail("EXPECTED_TABLE", "Specify one local pin and current in a record.", origin)
+                record = item
+                _fields(record, frozenset({"pin", "current"}), path, origin)
+                pin = _text(_required(record, "pin", path, origin), path, origin + ".pin")
+                if not pin or pin in currents:
+                    fail(
+                        "CONTACT_MEMBER_DUPLICATE",
+                        "Use one distinct nonempty local pin.",
+                        origin + ".pin",
+                    )
+                try:
+                    current = _quantity(
+                        _required(record, "current", path, origin),
+                        path,
+                        origin + ".current",
+                        "current",
+                    )
+                except PlainEDAError as error:
+                    diagnostic = error.diagnostic
+                    _fail(
+                        diagnostic.code,
+                        diagnostic.message,
+                        path,
+                        origin + ".current",
+                        "Set a positive current magnitude with A, mA or uA units.",
+                    )
+                if current.value <= 0:
+                    _fail(
+                        "CURRENT_NOT_POSITIVE",
+                        "Pin current must be positive.",
+                        path,
+                        origin + ".current",
+                        "Set a positive current magnitude with A, mA or uA units.",
+                    )
+                currents[pin] = current.value if name == "positive" else current.value.copy_negate()
+            pins = tuple(currents)
+        elif isinstance(value, Table):
             _fields(value, frozenset({"net", "exclude"}), path, field)
             net = _text(_required(value, "net", path, field), path, field + ".net")
             if net not in nets:
@@ -475,7 +539,8 @@ def _grouped_sink(
                     f"{component}.{pin} is not a connected numbered electrical pin.",
                     field,
                 )
-            contacts.append(_contact(local[pin], path, field, board, selectors, nets))
+            contact = _contact(local[pin], path, field, board, selectors, nets)
+            contacts.append(replace(contact, requested_current=currents.get(pin)))
         selected_nets = {contact.net for contact in contacts}
         if len(selected_nets) != 1:
             fail(
@@ -492,11 +557,22 @@ def _grouped_sink(
             "Positive and negative groups must belong to distinct nets.",
             "sink",
         )
+    if specified and _current_total(positive) != _current_total(negative):
+        _fail(
+            "CONTACT_CURRENT_IMBALANCE",
+            "Positive and negative current sums must match exactly.",
+            path,
+            "sink",
+            "Correct the per-pin magnitudes so both sides have exactly equal amperes.",
+        )
     return GroupedSink(
         component,
         positive,
         negative,
-        cast('Literal["equal-current-per-pin", "equipotential"]', distribution),
+        cast(
+            'Literal["equal-current-per-pin", "equipotential", "specified-current-per-pin"]',
+            distribution,
+        ),
     )
 
 
@@ -2269,9 +2345,16 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
     voltage = _quantity(
         _required(source_row, "voltage", path, "source"), path, "source.voltage", "voltage"
     )
-    current = _quantity(
-        _required(sink_row, "current", path, "sink"), path, "sink.current", "current"
-    )
+    if (
+        isinstance(sink_contacts, GroupedSink)
+        and sink_contacts.distribution == "specified-current-per-pin"
+    ):
+        total = _current_total(sink_contacts.positive)
+        current = Quantity(str(total) + " A", total, "A", str(total), "A")
+    else:
+        current = _quantity(
+            _required(sink_row, "current", path, "sink"), path, "sink.current", "current"
+        )
     if voltage.value <= 0:
         _fail(
             "VOLTAGE_NOT_POSITIVE", "The source voltage must be positive.", path, "source.voltage"
@@ -2595,6 +2678,11 @@ def _sink_document(study: BoardDcDropStudy, *, authored: bool = False) -> Table:
                         "component": contact.refdes,
                         "pin": contact.pin,
                         "net": contact.net,
+                        **(
+                            {"requested_current": {"value": contact.requested_current, "unit": "A"}}
+                            if contact.requested_current is not None
+                            else {}
+                        ),
                     }
                 )
             )
@@ -2612,7 +2700,7 @@ def _sink_document(study: BoardDcDropStudy, *, authored: bool = False) -> Table:
                     }
                 )
             )
-        else:
+        elif sink.distribution == "equipotential":
             resolved[name + "_constraint"] = "common-potential"
     result = table(
         freeze(
@@ -2801,7 +2889,20 @@ def _semantic(study: Study) -> Table:
                     freeze(
                         {
                             study.sink.component: {
-                                contact.pin: {"net": contact.net} for contact in contacts
+                                contact.pin: {
+                                    "net": contact.net,
+                                    **(
+                                        {
+                                            "requested_current": {
+                                                "value": contact.requested_current,
+                                                "unit": "A",
+                                            }
+                                        }
+                                        if contact.requested_current is not None
+                                        else {}
+                                    ),
+                                }
+                                for contact in contacts
                             }
                         }
                     )
@@ -3248,6 +3349,27 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
             )
         return explain(graph, graph.document(owner), path, owner)
     if (
+        path == ("sink", "current")
+        and isinstance(study, BoardDcDropStudy)
+        and isinstance(study.sink, GroupedSink)
+        and study.sink.distribution == "specified-current-per-pin"
+    ):
+        return tuple(
+            dict.fromkeys(
+                origin
+                for side in ("positive", "negative")
+                for index, _ in enumerate(
+                    sequence(table(study.document.require("sink")).require(side))
+                )
+                for origin in explain(
+                    graph,
+                    graph.document(owner),
+                    ("sink", f"{side}[index={index}]", "current"),
+                    owner,
+                )
+            )
+        )
+    if (
         len(path) >= 2
         and path[:2] == ("sink", "resolved")
         and isinstance(study, BoardDcDropStudy)
@@ -3259,8 +3381,35 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
         origins: list[Provenance] = []
         for side in sides:
             for field in (side, "component", "distribution", "current"):
-                origins.extend(explain(graph, graph.document(owner), ("sink", field), owner))
+                if table(study.document.require("sink")).get(field) is not None:
+                    origins.extend(explain(graph, graph.document(owner), ("sink", field), owner))
             contacts = study.sink.positive if side == "positive" else study.sink.negative
+            if study.sink.distribution == "specified-current-per-pin":
+                selected_contacts = contacts
+                if len(path) > 2:
+                    _, identity = field_part(path[2])
+                    if identity:
+                        key, _, selected = selector_parts(identity)
+                        selected_contacts = tuple(
+                            contact
+                            for index, contact in enumerate(contacts)
+                            if (key == "index" and str(index) == selected)
+                            or (key == "pin" and contact.pin == selected)
+                        )
+                selected_pins = {contact.pin for contact in selected_contacts}
+                for index, record in enumerate(
+                    sequence(table(study.document.require("sink")).require(side))
+                ):
+                    if table(record).require("pin") in selected_pins:
+                        for field in ("pin", "current"):
+                            origins.extend(
+                                explain(
+                                    graph,
+                                    graph.document(owner),
+                                    ("sink", f"{side}[index={index}]", field),
+                                    owner,
+                                )
+                            )
             origins.extend(
                 explain(
                     graph,
@@ -3362,6 +3511,19 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
                     resolved = table(item.require("resolved"))
                     for side in ("positive", "negative"):
                         contacts = tuple(table(row) for row in sequence(resolved.require(side)))
+                        if item.require("distribution") == "specified-current-per-pin":
+                            for contact in contacts:
+                                rows.append(
+                                    (
+                                        side.capitalize() + " · " + str(contact.require("net")),
+                                        str(contact.require("component"))
+                                        + "."
+                                        + str(contact.require("pin"))
+                                        + "; "
+                                        + quantity(contact.require("requested_current")),
+                                    )
+                                )
+                            continue
                         names = ", ".join(
                             str(row.require("component")) + "." + str(row.require("pin"))
                             for row in contacts

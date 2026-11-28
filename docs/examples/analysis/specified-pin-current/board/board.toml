@@ -1,0 +1,16 @@
+schema = "plaineda/board/1"
+
+id = "repeated-rail-load"
+name = "Repeated rail load"
+units = "mm"
+accuracy = 4
+
+[[footprints]]
+id = "six-contact"
+file = "board.sources/footprints/six-contact/footprint.toml"
+
+[logical]
+file = "board.sources/logical.toml"
+
+[placement]
+file = "board.sources/placement.toml"
