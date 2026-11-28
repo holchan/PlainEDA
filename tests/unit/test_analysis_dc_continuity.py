@@ -205,6 +205,23 @@ class DcContinuityTests(unittest.TestCase):
             self.assertEqual((rail["status"], rail["reason"]), ("conflict", "distinct-net-contact"))
             self.assertEqual(len(rail["pairs"]), 1)
 
+    def test_both_displaced_rail_shapes_keep_canonical_diagnostics(self):
+        def displace(doc):
+            for shape in doc["shapes"]:
+                if shape["net"] == "GND":
+                    shape["layer"] = "BOTTOM"
+
+        self.edit("copper.toml", displace)
+        original, _ = self.inspect()
+        rail = original["continuity"]["return_path"]
+        self.assertEqual((rail["status"], rail["reason"]), ("separated", "layer-discontinuity"))
+        self.assertEqual(len(rail["fields"]), 2)
+        self.assertEqual(rail["fields"], sorted(rail["fields"]))
+        self.assertEqual(original["continuity"]["supply_path"]["status"], "connected")
+        self.edit("copper.toml", lambda doc: doc["shapes"].reverse())
+        reordered, _ = self.inspect()
+        self.assertEqual(reordered["continuity"], original["continuity"])
+
     def test_single_capture_and_stale_input_guard(self):
         consumed = []
         original = SourceGraph.read_bytes
