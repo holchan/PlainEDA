@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from plaineda.analysis.em_ports import EmLumpedPortsStudy
+from plaineda.analysis.metal import MetalBinding
 from plaineda.board.model import Board
 from plaineda.core.document import Table
 from plaineda.core.geometry import Point
@@ -89,6 +90,7 @@ class BoardDcDropStudy:
     sink_current: Quantity
     return_status: str
     occurrence: tuple[str, ...] = ()
+    material_bindings: tuple[MetalBinding, ...] = ()
 
 
 @dataclass(frozen=True)

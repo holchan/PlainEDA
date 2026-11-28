@@ -225,6 +225,54 @@ No native solve or saved-result operation is available.
 
 === Network and material bindings
 
+A DC study can bind a Board metal to an explicit `plaineda/footprint-materials/1` library:
+
+[source,toml]
+----
+[materials.COUPON_CU]
+ref = "copper.toml"
+material = "copper"
+interpolation = "linear-in-temperature"
+----
+
+The Board key is exact; `material` selects a case-insensitive library member and defaults to the Board key when omitted.
+The referenced document must explicitly contain the member and its metal model; factory defaults cannot supply it.
+For example, `copper.toml` can contain:
+
+[source,toml]
+----
+schema = "plaineda/footprint-materials/1"
+
+[[materials]]
+name = "copper"
+flags = []
+
+[[materials.models]]
+type = "metal"
+rows = [[25, 58000000], [40, 55287570], [60, 51557090]]
+----
+
+Columns are temperature in `degC` and conductivity in `S/m`.
+At the study's `temperature = "50 degC"`, this curve gives `53422330 S/m`.
+Exact rows need no interpolation policy; between-row queries require `linear-in-temperature`.
+Interpolation uses rational weights on conductivity, preserving terminating decimals exactly and displaying repeating results to 50 significant digits, half-even, with `rounded = true`.
+Original zero-based row indices remain visible after a table reorder.
+Duplicate temperatures and nonpositive conductivities anywhere in the selected curve are refused.
+Uncovered temperatures and missing interpolation produce located readiness issues with no effective conductivity.
+
+For a larger stackup, add another binding using the same fields, such as `[materials.INNER_CU]` with its own `ref` and `material`.
+Each binding applies independently to matching signal and plane layers.
+Renaming a Board material requires updating its layer references and study key; renaming a library member requires updating `material`.
+Removing a binding restores the unbound study behavior.
+The Board scalar remains inspectable in `mho/cm`; a layer conductivity override withholds that layer's effective value and reports `MATERIAL_LAYER_PRECEDENCE_UNDEFINED`, even when values agree.
+Other layers retain their own dispositions; layer thickness and thermal coefficients are independent.
+
+`why STUDY materials.COUPON_CU.evaluations[index=0].conductivity.value` locates the study temperature and contributing authored rows, including through forwarded Refs.
+Portable validation and graph inspection capture the complete selected library and Board closure.
+Semantic comparison retains the complete selected metal curve, so changing an unused temperature row changes the study.
+Relocation preserves these semantics; captured input changes prevent guarded publication.
+This source characterization keeps physical continuity unverified and solver readiness blocked; it supplies no native execution or solved voltage/current results.
+
 A `board-network` study refers to the same Board and temperature, and declares exactly two ordered `[[ports]]` tables.
 Each port has a unique `name`, signed `positive` and `negative` contacts and `reference_impedance = "50 ohm"`.
 Its `[sweep]` table declares `start = "1 GHz"`, `stop = "10 GHz"` and `sampling = "adaptive"`.
