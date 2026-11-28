@@ -1,0 +1,13 @@
+schema = "plaineda/board-placement/1"
+
+[[components]]
+refdes = "U1"
+rotation = 90
+at = [10, 5]
+footprint = "six-contact"
+
+[[components]]
+refdes = "U10"
+side = "bottom"
+at = [20, 8]
+footprint = "six-contact"

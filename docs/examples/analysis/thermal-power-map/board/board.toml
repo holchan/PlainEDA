@@ -1,0 +1,13 @@
+schema = "plaineda/board/1"
+
+id = "thermal-carrier"
+name = "Processor placement"
+units = "mm"
+accuracy = 4
+
+[[footprints]]
+id = "six-contact"
+file = "board.sources/footprints/six-contact/footprint.toml"
+
+[placement]
+file = "board.sources/placement.toml"
