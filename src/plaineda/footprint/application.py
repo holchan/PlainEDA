@@ -16,19 +16,21 @@ from plaineda.application import (
     SourceType,
     creation_destination,
 )
+from plaineda.core.composition import field_part, lookup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, freeze, sequence, table, text
+from plaineda.core.document import Table, canonical_json, freeze, sequence, table, text
 from plaineda.core.document import load as load_document
 from plaineda.core.library import Index, registration
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.publication_group import PublicationGroup
 from plaineda.core.source_graph import SourceGraph, source
 from plaineda.core.transactions import Publication
-from plaineda.core.values import Units
+from plaineda.core.values import Units, integer
 from plaineda.footprint.artwork import artwork_data, artwork_from_data
 from plaineda.footprint.operations import create as create_package
 from plaineda.footprint.operations import creation_identity, write_creation
 from plaineda.footprint.package import DOMAINS, Footprint, read
+from plaineda.footprint.text import Text
 
 
 def _create_registered(
@@ -131,6 +133,53 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     )
 
 
+def _text_query(value: Loaded, document: Table, path: tuple[str, ...]) -> tuple[str, ...]:
+    """Map sorted presentation rows to their authored occurrence or style selector."""
+    if not path:
+        return path
+    collection, selector = field_part(path[0])
+    if not selector or collection not in {"texts", "font_styles"}:
+        return path
+    selected = table(lookup(table(value.semantic.require("text")), path[:1]))
+    if collection == "font_styles":
+        return (f"font_styles[name={canonical_json(selected.require('name'))}]", *path[1:])
+    rows = sequence(table(value.semantic.require("text")).require("texts"))
+    position = next(index for index, row in enumerate(rows) if row is selected)
+    raw_rows = sequence(document.require("texts"))
+    source_order = sorted(
+        range(len(raw_rows)), key=lambda index: integer(table(raw_rows[index]).get("index", index))
+    )
+    authored = sorted(
+        zip(source_order, Text.read_all(document), strict=True),
+        key=lambda pair: canonical_json(pair[1].document().without("id", "index")),
+    )
+    raw_index = authored[position][0]
+    raw_row = raw_rows[raw_index]
+    query = (f"texts[index={raw_index}]", *path[1:])
+    # A local edit can use a native field selector rather than a structural
+    # position. Preserve that spelling so the composition history matches it.
+    for origin in reversed(value.origins):
+        if len(origin.path) < 2 or origin.path[0] != "text":
+            continue
+        name, identity = field_part(origin.path[1])
+        if name != "texts" or not identity:
+            continue
+        tail = origin.path[2:]
+        if tuple(map(field_part, tail[: len(path) - 1])) != tuple(
+            map(field_part, path[1 : len(tail) + 1])
+        ):
+            continue
+        try:
+            candidate = lookup(document, origin.path[1:2])
+        except PlainEDAError as error:
+            if error.diagnostic.code != "DUPLICATE_ID":
+                raise
+            continue
+        if candidate is raw_row:
+            return (origin.path[1], *path[1:])
+    return query
+
+
 def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     if value.graph is None or value.path is None:
         raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Provenance requires a source closure.")
@@ -146,9 +195,16 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
             if isinstance(relationship, str)
             else table(relationship)
         )
+        query = path[1:]
+        if domain == "text" and query and field_part(query[0])[1]:
+            # Re-resolve the selected presentation relationship with complete
+            # source metadata before explaining its normalized inspection rows.
+            document = graph.resolve_table(source(raw), owner=graph.owner(raw, owner))
+            if document.get("schema") == "plaineda/footprint-text/1" and not document.get("source"):
+                query = _text_query(value, document, query)
         return tuple(
             Provenance(item.category, item.source, (domain, *item.field), item.operation)
-            for item in explain(graph, raw, path[1:], owner)
+            for item in explain(graph, raw, query, owner)
         )
     if domain == "padstacks":
         from plaineda.core.composition import lookup
