@@ -59,6 +59,7 @@ For Symbol view queries, `why` follows the selected representation to its declar
 Flat representation sources own their scene fields directly; the resolved `views` path does not add a source wrapper.
 Standalone Units use the same view queries, with a standalone Convert at `views[index=0]`.
 Pin queries follow the selected pin's ID within its view, even when a structural index selects a different row order from the authored source.
+Image queries use an authored compatibility ID, when present, to follow indexed selections through Compose provenance without adding that ID to the canonical Image value.
 For `start` and `hotspot`, a coordinate query identifies the containing editable point; a Compose point edit retains its operation, including an explicit equal-valued set.
 A drawing that resembles a pin does not acquire electrical behavior.
 
