@@ -163,6 +163,12 @@ path = "src/plaineda/analysis/"
 status = "partial"
 
 [[areas]]
+description = "Offline saved AC Print inventory and exact printed-frequency queries for the bounded archived PSpice 16.6.0/Lite October 2012 ASCII layout. Frozen typed snapshots retain report-byte SHA-256, units, tokens and request/heading/data/column provenance; malformed reports, unsaved quantities and unstored frequencies are refused. Page/column reordering, full DEC axes, relocation, byte preservation and Decimal-context independence have public regressions. Stepped runs, other pagination, transient Print and native execution remain unsupported."
+id = "analysis-ac-print-readback"
+path = "src/plaineda/analysis/pspice_readback.py"
+status = "partial"
+
+[[areas]]
 description = "Isolated Allegro 25.1 S010 adapters construct, reopen, and audit characterized Footprint and Board routes. A direct attachment probe verifies the exact 512000-byte binary input boundary and refusal at 512001 bytes; the owned PlainEDA state frame remains on the string route. The fixtures do not claim complete vendor-corpus coverage."
 id = "allegro-adapter"
 path = "src/plaineda/native/allegro/"

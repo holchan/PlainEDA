@@ -86,7 +86,8 @@ Extraction and build validate captured inputs and independently re-read staged o
 Existing destinations require explicit replacement.
 The first build can normalize directive spelling and position; its next extraction and rebuild are byte-stable.
 Only `circuit-transient` builds a deck; other Analysis sources retain unsupported build behavior.
-This is an offline text handoff: native execution remains blocked, and no native solve or saved-result operation is supported.
+This is an offline text handoff: native execution remains blocked.
+Saved AC Print reports have the separate bounded readback operation below.
 Broader circuit studies remain unsupported kinds.
 See xref:developer/support.adoc[Implementation support] for execution coverage.
 
@@ -253,7 +254,7 @@ Group constraints do not prove a conducting path or bridge an open return.
 Readiness stays blocked with unverified physical continuity and an unqualified backend.
 There are no solved per-pin potentials, currents or load-voltage reductions in this offline profile.
 For distributed currents a future result needs an explicit pair or named mean/envelope reduction; equipotential groups have one differential potential.
-No native solve or saved-result operation is available.
+No native Board solve or saved Board result is available.
 
 === Network and material bindings
 
@@ -449,3 +450,78 @@ plaineda reference analysis --blank port-geometry
 The blanks form a small one-port example when saved together as `study.toml` and `geometry.toml`.
 Add a second face and ordered port with its own interior pick for a larger launch; conductor keys remain shared and exact.
 Renaming a sheet or conductor requires updating its authored port references; stale keys fail.
+
+== Saved AC Print results
+
+Read an existing report without a Workspace, original circuit files or a simulator:
+
+[source,shell]
+----
+plaineda result sweep.out
+plaineda result sweep.out 'VP(OUT)' --at '1 kHz'
+plaineda --json result sweep.out 'IM(V_PRINT4)' --at '1 kHz'
+----
+
+The bounded ASCII reader accepts the archived PSpice 16.6.0 and PSpice Lite
+October 2012 page layout: one circuit description, one bias page, an optional
+noise page, two AC Print tables and a concluding job-statistics page.
+Both AC tables must belong to the same printed timestamp, backend, profile and
+temperature and match the ordered expressions in two echoed Print requests.
+The noise page supplies no saved AC quantities.
+The echoed `.AC DEC` directive owns the frequency grid and both endpoints,
+including a single-frequency sweep whose endpoints are equal.
+Tables must have identical positive, strictly increasing printed coordinates.
+Each frequency is checked against the DEC grid at half its last printed digit;
+a common omitted interior row is refused.
+AC table pages can exchange positions, and columns can exchange positions when
+their echoed requests, headings and values change together.
+`JOB CONCLUDED` must remain after the last table, before job statistics.
+
+Inventory JSON contains `sha256`, `backend`, `printed_timestamp`, `profile`,
+`temperature_degC`, `sweep` and `quantities`.
+The timestamp is retained as printed; no timezone or PlainEDA attempt is inferred.
+`sweep` contains the echoed `directive`, one-based `line`, `points_per_decade`,
+`start_hz`, `stop_hz` and `samples`.
+Saved expressions are exact, case-sensitive names: `VM(node)` in V,
+`VP(node)` in deg, `IM(device)` in A and `IP(device)` in deg.
+This layout requires two distinct supported expressions per request and refuses
+expressions repeated across requests. Voltage Print operands in the echo use
+bracketed node names; current operands name the device.
+The inventory and sample preserve printed values, rather than computing a circuit solution.
+In particular, phase is the saved PSpice phase for the declared expression;
+readback applies no polarity reversal or reference transformation.
+
+A sample adds `quantity`, `value`, `unit`, `at_hz`,
+`sampling = "stored-ac-print"` and `origin` to the inventory.
+`value` and `at_hz` are the original four-significant-digit numeric tokens.
+`origin` contains one-based `request_line`, `heading_line`, `data_line` and
+`column`, counting the frequency as column 1.
+For example, a saved `VP(OUT)` token `-7.234E+01` has unit `deg`.
+`--at` takes a positive finite decimal or scientific frequency separated by
+ASCII spaces from `Hz`, `kHz`, `MHz` or `GHz`; conversion is exact and case-sensitive.
+Lookup compares the normalized query to the printed coordinate exactly.
+There is no interpolation, recomputation or implicit nearest-point selection.
+For a printed axis containing `1.000E+03` and `1.023E+03`, a request for
+`1001 Hz` returns `RESULT_FREQUENCY_UNAVAILABLE` and those adjacent tokens.
+Diagnostics for queries outside the axis name the single nearest endpoint.
+An unsaved expression returns `RESULT_QUANTITY_UNAVAILABLE`.
+Missing or conflicting query arguments return `RESULT_QUERY_INVALID`.
+
+One immutable byte snapshot supplies parsing, SHA-256, inventory and lookup.
+Readback preserves the file bytes on success and refusal and remains usable
+after relocation; CRLF versus LF changes the byte digest while retaining
+line locations and measurements.
+Unreadable files return `RESULT_READ_FAILED`; malformed or incomplete reports,
+foreign or repeated pages, temperature/grid conflicts and solver failure
+markers return located `RESULT_PRINT_INVALID` diagnostics with repair advice.
+Only the characterized page sequence and numeric grammar are supported.
+Stepped runs, other pagination, transient Print, complex transformations and
+other output formats require separately supported readers.
+Report size is limited to 16 MiB, a table to 100000 samples and DEC density
+to 10000 points per decade. Frequency literals have at most 128 digits and
+normalized decimal orders from -99 through 99; query tokens have at most
+160 characters before unit normalization.
+DEC validation uses an owned 160-digit decimal context; caller precision,
+rounding and traps cannot change a stored lookup or unit conversion.
+No native execution, transient qualification or Board solver support follows
+from offline AC report readback.

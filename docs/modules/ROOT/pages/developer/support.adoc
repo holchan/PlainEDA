@@ -54,3 +54,12 @@ Keep these three checks separate:
 A characterization records observed behavior; it does not enable a build route. A protective refusal preserves unsupported work but does not count as a successful reconstruction.
 
 Use the xref:reference/capabilities.adoc[capability reference] for the operation's required profile and the domain pages for the source contract.
+
+== Saved AC Print readback
+
+The offline `result` operation reads the bounded archived PSpice 16.6.0/Lite
+October 2012 ASCII AC Print layout, including exact printed-coordinate lookup,
+units and report/line/column provenance from one immutable byte snapshot.
+Malformed or incomplete evidence is refused; this does not qualify native
+execution, transient Print, stepped runs or a Board solver.
+See xref:domains/analysis.adoc[Analysis] for the stable result contract.
