@@ -123,7 +123,7 @@ Planned:: The listed audit or feature is not implemented.
 |`analysis`
 |partial
 |`src/plaineda/analysis/`
-|Offline RC transient, single-contact Board DC drop and ordered two-port network source validation, inspection, references, provenance and complete input closure. Dielectric curves expose exact or interpolated evaluations and coverage issues. RC deck planning is supported; physical continuity and native solver execution remain unqualified and blocked. Grouped loads, thermal and broader circuits remain unsupported.
+|Offline RC transient, Board DC drop, ordered two-port network and placed-component thermal power-map source validation, inspection, references, provenance and complete input closure. Dielectric curves expose exact or interpolated evaluations and coverage issues. RC deck planning and thermal power-map projection are supported; physical continuity, native solver execution and temperature fields remain unqualified and blocked. Broader circuits remain unsupported.
 |`allegro-adapter`
 |partial
 |`src/plaineda/native/allegro/`

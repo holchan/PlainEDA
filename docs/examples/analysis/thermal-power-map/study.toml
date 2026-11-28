@@ -1,0 +1,7 @@
+schema = "plaineda/analysis/1"
+kind = "thermal-power-map"
+board = "board.toml"
+
+[power_map]
+component = "U1"
+ref = "power-map.toml"

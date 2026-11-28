@@ -7,6 +7,7 @@ from typing import Literal
 
 from plaineda.board.model import Board
 from plaineda.core.document import Table
+from plaineda.core.geometry import Point
 
 InitialState = Literal["device-initial-conditions", "equilibrium"]
 
@@ -109,6 +110,42 @@ class BoardNetworkStudy:
 
 
 @dataclass(frozen=True)
+class PowerBlock:
+    name: str
+    origin: tuple[Decimal, Decimal]
+    size: tuple[Decimal, Decimal]
+    power: Decimal
+    area: Decimal
+    density: Decimal
+    center: Point
+    corners: tuple[Point, ...]
+
+
+@dataclass(frozen=True)
+class PowerMap:
+    path: Path
+    locator: str
+    document: Table
+    footprint: str
+    frame: str
+    length_unit: str
+    power_unit: str
+    total_power: Decimal
+    blocks: tuple[PowerBlock, ...]
+
+
+@dataclass(frozen=True)
+class ThermalPowerMapStudy:
+    path: Path
+    board_path: Path
+    board_locator: str
+    document: Table
+    board: Board
+    component: str
+    power_map: PowerMap
+
+
+@dataclass(frozen=True)
 class CircuitScalar:
     authored: str
     value: Decimal
@@ -169,4 +206,4 @@ class DeckPlan:
     deck: bytes
 
 
-Study = CircuitTransientStudy | BoardDcDropStudy | BoardNetworkStudy
+Study = CircuitTransientStudy | BoardDcDropStudy | BoardNetworkStudy | ThermalPowerMapStudy

@@ -8,7 +8,7 @@ SI, PI, thermal and SPICE integrations retain their solver-specific semantics wh
 
 == Offline circuit-transient sources
 
-`plaineda/analysis/1` supports `circuit-transient`, `board-dc-drop` and `board-network` sources.
+`plaineda/analysis/1` supports `circuit-transient`, `board-dc-drop`, `board-network` and `thermal-power-map` sources.
 A study declares a raw circuit asset, initial-state policy, time intervals and ordered signed voltage vectors.
 It requires neither a Project nor a solver installation.
 
@@ -65,7 +65,7 @@ The pure `plaineda.analysis.application.plan_deck` API plans `.OPTIONS`, `.TRAN`
 `device-initial-conditions` selects `SKIPBP`; `equilibrium` omits it.
 Inspection reports blocked readiness with `NATIVE_EXECUTION_UNQUALIFIED`.
 There is no supported native solve, build, extraction or saved-result operation for this source slice.
-Thermal and broader circuit studies remain unsupported kinds.
+Broader circuit studies remain unsupported kinds.
 See xref:developer/support.adoc[Implementation support] for execution coverage.
 
 == Offline Board sources
@@ -163,3 +163,52 @@ Semantic comparison includes resolved Board values and model points independentl
 Inspection shows signed contacts and logical Net members separately from physical continuity.
 Physical continuity remains unverified for every Board in this source slice, with `RETURN_PATH_UNVERIFIED`; Net membership does not prove a conducting return.
 No Board solver profile, geometry translator, solved network matrix or native result is qualified.
+
+== Offline thermal power-map projection
+
+A `thermal-power-map` study selects one exact placed Board occurrence with `power_map.component` and refers to a shared `plaineda/power-map/1` source with `power_map.ref`.
+The Board's selected Footprint identity must match the map's `footprint`.
+The map declares `frame = "footprint-xy"`, a `length_unit` of `um`, `mm`, `cm`, `mil` or `in`, a `power_unit` of `uW`, `mW` or `W`, and one or more named rectangular blocks.
+Each block gives a two-number local `origin`, positive two-number `size` and nonnegative `power`.
+Block names are unique, positive-area overlap is refused at the later block, and shared edges are allowed.
+Uncovered Footprint area contributes no watts.
+
+Inspection converts map lengths and Board placement coordinates independently to millimeters and power to watts.
+It mirrors local X for a BOTTOM component, rotates by the Board placement angle, then translates to Board XY.
+The output preserves all four transformed corners in boundary order, including tilted polygons, and reports each block's area, uniform density and representative center.
+The total power and all blocks tied at peak density are reported in stable name order.
+`why STUDY power_map.blocks[name=core].power` identifies the authored block value and map unit.
+For `center` or `corners`, provenance also includes the study's selected component, map origin, size and length unit, Board unit, and the selected component's authored pose.
+
+The result is an offline heat-source projection only.
+`output.temperature.status` is `unavailable`; readiness is `blocked` with `NATIVE_EXECUTION_UNQUALIFIED`.
+No Celsius execution, saved temperature field, body-surface elevation or thermal result is qualified.
+
+[source,toml]
+----
+schema = "plaineda/analysis/1"
+kind = "thermal-power-map"
+board = "board.toml"
+
+[power_map]
+component = "U1"
+ref = "power-map.toml"
+----
+
+The complete portable example includes the Board and Footprint closure:
+
+[source,shell]
+----
+plaineda validate --portable docs/examples/analysis/thermal-power-map/study.toml
+plaineda inspect docs/examples/analysis/thermal-power-map/study.toml
+plaineda graph docs/examples/analysis/thermal-power-map/study.toml
+plaineda why docs/examples/analysis/thermal-power-map/study.toml power_map.blocks[name=core].center
+plaineda reference analysis --schema thermal-power-map
+plaineda reference analysis --schema power-map
+plaineda reference analysis --blank thermal-power-map
+plaineda reference analysis --blank power-map
+----
+
+Relocation changes input-byte identity but preserves the resolved study semantics.
+Reordering blocks or expressing the map in equivalent units preserves its semantic digest; changing the power distribution changes it even if total watts remain equal.
+The map and Board are shared references, and the Board retains its Footprint relationship in the complete source graph.

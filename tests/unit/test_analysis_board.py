@@ -18,6 +18,7 @@ from tests.support import temporary_directory
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/board"
 RETURN_FIXTURE = FIXTURE.parent / "board-return-projection"
+THERMAL_FIXTURE = FIXTURE.parent / "thermal-power-map"
 
 
 def load(path):
@@ -27,6 +28,19 @@ def load(path):
 class BoardStudyTests(unittest.TestCase):
     def setUp(self):
         getcontext().clear_flags()
+
+    def thermal_package(self, root, name):
+        footprint = root / "grouped-load"
+        if not footprint.exists():
+            shutil.copytree(FIXTURE.parent / "grouped-load", footprint)
+        package = root / name
+        shutil.copytree(THERMAL_FIXTURE, package)
+        return package
+
+    def replace_source(self, path, old, new):
+        source = path.read_text()
+        self.assertIn(old, source)
+        path.write_text(source.replace(old, new))
 
     def test_dc_signed_contacts_units_and_complete_board_closure(self):
         value = load(FIXTURE / "studies/dc-drop.toml")
@@ -131,36 +145,36 @@ class BoardStudyTests(unittest.TestCase):
                 "ambiguous-route",
                 "routing.routes",
                 "board.toml",
-                "\n[[routing.routes]]\nnet = \"SIGNAL\"\nlayer = \"TOP\"\n"
-                "start_pin = \"J1.1\"\nend_pin = \"J2.1\"\nstart = [2, 5]\n"
-                "width = 0.20\nsegments = [{ kind = \"line\", to = [22, 5] }]\n",
+                '\n[[routing.routes]]\nnet = "SIGNAL"\nlayer = "TOP"\n'
+                'start_pin = "J1.1"\nend_pin = "J2.1"\nstart = [2, 5]\n'
+                'width = 0.20\nsegments = [{ kind = "line", to = [22, 5] }]\n',
             ),
             (
                 "ambiguous-stackup",
                 "technology.zones",
                 "technology.toml",
-                "\n[[zones]]\nname = \"SECOND\"\nstackup = \"PRIMARY\"\n"
-                "[zones.boundary]\ntype = \"path\"\nclosed = true\nstart = [11, 3]\n"
-                "segments = [{ kind = \"line\", to = [15, 3] }, { kind = \"line\", to = [15, 7] }, "
-                "{ kind = \"line\", to = [11, 7] }, { kind = \"line\", to = [11, 3] }]\n",
+                '\n[[zones]]\nname = "SECOND"\nstackup = "PRIMARY"\n'
+                '[zones.boundary]\ntype = "path"\nclosed = true\nstart = [11, 3]\n'
+                'segments = [{ kind = "line", to = [15, 3] }, { kind = "line", to = [15, 7] }, '
+                '{ kind = "line", to = [11, 7] }, { kind = "line", to = [11, 3] }]\n',
             ),
             (
                 "ambiguous-return-layer",
                 "copper.shapes",
                 "copper.toml",
-                "\n[[shapes]]\nnet = \"GND\"\nlayer = \"TOP\"\n[shapes.boundary]\n"
-                "type = \"path\"\nclosed = true\nstart = [2, 2]\nsegments = "
-                "[{ kind = \"line\", to = [3, 2] }, { kind = \"line\", to = [3, 3] }, "
-                "{ kind = \"line\", to = [2, 3] }, { kind = \"line\", to = [2, 2] }]\n",
+                '\n[[shapes]]\nnet = "GND"\nlayer = "TOP"\n[shapes.boundary]\n'
+                'type = "path"\nclosed = true\nstart = [2, 2]\nsegments = '
+                '[{ kind = "line", to = [3, 2] }, { kind = "line", to = [3, 3] }, '
+                '{ kind = "line", to = [2, 3] }, { kind = "line", to = [2, 2] }]\n',
             ),
             (
                 "unsupported-geometry",
                 "copper.shapes[index=0].voids[index=0]",
                 "copper.toml",
-                "[[shapes.voids]]\ntype = \"path\"\nclosed = true\nstart = [6, 4]\nsegments = [\n"
-                "  { kind = \"line\", to = [10, 4] },\n  { kind = \"line\", to = [10, 6] },\n"
-                "  { kind = \"line\", to = [6, 6] },\n  { kind = \"line\", to = [6, 4] },\n]\n",
-                "[[shapes.voids]]\ntype = \"circle\"\ncenter = [8, 5]\nradius = 1\n",
+                '[[shapes.voids]]\ntype = "path"\nclosed = true\nstart = [6, 4]\nsegments = [\n'
+                '  { kind = "line", to = [10, 4] },\n  { kind = "line", to = [10, 6] },\n'
+                '  { kind = "line", to = [6, 6] },\n  { kind = "line", to = [6, 4] },\n]\n',
+                '[[shapes.voids]]\ntype = "circle"\ncenter = [8, 5]\nradius = 1\n',
             ),
         )
         for reason, field, filename, append in cases[:3]:
@@ -190,17 +204,533 @@ class BoardStudyTests(unittest.TestCase):
                 {"status": "unavailable", "reason": reason, "field": field},
             )
 
+    def test_thermal_power_map_projects_placed_blocks_without_logical_nets(self):
+        value = load(THERMAL_FIXTURE / "study.toml")
+        report = value.display
+        power_map = table(report.require("power_map"))
+        self.assertEqual(power_map.get("component"), "U1")
+        self.assertEqual(power_map.get("footprint"), "six-contact")
+        self.assertEqual(power_map.get("side"), "top")
+        self.assertEqual(power_map.get("frame"), "board-xy")
+        self.assertEqual(power_map.get("total_power"), Decimal("1.8"))
+        self.assertEqual(power_map.get("peak_density"), Decimal("0.6"))
+        self.assertEqual(power_map.get("peak_blocks"), ("core",))
+        blocks = {
+            table(raw).require("name"): table(raw) for raw in sequence(power_map.require("blocks"))
+        }
+        core = blocks["core"]
+        self.assertEqual(core.get("area"), Decimal(1))
+        self.assertEqual(core.get("power"), Decimal("0.6"))
+        self.assertEqual(core.get("center"), (Decimal("9.5"), Decimal("5.5")))
+        self.assertEqual(
+            core.get("corners"),
+            (
+                (Decimal(10), Decimal(5)),
+                (Decimal(10), Decimal(6)),
+                (Decimal(9), Decimal(6)),
+                (Decimal(9), Decimal(5)),
+            ),
+        )
+        self.assertIsNone(table(value.semantic.require("board")).get("logical"))
+        self.assertEqual(
+            table(table(report.require("output")).require("temperature")).get("status"),
+            "unavailable",
+        )
+        self.assertEqual(table(report.require("readiness")).get("status"), "blocked")
+        self.assertIn(
+            (THERMAL_FIXTURE / "map.toml").resolve(), {item.path for item in value.snapshot.inputs}
+        )
+        self.assertIn(
+            (FIXTURE.parent / "grouped-load/footprint.toml").resolve(),
+            {item.path for item in value.snapshot.inputs},
+        )
+        study_path = (THERMAL_FIXTURE / "study.toml").resolve()
+        board_path = (THERMAL_FIXTURE / "board.toml").resolve()
+        map_path = (THERMAL_FIXTURE / "map.toml").resolve()
+        footprint_path = (FIXTURE.parent / "grouped-load/footprint.toml").resolve()
+        edges = {
+            (Path(edge.owner), Path(edge.target), edge.relationship)
+            for edge in value.snapshot.edges
+        }
+        self.assertTrue(
+            {
+                (study_path, board_path, "ref"),
+                (study_path, map_path, "ref"),
+                (board_path, footprint_path, "ref"),
+            }
+            <= edges
+        )
+        origins = registry().explain(value, ("power_map", "blocks[name=core]", "center"))
+        located = {(Path(item.source), ".".join(item.field)) for item in origins if item.source}
+        self.assertTrue(
+            {
+                ((THERMAL_FIXTURE / "map.toml").resolve(), 'blocks[name="core"].origin'),
+                ((THERMAL_FIXTURE / "map.toml").resolve(), 'blocks[name="core"].size'),
+                ((THERMAL_FIXTURE / "map.toml").resolve(), "length_unit"),
+                ((THERMAL_FIXTURE / "study.toml").resolve(), "power_map.component"),
+                ((THERMAL_FIXTURE / "board.toml").resolve(), "units"),
+                (
+                    (THERMAL_FIXTURE / "board.toml").resolve(),
+                    'placement.components[refdes="U1"].at',
+                ),
+                (
+                    (THERMAL_FIXTURE / "board.toml").resolve(),
+                    'placement.components[refdes="U1"].side',
+                ),
+                (
+                    (THERMAL_FIXTURE / "board.toml").resolve(),
+                    'placement.components[refdes="U1"].rotation',
+                ),
+            }
+            <= located,
+            located,
+        )
+        power_origins = registry().explain(value, ("power_map", "blocks[name=core]", "power"))
+        power_fields = {
+            (Path(item.source), ".".join(item.field)) for item in power_origins if item.source
+        }
+        self.assertTrue(
+            {
+                ((THERMAL_FIXTURE / "map.toml").resolve(), 'blocks[name="core"].power'),
+                ((THERMAL_FIXTURE / "map.toml").resolve(), "power_unit"),
+            }
+            <= power_fields,
+            power_fields,
+        )
+        self.assertIsNone(
+            table(table(report.require("output")).require("temperature")).get("value")
+        )
+
+    def test_thermal_power_map_controls_follow_units_and_selected_placement(self):
+        with temporary_directory() as root:
+            cases = {}
+            for name in (
+                "bottom",
+                "selected-u10",
+                "move-neighbor",
+                "board-um",
+                "map-mm-w",
+                "tilted",
+                "transfer",
+                "smaller",
+                "tie",
+                "off",
+            ):
+                cases[name] = self.thermal_package(root, name)
+
+            bottom = cases["bottom"]
+            self.replace_source(bottom / "board.toml", 'side = "top"', 'side = "bottom"')
+            core = {
+                table(raw).require("name"): table(raw)
+                for raw in sequence(
+                    table(load(bottom / "study.toml").display.require("power_map")).require(
+                        "blocks"
+                    )
+                )
+            }["core"]
+            self.assertEqual(core.get("center"), (Decimal("9.5"), Decimal("4.5")))
+
+            selected = cases["selected-u10"]
+            self.replace_source(selected / "study.toml", 'component = "U1"', 'component = "U10"')
+            selected_map = table(load(selected / "study.toml").display.require("power_map"))
+            selected_core = next(
+                table(raw)
+                for raw in sequence(selected_map.require("blocks"))
+                if table(raw).require("name") == "core"
+            )
+            self.assertEqual(selected_map.get("component"), "U10")
+            self.assertEqual(selected_core.get("center"), (Decimal("19.5"), Decimal("8.5")))
+
+            neighbor = cases["move-neighbor"]
+            self.replace_source(neighbor / "board.toml", "at = [20, 8]", "at = [40, 2]")
+            neighbor_value = load(neighbor / "study.toml")
+            neighbor_map = table(neighbor_value.display.require("power_map"))
+            original_map = table(load(THERMAL_FIXTURE / "study.toml").display.require("power_map"))
+            self.assertEqual(neighbor_map.require("blocks"), original_map.require("blocks"))
+
+            board_um = cases["board-um"]
+            board_source = (board_um / "board.toml").read_text()
+            board_source = (
+                board_source.replace('units = "mm"', 'units = "um"')
+                .replace("at = [20, 8]", "at = [20000, 8000]")
+                .replace("at = [10, 5]", "at = [10000, 5000]")
+            )
+            (board_um / "board.toml").write_text(board_source)
+            board_um_value = load(board_um / "study.toml")
+            self.assertEqual(
+                table(board_um_value.display.require("power_map")).require("blocks"),
+                table(load(THERMAL_FIXTURE / "study.toml").display.require("power_map")).require(
+                    "blocks"
+                ),
+            )
+
+            map_mm = cases["map-mm-w"]
+            map_source = (map_mm / "map.toml").read_text()
+            for old, new in (
+                ('length_unit = "um"', 'length_unit = "mm"'),
+                ('power_unit = "mW"', 'power_unit = "W"'),
+                ("origin = [-2000, -1000]", "origin = [-2, -1]"),
+                ("size = [2000, 2000]", "size = [2, 2]"),
+                ("power = 800", "power = 0.8"),
+                ("origin = [0, 0]", "origin = [0, 0]"),
+                ("size = [1000, 1000]", "size = [1, 1]"),
+                ("power = 600", "power = 0.6"),
+                ("origin = [1000, -2000]", "origin = [1, -2]"),
+                ("size = [1000, 4000]", "size = [1, 4]"),
+                ("power = 400", "power = 0.4"),
+            ):
+                map_source = map_source.replace(old, new)
+            (map_mm / "map.toml").write_text(map_source)
+            map_mm_value = load(map_mm / "study.toml")
+            self.assertEqual(
+                map_mm_value.semantic,
+                load(THERMAL_FIXTURE / "study.toml").semantic,
+            )
+
+            tilted = cases["tilted"]
+            self.replace_source(tilted / "board.toml", "rotation = 90", "rotation = 30")
+            tilted_map = table(load(tilted / "study.toml").display.require("power_map"))
+            tilted_core = next(
+                table(raw)
+                for raw in sequence(tilted_map.require("blocks"))
+                if table(raw).require("name") == "core"
+            )
+            self.assertLessEqual(
+                abs(tilted_core.require("center")[0] - Decimal("10.183012701892219")),
+                Decimal("1e-10"),
+            )
+            self.assertLessEqual(
+                abs(tilted_core.require("center")[1] - Decimal("5.683012701892219")),
+                Decimal("1e-10"),
+            )
+            self.assertEqual(len(tilted_core.require("corners")), 4)
+
+            transfer = cases["transfer"]
+            self.replace_source(transfer / "map.toml", "power = 800", "power = 1200")
+            self.replace_source(transfer / "map.toml", "power = 600", "power = 200")
+            transfer_map = table(load(transfer / "study.toml").display.require("power_map"))
+            self.assertEqual(transfer_map.get("total_power"), Decimal("1.8"))
+            self.assertEqual(transfer_map.get("peak_density"), Decimal("0.3"))
+            self.assertEqual(transfer_map.get("peak_blocks"), ("logic",))
+
+            smaller = cases["smaller"]
+            self.replace_source(smaller / "map.toml", "size = [1000, 1000]", "size = [500, 1000]")
+            smaller_core = next(
+                table(raw)
+                for raw in sequence(
+                    table(load(smaller / "study.toml").display.require("power_map")).require(
+                        "blocks"
+                    )
+                )
+                if table(raw).require("name") == "core"
+            )
+            self.assertEqual(smaller_core.get("area"), Decimal("0.5"))
+            self.assertEqual(smaller_core.get("density"), Decimal("1.2"))
+            self.assertEqual(smaller_core.get("center"), (Decimal("9.5"), Decimal("5.25")))
+
+            tie = cases["tie"]
+            self.replace_source(tie / "map.toml", "power = 600", "power = 200")
+            tie_map = table(load(tie / "study.toml").display.require("power_map"))
+            self.assertEqual(tie_map.get("peak_density"), Decimal("0.2"))
+            self.assertEqual(tie_map.get("peak_blocks"), ("core", "logic"))
+
+            off = cases["off"]
+            for power in ("800", "600", "400"):
+                self.replace_source(off / "map.toml", f"power = {power}", "power = 0")
+            off_map = table(load(off / "study.toml").display.require("power_map"))
+            self.assertEqual(off_map.get("total_power"), Decimal(0))
+            self.assertEqual(off_map.get("peak_density"), Decimal(0))
+            self.assertEqual(off_map.get("peak_blocks"), ())
+
+    def test_thermal_power_map_explains_quoted_block_and_component_names(self):
+        with temporary_directory() as root:
+            package = self.thermal_package(root, "quoted-identities")
+            self.replace_source(package / "map.toml", 'name = "core"', 'name = "core.part"')
+            self.replace_source(package / "board.toml", 'refdes = "U1"', 'refdes = "U.1"')
+            self.replace_source(package / "study.toml", 'component = "U1"', 'component = "U.1"')
+            for leaf in ("power", "center"):
+                with self.subTest(leaf=leaf):
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        code = main(
+                            [
+                                "--json",
+                                "why",
+                                str(package / "study.toml"),
+                                f'power_map.blocks[name="core.part"].{leaf}',
+                            ]
+                        )
+                    self.assertEqual(code, 0, output.getvalue())
+                    result = json.loads(output.getvalue())
+                    self.assertTrue(result["origins"])
+                    self.assertIn('blocks[name="core.part"]', str(result["origins"]))
+                    if leaf == "center":
+                        self.assertIn('refdes="U.1"', str(result["origins"]))
+
+    def test_thermal_power_map_preserves_decimal_unit_precision(self):
+        with temporary_directory() as root:
+            package = self.thermal_package(root, "decimal-precision")
+            self.replace_source(package / "map.toml", 'length_unit = "um"', 'length_unit = "mil"')
+            self.replace_source(
+                package / "map.toml",
+                "origin = [0, 0]",
+                "origin = [123.45678901234567890123456789, 0]",
+            )
+            self.replace_source(package / "map.toml", "size = [1000, 1000]", "size = [40, 40]")
+            self.replace_source(package / "study.toml", 'component = "U1"', 'component = "U10"')
+            report = load(package / "study.toml").display
+            blocks = {
+                table(raw).require("name"): table(raw)
+                for raw in sequence(table(report.require("power_map")).require("blocks"))
+            }
+            self.assertEqual(
+                blocks["core"].get("center"),
+                (
+                    Decimal("16.356197559086419755908641975594"),
+                    Decimal("8.508"),
+                ),
+            )
+
+    def test_thermal_power_map_preserves_large_and_tiny_finite_arithmetic(self):
+        with temporary_directory() as root:
+            package = self.thermal_package(root, "extreme-finite-arithmetic")
+            (package / "map.toml").write_text(
+                """schema = "plaineda/power-map/1"
+footprint = "six-contact"
+frame = "footprint-xy"
+length_unit = "mm"
+power_unit = "W"
+
+[[blocks]]
+name = "large"
+origin = [0, 0]
+size = [1e100, 1e-99]
+power = 1
+
+[[blocks]]
+name = "tiny"
+origin = [0, 1e-25]
+size = [1e-50, 1e-50]
+power = 1e-100
+"""
+            )
+            report = table(load(package / "study.toml").display.require("power_map"))
+            blocks = {
+                table(raw).require("name"): table(raw) for raw in sequence(report.require("blocks"))
+            }
+            self.assertEqual(blocks["large"].get("area"), Decimal(10))
+            self.assertEqual(blocks["large"].get("density"), Decimal("0.1"))
+            self.assertEqual(blocks["tiny"].get("area"), Decimal("1e-100"))
+            self.assertEqual(blocks["tiny"].get("density"), Decimal(1))
+            self.assertEqual(report.get("peak_blocks"), ("tiny",))
+            self.assertEqual(report.get("total_power"), Decimal("1." + "0" * 99 + "1"))
+            coordinates = [
+                coordinate
+                for block in blocks.values()
+                for point in (block.require("center"), *block.require("corners"))
+                for coordinate in point
+            ]
+            self.assertTrue(all(coordinate.is_finite() for coordinate in coordinates))
+
+    def test_thermal_power_map_refusal_locations_and_repairs(self):
+        cases = (
+            (
+                "component",
+                "study.toml",
+                'component = "U1"',
+                'component = "U"',
+                "COMPONENT_NOT_FOUND",
+                "power_map.component",
+            ),
+            (
+                "missing-map",
+                "study.toml",
+                'ref = "map.toml"',
+                'ref = "absent.toml"',
+                "SOURCE_NOT_FOUND",
+                "power_map.ref",
+            ),
+            (
+                "footprint",
+                "map.toml",
+                'footprint = "six-contact"',
+                'footprint = "other-package"',
+                "REFERENCE_ID_MISMATCH",
+                "footprint",
+            ),
+            (
+                "frame",
+                "map.toml",
+                'frame = "footprint-xy"',
+                'frame = "board-xy"',
+                "UNSUPPORTED_MAP_FRAME",
+                "frame",
+            ),
+            (
+                "unit",
+                "map.toml",
+                'power_unit = "mW"',
+                'power_unit = "W/mm2"',
+                "UNKNOWN_UNIT",
+                "power_unit",
+            ),
+            (
+                "pair",
+                "map.toml",
+                "origin = [-2000, -1000]",
+                "origin = [-2000]",
+                "EXPECTED_PAIR",
+                "blocks[0].origin",
+            ),
+            (
+                "overlap",
+                "map.toml",
+                "origin = [0, 0]",
+                "origin = [-100, 0]",
+                "POWER_BLOCK_OVERLAP",
+                "blocks[1].origin",
+            ),
+            (
+                "size",
+                "map.toml",
+                "size = [1000, 1000]",
+                "size = [0, 1000]",
+                "NONPOSITIVE_BLOCK_SIZE",
+                "blocks[1].size",
+            ),
+            (
+                "power",
+                "map.toml",
+                "power = 600",
+                "power = -1",
+                "NEGATIVE_BLOCK_POWER",
+                "blocks[1].power",
+            ),
+            (
+                "bool-power",
+                "map.toml",
+                "power = 600",
+                "power = true",
+                "INVALID_NUMBER",
+                "blocks[1].power",
+            ),
+            (
+                "duplicate",
+                "map.toml",
+                'name = "core"',
+                'name = "logic"',
+                "DUPLICATE_BLOCK_NAME",
+                "blocks[1].name",
+            ),
+            (
+                "unknown",
+                "map.toml",
+                'name = "core"',
+                'name = "core"\ntypo = 0',
+                "UNKNOWN_AUTHORED_FIELD",
+                "blocks[1].typo",
+            ),
+            (
+                "missing-power",
+                "map.toml",
+                "power = 600\n",
+                "",
+                "MISSING_FIELD",
+                "blocks[1].power",
+            ),
+        )
+        with temporary_directory() as root:
+            for name, filename, old, new, code, field in cases:
+                with self.subTest(case=name):
+                    package = self.thermal_package(root, name)
+                    self.replace_source(package / filename, old, new)
+                    with self.assertRaises(PlainEDAError) as error:
+                        load(package / "study.toml")
+                    diagnostic = error.exception.diagnostic
+                    self.assertEqual(diagnostic.code, code)
+                    self.assertTrue(diagnostic.location.endswith(f"{filename}:{field}"))
+                    self.assertTrue(diagnostic.remedy)
+
+            package = self.thermal_package(root, "nonportable-map")
+            absolute_map = (package / "map.toml").resolve().as_posix()
+            self.replace_source(
+                package / "study.toml",
+                'ref = "map.toml"',
+                f'ref = "{absolute_map}"',
+            )
+            with self.assertRaises(PlainEDAError) as error:
+                load(package / "study.toml")
+            diagnostic = error.exception.diagnostic
+            self.assertEqual(diagnostic.code, "NONPORTABLE_REFERENCE")
+            self.assertTrue(diagnostic.location.endswith("study.toml:power_map.ref"))
+            self.assertTrue(diagnostic.remedy)
+
+            package = self.thermal_package(root, "empty-map")
+            map_path = package / "map.toml"
+            header = map_path.read_text().split("\n[[blocks]]\n", 1)[0]
+            map_path.write_text(header + "\nblocks = []\n")
+            with self.assertRaises(PlainEDAError) as error:
+                load(package / "study.toml")
+            diagnostic = error.exception.diagnostic
+            self.assertEqual(diagnostic.code, "EMPTY_POWER_MAP")
+            self.assertTrue(diagnostic.location.endswith("map.toml:blocks"))
+            self.assertTrue(diagnostic.remedy)
+
+    def test_thermal_power_map_semantics_separate_from_bytes(self):
+        with temporary_directory() as root:
+            original = self.thermal_package(root, "original package")
+            relocated = self.thermal_package(root, "relocated package")
+            first = load(original / "study.toml")
+            second = load(relocated / "study.toml")
+            self.assertEqual(first.semantic, second.semantic)
+            self.assertEqual(digest(first.semantic), digest(second.semantic))
+            self.assertNotEqual(first.snapshot.digest, second.snapshot.digest)
+
+            map_path = relocated / "map.toml"
+            source = map_path.read_text()
+            header, *blocks = source.split("\n[[blocks]]\n")
+            map_path.write_text(header + "\n[[blocks]]\n" + "\n[[blocks]]\n".join(reversed(blocks)))
+            reordered = load(relocated / "study.toml")
+            self.assertEqual(first.semantic, reordered.semantic)
+            self.assertNotEqual(second.snapshot.digest, reordered.snapshot.digest)
+
+            self.replace_source(map_path, "power = 800", "power = 1200")
+            self.replace_source(map_path, "power = 600", "power = 200")
+            redistributed = load(relocated / "study.toml")
+            self.assertEqual(
+                table(first.display.require("power_map")).get("total_power"),
+                table(redistributed.display.require("power_map")).get("total_power"),
+            )
+            self.assertNotEqual(digest(first.semantic), digest(redistributed.semantic))
+
     def test_public_reference_blanks_and_why(self):
-        for kind in ("board-dc-drop", "board-network", "dielectric-characterization"):
+        for kind in (
+            "board-dc-drop",
+            "board-network",
+            "dielectric-characterization",
+            "thermal-power-map",
+            "power-map",
+        ):
             with self.subTest(kind=kind):
                 doc = registry().reference("analysis", ReferenceRequest(schema=kind))
                 self.assertEqual(doc.get("format"), "plaineda/source-reference/1")
                 types = table(doc.require("types"))
                 self.assertTrue(types.entries)
-                if kind in {"board-dc-drop", "board-network"}:
+                if kind in {"board-dc-drop", "board-network", "thermal-power-map"}:
                     fields = {row.get("name"): row for row in sequence(doc.require("fields"))}
                     self.assertEqual(table(fields["kind"].get("type")).get("const"), kind)
+                if kind == "power-map":
+                    self.assertEqual(doc.get("schema"), "plaineda/power-map/1")
+                    self.assertIn("PowerBlock", dict(types.entries))
+                if kind == "thermal-power-map":
+                    self.assertIn("ThermalPowerMapBinding", dict(types.entries))
                 self.assertTrue(registry().reference("analysis", ReferenceRequest(blank=kind)))
+        thermal_blank = registry().reference(
+            "analysis", ReferenceRequest(blank="thermal-power-map")
+        )
+        self.assertEqual(thermal_blank.get("kind"), "thermal-power-map")
+        map_blank = registry().reference("analysis", ReferenceRequest(blank="power-map"))
+        self.assertEqual(map_blank.get("schema"), "plaineda/power-map/1")
         with redirect_stdout(io.StringIO()) as output:
             code = main(["--json", "why", str(FIXTURE / "studies/dc-drop.toml"), "sink.current"])
         self.assertEqual(code, 0, output.getvalue())
