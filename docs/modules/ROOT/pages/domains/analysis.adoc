@@ -617,3 +617,82 @@ Exports are limited to 16 MiB and 100000 matrices. Numeric tokens have at most
 through 300, and normalized nonzero decimal orders within -99 through 99.
 Conversion and lookup do not depend on caller Decimal precision, rounding or traps.
 Native execution and physical or numerical solver qualification remain separate.
+
+== Stored transient CSDF waveform API
+
+The offline `plaineda.analysis.csdf_readback.read(raw)` API validates one captured
+byte snapshot of the observed PSpice 16.2.0 (June 2008) ASCII CSDF layout.
+It returns an immutable typed `Waveform` with ordered analog and digital sections.
+This API does not yet have command-line integration.
+Both sections are required, with matching recorded identity and time coverage,
+one header and alias table each, and explicit closing markers.
+The supported profile is real transient `Time` / `VAR_STEP` data with
+`ALLVALUES = NO`; every analog record nevertheless contains every declared column.
+Digital records contain only their explicit updates.
+
+`waveform.inventory()` exposes the SHA-256 of the captured bytes, recorded writer,
+section headers with original tokens and locations, section-specific alias groups,
+kind, units, column numbers, coverage, record counts, distinct times and update counts.
+The same name can belong to different columns in the two sections.
+Semicolons join names for one column, including across physical lines.
+Aliases resolve case-insensitively within their selected section.
+Data words carry explicit hexadecimal column indices; their order does not
+establish their channel identity.
+Analog `V(...)` and the observed terminal-voltage spellings use V, `I(...)` uses A,
+and `W(...)` uses W. Digital words use `kind = digital`, `unit = logic`;
+their original strength/level/transition tokens remain opaque stored words.
+Current-token controls are synthetic; the portable oscillator excerpt contains
+voltage and power channels, not an independently observed current channel.
+
+`waveform.query("W(R1)", Decimal("0"))` returns a typed stored analog sample.
+Its `document()` contains the original value token, exact `at_s`, original
+`time_token`, record line, aliases and alias locations, original hexadecimal
+`column_token`, word line and character column, unit and
+`sampling = stored-csdf-analog`, linked to the snapshot inventory and digest.
+Locations are one-based; the logical hexadecimal column index is independent
+of the physical character column.
+Power is read from its stored channel without a resistance assumption.
+
+`waveform.voltage("R1:1", "R1:2", Decimal("0"))` explicitly requests positive
+minus negative using the stored `V(R1:1)` and `V(R1:2)` aliases.
+Its typed sample and `document()` retain ordered operands, printed tokens and
+origins, and mark the difference `sampling = derived` with its subtraction method.
+For the portable oscillator excerpt this returns `2.8434` V at zero and
+`-3.3915` V at `292.5e-9` s; exchanging operands reverses the sign.
+An explicitly requested node `"0"` contributes a labeled SPICE-ground zero,
+not a stored column. Names do not prove physical pin mapping, circuit identity,
+resistance, or a relationship between voltage and stored power.
+
+`waveform.events(Decimal("46e-9"))` returns every digital record at that exact time,
+including repeated times and repeated column updates in file order.
+Its `document()` labels these `stored-csdf-digital-updates` and retains each
+record's time token, line and ordered words with column, aliases and origins.
+The excerpt has two separate 46 ns records, updating columns 3 and 5 with `+361`.
+The API does not collapse them into one timestamp entry, fill unstored values,
+or reconstruct digital state between updates.
+
+Queries require exact stored seconds as a bounded finite nonnegative `Decimal`.
+`parse_time("46 ns")` supplies exact unit conversion for `s`, `ms`, `us`, `ns`
+and `ps`; `bare_seconds=True` accepts a bare decimal or scientific literal.
+An absent analog or digital coordinate returns located `RESULT_TIME_UNAVAILABLE`
+with original neighboring stored time tokens, or the nearest endpoint outside
+coverage. For example, analog 46 ns is absent between `3.2001517057E-08` and
+`6.4003250837E-08` s even though digital updates exist at that time.
+An absent section-local alias returns `RESULT_QUANTITY_UNAVAILABLE`.
+There is no interpolation, implicit nearest selection, current derivation or
+recomputation of stored power.
+
+Unknown header fields and formats, conflicting identity or alias units,
+ambiguous aliases, malformed hexadecimal columns, repeated analog coordinates,
+decreasing times, sparse analog records, missing endpoints, malformed digital
+words, incomplete sections and trailing data return located `RESULT_CSDF_INVALID`.
+Only the observed two-section ASCII layout and writer version are supported;
+digital-only, analog-only, binary, stepped and complex layouts are refused.
+Snapshots are limited to 16 MiB, sections to 100000 records and 4096 columns.
+Numeric tokens have at most 160 characters and 128 significant digits,
+explicit exponents within -300 through 300 and nonzero decimal orders within
+-99 through 99. Conversion, stored lookup and exact subtraction are independent
+of caller Decimal precision, rounding, exponent limits and traps.
+LF, CRLF and CR retain physical line locations while their byte digests differ.
+The reader performs no file writes, native execution, solver qualification or
+inference about the solver's internal sample grid.
