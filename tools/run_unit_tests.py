@@ -11,7 +11,6 @@ import re
 import subprocess
 import sys
 import time
-import unittest
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,30 +37,17 @@ class ProcessResult:
 
 
 def worker() -> int:
-    """Execute the existing complete unittest discovery in one Python mode."""
+    """Execute the complete pytest unit collection in one Python mode."""
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "src"))
-    suite = unittest.defaultTestLoader.discover(str(ROOT / "tests/unit"))
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    from unit_test_worker import run_unit_tests
+
+    summary, exit_code = run_unit_tests(ROOT)
     print(
-        json.dumps(
-            {
-                "schema": "plaineda/unit-run/1",
-                "optimized": sys.flags.optimize > 0,
-                "tests": result.testsRun,
-                "failures": len(result.failures),
-                "errors": len(result.errors),
-                "skipped": len(result.skipped),
-                "failure_cases": [test.id() for test, _ in result.failures],
-                "error_cases": [test.id() for test, _ in result.errors],
-                "skipped_cases": [test.id() for test, _ in result.skipped],
-                "successful": result.wasSuccessful(),
-            },
-            separators=(",", ":"),
-        ),
+        json.dumps(summary, separators=(",", ":")),
         flush=True,
     )
-    return 0 if result.wasSuccessful() else 1
+    return exit_code
 
 
 def _ordinary(path: Path) -> bool:
@@ -116,7 +102,19 @@ def revision_fingerprints(spec_fingerprint: str | None) -> dict[str, str | None]
                 ROOT / "tests/support.py",
             )
         ),
-        "harness": fingerprint((ROOT / "tools/run_unit_tests.py", ROOT / "pyproject.toml")),
+        "harness": fingerprint(
+            (
+                ROOT / "tools/run_unit_tests.py",
+                ROOT / "tools/unit_test_worker.py",
+                ROOT / "conftest.py",
+                ROOT / "pyproject.toml",
+                ROOT / "pytest.ini",
+                ROOT / "setup.cfg",
+                ROOT / "tox.ini",
+                ROOT / "tools/requirements-dev.txt",
+                ROOT / "tests/conftest.py",
+            )
+        ),
         "spec": spec_fingerprint,
     }
     identity = json.dumps(fingerprints, sort_keys=True, separators=(",", ":"))
@@ -203,7 +201,10 @@ def run_process(
         )
     if summary is None:
         status = "ERRORED"
-        error = "Worker exited without a structured unittest summary."
+        error = "Worker exited without a structured pytest summary."
+    elif summary.get("infrastructure_error") is True:
+        status = "ERRORED"
+        error = str(summary.get("infrastructure_message") or "Unit collection or execution failed.")
     elif returncode == 0 and summary.get("successful") is True:
         status = "PASSED"
         error = None
@@ -256,7 +257,7 @@ def _mode_record(mode: str, result: ProcessResult, run_root: Path) -> dict[str, 
     failures = int(summary.get("failures", 0))
     errors = int(summary.get("errors", 0))
     skipped = int(summary.get("skipped", 0))
-    return {
+    record = {
         "mode": mode,
         "runner_status": result.status,
         "returncode": result.returncode,
@@ -283,6 +284,9 @@ def _mode_record(mode: str, result: ProcessResult, run_root: Path) -> dict[str, 
         },
         "error": result.error,
     }
+    if isinstance(summary.get("collection_sha256"), str):
+        record["collection_sha256"] = summary["collection_sha256"]
+    return record
 
 
 def _git_head() -> str | None:
@@ -313,6 +317,16 @@ def _state(records: list[dict[str, Any]]) -> str:
     return "PASSED"
 
 
+def _collections_match(records: list[dict[str, Any]]) -> bool:
+    if [record.get("mode") for record in records] != ["normal", "optimized"]:
+        return False
+    digests = [record.get("collection_sha256") for record in records]
+    return (
+        all(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) for digest in digests)
+        and digests[0] == digests[1]
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("normal", "optimized", "both"), default="both")
@@ -338,6 +352,8 @@ def main() -> int:
     output = _run_directory(run_id)
     environment = os.environ.copy()
     environment.pop("PYTHONOPTIMIZE", None)
+    environment.pop("PYTEST_ADDOPTS", None)
+    environment.pop("PYTEST_PLUGINS", None)
     before = revision_fingerprints(args.spec_fingerprint)
     manifest: dict[str, Any] = {
         "schema": "plaineda/unit-test-run/1",
@@ -408,6 +424,16 @@ def main() -> int:
         manifest["revision_after_run"] = after
     else:
         manifest["runner_status"] = _state(manifest["modes"])
+        if (
+            selected_modes == ("normal", "optimized")
+            and len(manifest["modes"]) == 2
+            and manifest["runner_status"] == "PASSED"
+            and not _collections_match(manifest["modes"])
+        ):
+            manifest["runner_status"] = "ERRORED"
+            manifest["validation_error"] = (
+                "Normal and optimized pytest collections differ or lack a digest."
+            )
     _write_json(result_path, manifest)
     print(json.dumps(manifest, separators=(",", ":"), sort_keys=True), flush=True)
     if manifest["runner_status"] == "PASSED":
