@@ -1,0 +1,56 @@
+schema = "plaineda/schematic/1"
+id = "repeated-loads"
+name = "Repeated channel loads"
+root = "main"
+scenes = [{ name = "main", pages = ["top"] }, { name = "channel", pages = ["channel"] }]
+pages = [{ file = "top.toml" }, { file = "channel.toml" }]
+occurrence_overrides = [
+  { path = ["top", "X1", "channel", "R1"], reference = "R101" },
+  { path = ["top", "X2", "channel", "R1"], reference = "R201" },
+]
+
+[[symbols]]
+ref = "resistor.toml"
+
+[[symbols]]
+schema = "plaineda/symbol/1"
+id = "feed"
+name = "Bench supply connector"
+footprint = "connector-2"
+
+[[symbols.units]]
+schema = "plaineda/symbol-unit/1"
+id = "main"
+pins = [
+  { id = "supply", name = "VDD", position = 0, start = [-2, 0], hotspot = [0, 0] },
+  { id = "return", name = "GND", position = 1, start = [-2, 10], hotspot = [0, 10] },
+]
+
+[[symbols.mappings]]
+unit = "main"
+numbers = [{ position = 0, number = "1" }, { position = 1, number = "2" }]
+
+[[symbols]]
+schema = "plaineda/symbol/1"
+id = "block"
+name = "Channel"
+
+[[symbols.units]]
+schema = "plaineda/symbol-unit/1"
+id = "main"
+contents = "channel"
+pins = [
+  { id = "power", name = "VDD", position = 0, start = [2, 0], hotspot = [0, 0] },
+  { id = "return", name = "GND", position = 1, start = [2, 10], hotspot = [0, 10] },
+]
+
+[[symbols]]
+schema = "plaineda/symbol/1"
+id = "port"
+name = "Channel port"
+role = "port"
+
+[[symbols.units]]
+schema = "plaineda/symbol-unit/1"
+id = "main"
+pins = [{ id = "terminal", name = "Port", position = 0, start = [0, 0], hotspot = [0, 0] }]

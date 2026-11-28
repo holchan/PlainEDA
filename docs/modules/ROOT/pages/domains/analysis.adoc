@@ -76,6 +76,47 @@ Its `[sink]` table selects `positive = "R1.2"`, `negative = "R1.1"` and `current
 Contact names use the Board component and physical-pin vocabulary; unknown contacts and coincident endpoints are refused.
 The source contacts and network ports retain their individually declared meanings.
 
+=== Logical occurrence contacts
+
+A DC study may declare `project = "assembly/project.toml"` instead of `board`.
+The explicit Project must declare both a Schematic and a Board, which undergo the
+ordinary cross-domain checks in the study's single guarded source snapshot.
+All locators resolve relative to their declaring source; no Project is discovered.
+Physical scalar contacts and grouped Board sinks retain their existing rules.
+
+To follow a load through annotation and pin-number changes, select a full primitive
+Schematic occurrence path and two scalar Symbol pin IDs:
+
+[source,toml]
+----
+[sink]
+occurrence = ["top", "X2", "channel", "R1"]
+positive = "hi"
+negative = "lo"
+current = "100 mA"
+----
+
+The array alternates Page IDs and complete instance keys. A device-qualified key
+such as `R1.A` remains one element. Repeated channels require their complete paths;
+neither a leaf name nor a dotted path string selects an occurrence.
+For more hierarchy levels, append another Page ID and complete instance key.
+Find annotated paths in Schematic inspection and logical pin IDs in its resolved Symbol.
+Display names and physical numbers are independent of these IDs.
+Changing a referenced natural key requires updating this textual selection.
+`component` and `occurrence` cannot be combined, and an occurrence requires a Project.
+Blocks, bus pins, excluded mappings and unconnected terminals cannot select scalar contacts.
+
+Each polarity follows the selected occurrence's effective reference and physical-number
+overrides to an exact validated Board component/pin pair and logical net.
+Inspection reports `sink.occurrence` and each side's `logical_pin`, `refdes`, `pin`,
+`contact` and `net`. Human inspection includes the path and both logical IDs.
+`why STUDY sink.positive` and `sink.negative` identify the selector, active reference,
+controlling number and Board net membership fields, including owned and shared sources.
+The structural selection and resolved signed contacts participate in semantic comparison;
+annotation changes remain visible even when both repeated channels share the same nets.
+Relocating an equivalent complete source graph preserves semantic identity.
+These declarations do not establish physical continuity or qualify native execution.
+
 === Occurrence-scoped load groups
 
 A sink can instead select physical pins of one exact Board occurrence.

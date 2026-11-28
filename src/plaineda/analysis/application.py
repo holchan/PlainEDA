@@ -51,7 +51,7 @@ from plaineda.footprint.sources import Sources
 
 SCHEMA = "plaineda/analysis/1"
 _RC_ROOT_FIELDS = frozenset({"schema", "kind", "circuit", "initial_state", "time", "save"})
-_DC_ROOT_FIELDS = frozenset({"schema", "kind", "board", "temperature", "source", "sink"})
+_DC_ROOT_FIELDS = frozenset({"schema", "kind", "board", "project", "temperature", "source", "sink"})
 _NETWORK_ROOT_FIELDS = frozenset(
     {"schema", "kind", "board", "temperature", "materials", "ports", "sweep"}
 )
@@ -71,7 +71,9 @@ _POWER_LENGTH_SCALE = {
 _POWER_SCALE = {"uW": Decimal("0.000001"), "mW": Decimal("0.001"), "W": Decimal(1)}
 _TIME_FIELDS = frozenset({"stop", "maximum_step", "output_step"})
 _DC_SOURCE_FIELDS = frozenset({"positive", "negative", "voltage"})
-_DC_SINK_FIELDS = frozenset({"positive", "negative", "current", "component", "distribution"})
+_DC_SINK_FIELDS = frozenset(
+    {"positive", "negative", "current", "component", "distribution", "occurrence"}
+)
 _PORT_FIELDS = frozenset({"name", "positive", "negative", "reference_impedance"})
 _SWEEP_FIELDS = frozenset({"start", "stop", "sampling"})
 _CHARACTERIZATION_FIELDS = frozenset(
@@ -310,7 +312,7 @@ def _contact(
     )
 
 
-def _contacts(
+def resolve_contacts(
     row: Table,
     path: Path,
     prefix: str,
@@ -2196,8 +2198,25 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
         _fail(
             "UNSUPPORTED_ANALYSIS_KIND", f"Analysis kind {kind!r} is not supported.", path, "kind"
         )
-    locator = _text(_required(source, "board", path), path, "board")
-    board_path, board_locator, board, nets = _board_and_nets(locator, path, graph)
+    from plaineda.analysis import occurrence as logical
+
+    captured = None
+    if source.get("project") is not None:
+        if source.get("board") is not None:
+            _fail(
+                "STUDY_DESIGN_AMBIGUOUS",
+                "Choose exactly one of project or board.",
+                path,
+                "project",
+                "Remove either the board or project locator.",
+            )
+        locator = _text(source.require("project"), path, "project")
+        captured = logical.project(locator, path, graph)
+        board_path, board_locator, board = captured.board_path, locator, captured.board
+        nets = {net.name: tuple(net.pins) for net in board.logical.nets}
+    else:
+        locator = _text(_required(source, "board", path), path, "board")
+        board_path, board_locator, board, nets = _board_and_nets(locator, path, graph)
     selectors = pin_selector_map(board)
     temperature = _quantity(
         _required(source, "temperature", path), path, "temperature", "temperature"
@@ -2206,13 +2225,36 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
     _fields(source_row, _DC_SOURCE_FIELDS, path, "source")
     sink_row = table(_required(source, "sink", path), _location(path, "sink"))
     _fields(sink_row, _DC_SINK_FIELDS, path, "sink")
-    source_contacts = _contacts(source_row, path, "source", board, selectors, nets)
+    source_contacts = resolve_contacts(source_row, path, "source", board, selectors, nets)
     sink_contacts: tuple[BoardContact, BoardContact] | GroupedSink
-    if sink_row.get("component") is not None:
+    occurrence: tuple[str, ...] = ()
+    if sink_row.get("occurrence") is not None:
+        if sink_row.get("component") is not None:
+            _fail(
+                "CONTACT_SELECTOR_CONFLICT",
+                "Choose component or occurrence.",
+                path,
+                "sink.occurrence",
+                "Select a Project and one full primitive occurrence path.",
+            )
+        if captured is None:
+            _fail(
+                "CONTACT_PROJECT_REQUIRED",
+                "An occurrence requires an explicit Project.",
+                path,
+                "sink.occurrence",
+                "Select a Project and one full primitive occurrence path.",
+            )
+        _fields(
+            sink_row, frozenset({"positive", "negative", "current", "occurrence"}), path, "sink"
+        )
+        occurrence = logical.select_path(sink_row.require("occurrence"), path)
+        sink_contacts = logical.contacts(sink_row, path, graph, captured, occurrence)
+    elif sink_row.get("component") is not None:
         sink_contacts = _grouped_sink(sink_row, path, board, selectors, nets)
     else:
         _fields(sink_row, frozenset({"positive", "negative", "current"}), path, "sink")
-        sink_contacts = _contacts(sink_row, path, "sink", board, selectors, nets)
+        sink_contacts = resolve_contacts(sink_row, path, "sink", board, selectors, nets)
     voltage = _quantity(
         _required(source_row, "voltage", path, "source"), path, "source.voltage", "voltage"
     )
@@ -2247,6 +2289,7 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
                 ),
             ),
         ),
+        occurrence,
     )
 
 
@@ -2315,7 +2358,7 @@ def _resolve_board_network(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
                 f"{prefix}.name",
             )
         names.add(name.casefold())
-        contacts = _contacts(port, path, prefix, board, selectors, nets)
+        contacts = resolve_contacts(port, path, prefix, board, selectors, nets)
         impedance = _quantity(
             _required(port, "reference_impedance", path, prefix),
             path,
@@ -2483,7 +2526,7 @@ def _circuit_inspection(study: CircuitTransientStudy) -> Table:
 
 
 def _contact_document(contact: BoardContact) -> Table:
-    return table(
+    result = table(
         freeze(
             {
                 "contact": contact.authored,
@@ -2494,6 +2537,8 @@ def _contact_document(contact: BoardContact) -> Table:
             }
         )
     )
+
+    return result.with_field("logical_pin", contact.logical_pin) if contact.logical_pin else result
 
 
 def _characterization_document(model: DielectricCharacterization) -> Table:
@@ -2520,7 +2565,7 @@ def _characterization_document(model: DielectricCharacterization) -> Table:
 def _sink_document(study: BoardDcDropStudy, *, authored: bool = False) -> Table:
     sink = study.sink
     if not isinstance(sink, GroupedSink):
-        return table(
+        result = table(
             freeze(
                 {
                     "positive": _contact_document(sink[0]),
@@ -2529,6 +2574,7 @@ def _sink_document(study: BoardDcDropStudy, *, authored: bool = False) -> Table:
                 }
             )
         )
+        return result.with_field("occurrence", study.occurrence) if study.occurrence else result
     resolved: dict[str, Value] = {}
     for name, contacts, sign in (("positive", sink.positive, 1), ("negative", sink.negative, -1)):
         resolved[name] = tuple(
@@ -2967,6 +3013,20 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     study = resolve_study(owner, graph)
     if isinstance(study, EmLumpedPortsStudy):
         return em_ports.provenance(study, graph, path)
+    if (
+        isinstance(study, BoardDcDropStudy)
+        and study.occurrence
+        and len(path) >= 2
+        and path[0] == "sink"
+        and path[1] in {"positive", "negative"}
+        and not isinstance(study.sink, GroupedSink)
+    ):
+        contact = study.sink[0 if path[1] == "positive" else 1]
+        return (
+            *explain(graph, graph.document(owner), ("sink", "occurrence"), owner),
+            *explain(graph, graph.document(owner), ("sink", path[1]), owner),
+            *contact.origins,
+        )
     if isinstance(study, ThermalPowerMapStudy) and len(path) >= 2 and path[0] == "power_map":
         map_path = study.power_map.path
 
@@ -3132,7 +3192,13 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
         def pair(value: Value) -> str:
             item = table(value)
             positive, negative = table(item.require("positive")), table(item.require("negative"))
-            return f"{positive.require('contact')} (+), {negative.require('contact')} (-)"
+            detail = f"{positive.require('contact')} (+), {negative.require('contact')} (-)"
+            if item.get("occurrence") is not None:
+                detail += " at " + " / ".join(str(p) for p in sequence(item.require("occurrence")))
+                detail += (
+                    f" ({positive.require('logical_pin')} +, {negative.require('logical_pin')} -)"
+                )
+            return detail
 
         if document.get("kind") == "thermal-power-map":
             power_map = table(document.require("power_map"))

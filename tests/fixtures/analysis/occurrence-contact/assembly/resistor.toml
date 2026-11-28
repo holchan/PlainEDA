@@ -1,0 +1,16 @@
+schema = "plaineda/symbol/1"
+id = "load"
+name = "Load resistor"
+footprint = "r0402"
+
+[[units]]
+schema = "plaineda/symbol-unit/1"
+id = "main"
+pins = [
+  { id = "hi", name = "P", position = 0, start = [0, 2], hotspot = [0, 0] },
+  { id = "lo", name = "N", position = 1, start = [0, 8], hotspot = [0, 10] },
+]
+
+[[mappings]]
+unit = "main"
+numbers = [{ position = 0, number = "1" }, { position = 1, number = "2" }]

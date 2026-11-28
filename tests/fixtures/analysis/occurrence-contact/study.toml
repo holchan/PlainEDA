@@ -1,0 +1,15 @@
+schema = "plaineda/analysis/1"
+kind = "board-dc-drop"
+project = "assembly/project.toml"
+temperature = "20 degC"
+
+[source]
+positive = "J1.1"
+negative = "J1.2"
+voltage = "1 V"
+
+[sink]
+occurrence = ["top", "X2", "channel", "R1"]
+positive = "hi"
+negative = "lo"
+current = "100 mA"
