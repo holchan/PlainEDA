@@ -19,6 +19,17 @@ ZERO = Decimal("0")
 
 
 class CsdfReadbackTests(unittest.TestCase):
+    def test_empty_title_and_unsupported_version_locate_their_own_field(self):
+        waveform = read(RAW)
+        for name, replacement in (("TITLE", ""), ("VERSION", "unsupported")):
+            with self.subTest(field=name):
+                field = waveform.analog.field(name)
+                old = f"{name}='{field.token}'".encode("ascii")
+                changed = RAW.replace(old, f"{name}='{replacement}'".encode("ascii"), 1)
+                with self.assertRaises(ReportError) as caught:
+                    read(changed)
+                self.assertEqual(caught.exception.line, field.line)
+
     def test_inventory_preserves_section_aliases_headers_counts_and_digest(self):
         wave = read(RAW)
         inv = wave.inventory()

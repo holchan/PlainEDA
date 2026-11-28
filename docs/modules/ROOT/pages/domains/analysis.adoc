@@ -620,6 +620,28 @@ Native execution and physical or numerical solver qualification remain separate.
 
 == Stored transient CSDF waveform API
 
+The offline `result` command reads this saved waveform without a Workspace or solver.
+It recognizes `.csd` files and the observed `#H` content marker after relocation or renaming.
+Inventory takes no query or time. Select one stored analog alias, ordered voltage pair,
+or digital-event query with one exact time:
+
+[source,shell]
+----
+plaineda result oscillator.csd
+plaineda result oscillator.csd 'W(R1)' --at '0 s'
+plaineda result oscillator.csd --voltage R1:1 R1:2 --at '292.5 ns'
+plaineda --json result oscillator.csd --events --at-s 46e-9
+----
+
+`--at` requires a time unit for CSDF; `--at-s` accepts bare seconds.
+Frequency-only `--at-hz` is refused for CSDF, and CSDF-only time/event/voltage options
+are refused for AC Print and Touchstone reports. Their existing frequency queries are unchanged.
+Human sample output includes units and marks derived voltage; digital output preserves
+one line per stored record. JSON retains complete provenance and each explicit update.
+The input is captured once before parsing, and the entire snapshot is validated before
+inventory or a query can succeed.
+
+
 The offline `plaineda.analysis.csdf_readback.read(raw)` API validates one captured
 byte snapshot of the observed PSpice 16.2.0 (June 2008) ASCII CSDF layout.
 It returns an immutable typed `Waveform` with ordered analog and digital sections.
