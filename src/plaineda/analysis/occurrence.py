@@ -114,6 +114,23 @@ def contacts(
     def sch_origin(parts: tuple[str, ...]) -> tuple[Provenance, ...]:
         return explain(graph, raw, parts, sch_path)
 
+    symbol_origins = sch_origin(symbol_prefix)
+    instance_symbol_source = False
+    if isinstance(instance.definition, str):
+        definition_origins = sch_origin((*instance_prefix, "definition"))
+        authored_symbol = next(
+            (
+                origin
+                for origin in reversed(definition_origins)
+                if origin.source
+                and isinstance(lookup(graph.document(Path(origin.source)), origin.field), Table)
+            ),
+            None,
+        )
+        if authored_symbol is not None:
+            symbol_origins = (authored_symbol,)
+            instance_symbol_source = True
+
     for side in ("positive", "negative"):
         pin_id = row.require(side)
         pin = next((p for p in view.pins if p.id == pin_id), None)
@@ -196,7 +213,7 @@ def contacts(
             )
         else:
             mapping = select_mapping(symbol, instance.unit, instance.device)
-            for origin in sch_origin(symbol_prefix):
+            for origin in symbol_origins:
                 if not origin.source:
                     continue
                 owner = Path(origin.source)
@@ -211,19 +228,24 @@ def contacts(
                         continue
                     for j, number in enumerate(sequence(m.get("numbers", ()))):
                         if table(number).get("position") == pin.position:
-                            origins.extend(
-                                explain(
-                                    graph,
-                                    graph.document(owner),
-                                    (
-                                        *origin.field,
-                                        f"mappings[index={i}]",
-                                        f"numbers[index={j}]",
-                                        "number",
-                                    ),
-                                    owner,
-                                )
+                            mapping_path = (
+                                f"mappings[index={i}]",
+                                f"numbers[index={j}]",
+                                "number",
                             )
+                            if instance_symbol_source:
+                                origins.extend(
+                                    sch_origin((*instance_prefix, "definition", *mapping_path))
+                                )
+                            else:
+                                origins.extend(
+                                    explain(
+                                        graph,
+                                        graph.document(owner),
+                                        (*origin.field, *mapping_path),
+                                        owner,
+                                    )
+                                )
         origins.extend(
             explain(
                 graph,

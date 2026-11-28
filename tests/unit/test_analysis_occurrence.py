@@ -29,6 +29,40 @@ def edit(path, before, after):
     path.write_text(source.replace(before, after), encoding="utf-8")
 
 
+def assert_signed_mapping_origins(test, study, source, expected_contacts):
+    value = load(study)
+    sink = table(value.display.require("sink"))
+    registry = application.registry()
+    for side, index, contact in (
+        ("positive", 0, expected_contacts[0]),
+        ("negative", 1, expected_contacts[1]),
+    ):
+        test.assertEqual(table(sink.require(side)).require("contact"), contact)
+        origins = registry.explain(value, ("sink", side))
+        test.assertTrue(
+            any(
+                origin.source == str(source)
+                and origin.field[-3:] == ("mappings[index=0]", f"numbers[index={index}]", "number")
+                for origin in origins
+            ),
+            f"{side} does not identify its authored Symbol mapping number: {origins!r}",
+        )
+    return value
+
+
+def swap_instance_numbers(root, source):
+    edit(
+        source,
+        'numbers = [{ position = 0, number = "1" }, { position = 1, number = "2" }]',
+        'numbers = [{ position = 0, number = "2" }, { position = 1, number = "1" }]',
+    )
+    board = root / "assembly/board.toml"
+    for refdes in ("R101", "R201"):
+        edit(board, f'"{refdes}.1"', f'"{refdes}.swap"')
+        edit(board, f'"{refdes}.2"', f'"{refdes}.1"')
+        edit(board, f'"{refdes}.swap"', f'"{refdes}.2"')
+
+
 class OccurrenceContactTests(unittest.TestCase):
     def test_control_characters_are_invalid_occurrence_elements(self):
         for element in ("R1\n", "R1\t", "R1\x00", "R1\x7f"):
@@ -170,6 +204,119 @@ class OccurrenceContactTests(unittest.TestCase):
             sink = table(load(study).display.require("sink"))
             self.assertEqual(table(sink.require("positive")).require("contact"), "R201.2")
             self.assertEqual(table(sink.require("negative")).require("contact"), "R201.1")
+
+    def test_instance_symbol_relationships_retain_mapping_provenance_after_reload(self):
+        def remove_root_symbol(root):
+            edit(
+                root / "assembly/schematic.toml",
+                '[[symbols]]\nref = "resistor.toml"\n\n',
+                "",
+            )
+
+        def make_ref(root):
+            remove_root_symbol(root)
+            edit(
+                root / "assembly/channel.toml",
+                'definition = "load"',
+                'definition = { ref = "resistor.toml" }',
+            )
+            return root / "assembly/resistor.toml"
+
+        def make_file_with_nested_unit_compose(root):
+            source = make_ref(root)
+            channel = root / "assembly/channel.toml"
+            edit(channel, 'ref = "resistor.toml"', 'file = "resistor.toml"')
+            symbol_text = source.read_text(encoding="utf-8")
+            start = symbol_text.index("[[units]]")
+            end = symbol_text.index("[[mappings]]")
+            unit = symbol_text[start:end].removeprefix("[[units]]\n").strip()
+            source.write_text(
+                symbol_text[:start]
+                + '[[units]]\ncompose = [{ source = "unit.toml" }]\n\n'
+                + symbol_text[end:],
+                encoding="utf-8",
+            )
+            assembly = root / "assembly"
+            (assembly / "unit-base.toml").write_text(unit + "\n", encoding="utf-8")
+            (assembly / "unit.toml").write_text(
+                'compose = [{ source = "unit-base.toml" }]\n', encoding="utf-8"
+            )
+            return source
+
+        def make_inline(root):
+            remove_root_symbol(root)
+            channel = root / "assembly/channel.toml"
+            channel.write_text(
+                """schema = "plaineda/schematic-page/1"
+id = "channel"
+name = "Channel"
+connections = [
+  { role = "port", name = "VDD", definition = "port", at = [0, 0] },
+  { role = "port", name = "GND", definition = "port", at = [0, 10] },
+]
+
+[[instances]]
+reference = "R1"
+unit = "main"
+at = [0, 0]
+
+[instances.definition.inline]
+schema = "plaineda/symbol/1"
+id = "load"
+name = "Load resistor"
+footprint = "r0402"
+
+[[instances.definition.inline.units]]
+schema = "plaineda/symbol-unit/1"
+id = "main"
+pins = [
+  { id = "hi", name = "P", position = 0, start = [0, 2], hotspot = [0, 0] },
+  { id = "lo", name = "N", position = 1, start = [0, 8], hotspot = [0, 10] },
+]
+
+[[instances.definition.inline.mappings]]
+unit = "main"
+numbers = [{ position = 0, number = "1" }, { position = 1, number = "2" }]
+""",
+                encoding="utf-8",
+            )
+            return channel
+
+        for label, prepare in (
+            ("ref", make_ref),
+            ("file-with-nested-unit-compose", make_file_with_nested_unit_compose),
+            ("inline-symbol", make_inline),
+        ):
+            with self.subTest(definition=label), temporary_directory() as root:
+                shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
+                mapping_source = prepare(root)
+                study = root / "study.toml"
+                assert_signed_mapping_origins(self, study, mapping_source, ("R201.1", "R201.2"))
+
+                swap_instance_numbers(root, mapping_source)
+                assert_signed_mapping_origins(self, study, mapping_source, ("R201.2", "R201.1"))
+
+    def test_string_key_mapping_provenance_keeps_root_and_page_declarations(self):
+        for scope in ("root", "page"):
+            with self.subTest(scope=scope), temporary_directory() as root:
+                shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
+                if scope == "page":
+                    edit(
+                        root / "assembly/schematic.toml",
+                        '[[symbols]]\nref = "resistor.toml"\n\n',
+                        "",
+                    )
+                    edit(
+                        root / "assembly/channel.toml",
+                        "connections = [",
+                        'symbols = [{ ref = "resistor.toml" }]\nconnections = [',
+                    )
+                mapping_source = root / "assembly/resistor.toml"
+                study = root / "study.toml"
+                assert_signed_mapping_origins(self, study, mapping_source, ("R201.1", "R201.2"))
+
+                swap_instance_numbers(root, mapping_source)
+                assert_signed_mapping_origins(self, study, mapping_source, ("R201.2", "R201.1"))
 
     def test_annotation_and_instance_number_override(self):
         with temporary_directory() as root:
