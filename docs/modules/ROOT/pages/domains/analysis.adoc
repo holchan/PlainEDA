@@ -64,7 +64,29 @@ Relocation preserves semantic equivalence even when location-sensitive snapshot 
 The pure `plaineda.analysis.application.plan_deck` API plans `.OPTIONS`, `.TRAN` and signed `.PRINT` directives immediately before `.END` without changing the input asset or launching a process.
 `device-initial-conditions` selects `SKIPBP`; `equilibrium` omits it.
 Inspection reports blocked readiness with `NATIVE_EXECUTION_UNQUALIFIED`.
-There is no supported native solve, build, extraction or saved-result operation for this source slice.
+Standalone passive RC `.cir` decks can be extracted and rebuilt offline:
+
+[source,shell]
+----
+plaineda extract received.cir --output recovered
+plaineda validate --portable recovered/study.toml
+plaineda inspect recovered/study.toml
+plaineda build recovered/study.toml --output revised.cir
+----
+
+Extraction writes `study.toml` and its relative `circuit.cir` asset.
+The first physical line is the title; device order, device values, comments, blanks, `.END` and their original line endings remain in the asset.
+The study recovers exactly one `.TRAN print-step stop 0 ceiling [SKIPBP]`, exactly one `.OPTIONS NUMDGT=8` and one signed voltage vector from each ordered `.PRINT TRAN` statement.
+Deck times accept decimal or scientific seconds, or `m`, `u`, `n`, `p` scales with an optional trailing `s`, case-insensitively; magnitudes are resolved exactly.
+Absent `SKIPBP` selects equilibrium while retaining the capacitor's authored initial condition.
+Dependencies, implicit intervals, multiple analyses, nonzero print start, multiple columns in one Print statement and unrepresented options or directives are refused at their original source locations.
+Missing required directives point to `.END`.
+
+Extraction and build validate captured inputs and independently re-read staged output before transactional publication.
+Existing destinations require explicit replacement.
+The first build can normalize directive spelling and position; its next extraction and rebuild are byte-stable.
+Only `circuit-transient` builds a deck; other Analysis sources retain unsupported build behavior.
+This is an offline text handoff: native execution remains blocked, and no native solve or saved-result operation is supported.
 Broader circuit studies remain unsupported kinds.
 See xref:developer/support.adoc[Implementation support] for execution coverage.
 

@@ -15,6 +15,7 @@ from plaineda.analysis.circuit import (
     plan_circuit,
     validate_vectors,
 )
+from plaineda.analysis.deck import recover_deck
 from plaineda.analysis.em_ports import EmLumpedPortsStudy
 from plaineda.analysis.model import (
     BoardContact,
@@ -34,7 +35,15 @@ from plaineda.analysis.model import (
     Study,
     ThermalPowerMapStudy,
 )
-from plaineda.application import Context, Descriptor, Loaded, SourceType
+from plaineda.application import (
+    BuildRequest,
+    Context,
+    Descriptor,
+    ExtractRequest,
+    Loaded,
+    Result,
+    SourceType,
+)
 from plaineda.board import model as board_model
 from plaineda.board import source as board_source
 from plaineda.board.placement import component_pin_position, component_point_position_mm
@@ -45,7 +54,9 @@ from plaineda.core.document import Table, Value, canonical_json, freeze, sequenc
 from plaineda.core.geometry import Circle, Geometry, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.provenance import Provenance, explain
+from plaineda.core.resolution import Resolver
 from plaineda.core.source_graph import Ref, SourceGraph
+from plaineda.core.transactions import Publication
 from plaineda.footprint.contacts import Pad, Padstack, Pin
 from plaineda.footprint.sources import Sources
 
@@ -2996,10 +3007,112 @@ def plan_deck(study: CircuitTransientStudy) -> DeckPlan:
         f".TRAN {study.output_step.spice_literal} {study.stop.spice_literal} "
         f"0 {study.maximum_step.spice_literal}{skip}"
     )
-    directives = (options, transient, *(f".PRINT TRAN {item.authored}" for item in study.save))
+    directives = (
+        options,
+        transient,
+        *(".PRINT TRAN " + item.authored.strip(" \t") for item in study.save),
+    )
     return DeckPlan(
         directives,
         plan_circuit(study.circuit, study.raw_circuit, directives=directives),
+    )
+
+
+def extract(request: ExtractRequest, context: Context) -> Result:
+    """Recover a standalone deck without consulting a native runtime."""
+    acquisition = context.resolver.source_graph()
+    raw = acquisition.read_bytes(request.native)
+    snapshot = acquisition.snapshot()
+    manifest, circuit = recover_deck(raw, request.native)
+    destination = request.destination
+    if request.native.resolve().is_relative_to(destination.resolve()):
+        raise PlainEDAError("INPUT_OUTPUT_OVERLAP", "The output overlaps the acquisition deck.")
+    with Publication(
+        destination,
+        context.state(destination),
+        replace=request.replace,
+        inputs=snapshot.publication_inputs,
+        input_guard=snapshot.verify_bindings,
+        keep_previous=request.keep,
+    ) as publication:
+        publication.staged.mkdir()
+        study_path = publication.staged / "study.toml"
+        study_path.write_bytes(manifest)
+        (publication.staged / "circuit.cir").write_bytes(circuit)
+        graph = Resolver(()).source_graph(portable=True)
+        study = _resolve_circuit_study(study_path, graph)
+        expected = _circuit_semantic(study)
+        plan = plan_deck(study)
+        graph.snapshot().verify()
+
+        def verify(staged: Path) -> None:
+            independent = Resolver(()).source_graph(portable=True)
+            if independent.read_bytes(staged / "study.toml") != manifest:
+                raise PlainEDAError(
+                    "CANDIDATE_CHANGED", "The staged manifest differs from recovery."
+                )
+            observed = _resolve_circuit_study(staged / "study.toml", independent)
+            if (
+                observed.document != study.document
+                or observed.raw_circuit != circuit
+                or _circuit_semantic(observed) != expected
+                or plan_deck(observed) != plan
+            ):
+                raise PlainEDAError("CANDIDATE_CHANGED", "The staged study differs from recovery.")
+            independent.snapshot().verify()
+
+        publication.commit(verify)
+    path = destination / "study.toml"
+    return Result(path, table(freeze({"path": str(path.resolve()), "verified": True})))
+
+
+def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
+    """Publish only a passive circuit-transient deck from the captured source graph."""
+    if loaded.document.get("kind") != "circuit-transient":
+        raise PlainEDAError("OPERATION_UNSUPPORTED", "Analysis does not support build.", "analysis")
+    if request.output is None:
+        raise PlainEDAError("DESTINATION_REQUIRED", "Select --output FILE.cir.")
+    if loaded.path is None or loaded.graph is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Build requires a resolved source closure.")
+    loaded.snapshot.verify()
+    study = _resolve_circuit_study(loaded.path, loaded.graph)
+    snapshot = loaded.graph.snapshot()
+    destination = request.output
+    if any(item.path.is_relative_to(destination.resolve()) for item in snapshot.inputs):
+        raise PlainEDAError("INPUT_OUTPUT_OVERLAP", "The output overlaps a declared source input.")
+    plan = plan_deck(study)
+    expected = _circuit_semantic(study)
+    with Publication(
+        destination,
+        context.state(destination),
+        replace=request.replace,
+        inputs=snapshot.publication_inputs,
+        input_guard=snapshot.verify_bindings,
+    ) as publication:
+        publication.staged.write_bytes(plan.deck)
+
+        def verify(staged: Path) -> None:
+            raw = staged.read_bytes()
+            manifest, circuit = recover_deck(raw, staged)
+            observed_root = publication.directory / "observed"
+            observed_root.mkdir()
+            observed_path = observed_root / "study.toml"
+            observed_path.write_bytes(manifest)
+            (observed_root / "circuit.cir").write_bytes(circuit)
+            independent = Resolver(()).source_graph(portable=True)
+            observed = _resolve_circuit_study(observed_path, independent)
+            if (
+                raw != plan.deck
+                or circuit != study.raw_circuit
+                or _circuit_semantic(observed) != expected
+                or plan_deck(observed).deck != raw
+            ):
+                raise PlainEDAError("CANDIDATE_CHANGED", "The staged deck differs from its study.")
+            independent.snapshot().verify()
+
+        publication.commit(verify)
+    return Result(
+        destination, table(freeze({"path": str(destination.resolve()), "verified": True}))
     )
 
 
@@ -3524,6 +3637,11 @@ def descriptors() -> tuple[Descriptor, ...]:
                 SourceType(port_geometry.SCHEMA),
             ),
             load,
+            build=build,
+            extract=extract,
+            native_inputs=(".cir",),
+            native_outputs=(".cir",),
+            manifests=("study.toml",),
             summary=summary,
             provenance=provenance,
             reference=provide,

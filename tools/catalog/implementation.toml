@@ -157,7 +157,7 @@ path = "src/plaineda/commands/convert.py"
 status = "partial"
 
 [[areas]]
-description = "Offline RC transient, Board DC drop, ordered two-port network and placed-component thermal power-map source validation, inspection, references, provenance and complete input closure. Dielectric curves expose exact or interpolated evaluations and coverage issues. RC deck planning and thermal power-map projection are supported; physical continuity, native solver execution and temperature fields remain unqualified and blocked. Broader circuits remain unsupported."
+description = "Offline RC transient, Board DC drop, ordered two-port network and placed-component thermal power-map source validation, inspection, references, provenance and complete input closure. Dielectric curves expose exact or interpolated evaluations and coverage issues. Standalone passive RC deck extraction, guarded offline circuit-transient rebuild and thermal power-map projection are supported; physical continuity, native solver execution and temperature fields remain unqualified and blocked. Broader circuits remain unsupported."
 id = "analysis"
 path = "src/plaineda/analysis/"
 status = "partial"
