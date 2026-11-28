@@ -1,14 +1,46 @@
 = Examples
 
-`footprint/blank/` is an explicit empty-resource package; normal creation uses a three-file default.
-`footprint/smd-pair/` adds a rectangular SMD recipe, two pins and a typed pin property.
-`footprint/artwork-basics/` contains exact line, arc, circle, triangle and rectangle geometry.
-`symbol/blank/` declares a standalone Unit; `symbol/collection.toml` declares its Symbol.
-`symbol/dual-amplifier/` contains two Units with Normal/Convert views and physical pin mappings.
-`schematic/blank/` declares a standalone Page.
-`schematic/two-channels/` contains a repeated child scene, local block interface, external Symbol sources and a port connection.
-`composition/` demonstrates ordered semantic operations.
+Canonical TOML examples organized by domain. Use them as authoring templates, field references, and regression inputs.
 
-Use these sources as templates or a field reference.
-Repository checks validate the actual typed decoders, schema scope and declared closure.
-Native execution support remains separate in the manual's Implementation support page.
+== Footprint
+
+* `footprint/blank/` — explicit empty-resource package (normal creation uses a three-file default).
+* `footprint/smd-pair/` — rectangular SMD padstack recipe, two pins, and a typed pin property.
+* `footprint/artwork-basics/` — exact line, arc, circle, triangle, and rectangle geometry.
+* `footprint/contacts-basics/` — circular and rectangular contact padstack recipes and pin bindings.
+* `footprint/sections/` — split-section layout with standalone `materials.toml` and scoped subsection files.
+* `footprint/materials.toml` — standalone dielectric material model entry.
+
+== Symbol
+
+* `symbol/blank/` — standalone blank `Unit` resource (`unit.toml` demonstrates a single-file Unit).
+* `symbol/collection.toml` and `symbol/collection.sources/` — Symbol collection referencing Symbol files.
+* `symbol/dual-amplifier/` — two-Unit Symbol with `Normal`/`Convert` views and physical pin mappings.
+
+== Schematic
+
+* `schematic/blank/` — standalone blank `Page` resource.
+* `schematic/two-channels/` — repeated child scene, local block interface, external Symbol sources, and a port connection.
+
+== Board
+
+* `board/blank/` — minimal empty Board package.
+* `board/two-components-routed/` — two placed components, logical nets, routed segments with an explicit segment-width override, and static copper.
+* `board/generic-csets/` — sparse Physical, Spacing, and SameNet `CSet` definitions and constraint assignments.
+* `board/managed-routing/` — DiffPairs, NetGroups, Buses, PinPairs/MatchGroups, and ordered schedules.
+* `board/rigid-flex/` — multi-layer stackup and rigid-flex Zone example.
+* `board/native-*/` — bounded Allegro 25.1 profile fixtures (`component-fixed`, `component-nets`, `component-routing`, `local-component`, `local-pin-padstack`, `multiple-definitions`, `repeated-component`, `repeated-packages`, `rigid-flex`, `static-copper`, `through-vias`, `transformed-component`).
+
+== Analysis
+
+* `analysis/rc/` — standalone `circuit-transient` RC discharge study (`transient.toml`) paired with `discharge.cir`.
+* `analysis/thermal-power-map/` — offline `board-thermal-power-map` study (`study.toml`), `power-map.toml`, and target `board/`.
+
+== Composition
+
+* `composition/` — ordered semantic `compose` operations across `parameters.toml` and `company-parameters.toml`.
+
+== Validation
+
+* Repository checks validate the actual typed decoders, schema scope, and declared closure (`python tools/repo.py check`).
+* Native execution support remains separate in the manual's Implementation support page.
