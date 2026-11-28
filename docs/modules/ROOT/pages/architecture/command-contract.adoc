@@ -56,3 +56,12 @@ The Max toolbar opens that source and handles Save, Reload and Validate through 
 Committed artwork never requires a saved Max scene.
 
 See xref:developer/support.adoc[Implementation support] for actual execution coverage.
+
+== Read saved results
+
+`plaineda result REPORT` inventories a supported saved AC Print report.
+`plaineda result REPORT 'VP(OUT)' --at '1 kHz'` selects a saved expression at
+an exact printed coordinate, retaining tokens, units, byte digest and locations.
+Queries are offline and preserve the report bytes, including on refusal.
+Unsupported or incomplete evidence fails with a located diagnostic.
+See xref:domains/analysis.adoc[Analysis] for the bounded layout and output fields.

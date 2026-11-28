@@ -112,6 +112,11 @@ def command_interface() -> CommandInterface:
     init.add_argument("--name", help="Workspace display name")
     status = sub.add_parser("status", help="Inspect workspace and configured locations")
     docs = sub.add_parser("docs", help="Open the local documentation")
+    result = sub.add_parser("result", help="Read a saved offline analysis result")
+    result.add_argument("report", type=Path)
+    result.add_argument("quantity", nargs="?")
+    result.add_argument("--at", dest="at")
+    result.add_argument("--at-hz", dest="at_hz", help=argparse.SUPPRESS)
     docs.add_argument("--path", type=Path, help="Use a specific built documentation directory")
     docs.add_argument(
         "--port", type=int, default=8765, help="Preferred loopback port (0 selects a port)"
@@ -377,6 +382,56 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
                         ),
                     )
                 workspace_context, _ = initialize_workspace(checkout / "workspace")
+        if args.command == "result":
+            from plaineda.analysis.pspice_readback import ReportError, parse_frequency, read
+
+            try:
+                report = read(args.report.read_bytes())
+                if args.quantity is None:
+                    if args.at is not None or args.at_hz is not None:
+                        raise PlainEDAError(
+                            "RESULT_QUERY_INVALID",
+                            "Supply a quantity with a frequency.",
+                            str(args.report),
+                            "Select a quantity from the report inventory.",
+                        )
+                    result = report.inventory()
+                else:
+                    if (args.at is None) == (args.at_hz is None):
+                        raise PlainEDAError(
+                            "RESULT_QUERY_INVALID",
+                            "Supply exactly one frequency option.",
+                            str(args.report),
+                            "Use --at '1 kHz' with the saved quantity.",
+                        )
+                    hz = parse_frequency(
+                        args.at_hz if args.at_hz is not None else args.at,
+                        bare_hz=args.at_hz is not None,
+                    )
+                    sample = report.query(args.quantity, hz)
+                    result = sample.document()
+                    if not args.json:
+                        print(
+                            f"{sample.quantity}: {sample.value} {sample.unit} at {sample.at_hz} Hz"
+                        )
+                        return 0
+                print(canonical_json(result))
+                return 0
+            except ReportError as exc:
+                diagnostic = exc.diagnostic
+                raise PlainEDAError(
+                    diagnostic.code,
+                    diagnostic.message,
+                    f"{args.report}:line {exc.line}",
+                    diagnostic.remedy,
+                ) from exc
+            except OSError as exc:
+                raise PlainEDAError(
+                    "RESULT_READ_FAILED",
+                    str(exc),
+                    str(args.report),
+                    "Provide a readable saved report file.",
+                ) from exc
         if args.command == "convert":
             return convert_command.run(
                 args,

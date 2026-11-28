@@ -24,6 +24,7 @@ positional arguments:
     init               Create a workspace in an empty directory
     status             Inspect workspace and configured locations
     docs               Open the local documentation
+    result             Read a saved offline analysis result
     footprint          Create, inspect, and edit Footprints
     doctor             Inspect local prerequisites and runtime readiness
     artwork            List editable artwork scopes
