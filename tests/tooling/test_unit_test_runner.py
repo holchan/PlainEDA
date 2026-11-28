@@ -175,11 +175,11 @@ class UnitTestRunnerTests(unittest.TestCase):
         node_id = "tests/unit/test_fixture.py::test_case"
         plugin.node_ids = [node_id]
         plugin.collection_complete = True
-        for phase in ("call", "teardown"):
+        for phase, outcome in (("setup", "passed"), ("call", "failed"), ("teardown", "failed")):
             report = type(
                 "Report",
                 (),
-                {"nodeid": node_id, "when": phase, "outcome": "failed"},
+                {"nodeid": node_id, "when": phase, "outcome": outcome},
             )()
             plugin.pytest_runtest_logreport(report)
 
@@ -239,6 +239,73 @@ class UnitTestRunnerTests(unittest.TestCase):
             process.kill.assert_not_called()
             self.assertTrue(result.stdout_path.is_file())
             self.assertTrue(result.stderr_path.is_file())
+
+
+class UnitTestReportCompletenessTests(unittest.TestCase):
+    def summary(self, phases, exit_code=0):
+        plugin = UnitTestReportPlugin(ROOT)
+        node_id = "tests/unit/test_fixture.py::test_case"
+        plugin.node_ids = [node_id]
+        plugin.collection_complete = True
+        for phase, outcome, subtest in phases:
+            values = {"nodeid": node_id, "when": phase, "outcome": outcome}
+            if subtest:
+                values["context"] = object()
+            plugin.pytest_runtest_logreport(type("Report", (), values)())
+        plugin.pytest_sessionfinish(None, exit_code)
+        return plugin.summary(exit_code)
+
+    def test_subtest_skip_keeps_parent_pass_but_subtest_failure_fails_parent(self):
+        for outcome, exit_code, failures in (("skipped", 0, 0), ("failed", 1, 1)):
+            with self.subTest(outcome=outcome):
+                summary = self.summary(
+                    (
+                        ("setup", "passed", False),
+                        ("call", outcome, True),
+                        ("call", "passed", False),
+                        ("teardown", "passed", False),
+                    ),
+                    exit_code,
+                )
+                self.assertEqual(summary["tests"], 1)
+                self.assertEqual(summary["failures"], failures)
+                self.assertEqual(summary["errors"], 0)
+                self.assertEqual(summary["skipped"], 0)
+                self.assertEqual(summary["successful"], outcome == "skipped")
+                self.assertFalse(summary["infrastructure_error"])
+
+    def test_incomplete_main_reports_never_pass(self):
+        for phases in (
+            (("setup", "passed", False),),
+            (("setup", "passed", False), ("call", "passed", False)),
+            (("call", "passed", False), ("teardown", "passed", False)),
+            (("setup", "passed", False), ("teardown", "passed", False)),
+            (("setup", "passed", False), ("call", "passed", True), ("teardown", "passed", False)),
+        ):
+            with self.subTest(phases=phases):
+                summary = self.summary(phases)
+                self.assertFalse(summary["successful"])
+                self.assertTrue(summary["infrastructure_error"])
+                self.assertEqual(summary["errors"], 1)
+                self.assertIn("Incomplete pytest item reports", summary["infrastructure_message"])
+
+    def test_setup_skip_and_complete_call_keep_terminal_outcomes(self):
+        for phases, skipped in (
+            ((("setup", "skipped", False), ("teardown", "passed", False)), 1),
+            (
+                (
+                    ("setup", "passed", False),
+                    ("call", "passed", False),
+                    ("teardown", "passed", False),
+                ),
+                0,
+            ),
+        ):
+            with self.subTest(phases=phases):
+                summary = self.summary(phases)
+                self.assertTrue(summary["successful"])
+                self.assertFalse(summary["infrastructure_error"])
+                self.assertEqual(summary["skipped"], skipped)
 
 
 if __name__ == "__main__":
