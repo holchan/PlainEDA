@@ -1,0 +1,9 @@
+schema = "plaineda/footprint-materials/1"
+
+[[materials]]
+name = "copper"
+flags = []
+
+[[materials.models]]
+type = "metal"
+rows = [[20, 59600000], [25, 58000000], [40, 55287570], [60, 51557090], [140, 40599460]]

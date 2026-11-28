@@ -1,0 +1,19 @@
+schema = "plaineda/analysis/1"
+kind = "board-dc-drop"
+board = "../coupon/board.toml"
+temperature = "50 degC"
+
+[materials.COUPON_CU]
+ref = "copper.toml"
+material = "copper"
+interpolation = "linear-in-temperature"
+
+[source]
+positive = "J1.1"
+negative = "J1.2"
+voltage = "1 V"
+
+[sink]
+positive = "R1.2"
+negative = "R1.1"
+current = "100 mA"

@@ -123,7 +123,7 @@ Planned:: The listed audit or feature is not implemented.
 |`analysis`
 |partial
 |`src/plaineda/analysis/`
-|Offline RC transient, Board DC drop, ordered two-port network and placed-component thermal power-map source validation, inspection, references, provenance and complete input closure. Dielectric curves expose exact or interpolated evaluations and coverage issues. Standalone passive RC deck extraction, guarded offline circuit-transient rebuild and thermal power-map projection are supported; physical continuity, native solver execution and temperature fields remain unqualified and blocked. Broader circuits remain unsupported.
+|Offline RC transient, Board DC drop, ordered two-port network and placed-component thermal power-map source validation, inspection, references, provenance and complete input closure. DC metal library bindings evaluate exact or linearly interpolated conductivity at the study temperature, retain complete selected curves and source rows, and withhold layer overrides with undefined precedence. Dielectric curves expose exact or interpolated evaluations and coverage issues. Standalone passive RC deck extraction, guarded offline circuit-transient rebuild and thermal power-map projection are supported; physical continuity, native solver execution and temperature fields remain unqualified and blocked. Broader circuits remain unsupported.
 |`allegro-adapter`
 |partial
 |`src/plaineda/native/allegro/`

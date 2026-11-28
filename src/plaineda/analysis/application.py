@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal, NoReturn, cast
 
 from plaineda.analysis import em_ports, port_geometry
+from plaineda.analysis import metal as metal_characterization
 from plaineda.analysis.circuit import (
     parse_circuit,
     parse_voltage_vector,
@@ -62,7 +63,9 @@ from plaineda.footprint.sources import Sources
 
 SCHEMA = "plaineda/analysis/1"
 _RC_ROOT_FIELDS = frozenset({"schema", "kind", "circuit", "initial_state", "time", "save"})
-_DC_ROOT_FIELDS = frozenset({"schema", "kind", "board", "project", "temperature", "source", "sink"})
+_DC_ROOT_FIELDS = frozenset(
+    {"schema", "kind", "board", "project", "temperature", "source", "sink", "materials"}
+)
 _NETWORK_ROOT_FIELDS = frozenset(
     {"schema", "kind", "board", "temperature", "materials", "ports", "sweep"}
 )
@@ -2384,6 +2387,9 @@ def _resolve_board_dc_drop(path: Path, graph: SourceGraph) -> BoardDcDropStudy:
             ),
         ),
         occurrence,
+        metal_characterization.resolve(
+            source, path, board, temperature.value, graph, board_path=board_path
+        ),
     )
 
 
@@ -2876,6 +2882,10 @@ def _semantic(study: Study) -> Table:
     )
     board = board.with_field("logical", logical.with_field("nets", nets))
     experiment = _board_experiment(study)
+    if isinstance(study, BoardDcDropStudy) and study.material_bindings:
+        experiment = experiment.with_field(
+            "materials", metal_characterization.semantic(study.material_bindings)
+        )
     if isinstance(study, BoardDcDropStudy) and isinstance(study.sink, GroupedSink):
         sink = table(experiment.require("sink"))
         resolved = table(sink.require("resolved"))
@@ -2973,6 +2983,11 @@ def _inspection(study: Study) -> Table:
     result = _board_experiment(study).with_field("board", study.board_locator)
     if isinstance(study, BoardDcDropStudy):
         result = result.with_field("sink", _sink_document(study, authored=True))
+        if study.material_bindings:
+            result = result.with_field(
+                "materials", metal_characterization.inspection(study.material_bindings)
+            )
+            issues.extend(metal_characterization.issues(study.material_bindings))
     result = result.with_field("board_source", str(study.board_path))
     result = result.with_field(
         "continuity",
@@ -3225,6 +3240,13 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     if value.document.get("schema") == port_geometry.SCHEMA:
         return explain(graph, value.document, path, owner)
     study = resolve_study(owner, graph)
+    if isinstance(study, BoardDcDropStudy) and len(path) >= 3 and path[0] == "materials":
+        name, _ = field_part(path[1])
+        binding = next(
+            (item for item in study.material_bindings if item.board_material == name), None
+        )
+        if binding is not None and path[2].startswith("evaluations["):
+            return metal_characterization.provenance(binding, study.path, graph)
     if isinstance(study, EmLumpedPortsStudy):
         return em_ports.provenance(study, graph, path)
     if (
@@ -3494,6 +3516,12 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
             continuity = table(document.require("continuity"))
             rows.append(("Physical continuity", str(continuity.require("status"))))
         if document.get("kind") == "board-dc-drop":
+            for name, raw in table(document.get("materials", Table(()))).entries:
+                binding = table(raw)
+                detail = str(binding.require("material"))
+                for evaluation in sequence(binding.require("evaluations")):
+                    detail += "; " + quantity(table(evaluation).require("conductivity"))
+                rows.append(("Material " + name, detail))
             for label, field, setting in (
                 ("Source", "source", "voltage"),
                 ("Sink", "sink", "current"),

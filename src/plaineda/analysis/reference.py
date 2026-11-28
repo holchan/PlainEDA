@@ -106,6 +106,16 @@ _BINDING_TYPE = _record(
     "MaterialBinding",
     (Field("ref", "string", True, relationships=("ref",), structure=node("string")),),
 )
+_METAL_BINDING_TYPE = _record(
+    "MetalBinding",
+    (
+        Field("ref", "string", True, relationships=("ref",), structure=node("string")),
+        Field("material", "string", structure=node("string")),
+        Field("interpolation", "string", structure=node("string", const="linear-in-temperature")),
+    ),
+    "Exact Board material key selects an explicit library metal member, case-insensitively. "
+    "Omitting material uses the Board key; between-row temperatures require interpolation.",
+)
 _SOURCE_TYPE = _record("VoltageSource", (*_CONTACT_FIELDS, _quantity_field("voltage", "V|mV")))
 _PIN_GROUP_TYPE = _record(
     "NetPinGroup",
@@ -304,6 +314,12 @@ _CONTRACTS = {
             Field("kind", "string", True, structure=node("string", const="board-dc-drop")),
             Field("source", "table", True, structure=reference("VoltageSource")),
             Field("sink", "table", True, structure=reference("CurrentSink")),
+            Field(
+                "materials",
+                "table",
+                relationships=("ref",),
+                structure=node("map", values=reference("MetalBinding")),
+            ),
         ),
         "Differential Board DC experiment; source inspection only.",
         natural_key="kind",
@@ -425,6 +441,7 @@ def provide(request: ReferenceRequest) -> Table:
                         ("CurrentSink", _SINK_TYPE),
                         ("DielectricPoint", _POINT_TYPE),
                         ("MaterialBinding", _BINDING_TYPE),
+                        ("MetalBinding", _METAL_BINDING_TYPE),
                         ("NetPinGroup", _PIN_GROUP_TYPE),
                         ("PinCurrent", _PIN_CURRENT_TYPE),
                         ("Port", _PORT_TYPE),
