@@ -479,8 +479,10 @@ def _section(rows: list[tuple[int, str]], kind: Kind, header_line: int) -> Secti
     for key, value in expected.items():
         if fields[key].value != value:
             raise invalid(fields[key].line, f"unsupported {kind} {key}")
-    if not fields["TITLE"].value or fields["VERSION"].value != "PSpice 16.2.0 (JUNE 2008)":
-        raise invalid(fields["VERSION"].line, "unsupported writer version or empty title")
+    if not fields["TITLE"].value:
+        raise invalid(fields["TITLE"].line, "empty title")
+    if fields["VERSION"].value != "PSpice 16.2.0 (JUNE 2008)":
+        raise invalid(fields["VERSION"].line, "unsupported writer version")
     number(fields["TEMPERATURE"].value, fields["TEMPERATURE"].line)
     node = fields["NODES"]
     if not re.fullmatch(r"[1-9][0-9]{0,3}", node.value) or int(node.value) > 4096:

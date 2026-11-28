@@ -114,8 +114,9 @@ options:
 
 [source,text]
 ----
-usage: plaineda result [-h] [--at AT] [--json] [--workspace PATH]
-                       [--library NAME=PATH]
+usage: plaineda result [-h] [--at AT] [--at-s AT_S]
+                       [--voltage POSITIVE NEGATIVE] [--events] [--json]
+                       [--workspace PATH] [--library NAME=PATH]
                        report [quantity]
 
 positional arguments:
@@ -123,11 +124,14 @@ positional arguments:
   quantity
 
 options:
-  -h, --help           show this help message and exit
+  -h, --help            show this help message and exit
   --at AT
-  --json               Emit JSON for automation
-  --workspace PATH     Select a workspace explicitly
-  --library NAME=PATH  Add an explicit library provider
+  --at-s AT_S           Exact stored time in seconds (CSDF only)
+  --voltage POSITIVE NEGATIVE
+  --events              Stored CSDF digital updates
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
 ----
 
 == footprint

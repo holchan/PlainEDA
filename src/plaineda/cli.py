@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -118,6 +119,9 @@ def command_interface() -> CommandInterface:
     result.add_argument("quantity", nargs="?")
     result.add_argument("--at", dest="at")
     result.add_argument("--at-hz", dest="at_hz", help=argparse.SUPPRESS)
+    result.add_argument("--at-s", help="Exact stored time in seconds (CSDF only)")
+    result.add_argument("--voltage", nargs=2, metavar=("POSITIVE", "NEGATIVE"))
+    result.add_argument("--events", action="store_true", help="Stored CSDF digital updates")
     docs.add_argument("--path", type=Path, help="Use a specific built documentation directory")
     docs.add_argument(
         "--port", type=int, default=8765, help="Preferred loopback port (0 selects a port)"
@@ -385,11 +389,82 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
                     )
                 workspace_context, _ = initialize_workspace(checkout / "workspace")
         if args.command == "result":
-            from plaineda.analysis import pspice_readback, touchstone_readback
+            from plaineda.analysis import csdf_readback, pspice_readback, touchstone_readback
             from plaineda.analysis.readback import ReportError, parse_frequency
 
             try:
                 raw = args.report.read_bytes()
+                csdf = (
+                    args.report.suffix.lower() == ".csd"
+                    or re.match(rb"#H[ \t]*(?:\r|\n|$)", raw.lstrip()) is not None
+                )
+                if csdf:
+                    waveform = csdf_readback.read(raw)
+                    selectors = sum(
+                        (args.quantity is not None, args.voltage is not None, args.events)
+                    )
+                    coordinates = sum((args.at is not None, args.at_s is not None))
+                    if (
+                        args.at_hz is not None
+                        or selectors > 1
+                        or coordinates > 1
+                        or bool(selectors) != bool(coordinates)
+                    ):
+                        raise PlainEDAError(
+                            "RESULT_QUERY_INVALID",
+                            "Select one CSDF query and one time, or inventory only.",
+                            str(args.report),
+                            "Use a stored alias, --voltage POS NEG or --events with --at '46 ns'.",
+                        )
+                    if not selectors:
+                        result = waveform.inventory()
+                    else:
+                        seconds = csdf_readback.parse_time(
+                            args.at_s if args.at_s is not None else args.at,
+                            bare_seconds=args.at_s is not None,
+                        )
+                        if args.voltage is not None:
+                            voltage = waveform.voltage(args.voltage[0], args.voltage[1], seconds)
+                            result = voltage.document()
+                            if not args.json:
+                                print(
+                                    f"V({args.voltage[0]},{args.voltage[1]}): {voltage.value} V "
+                                    f"at {seconds} s (derived)"
+                                )
+                                return 0
+                        elif args.events:
+                            events = waveform.events(seconds)
+                            result = events.document()
+                            if not args.json:
+                                print(
+                                    f"Digital updates at {seconds} s: {len(events.records)} records"
+                                )
+                                channels = waveform.digital.channels
+                                for record in events.records:
+                                    words = ", ".join(
+                                        f"{channels[word.index - 1].aliases[0].name}={word.token}"
+                                        for word in record.words
+                                    )
+                                    print(f"  line {record.line}: {words}")
+                                return 0
+                        else:
+                            stored = waveform.query(args.quantity, seconds)
+                            result = stored.document()
+                            if not args.json:
+                                print(
+                                    f"{args.quantity}: {stored.value} {stored.channel.unit} "
+                                    f"at {seconds} s"
+                                )
+                                return 0
+                    print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+                    return 0
+                if args.at_s is not None or args.voltage is not None or args.events:
+                    raise PlainEDAError(
+                        "RESULT_QUERY_INVALID",
+                        "Time, voltage and event selectors require CSDF.",
+                        str(args.report),
+                        "Use frequency options for AC Print or Touchstone.",
+                    )
                 touchstone = args.report.suffix.lower() == ".s2p" or raw.lstrip().startswith(
                     (b"!", b"#", b"[")
                 )
