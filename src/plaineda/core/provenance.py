@@ -1,5 +1,6 @@
 """Explain a selected value using the already resolved source relationships."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,8 +9,10 @@ from plaineda.core.composition import (
     Edit,
     EditKind,
     Origin,
+    Source,
     field_part,
     lookup,
+    mapped_source_path,
     selector_parts,
 )
 from plaineda.core.composition import relationship as is_relationship
@@ -35,7 +38,12 @@ class Provenance:
 
 
 def composed(
-    origins: tuple[Origin, ...], path: tuple[str, ...], owner: Path, operations: Composition
+    origins: tuple[Origin, ...],
+    path: tuple[str, ...],
+    owner: Path,
+    operations: Composition,
+    *,
+    source_origin: Callable[[Origin, Source], tuple[Provenance, ...]] | None = None,
 ) -> tuple[Provenance, ...]:
     def reset(origin: Origin) -> bool:
         if origin.source == "blank":
@@ -63,24 +71,33 @@ def composed(
             or selected_path[: len(authored)] == authored
         )
 
-    return tuple(
-        Provenance(
-            "default/derived"
-            if reset(origin)
-            else "compose-edit"
-            if origin.source in {"local", str(owner)}
-            else "compose-source",
-            origin.default_source
-            if reset(origin)
-            else str(owner)
-            if origin.source == "local"
-            else origin.source,
-            origin.path,
-            origin.operation,
+    result: list[Provenance] = []
+    for origin in origins:
+        if origin.operation >= len(operations.operations) or not overlaps(origin):
+            continue
+        operation = operations.operations[origin.operation]
+        if isinstance(operation, Source) and origin.document is not None and source_origin:
+            if lookup(origin.document, path) is not None:
+                result.extend(source_origin(origin, operation))
+            continue
+        is_default = reset(origin)
+        result.append(
+            Provenance(
+                "default/derived"
+                if is_default
+                else "compose-edit"
+                if origin.source in {"local", str(owner)}
+                else "compose-source",
+                origin.default_source
+                if is_default
+                else str(owner)
+                if origin.source == "local"
+                else origin.source,
+                origin.path,
+                origin.operation,
+            )
         )
-        for origin in origins
-        if overlaps(origin)
-    )
+    return tuple(result)
 
 
 def explain(
@@ -128,15 +145,45 @@ def explain(
             )
         if isinstance(selected, Compose):
             resolved, origins = graph.composition_resolution(selected, context)
-            result = composed(origins, remaining, context, selected.operations)
+            def imported(origin: Origin, operation: Source) -> tuple[Provenance, ...]:
+                source_path = mapped_source_path(remaining, origin.source_paths)
+                fields = [("ref", operation.reference)]
+                if operation.identity:
+                    fields.append(("id", operation.identity))
+                if operation.schema:
+                    fields.append(("schema", operation.schema))
+                if operation.section:
+                    fields.append(("section", ".".join(operation.section)))
+                declared = explain(
+                    graph,
+                    Table(tuple(fields)),
+                    source_path,
+                    origin.source_owner or context,
+                    category="compose-source",
+                )
+                final = declared[-1]
+                imported = Provenance(
+                    "compose-source",
+                    final.source,
+                    final.field,
+                    origin.operation,
+                )
+                if final.category == "default/derived":
+                    return (
+                        imported,
+                        *declared,
+                    )
+                if final.category in {"compose-edit", "compose-source"}:
+                    return (imported, *declared)
+                return (*declared, imported)
+
+            result = composed(
+                origins, remaining, context, selected.operations, source_origin=imported
+            )
             # Resolve nested boundaries even when composition history is available;
             # a later File/Ref target must still belong to the guarded closure.
             nested = walk(resolved, remaining, context, relationship, local, active)
-            return (
-                (*result, *nested)
-                if result and any(row.category in {"owned-file", "shared-ref"} for row in nested)
-                else result or nested
-            )
+            return result or nested
         if selected.document is not current:
             return walk(
                 selected.document, remaining, context, relationship, (*local, "inline"), active

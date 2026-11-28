@@ -467,6 +467,7 @@ class SourceGraph:
             merge_observer=lambda base, overlay, result: self._merged(base, overlay, result, owner),
             edit_observer=edited,
             default_source=default_source,
+            owner=owner,
             projection_observer=lambda before, after, selector: self._projected(
                 before, after, owner, selector
             ),

@@ -7,6 +7,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, digest, sequence, table, text
@@ -23,6 +24,7 @@ class Edit:
     kind: EditKind
     path: tuple[str, ...]
     value: Value | None = None
+    declaration: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.path or any(not part for part in self.path):
@@ -172,6 +174,10 @@ class Origin:
     source: str
     operation: int
     default_source: str = ""
+    declaration: tuple[str, ...] = ()
+    document: Table | None = None
+    source_paths: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
+    source_owner: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -262,6 +268,79 @@ def _projection(
     if observer is not None:
         observer(document, result, (name, identity))
     return result
+
+
+def _source_path_mappings(
+    document: Table, path: tuple[str, ...]
+) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
+    """Map projected entity selectors back to their declaring source selectors."""
+    mappings: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+    current = document
+    output: list[str] = []
+    authored: list[str] = []
+    for part in path:
+        name, identity = field_part(part)
+        child = lookup(current, (part,))
+        if child is None:
+            break
+        authored.append(part)
+        if identity and isinstance(child, Table):
+            key, explicit, _ = selector_parts(identity)
+            output_identity = identity
+            if explicit and key == "index":
+                output_identity = _identity_selector(child, "index=0")
+            output_part = f"{name}[{output_identity}]"
+            output.append(output_part)
+            mappings.append((tuple(output), tuple(authored)))
+            current = child
+        else:
+            output.append(part)
+            if isinstance(child, Table):
+                current = child
+            else:
+                break
+    return tuple(mappings)
+
+
+def _identity_selector(row: Table, fallback: str) -> str:
+    for key in ("id", "name"):
+        value = row.get(key)
+        if isinstance(value, str):
+            selected = (
+                value
+                if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]*", value)
+                else canonical_json(value)
+            )
+            return f"{key}={selected}"
+    return fallback
+
+
+def _same_field(left: str, right: str) -> bool:
+    left_name, left_selector = field_part(left)
+    right_name, right_selector = field_part(right)
+    if left_name != right_name:
+        return False
+    if not left_selector or not right_selector:
+        return left_selector == right_selector
+    left_key, _, left_value = selector_parts(left_selector)
+    right_key, _, right_value = selector_parts(right_selector)
+    return (left_key, left_value) == (right_key, right_value)
+
+
+def mapped_source_path(
+    path: tuple[str, ...],
+    mappings: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...],
+) -> tuple[str, ...]:
+    selected = tuple(
+        (output, authored)
+        for output, authored in mappings
+        if len(path) >= len(output)
+        and all(_same_field(left, right) for left, right in zip(path, output, strict=False))
+    )
+    if not selected:
+        return path
+    output, authored = max(selected, key=lambda item: len(item[0]))
+    return (*authored, *path[len(output) :])
 
 
 def apply(
@@ -488,6 +567,7 @@ def resolve(
     edit_observer: Callable[[Table, Table, Edit, str, bool], None] | None = None,
     projection_observer: Callable[[Table, Table, tuple[str, str]], None] | None = None,
     default_source: Callable[[tuple[str, ...]], str] | None = None,
+    owner: Path | None = None,
 ) -> Resolved:
     """Resolve a single ordered instruction stream without privileging local edits."""
     origins: list[Origin] = []
@@ -522,6 +602,7 @@ def resolve(
                         default_source(operation.path)
                         if operation.kind is EditKind.DEFAULT and default_source is not None
                         else "",
+                        operation.declaration,
                     )
                 )
                 continue
@@ -561,12 +642,14 @@ def resolve(
             dependencies[reference] = fingerprint
             if source_provider is None and operation.section:
                 source = table(lookup(source, operation.section), ".".join(operation.section))
+            source_paths: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
             if operation.include:
                 filtered = Table()
                 for path in operation.include:
                     value = lookup(source, path)
                     if value is None:
                         raise PlainEDAError("FILTER_TARGET_NOT_FOUND", ".".join(path))
+                    source_paths.extend(_source_path_mappings(source, path))
                     filtered = merge(
                         filtered, _projection(source, path, projection_observer), merge_observer
                     )
@@ -581,7 +664,16 @@ def resolve(
                         observe_edit(edit),
                     )
             result = merge(result, source, merge_observer)
-            origins.append(Origin((), reference, index))
+            origins.append(
+                Origin(
+                    (),
+                    reference,
+                    index,
+                    document=source,
+                    source_paths=tuple(source_paths),
+                    source_owner=owner,
+                )
+            )
         return result
 
     result = evaluate(composition, (), blank if initial is None else initial)
@@ -591,7 +683,7 @@ def resolve(
 def instructions(document: Table) -> Composition:
     """Decode the explicit, ordered composition form at the input boundary."""
     operations: list[Operation] = []
-    for raw in sequence(document.require("compose"), "compose"):
+    for row_index, raw in enumerate(sequence(document.require("compose"), "compose")):
         row = table(raw)
         actions = {key for key, _ in row.entries} & {"source", "set", "delete", "default"}
         if len(actions) != 1:
@@ -622,8 +714,25 @@ def instructions(document: Table) -> Composition:
             )
         elif action == "set":
             for path, value in table(row.get("set")).entries:
-                operations.append(Edit(EditKind.SET, field_path(path), value))
+                operations.append(
+                    Edit(
+                        EditKind.SET,
+                        field_path(path),
+                        value,
+                        (f"compose[index={row_index}]", "set", canonical_json(path)),
+                    )
+                )
         else:
-            for path in sequence(row.get(action)):
-                operations.append(Edit(EditKind(action), field_path(text(path))))
+            for ordinal, path in enumerate(sequence(row.get(action))):
+                operations.append(
+                    Edit(
+                        EditKind(action),
+                        field_path(text(path)),
+                        declaration=(
+                            f"compose[index={row_index}]",
+                            action,
+                            f"index={ordinal}",
+                        ),
+                    )
+                )
     return Composition(tuple(operations))
