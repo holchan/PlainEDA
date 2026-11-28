@@ -61,7 +61,7 @@ def triple(value: Value | None, location: str) -> tuple[Value, ...]:
 def decimal(value: Fraction) -> Decimal:
     """Convert a terminating rational without ambient Decimal rounding."""
     with localcontext() as context:
-        context.prec = len(str(abs(value.numerator))) + len(str(value.denominator)) + 10
+        context.prec = len(str(abs(value.numerator))) + value.denominator.bit_length() + 10
         return Decimal(value.numerator) / Decimal(value.denominator)
 
 

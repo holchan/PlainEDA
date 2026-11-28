@@ -4,7 +4,8 @@ import itertools
 import shutil
 import tempfile
 import unittest
-from decimal import localcontext
+from decimal import Decimal, localcontext
+from fractions import Fraction
 from pathlib import Path
 
 from plaineda import application
@@ -248,3 +249,47 @@ class EmPortTests(unittest.TestCase):
         self.assertIn(("Kind", "port-geometry"), summary(standalone))
         serialized = dumps(load(geometry))
         self.assertEqual(dumps(loads(serialized)), serialized)
+
+    def test_terminating_fraction_output_preserves_every_digit(self):
+        from plaineda.analysis.port_geometry import decimal
+
+        values = (
+            Fraction(1, 2**100),
+            Fraction(1, 5**100),
+            Fraction(3, 2**200),
+            Fraction(-1, 2**101),
+        )
+        with localcontext() as context:
+            context.prec = 2
+            for value in values:
+                with self.subTest(value=value):
+                    self.assertEqual(Fraction(decimal(value)), value)
+
+    def test_inspection_preserves_long_decimal_bounds_and_area(self):
+        tiny = Decimal((0, tuple(map(int, str(5**100))), -100))
+        expected = Fraction(tiny) / 1000
+        document = load(self.geometry)
+
+        def narrow(value):
+            row = table(value)
+            low = list(sequence(row.require("min")))
+            high = list(sequence(row.require("max")))
+            low[1], high[1] = tiny.copy_negate(), tiny
+            return row.with_field("min", tuple(low)).with_field("max", tuple(high))
+
+        metals = table(document.require("conductors"))
+        self.change(
+            self.geometry,
+            "conductors",
+            Table(tuple((k, narrow(v) if k in {"SIG", "REF"} else v) for k, v in metals.entries)),
+        )
+        faces = sequence(
+            table(table(document.require("sheets")).require("launch")).require("faces")
+        )
+        self.change(self.geometry, "sheets.launch.faces", tuple(map(narrow, faces)))
+        with localcontext() as context:
+            context.prec = 2
+            surface = table(self.ports()[0].require("surface"))
+        self.assertEqual(Fraction(sequence(surface.require("min_mm"))[1]), -expected)
+        self.assertEqual(Fraction(sequence(surface.require("max_mm"))[1]), expected)
+        self.assertEqual(Fraction(surface.require("area_mm2")), 2 * expected)
