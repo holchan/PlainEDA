@@ -8,7 +8,7 @@ SI, PI, thermal and SPICE integrations retain their solver-specific semantics wh
 
 == Offline circuit-transient sources
 
-`plaineda/analysis/1` supports `circuit-transient`, `board-dc-drop`, `board-network` and `thermal-power-map` sources.
+`plaineda/analysis/1` supports `circuit-transient`, `board-dc-drop`, `board-network`, `thermal-power-map` and `em-lumped-ports` sources.
 A study declares a raw circuit asset, initial-state policy, time intervals and ordered signed voltage vectors.
 It requires neither a Project nor a solver installation.
 
@@ -238,3 +238,46 @@ Boundary-only or otherwise unresolved contacts produce `unverified` with implica
 Dynamic fill, omitted spans, unsupported pad or route geometry, offsets, additional conductor owners and unsupported stackups also produce located unverified dispositions.
 This bounded geometry finding supplies neither resistance nor return-current distribution, port calibration or solved S-parameters.
 Overall continuity remains unverified, readiness stays blocked and network output remains unavailable until independent execution and electrical evidence qualify them.
+
+
+== Offline rectangular lumped ports
+
+An `em-lumped-ports` study owns ordered ports and an explicit `geometry = { ref = "geometry.toml" }`.
+The shared `plaineda/port-geometry/1` source declares a complete local neighborhood: `length_unit` (`um`, `mm`, `mil` or `in`), named `conductors` and named `sheets` with `faces` arrays.
+Each conductor has three-number `min` and `max` bounds with three positive spans; each rectangular face has two positive spans and one zero span.
+Coordinates are finite exact decimals in one right-handed model frame.
+Other shapes and unknown fields are refused.
+
+Each port declares a case-insensitively unique `name`, exact `positive` and `reference` conductor keys, positive `reference_impedance` in `ohm` or `kohm`, and `surface = { sheet = "launch", at = ["0 mm", "0 mm", "0.5 mm"] }`.
+Each pick coordinate needs its own length unit.
+A face index identifies a current authored row for diagnostics and provenance; selection persists through the sheet key and physical pick.
+Closed containment collects every candidate before requiring one relative-interior hit.
+A split through the pick reports all matching rows with `PORT_SURFACE_AMBIGUOUS`; edit the pick to choose a half.
+A sole boundary hit and a missing hit have distinct refusals.
+
+Both declared solids must intersect the face on whole opposite parallel edges.
+Gaps, partial edges, area intersections and adjacent-edge contacts fail explicitly.
+Any closed-set touch by a third conductor or another assigned port surface is refused, including edge-only contact.
+Inspection normalizes bounds and area to mm and mm2.
+`line.from_mm` is the reference edge midpoint; `line.to_mm` is the positive edge midpoint.
+This defines the sign of `V(positive) - V(reference)` without a solver.
+
+`validate`, `inspect`, `graph` and `why` use the same guarded source closure.
+`why STUDY 'ports[name=input].line'` follows the current selected face row, authored pick, roles, geometry unit and both conductor bounds.
+Equivalent length/impedance units and reordered geometry rows preserve the semantic digest; port order, polarity and selected bounds are observable changes.
+Relocation preserves physical semantics and all consumed files retain exact input digests.
+No hidden selection identities or source-spelling attachments are serialized.
+`readiness.status` remains `blocked` with `NATIVE_EXECUTION_UNQUALIFIED`, and `output.status` is `unavailable` with the declared port order.
+There is no native execution or network-result qualification.
+
+[source,shell]
+----
+plaineda reference analysis --schema em-lumped-ports
+plaineda reference analysis --schema port-geometry
+plaineda reference analysis --blank em-lumped-ports
+plaineda reference analysis --blank port-geometry
+----
+
+The blanks form a small one-port example when saved together as `study.toml` and `geometry.toml`.
+Add a second face and ordered port with its own interior pick for a larger launch; conductor keys remain shared and exact.
+Renaming a sheet or conductor requires updating its authored port references; stale keys fail.

@@ -1,5 +1,6 @@
 """Human and machine syntax reference for the supported analysis source kind."""
 
+from plaineda.analysis import em_reference
 from plaineda.analysis.application import SCHEMA
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, freeze, table
@@ -381,6 +382,8 @@ def _power_map_blank() -> Table:
 
 
 def provide(request: ReferenceRequest) -> Table:
+    if (request.schema or request.blank) in em_reference.KINDS:
+        return em_reference.provide(request)
     if request.schema:
         selected = "circuit-transient" if request.schema == SCHEMA else request.schema
         if selected == "plaineda/dielectric-characterization/1":
@@ -444,11 +447,11 @@ def provide(request: ReferenceRequest) -> Table:
         freeze(
             {
                 "domain": "analysis",
-                "sections": tuple(_CONTRACTS),
+                "sections": (*tuple(_CONTRACTS), "em-lumped-ports", "port-geometry"),
                 "schema": SCHEMA,
                 "schema_export": False,
                 "structure_export": "plaineda/source-reference/1",
-                "structure_sections": tuple(_CONTRACTS),
+                "structure_sections": (*tuple(_CONTRACTS), "em-lumped-ports", "port-geometry"),
             }
         )
     )

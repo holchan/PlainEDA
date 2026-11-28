@@ -1,0 +1,20 @@
+schema = "plaineda/port-geometry/1"
+length_unit = "um"
+
+[conductors.SIG]
+min = [0, -1000, 1000]
+max = [10000, 1000, 1200]
+
+[conductors.REF]
+min = [0, -2000, -200]
+max = [10000, 2000, 0]
+
+[conductors.GUARD]
+min = [0, 1250, 400]
+max = [10000, 1500, 600]
+
+[sheets.launch]
+faces = [
+  { min = [0, -1000, 0], max = [0, 1000, 1000] },
+  { min = [10000, -1000, 0], max = [10000, 1000, 1000] },
+]

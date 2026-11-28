@@ -8,12 +8,14 @@ from decimal import Decimal, DecimalException, InvalidOperation, localcontext
 from pathlib import Path
 from typing import Literal, NoReturn, cast
 
+from plaineda.analysis import em_ports, port_geometry
 from plaineda.analysis.circuit import (
     parse_circuit,
     parse_voltage_vector,
     plan_circuit,
     validate_vectors,
 )
+from plaineda.analysis.em_ports import EmLumpedPortsStudy
 from plaineda.analysis.model import (
     BoardContact,
     BoardDcDropStudy,
@@ -2362,6 +2364,8 @@ def resolve_study(path: Path, graph: SourceGraph) -> Study:
     source = graph.resolve_table(path, expected_schema=SCHEMA, allow_compose=False)
     path = graph.owner(source, path)
     kind = _text(_required(source, "kind", path), path, "kind")
+    if kind == "em-lumped-ports":
+        return em_ports.resolve(path, graph, lambda v, p, f: _quantity(v, p, f, "resistance").value)
     if kind == "circuit-transient":
         return _resolve_circuit_study(path, graph)
     if kind == "board-dc-drop":
@@ -2375,7 +2379,8 @@ def resolve_study(path: Path, graph: SourceGraph) -> Study:
         f"Analysis kind {kind!r} is not supported by this source slice.",
         path,
         "kind",
-        "Choose circuit-transient, board-dc-drop, board-network, or thermal-power-map.",
+        "Choose circuit-transient, board-dc-drop, board-network, thermal-power-map, or "
+        "em-lumped-ports.",
     )
 
 
@@ -2708,6 +2713,8 @@ def _thermal_semantic(study: ThermalPowerMapStudy) -> Table:
 
 
 def _semantic(study: Study) -> Table:
+    if isinstance(study, EmLumpedPortsStudy):
+        return em_ports.semantic(study)
     if isinstance(study, CircuitTransientStudy):
         return _circuit_semantic(study)
     if isinstance(study, ThermalPowerMapStudy):
@@ -2748,6 +2755,8 @@ def _semantic(study: Study) -> Table:
 
 
 def _inspection(study: Study) -> Table:
+    if isinstance(study, EmLumpedPortsStudy):
+        return em_ports.inspection(study)
     if isinstance(study, CircuitTransientStudy):
         return _circuit_inspection(study)
     if isinstance(study, ThermalPowerMapStudy):
@@ -2909,6 +2918,16 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     """Adapt one validated typed study to the existing shared application surface."""
     _ = context
     root = graph.document(path)
+    if root.get("schema") == port_geometry.SCHEMA:
+        geometry = port_geometry.parse(root, path)
+        facts = port_geometry.document(geometry)
+        return Loaded(
+            "analysis",
+            root,
+            facts,
+            graph.snapshot(),
+            inspection=port_geometry.document(geometry, sort_faces=False),
+        )
     if root.get("schema") == "plaineda/dielectric-characterization/1":
         model = _characterization(path.name, path, "", graph)
         facts = _characterization_document(model)
@@ -2943,7 +2962,11 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     if value.graph is None or value.path is None:
         raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Explanation requires a source closure.")
     graph, owner = value.graph, value.path
+    if value.document.get("schema") == port_geometry.SCHEMA:
+        return explain(graph, value.document, path, owner)
     study = resolve_study(owner, graph)
+    if isinstance(study, EmLumpedPortsStudy):
+        return em_ports.provenance(study, graph, path)
     if isinstance(study, ThermalPowerMapStudy) and len(path) >= 2 and path[0] == "power_map":
         map_path = study.power_map.path
 
@@ -3079,6 +3102,23 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
 
 def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
     document = value.display
+    if document.get("schema") == port_geometry.SCHEMA:
+        return (
+            ("Kind", "port-geometry"),
+            ("Length unit", str(document.require("length_unit"))),
+            ("Conductors", ", ".join(k for k, _ in table(document.require("conductors")).entries)),
+            ("Sheets", ", ".join(k for k, _ in table(document.require("sheets")).entries)),
+        )
+    if document.get("kind") == "em-lumped-ports":
+        return (
+            ("Kind", "em-lumped-ports"),
+            ("Geometry source", str(document.require("geometry_source"))),
+            *(
+                (str(port.require("name")), canonical_json(port))
+                for port in map(table, sequence(document.require("ports")))
+            ),
+            ("Readiness", "blocked; native execution unqualified; network output unavailable"),
+        )
     if document.get("kind") != "circuit-transient":
         rows = [
             ("Kind", str(document.get("kind", "dielectric-characterization"))),
@@ -3412,7 +3452,11 @@ def descriptors() -> tuple[Descriptor, ...]:
         Descriptor(
             "analysis",
             "analysis",
-            (SourceType(SCHEMA), SourceType("plaineda/dielectric-characterization/1")),
+            (
+                SourceType(SCHEMA),
+                SourceType("plaineda/dielectric-characterization/1"),
+                SourceType(port_geometry.SCHEMA),
+            ),
             load,
             summary=summary,
             provenance=provenance,

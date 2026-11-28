@@ -1,0 +1,17 @@
+schema = "plaineda/analysis/1"
+kind = "em-lumped-ports"
+geometry = { ref = "geometry/launch.toml" }
+
+[[ports]]
+name = "input"
+surface = { sheet = "launch", at = ["0 mm", "0 mm", "500 um"] }
+positive = "SIG"
+reference = "REF"
+reference_impedance = "50 ohm"
+
+[[ports]]
+name = "output"
+surface = { sheet = "launch", at = ["10 mm", "0 mm", "500 um"] }
+positive = "SIG"
+reference = "REF"
+reference_impedance = "75 ohm"
