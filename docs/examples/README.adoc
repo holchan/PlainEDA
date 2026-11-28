@@ -33,6 +33,7 @@ Canonical TOML examples organized by domain. Use them as authoring templates, fi
 
 == Analysis
 
+* `analysis/specified-pin-current/` — offline `board-dc-drop` study (`study.toml`) with explicit current per selected sink pin and target `board/`.
 * `analysis/rc/` — standalone `circuit-transient` RC discharge study (`transient.toml`) paired with `discharge.cir`.
 * `analysis/thermal-power-map/` — offline `board-thermal-power-map` study (`study.toml`), `power-map.toml`, and target `board/`.
 
