@@ -10,37 +10,28 @@ from decimal import (
     ROUND_HALF_EVEN,
     Context,
     Decimal,
-    DecimalException,
     DivisionByZero,
     InvalidOperation,
     Overflow,
     localcontext,
 )
-from typing import Literal, cast
+from typing import cast
 
-from plaineda.core.diagnostics import PlainEDAError
+from plaineda.analysis.readback import (
+    ReportError as ReportError,
+)
+from plaineda.analysis.readback import (
+    bounded_frequency,
+    scaled,
+)
+from plaineda.analysis.readback import (
+    parse_frequency as parse_frequency,
+)
 from plaineda.core.document import Table as Document
 from plaineda.core.document import freeze, table
 
-type ResultCode = Literal[
-    "RESULT_PRINT_INVALID", "RESULT_QUANTITY_UNAVAILABLE", "RESULT_FREQUENCY_UNAVAILABLE"
-]
 type Lines = list[tuple[int, str]]
 type Columns = tuple[str, ...]
-
-
-class ReportError(PlainEDAError):
-    """Refuse incomplete report evidence or an unavailable stored measurement."""
-
-    def __init__(
-        self,
-        line: int,
-        message: str,
-        code: ResultCode = "RESULT_PRINT_INVALID",
-        remedy: str = "Provide a complete supported ASCII AC Print report.",
-    ) -> None:
-        self.line = line
-        super().__init__(code, message, f"line {line}", remedy)
 
 
 @dataclass(frozen=True)
@@ -117,55 +108,11 @@ def pages(text: str) -> list[Lines]:
     return groups
 
 
-def _bounded_decimal(token: str, line: int, *, scale_exponent: int = 0) -> Decimal:
-    if len(token) > 160:
-        raise ReportError(line, "frequency literal out of range")
-    exponent = re.search(r"[eE]([+-]?[0-9]+)$", token)
-    if exponent is not None and abs(int(exponent[1])) > 300:
-        raise ReportError(line, "frequency literal out of range")
-    value = Decimal(token)
-    if not value.is_finite() or value <= 0 or len(value.as_tuple().digits) > 128:
-        raise ReportError(
-            line, "expected a positive finite frequency with at most 128 significant digits"
-        )
-    value = _scaled(value, scale_exponent)
-    if abs(value.adjusted()) > 99:
-        raise ReportError(
-            line, "expected a positive finite frequency with a decimal order from -99 to 99"
-        )
-    return value
-
-
-def _scaled(value: Decimal, exponent: int) -> Decimal:
-    sign, digits, power = value.as_tuple()
-    return Decimal((sign, digits, cast(int, power) + exponent))
-
-
-def parse_frequency(token: str, *, bare_hz: bool = False) -> Decimal:
-    """Normalize a bounded frequency exactly, independently of caller Decimal settings."""
-    grammar = r"([+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
-    match = re.fullmatch(grammar + (r"" if bare_hz else r" +(?:Hz|kHz|MHz|GHz)"), token)
-    try:
-        if match is not None:
-            unit = "Hz" if bare_hz else token.rsplit(" ", 1)[-1]
-            return _bounded_decimal(
-                match[1], 1, scale_exponent={"Hz": 0, "kHz": 3, "MHz": 6, "GHz": 9}[unit]
-            )
-    except (DecimalException, ReportError):
-        pass
-    raise ReportError(
-        1,
-        "expected a positive finite frequency and a supported frequency unit",
-        "RESULT_FREQUENCY_UNAVAILABLE",
-        "Use a frequency such as '1 kHz' with Hz, kHz, MHz or GHz.",
-    )
-
-
 def sweep_hz(token: str, line: int) -> Decimal:
     match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(k?)", token, re.IGNORECASE)
     if not match:
         raise ReportError(line, "unsupported sweep frequency")
-    value = _bounded_decimal(match[1], line, scale_exponent=3 if match[2] else 0)
+    value = bounded_frequency(match[1], line, scale_exponent=3 if match[2] else 0)
     if match[2]:
         sign, digits, power = Decimal(match[1]).as_tuple()
         return Decimal((sign, digits + (0, 0, 0), cast(int, power)))
@@ -280,11 +227,11 @@ def check_grid(rows: tuple[PrintRow, ...], sweep: Sweep) -> None:
             if row.frequency > sweep.stop * Decimal("1.001"):
                 raise ReportError(row.line, "printed frequency exceeds sweep endpoint")
             ideal = sweep.start * Decimal(10) ** (Decimal(index) / sweep.density)
-            half_digit = _scaled(Decimal(5), cast(int, row.frequency.as_tuple().exponent) - 1)
+            half_digit = scaled(Decimal(5), cast(int, row.frequency.as_tuple().exponent) - 1)
             if abs(ideal - row.frequency) > half_digit:
                 raise ReportError(row.line, "printed frequency disagrees with DEC grid")
         last = rows[-1].frequency
-        half_digit = _scaled(Decimal(5), cast(int, last.as_tuple().exponent) - 1)
+        half_digit = scaled(Decimal(5), cast(int, last.as_tuple().exponent) - 1)
         if abs(last - sweep.stop) > half_digit:
             raise ReportError(sweep.line, "missing or different sweep endpoint")
 

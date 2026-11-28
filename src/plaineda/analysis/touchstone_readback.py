@@ -1,0 +1,234 @@
+"""Offline readback of explicit common-reference one-line two-port S RI exports."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from bisect import bisect_left
+from dataclasses import dataclass
+from decimal import Decimal
+
+from plaineda.analysis.readback import ReportError, scaled
+
+ORDER = ("S11", "S21", "S12", "S22")
+UNITS = {"HZ": 0, "KHZ": 3, "MHZ": 6, "GHZ": 9}
+NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?")
+
+
+def invalid(line: int, message: str) -> ReportError:
+    """Locate unsupported or malformed export evidence."""
+    return ReportError(
+        line,
+        message,
+        "RESULT_TOUCHSTONE_INVALID",
+        "Provide a complete ASCII two-port export with one explicit "
+        "common positive R and S RI option.",
+    )
+
+
+def number(token: str, line: int, shift: int = 0) -> Decimal:
+    """Read a bounded finite decimal without caller-context arithmetic."""
+    if len(token) > 160 or not NUMBER.fullmatch(token):
+        raise invalid(line, "invalid decimal token or literal longer than 160 characters")
+    exponent = re.search(r"[eE]([+-]?[0-9]+)$", token)
+    if exponent and abs(int(exponent[1])) > 300:
+        raise invalid(line, "decimal exponent out of range")
+    value = Decimal(token)
+    if len(value.as_tuple().digits) > 128:
+        raise invalid(line, "decimal literal exceeds 128 significant digits")
+    value = scaled(value, shift)
+    if value and abs(value.adjusted()) > 99:
+        raise invalid(line, "normalized decimal order must be from -99 through 99")
+    return value
+
+
+@dataclass(frozen=True)
+class Basis:
+    line: int
+    reference: str
+    frequency_unit: str
+    labels: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Row:
+    line: int
+    frequency: Decimal
+    tokens: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Sample:
+    network: Network
+    quantity: str
+    row: Row
+    pair_index: int
+
+    @property
+    def value(self) -> tuple[str, str]:
+        """Retain both original component tokens in real, imaginary order."""
+        return self.row.tokens[self.pair_index], self.row.tokens[self.pair_index + 1]
+
+    @property
+    def unit(self) -> str:
+        """S coefficients are dimensionless."""
+        return "1"
+
+    @property
+    def at_hz(self) -> str:
+        """Expose the exactly normalized stored coordinate."""
+        return str(self.row.frequency)
+
+    def document(self) -> dict[str, object]:
+        """Project the sample with its immutable basis and byte identity."""
+        additions: dict[str, object] = {
+            "quantity": self.quantity,
+            "unit": self.unit,
+            "value": self.value,
+            "encoding": "real-imaginary",
+            "outgoing_port": int(self.quantity[1]),
+            "incident_port": int(self.quantity[2]),
+            "frequency_token": self.row.tokens[0],
+            "at_hz": self.at_hz,
+            "sampling": "stored-export",
+            "origin": {
+                "data_line": self.row.line,
+                "columns": (self.pair_index + 1, self.pair_index + 2),
+            },
+        }
+        return {**self.network.inventory(), **additions}
+
+
+@dataclass(frozen=True)
+class Network:
+    raw: bytes
+    basis: Basis
+    rows: tuple[Row, ...]
+
+    def inventory(self) -> dict[str, object]:
+        """Expose only the recorded ordinal basis, labels and stored sample count."""
+        return {
+            "sha256": hashlib.sha256(self.raw).hexdigest(),
+            "quantities": dict.fromkeys(ORDER, "1"),
+            "ports": self.basis.labels or (None, None),
+            "reference_ohm": self.basis.reference,
+            "frequency_unit": self.basis.frequency_unit,
+            "samples": len(self.rows),
+            "option_line": self.basis.line,
+            "matrix_axes": ("outgoing", "incident"),
+            "phasor_time_convention": "unspecified",
+            "solver_samples": "unknown",
+        }
+
+    def query(self, name: str, hz: Decimal) -> Sample:
+        """Select an exact stored frequency without interpolation or basis transformation."""
+        if name not in ORDER:
+            raise ReportError(
+                self.basis.line,
+                f"quantity unavailable: {name}",
+                "RESULT_QUANTITY_UNAVAILABLE",
+                "Select S11, S21, S12 or S22.",
+            )
+        if (
+            not hz.is_finite()
+            or hz < 0
+            or len(hz.as_tuple().digits) > 128
+            or (hz and abs(hz.adjusted()) > 99)
+        ):
+            raise ReportError(
+                self.basis.line,
+                "expected a finite nonnegative frequency in Hz",
+                "RESULT_FREQUENCY_UNAVAILABLE",
+                "Select a stored frequency.",
+            )
+        grid = tuple(row.frequency for row in self.rows)
+        pos = bisect_left(grid, hz)
+        if pos == len(grid) or grid[pos] != hz:
+            neighbors = ", ".join(
+                str(row.frequency) for row in self.rows[max(0, pos - 1) : pos + 1]
+            )
+            raise ReportError(
+                self.basis.line,
+                f"frequency unavailable; neighboring stored Hz: {neighbors}",
+                "RESULT_FREQUENCY_UNAVAILABLE",
+                "Select an adjacent stored coordinate.",
+            )
+        return Sample(self, name, self.rows[pos], 1 + 2 * ORDER.index(name))
+
+
+def read(raw: bytes) -> Network:
+    """Validate the entire immutable snapshot before exposing any stored matrix."""
+    if len(raw) > 16 * 1024 * 1024:
+        raise invalid(1, "unsupported export size: maximum 16 MiB")
+    control = re.search(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", raw)
+    if control:
+        prefix = raw[: control.start()].replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        raise invalid(1 + prefix.count(b"\n"), "unsupported text control")
+    basis: Basis | None = None
+    rows: list[Row] = []
+    labels: list[str] = []
+    flag = False
+    for line, data in enumerate(raw.splitlines(), 1):
+        try:
+            text = data.decode("ascii")
+        except UnicodeDecodeError as error:
+            raise invalid(line, "expected an ASCII export") from error
+        content, _, comment = text.partition("!")
+        comment = comment.strip()
+        if re.match(r"Port\d+::", comment, re.IGNORECASE):
+            index = len(labels) + 1
+            if (
+                basis
+                or content.strip()
+                or index > 2
+                or not re.fullmatch(rf"Port{index}::\S+", comment)
+            ):
+                raise invalid(line, "incomplete, late, or out-of-order port label")
+            labels.append(comment)
+        elif comment.lower().startswith("touchstoneformatflag"):
+            if (
+                basis
+                or content.strip()
+                or flag
+                or not re.fullmatch(r"TouchstoneFormatFlag\s*=\s*1", comment, re.IGNORECASE)
+            ):
+                raise invalid(line, "unsupported or repeated export format flag")
+            flag = True
+        elif re.match(
+            r"(?:port\s+impedance|port\s*\[|gamma\b|data is not renormalized|"
+            r"modal data|\.diffchannels|mixed.mode)",
+            comment,
+            re.IGNORECASE,
+        ):
+            raise invalid(line, "unsupported port or wave basis")
+        fields = content.split()
+        if not fields:
+            continue
+        if fields[0] == "#":
+            option = tuple(f.upper() for f in fields)
+            if (
+                basis
+                or len(option) != 6
+                or option[1] not in UNITS
+                or option[2:5] != ("S", "RI", "R")
+            ):
+                raise invalid(line, "expected one explicit common positive R and S RI option")
+            if number(fields[-1], line) <= 0:
+                raise invalid(line, "expected a common positive real reference")
+            if len(labels) == 1:
+                raise invalid(line, "incomplete port labels")
+            basis = Basis(line, fields[-1], option[1], tuple(labels))
+        else:
+            if not basis or len(fields) != 9:
+                raise invalid(line, "expected a frequency and four RI pairs after the option")
+            hz = number(fields[0], line, UNITS[basis.frequency_unit])
+            if hz < 0 or (rows and hz <= rows[-1].frequency):
+                raise invalid(line, "frequencies must be nonnegative and strictly increasing")
+            for token in fields[1:]:
+                number(token, line)
+            if len(rows) >= 100000:
+                raise invalid(line, "unsupported table size: maximum 100000 samples")
+            rows.append(Row(line, hz, tuple(fields)))
+    if basis is None or not rows:
+        raise invalid(basis.line if basis else 1, "no complete two-port matrices")
+    return Network(raw, basis, tuple(rows))

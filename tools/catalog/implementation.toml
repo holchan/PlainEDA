@@ -169,6 +169,12 @@ path = "src/plaineda/analysis/pspice_readback.py"
 status = "partial"
 
 [[areas]]
+description = "Offline immutable one-line two-port Touchstone S RI inventory and exact stored-frequency queries with explicit common positive real reference. Frozen typed basis, rows and samples retain byte SHA-256, original tokens, ordered labels or ordinals and row/column provenance. Public controls cover directional matrix order, malformed and conflicting basis refusals, snapshot capture, relocation and caller-independent exact frequency conversion. No interpolation, phasor inference, physical terminal assignment or native solver qualification."
+id = "analysis-touchstone-readback"
+path = "src/plaineda/analysis/touchstone_readback.py"
+status = "partial"
+
+[[areas]]
 description = "Isolated Allegro 25.1 S010 adapters construct, reopen, and audit characterized Footprint and Board routes. A direct attachment probe verifies the exact 512000-byte binary input boundary and refusal at 512001 bytes; the owned PlainEDA state frame remains on the string route. The fixtures do not claim complete vendor-corpus coverage."
 id = "allegro-adapter"
 path = "src/plaineda/native/allegro/"
