@@ -1565,9 +1565,11 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
     """Resolve single-layer plain SMD contacts with certified local pin poses.
 
     Unmirrored centered circles are invariant under local pin rotation. Exact
-    local quarter turns also certify offset circles and centered rectangles.
-    Mirrored pins remain uncertified. Component quarter turns use the shared
-    physical-position transform; no drill or thermal geometry is inferred.
+    local quarter turns also certify offset circles and centered rectangles;
+    square extents remain exact under those turns, including when their offsets
+    rotate around the physical pin. Mirrored pins remain uncertified. Component
+    quarter turns use the shared physical-position transform; no drill or
+    thermal geometry is inferred.
     """
     result: list[_TopologyItem] = []
     definitions = {item.id.value: item.footprint for item in board.footprints}
@@ -1626,11 +1628,11 @@ def _component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
                 pad.shape == "CIRCLE" and not (pad.offset.x or pad.offset.y)
             ) or (
                 local_turns.denominator == 1
-                and (pad.shape == "CIRCLE" or not (pad.offset.x or pad.offset.y))
+                and (pad.shape in {"CIRCLE", "SQUARE"} or not (pad.offset.x or pad.offset.y))
             )
             if (
                 layer not in {"TOP", "BOTTOM"}
-                or pad.shape not in {"CIRCLE", "RECTANGLE"}
+                or pad.shape not in {"CIRCLE", "RECTANGLE", "SQUARE"}
                 or pad.flash
                 or (pin.rotation and not rotated_pad_supported)
             ):
@@ -1760,7 +1762,11 @@ def _verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                             ),
                             decimal_from_fraction(Fraction(pads[0].width) / 2),
                         )
-                    elif len(pads) == 1 and pads[0].shape == "RECTANGLE" and pads[0].flash is None:
+                    elif (
+                        len(pads) == 1
+                        and pads[0].shape in {"RECTANGLE", "SQUARE"}
+                        and pads[0].flash is None
+                    ):
                         pad = pads[0]
                         x = Fraction(via.at.x) + Fraction(pad.offset.x)
                         y = Fraction(via.at.y) + Fraction(pad.offset.y)
