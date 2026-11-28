@@ -52,7 +52,7 @@ source = ""
 "display.highlight_color" = 2
 
 [[compose]]
-source = "company-parameters.toml"
+source = "base-parameters.toml"
 include = ["text_blocks"]
 
 [[compose]]
