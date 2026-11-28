@@ -79,11 +79,21 @@ class UnitTestReportPlugin:
 
         for node_id in self.node_ids:
             reports = self.reports.get(node_id, [])
+            terminal_reports = [
+                report for report in reports if getattr(report, "context", None) is None
+            ]
+            phases = {report.when for report in terminal_reports}
+            setup_passed = any(
+                report.when == "setup" and report.outcome == "passed" for report in terminal_reports
+            )
+            complete = {"setup", "teardown"} <= phases and (not setup_passed or "call" in phases)
+            if not complete:
+                self.infrastructure_messages.append(f"Incomplete pytest item reports: {node_id}")
             failed = [report for report in reports if report.outcome == "failed"]
             phase_error = any(report.when in {"setup", "teardown"} for report in failed)
             call_failure = any(report.when == "call" for report in failed)
-            skipped = any(report.outcome == "skipped" for report in reports)
-            if phase_error or not reports:
+            skipped = any(report.outcome == "skipped" for report in terminal_reports)
+            if phase_error or not complete:
                 error_cases.append(node_id)
             elif call_failure:
                 failure_cases.append(node_id)
