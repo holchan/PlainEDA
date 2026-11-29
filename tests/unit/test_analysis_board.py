@@ -11,7 +11,7 @@ from pathlib import Path
 from plaineda.application import Context, registry
 from plaineda.cli import main
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import digest, sequence, table
+from plaineda.core.document import canonical_json, digest, freeze, sequence, table
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_reference import ReferenceRequest
 from tests.support import temporary_directory
@@ -300,6 +300,94 @@ class BoardStudyTests(unittest.TestCase):
         self.assertIsNone(
             table(table(report.require("output")).require("temperature")).get("value")
         )
+
+    def thermal_query(self, package, field):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = main(["--json", "why", str(package / "study.toml"), field])
+        self.assertEqual(code, 0, output.getvalue())
+        return json.loads(output.getvalue(), parse_float=Decimal)
+
+    def thermal_composed_package(self, root):
+        package = self.thermal_package(root, "composed")
+        (package / "map.toml").rename(package / "provider.toml")
+        (package / "map.toml").write_text(
+            'schema = "plaineda/composition/1"\ndomain = "power-map"\n'
+            '[[compose]]\nsource = "provider.toml"\n'
+            "[[compose]]\nset = { 'blocks[name=\"core\"].power' = 600 }\n"
+        )
+        return package
+
+    def test_thermal_display_selectors_recover_authored_power_and_corner_fields(self):
+        with temporary_directory() as root:
+            package = self.thermal_composed_package(root)
+            named = self.thermal_query(package, 'power_map.blocks[name="core"].power')
+            self.assertEqual(named["value"], Decimal(".6"))
+            row = self.thermal_query(package, "power_map.blocks[index=0]")["value"]
+            self.assertEqual(row["name"], "core")
+            for selector in ("index=000", "facts=" + canonical_json(freeze(row))):
+                indexed = self.thermal_query(package, f"power_map.blocks[{selector}].power")
+                self.assertEqual(indexed["value"], named["value"])
+                self.assertEqual(indexed["origins"], named["origins"])
+            edits = [o for o in named["origins"] if o["category"] == "compose-edit"]
+            self.assertEqual(
+                [(Path(o["source"]), o["operation"]) for o in edits],
+                [(package / "map.toml", 1)],
+            )
+            corner = self.thermal_query(package, "power_map.blocks[index=0].corners[index=1]")
+            self.assertEqual(corner["value"], [10, 6])
+            owners = {(Path(o["source"]), o["field"]) for o in corner["origins"]}
+            self.assertEqual(
+                owners,
+                {
+                    (package / "provider.toml", 'blocks[name="core"].origin'),
+                    (package / "provider.toml", 'blocks[name="core"].size'),
+                    (package / "provider.toml", "length_unit"),
+                    (package / "study.toml", "power_map.component"),
+                    (package / "board.toml", "units"),
+                    *(
+                        (package / "board.toml", f'placement.components[refdes="U1"].{f}')
+                        for f in ("at", "rotation", "side")
+                    ),
+                },
+            )
+            provider = package / "provider.toml"
+            header, *blocks = provider.read_text().split("\n[[blocks]]\n")
+            provider.write_text(header + "\n[[blocks]]\n" + "\n[[blocks]]\n".join(reversed(blocks)))
+            reordered = self.thermal_query(package, "power_map.blocks[index=0].power")
+            self.assertEqual(reordered["value"], named["value"])
+            self.assertEqual(reordered["origins"], named["origins"])
+
+    def test_thermal_equal_power_edit_retains_its_effective_writer(self):
+        with temporary_directory() as root:
+            package = self.thermal_composed_package(root)
+            study = package / "study.toml"
+            before = digest(load(study).semantic)
+            self.replace_source(package / "provider.toml", "power = 600", "power = 150")
+            self.assertEqual(digest(load(study).semantic), before)
+            self.assertEqual(
+                self.thermal_query(package, "power_map.blocks[index=0].power")["value"],
+                Decimal(".6"),
+            )
+            self.replace_source(package / "map.toml", "= 600 }", "= 250 }")
+            self.assertEqual(
+                self.thermal_query(package, "power_map.blocks[index=0].power")["value"],
+                Decimal(".25"),
+            )
+            self.assertEqual(
+                self.thermal_query(package, "power_map.total_power")["value"], Decimal("1.45")
+            )
+            self.assertNotEqual(digest(load(study).semantic), before)
+
+    def test_thermal_projected_coordinate_tracks_the_selected_component_pose(self):
+        with temporary_directory() as root:
+            package = self.thermal_composed_package(root)
+            self.replace_source(package / "study.toml", 'component = "U1"', 'component = "U10"')
+            center = self.thermal_query(package, "power_map.blocks[index=0].center")
+            self.assertEqual(center["value"], [Decimal("19.5"), Decimal("8.5")])
+            fields = {o["field"] for o in center["origins"]}
+            self.assertTrue(any('refdes="U10"' in field for field in fields))
+            self.assertFalse(any('refdes="U1"' in field for field in fields))
 
     def test_thermal_power_map_controls_follow_units_and_selected_placement(self):
         with temporary_directory() as root:
