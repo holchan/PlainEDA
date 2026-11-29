@@ -14,6 +14,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json
 
 if TYPE_CHECKING:
+    from plaineda.analysis import csdf_readback, pspice_readback, touchstone_readback
     from plaineda.analysis.readback import CoordinateSeries
 
 
@@ -47,6 +48,51 @@ def _show_coordinates(series: tuple[CoordinateSeries, ...], raw: bytes, *, machi
             print(f"{group['kind']} {quantities}".rstrip() + f" (line {group['heading_line']})")
             for record in group["records"]:
                 print(f"  {record['value']} {group['unit']}  (line {record['line']})")
+    return 0
+
+
+def _show_inventory(
+    report: csdf_readback.Waveform | pspice_readback.Report | touchstone_readback.Network,
+) -> int:
+    from plaineda.analysis import csdf_readback, pspice_readback, touchstone_readback
+
+    if isinstance(report, csdf_readback.Waveform):
+        print("Transient CSDF")
+        for section in (report.analog, report.digital):
+            records = section.records
+            coverage = f"{records[0].time} to {records[-1].time} s"
+            detail = f"{len(records)} records"
+            if section.kind == "digital":
+                detail += f", {len({record.time for record in records})} distinct times"
+            print(f"{section.kind.capitalize()}: {detail}, {coverage}")
+            for channel in section.channels:
+                aliases = "; ".join(alias.name for alias in channel.aliases)
+                unit = channel.unit if section.kind == "analog" else "digital updates; use --events"
+                print(f"  Column {channel.index}: {aliases} [{unit}]")
+    elif isinstance(report, pspice_readback.Report):
+        print_rows = report.tables[0].rows
+        print(f"AC Print profile: {report.identity.profile}")
+        print(
+            f"Frequency: {len(print_rows)} stored frequencies, "
+            f"{print_rows[0].frequency} to {print_rows[-1].frequency} Hz"
+        )
+        for page in report.tables:
+            for name in page.columns:
+                print(f"  {name} [{pspice_readback.UNITS[name[:2]]}]")
+    else:
+        rows = report.rows
+        print("Touchstone two-port S RI")
+        print(
+            f"Frequency: {len(rows)} stored frequencies, "
+            f"{rows[0].frequency} to {rows[-1].frequency} Hz"
+        )
+        for ordinal in (1, 2):
+            label = f": {report.basis.labels[ordinal - 1]}" if report.basis.labels else ""
+            print(f"  Port {ordinal}{label}")
+        print(f"Common reference: {report.basis.reference} ohm")
+        for name in touchstone_readback.ORDER:
+            print(f"  {name} [1] (dimensionless)")
+    print("Use --coordinates for exact stored query points.")
     return 0
 
 
@@ -92,6 +138,8 @@ def run(args: argparse.Namespace) -> int:
                     "Use a stored alias, --voltage POS NEG or --events with --at '46 ns'.",
                 )
             if not selectors:
+                if not args.json:
+                    return _show_inventory(waveform)
                 result = waveform.inventory()
             else:
                 seconds = csdf_readback.parse_time(
@@ -151,6 +199,8 @@ def run(args: argparse.Namespace) -> int:
                     str(args.report),
                     "Select a quantity from the report inventory.",
                 )
+            if not args.json:
+                return _show_inventory(report)
             result = report.inventory()
         else:
             if (args.at is None) == (args.at_hz is None):

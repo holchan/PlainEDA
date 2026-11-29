@@ -88,12 +88,14 @@ See xref:developer/support.adoc[Implementation support] for actual execution cov
 
 == Read saved results
 
-`plaineda result REPORT` inventories a supported saved AC Print report or
-one-line two-port Touchstone S RI export.
+`plaineda result REPORT` inventories a supported saved AC Print report,
+one-line two-port Touchstone S RI export or transient CSDF waveform.
+Human output lists queryable quantities, units and coverage; `--json` retains the
+complete structured inventory. Use `--coordinates` for exact stored query points.
 `plaineda result REPORT 'VP(OUT)' --at '1 kHz'` selects a saved expression at
 an exact printed coordinate, retaining tokens, units, byte digest and locations.
 Queries are offline and preserve the report bytes, including on refusal.
 Unsupported or incomplete evidence fails with a located diagnostic.
 `plaineda result network.s2p S21 --at '1 GHz'` reads both stored complex
 components with explicit reference impedance and ordinal port identity.
-See xref:domains/analysis.adoc[Analysis] for the bounded layouts and output fields.
+See xref:reference/saved-results.adoc[Saved results] for the bounded layouts and output fields.

@@ -1,0 +1,305 @@
+= Saved results
+:page-category: Reference
+:page-doc-type: Reference
+
+== Inventory and query a saved report
+
+Start with an inventory to find a saved expression or channel and its unit, then
+query one exact stored coordinate. No Workspace or simulator is required.
+For the shipped AC Print fixture:
+
+[source,shell]
+----
+plaineda result tests/fixtures/analysis/pspice-ac-print/sweep.out
+plaineda result tests/fixtures/analysis/pspice-ac-print/sweep.out 'VP(OUT)' --at '1 kHz'
+----
+
+The inventory names the profile and 401 stored frequencies from `10` to `100000` Hz,
+and lists `VP(OUT) [deg]` among the saved expressions.
+The query returns `VP(OUT): -7.234E+01 deg at 1.000E+03 Hz`.
+The two AC Print tables share one axis, counted once in the human inventory.
+
+Touchstone inventory lists its stored frequency count and range in Hz, each
+one-based port ordinal with its original label when present, the common reference
+in ohms, and dimensionless coefficients in file order: S11, S21, S12, S22.
+Unlabeled ports keep the same ordinals and coefficient order.
+
+Transient CSDF inventory lists each section's time range in seconds and record
+count, plus distinct digital times. One row per channel groups its original aliases
+in column order, with analog measurement units. Digital channels are updates queried
+through `--events`, rather than reconstructed signal states. For the shipped excerpt:
+
+[source,shell]
+----
+plaineda result tests/fixtures/analysis/csdf/osc-excerpt.csd
+plaineda result tests/fixtures/analysis/csdf/osc-excerpt.csd 'W(R1)' --at '0 s'
+----
+
+The inventory groups `V(b)` and `V(R1:1)` on analog column 14 and lists `W(R1) [W]`
+on column 23. It reports 6 analog records and 7 digital records at 6 distinct times.
+The power query returns `W(R1): 1.078E-02 W at 0 s`.
+
+Use `--coordinates` for the exact stored query points. Use `--json` to retain the
+complete public reader inventory, including byte identity and provenance.
+Both forms use one captured byte snapshot, validated in full before any inventory
+is printed; a malformed late record prevents partial output.
+
+The readers live in `src/plaineda/analysis/pspice_readback.py`,
+`src/plaineda/analysis/touchstone_readback.py` and
+`src/plaineda/analysis/csdf_readback.py`; command rendering lives in
+`src/plaineda/commands/result.py`.
+
+[[_find_stored_coordinates]]
+== Find stored coordinates
+
+Run `plaineda result REPORT --coordinates` to list the exact frequencies or times
+available for a sample query. Each row includes its one-based report line.
+With `--json`, `series` groups the records by Print table, Touchstone matrix or
+CSDF section. Use a record's `value` followed by its series `unit` with `--at`.
+The original coordinate spelling is in `token`, interpreted in `token_unit`.
+The SHA-256 identifies the report bytes used for the listing.
+
+AC Print keeps both quantity tables and their respective row locations.
+Touchstone normalizes the option-line frequency unit to Hz.
+CSDF keeps analog samples and digital updates on their own time grids.
+Repeated digital times retain every update record in file order.
+The listing describes the saved output. Solver integration steps are unknown.
+
+[[_saved_ac_print_results]]
+== Saved AC Print results
+
+Read an existing report without a Workspace, original circuit files or a simulator:
+
+[source,shell]
+----
+plaineda result sweep.out
+plaineda result sweep.out 'VP(OUT)' --at '1 kHz'
+plaineda --json result sweep.out 'IM(V_PRINT4)' --at '1 kHz'
+----
+
+The bounded ASCII reader accepts the archived PSpice 16.6.0 and PSpice Lite
+October 2012 page layout: one circuit description, one bias page, an optional
+noise page, two AC Print tables and a concluding job-statistics page.
+Both AC tables must belong to the same printed timestamp, backend, profile and
+temperature and match the ordered expressions in two echoed Print requests.
+The noise page supplies no saved AC quantities.
+The echoed `.AC DEC` directive owns the frequency grid and both endpoints,
+including a single-frequency sweep whose endpoints are equal.
+Tables must have identical positive, strictly increasing printed coordinates.
+Each frequency is checked against the DEC grid at half its last printed digit;
+a common omitted interior row is refused.
+AC table pages can exchange positions, and columns can exchange positions when
+their echoed requests, headings and values change together.
+`JOB CONCLUDED` must remain after the last table, before job statistics.
+
+Inventory JSON contains `sha256`, `backend`, `printed_timestamp`, `profile`,
+`temperature_degC`, `sweep` and `quantities`.
+The timestamp is retained as printed; no timezone or PlainEDA attempt is inferred.
+`sweep` contains the echoed `directive`, one-based `line`, `points_per_decade`,
+`start_hz`, `stop_hz` and `samples`.
+Saved expressions are exact, case-sensitive names: `VM(node)` in V,
+`VP(node)` in deg, `IM(device)` in A and `IP(device)` in deg.
+This layout requires two distinct supported expressions per request and refuses
+expressions repeated across requests. Voltage Print operands in the echo use
+bracketed node names; current operands name the device.
+The inventory and sample preserve printed values, rather than computing a circuit solution.
+In particular, phase is the saved PSpice phase for the declared expression;
+readback applies no polarity reversal or reference transformation.
+
+A sample adds `quantity`, `value`, `unit`, `at_hz`,
+`sampling = "stored-ac-print"` and `origin` to the inventory.
+`value` and `at_hz` are the original four-significant-digit numeric tokens.
+`origin` contains one-based `request_line`, `heading_line`, `data_line` and
+`column`, counting the frequency as column 1.
+For example, a saved `VP(OUT)` token `-7.234E+01` has unit `deg`.
+`--at` takes a positive finite decimal or scientific frequency separated by
+ASCII spaces from `Hz`, `kHz`, `MHz` or `GHz`; conversion is exact and case-sensitive.
+Lookup compares the normalized query to the printed coordinate exactly.
+There is no interpolation, recomputation or implicit nearest-point selection.
+For a printed axis containing `1.000E+03` and `1.023E+03`, a request for
+`1001 Hz` returns `RESULT_FREQUENCY_UNAVAILABLE` and those adjacent tokens.
+Diagnostics for queries outside the axis name the single nearest endpoint.
+An unsaved expression returns `RESULT_QUANTITY_UNAVAILABLE`.
+Missing or conflicting query arguments return `RESULT_QUERY_INVALID`.
+
+One immutable byte snapshot supplies parsing, SHA-256, inventory and lookup.
+Readback preserves the file bytes on success and refusal and remains usable
+after relocation; CRLF versus LF changes the byte digest while retaining
+line locations and measurements.
+Unreadable files return `RESULT_READ_FAILED`; malformed or incomplete reports,
+foreign or repeated pages, temperature/grid conflicts and solver failure
+markers return located `RESULT_PRINT_INVALID` diagnostics with repair advice.
+Only the characterized page sequence and numeric grammar are supported.
+Stepped runs, other pagination, transient Print, complex transformations and
+other output formats require separately supported readers.
+Report size is limited to 16 MiB, a table to 100000 samples and DEC density
+to 10000 points per decade. Frequency literals have at most 128 digits and
+normalized decimal orders from -99 through 99; query tokens have at most
+160 characters before unit normalization.
+DEC validation uses an owned 160-digit decimal context; caller precision,
+rounding and traps cannot change a stored lookup or unit conversion.
+No native execution, transient qualification or Board solver support follows
+from offline AC report readback.
+
+
+[[_stored_two_port_touchstone_results]]
+== Stored two-port Touchstone results
+
+Read a standalone export without a Board, wrapper, Workspace or simulator:
+
+[source,shell]
+----
+plaineda result network.s2p
+plaineda --json result network.s2p S21 --at '1 GHz'
+----
+
+The bounded ASCII reader requires one explicit option such as `# GHz S RI R 50`:
+`Hz`, `kHz`, `MHz` or `GHz` (case-insensitive in the export), S parameters,
+real-imaginary encoding and one common positive real reference in ohms.
+Each data line contains a frequency followed by four RI pairs in
+*S11, S21, S12, S22* order. Matrix axes are outgoing port, incident port.
+For example, `1 0 0 0.25 -0.5 0 0.125 0 0` records S21 as
+`0.25 - 0.5j` and S12 as `0 + 0.125j` at 1 GHz with that option.
+An optional ordered pair of pre-option comments, `!Port1::input` and
+`!Port2::output`, supplies display labels. Without labels, `ports` is
+`[null, null]`; coefficient names and one-based port ordinals retain identity.
+Labels do not establish physical terminals, polarity, reference planes or
+Board-to-solver geometry fidelity. The standalone export reports
+`phasor_time_convention = "unspecified"` and `solver_samples = "unknown"`.
+No phasor or solver behavior is inferred from its labels or numeric values.
+
+Inventory JSON contains `sha256`, `quantities` (all four entries with unit `1`),
+`ports`, the original `reference_ohm` token, normalized `frequency_unit`,
+`samples`, one-based `option_line`, `matrix_axes` and the two unknown-basis
+fields above. A sample adds `quantity`, `unit = "1"`, the two original
+component tokens in `value`, `encoding = "real-imaginary"`, `outgoing_port`,
+`incident_port`, original `frequency_token`, exactly normalized `at_hz`,
+`sampling = "stored-export"` and `origin`. Origin contains one-based
+`data_line` and both token `columns`, counting frequency as column 1.
+Thus S21 occupies columns 4 and 5, while S12 occupies columns 6 and 7.
+Human sample output names the coefficient and displays both components.
+
+The entire immutable byte snapshot is validated before inventory or lookup.
+Coordinates are nonnegative and strictly increasing; zero is supported here
+without changing the AC Print requirement for positive frequencies.
+Queries use the shared exact, case-sensitive frequency syntax described above.
+They select only stored normalized coordinates. An absent coordinate returns
+`RESULT_FREQUENCY_UNAVAILABLE` with adjacent stored Hz, or the nearest endpoint
+outside the axis. An absent coefficient returns `RESULT_QUANTITY_UNAVAILABLE`.
+Readback performs no interpolation, renormalization or matrix transformation.
+
+Incomplete or repeated options, malformed rows, partial or late labels,
+conflicting wave-basis declarations, nonfinite numbers, unsupported encoding,
+Touchstone keyword blocks, continuation rows and noise data return located
+`RESULT_TOUCHSTONE_INVALID` diagnostics. The recognized optional
+`TouchstoneFormatFlag = 1` comment may appear once before the option.
+Other free comments carry no interpreted semantics.
+Files ending in `.s2p`, or snapshots starting with `!`, `#` or `[`, select
+this reader; the recognized content remains usable under another filename.
+LF, CRLF and CR retain row positions; byte changes change the SHA-256.
+Exports are limited to 16 MiB and 100000 matrices. Numeric tokens have at most
+160 characters and 128 significant digits, explicit exponents within -300
+through 300, and normalized nonzero decimal orders within -99 through 99.
+Conversion and lookup do not depend on caller Decimal precision, rounding or traps.
+Native execution and physical or numerical solver qualification remain separate.
+
+[[_stored_transient_csdf_waveform_api]]
+== Stored transient CSDF waveform API
+
+The offline `result` command reads this saved waveform without a Workspace or solver.
+It recognizes `.csd` files and the observed `#H` content marker after relocation or renaming.
+Inventory takes no query or time. Select one stored analog alias, ordered voltage pair,
+or digital-event query with one exact time:
+
+[source,shell]
+----
+plaineda result oscillator.csd
+plaineda result oscillator.csd 'W(R1)' --at '0 s'
+plaineda result oscillator.csd --voltage R1:1 R1:2 --at '292.5 ns'
+plaineda --json result oscillator.csd --events --at-s 46e-9
+----
+
+`--at` requires a time unit for CSDF; `--at-s` accepts bare seconds.
+Frequency-only `--at-hz` is refused for CSDF, and CSDF-only time/event/voltage options
+are refused for AC Print and Touchstone reports. Their existing frequency queries are unchanged.
+Human sample output includes units and marks derived voltage; digital output preserves
+one line per stored record. JSON retains complete provenance and each explicit update.
+The input is captured once before parsing, and the entire snapshot is validated before
+inventory or a query can succeed.
+
+
+The offline `plaineda.analysis.csdf_readback.read(raw)` API validates one captured
+byte snapshot of the observed PSpice 16.2.0 (June 2008) ASCII CSDF layout.
+It returns an immutable typed `Waveform` with ordered analog and digital sections.
+Both sections are required, with matching recorded identity and time coverage,
+one header and alias table each, and explicit closing markers.
+The supported profile is real transient `Time` / `VAR_STEP` data with
+`ALLVALUES = NO`; every analog record nevertheless contains every declared column.
+Digital records contain only their explicit updates.
+
+`waveform.inventory()` exposes the SHA-256 of the captured bytes, recorded writer,
+section headers with original tokens and locations, section-specific alias groups,
+kind, units, column numbers, coverage, record counts, distinct times and update counts.
+The same name can belong to different columns in the two sections.
+Semicolons join names for one column, including across physical lines.
+Aliases resolve case-insensitively within their selected section.
+Data words carry explicit hexadecimal column indices; their order does not
+establish their channel identity.
+Analog `V(...)` and the observed terminal-voltage spellings use V, `I(...)` uses A,
+and `W(...)` uses W. Digital words use `kind = digital`, `unit = logic`;
+their original strength/level/transition tokens remain opaque stored words.
+Current-token controls are synthetic; the portable oscillator excerpt contains
+voltage and power channels, not an independently observed current channel.
+
+`waveform.query("W(R1)", Decimal("0"))` returns a typed stored analog sample.
+Its `document()` contains the original value token, exact `at_s`, original
+`time_token`, record line, aliases and alias locations, original hexadecimal
+`column_token`, word line and character column, unit and
+`sampling = stored-csdf-analog`, linked to the snapshot inventory and digest.
+Locations are one-based; the logical hexadecimal column index is independent
+of the physical character column.
+Power is read from its stored channel without a resistance assumption.
+
+`waveform.voltage("R1:1", "R1:2", Decimal("0"))` explicitly requests positive
+minus negative using the stored `V(R1:1)` and `V(R1:2)` aliases.
+Its typed sample and `document()` retain ordered operands, printed tokens and
+origins, and mark the difference `sampling = derived` with its subtraction method.
+For the portable oscillator excerpt this returns `2.8434` V at zero and
+`-3.3915` V at `292.5e-9` s; exchanging operands reverses the sign.
+An explicitly requested node `"0"` contributes a labeled SPICE-ground zero,
+not a stored column. Names do not prove physical pin mapping, circuit identity,
+resistance, or a relationship between voltage and stored power.
+
+`waveform.events(Decimal("46e-9"))` returns every digital record at that exact time,
+including repeated times and repeated column updates in file order.
+Its `document()` labels these `stored-csdf-digital-updates` and retains each
+record's time token, line and ordered words with column, aliases and origins.
+The excerpt has two separate 46 ns records, updating columns 3 and 5 with `+361`.
+The API does not collapse them into one timestamp entry, fill unstored values,
+or reconstruct digital state between updates.
+
+Queries require exact stored seconds as a bounded finite nonnegative `Decimal`.
+`parse_time("46 ns")` supplies exact unit conversion for `s`, `ms`, `us`, `ns`
+and `ps`; `bare_seconds=True` accepts a bare decimal or scientific literal.
+An absent analog or digital coordinate returns located `RESULT_TIME_UNAVAILABLE`
+with original neighboring stored time tokens, or the nearest endpoint outside
+coverage. For example, analog 46 ns is absent between `3.2001517057E-08` and
+`6.4003250837E-08` s even though digital updates exist at that time.
+An absent section-local alias returns `RESULT_QUANTITY_UNAVAILABLE`.
+There is no interpolation, implicit nearest selection, current derivation or
+recomputation of stored power.
+
+Unknown header fields and formats, conflicting identity or alias units,
+ambiguous aliases, malformed hexadecimal columns, repeated analog coordinates,
+decreasing times, sparse analog records, missing endpoints, malformed digital
+words, incomplete sections and trailing data return located `RESULT_CSDF_INVALID`.
+Only the observed two-section ASCII layout and writer version are supported;
+digital-only, analog-only, binary, stepped and complex layouts are refused.
+Snapshots are limited to 16 MiB, sections to 100000 records and 4096 columns.
+Numeric tokens have at most 160 characters and 128 significant digits,
+explicit exponents within -300 through 300 and nonzero decimal orders within
+-99 through 99. Conversion, stored lookup and exact subtraction are independent
+of caller Decimal precision, rounding, exponent limits and traps.
+LF, CRLF and CR retain physical line locations while their byte digests differ.
+The reader performs no file writes, native execution, solver qualification or
+inference about the solver's internal sample grid.
