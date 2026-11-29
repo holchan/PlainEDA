@@ -64,10 +64,57 @@ def test_csdf_listing_matches_each_digital_update_and_its_section(capsys):
 
 
 @pytest.mark.parametrize(
-    "query", [["S21"], ["--at", "0 Hz"], ["--events"], ["--voltage", "a", "b"]]
+    "query",
+    [
+        ["S21"],
+        ["--at", "0 Hz"],
+        ["--at-s", "0"],
+        ["--at-hz", "0"],
+        ["--events"],
+        ["--voltage", "a", "b"],
+    ],
 )
 def test_coordinate_listing_refuses_mixed_query_before_read(capsys, tmp_path, query):
     report = tmp_path / "absent.s2p"
     code, error = result(capsys, report, "--coordinates", *query)
     assert code == 1 and error["error"] == "RESULT_QUERY_INVALID"
     assert error["location"] == str(report)
+
+
+@pytest.mark.parametrize("format", ["ac-print", "touchstone"])
+def test_coordinate_listing_uses_one_captured_payload(capsys, tmp_path, monkeypatch, format):
+    raw = (
+        (SAVED / "pspice-ac-print/sweep.out").read_bytes()
+        if format == "ac-print"
+        else b"# Hz S RI R 50\n1 0 0 1 0 0 0 0 0\n"
+    )
+    report = tmp_path / "saved.data"
+    report.write_bytes(raw)
+    original = Path.read_bytes
+    visits = []
+
+    def capture(path):
+        data = original(path)
+        if path == report:
+            visits.append(path)
+            report.write_bytes(b"invalid replacement\n")
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", capture)
+    code, listing = result(capsys, report, "--coordinates")
+    assert code == 0 and visits == [report]
+    assert listing["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert listing["series"][0]["kind"] == format
+
+
+def test_coordinate_human_rows_follow_report_order_and_one_based_lines(capsys, tmp_path):
+    report = tmp_path / "saved.data"
+    report.write_bytes(
+        b"! directional sample\n# MHz S RI R 50\n0 0 0 1 0 0 0 0 0\n.0000025 0 0 .5 0 0 0 0 0\n"
+    )
+    assert main(["result", str(report), "--coordinates"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "touchstone S11, S21, S12, S22 (line 2)",
+        "  0 Hz  (line 3)",
+        "  2.5 Hz  (line 4)",
+    ]
