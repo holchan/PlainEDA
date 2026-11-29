@@ -17,7 +17,7 @@ from plaineda.analysis.contacts import (
 )
 from plaineda.analysis.model import BoardContact, BoardDcDropStudy, GroupedSink, Quantity
 from plaineda.analysis.quantities import describe_quantity, parse_quantity, quantity_document
-from plaineda.analysis.source import SCHEMA
+from plaineda.analysis.source import SCHEMA, readiness_issue
 from plaineda.analysis.source import fail as _fail
 from plaineda.analysis.source import fields as _fields
 from plaineda.analysis.source import location as _location
@@ -39,14 +39,6 @@ _DC_SOURCE_FIELDS = frozenset({"positive", "negative", "voltage", "sense"})
 _DC_SINK_FIELDS = frozenset(
     {"positive", "negative", "current", "component", "distribution", "occurrence"}
 )
-
-
-def readiness_issue(path: Path, code: str, field: str, message: str, remedy: str) -> Table:
-    return table(
-        freeze(
-            {"code": code, "location": _location(path, field), "message": message, "remedy": remedy}
-        )
-    )
 
 
 def _current_total(contacts: tuple[BoardContact, ...]) -> Decimal:

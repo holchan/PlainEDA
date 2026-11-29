@@ -6,7 +6,7 @@ from typing import NoReturn
 from plaineda.board import model as board_model
 from plaineda.board import source as board_source
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value
+from plaineda.core.document import Table, Value, freeze, table
 from plaineda.core.source_graph import SourceGraph
 
 SCHEMA = "plaineda/analysis/1"
@@ -92,3 +92,11 @@ def load_board(locator: str, path: Path, graph: SourceGraph) -> tuple[Path, boar
             diagnostic.remedy or "Repair the referenced Board source closure.",
         ) from error
     return board_path, resolved.value
+
+
+def readiness_issue(path: Path, code: str, field: str, message: str, remedy: str) -> Table:
+    return table(
+        freeze(
+            {"code": code, "location": location(path, field), "message": message, "remedy": remedy}
+        )
+    )
