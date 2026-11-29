@@ -44,8 +44,8 @@ class ArtworkPartsTests(unittest.TestCase):
                 json=True,
             )
             with (
-                patch("plaineda.commands.artwork.open_session") as open_session,
-                patch("plaineda.commands.artwork.write_session") as write_session,
+                patch("plaineda.native.max.edit_session.open_session") as open_session,
+                patch("plaineda.native.max.edit_session.write_session") as write_session,
                 self.assertRaises(PlainEDAError) as failure,
             ):
                 run_artwork(open_args, workspace, resolver)
@@ -66,9 +66,11 @@ class ArtworkPartsTests(unittest.TestCase):
                 json=True,
             )
             with (
-                patch("plaineda.commands.artwork.read_session", return_value=existing_session),
-                patch("plaineda.commands.artwork.open_session") as open_session,
-                patch("plaineda.commands.artwork.write_session") as write_session,
+                patch(
+                    "plaineda.native.max.edit_session.read_session", return_value=existing_session
+                ),
+                patch("plaineda.native.max.edit_session.open_session") as open_session,
+                patch("plaineda.native.max.edit_session.write_session") as write_session,
                 self.assertRaises(PlainEDAError) as failure,
             ):
                 run_artwork(reload_args, workspace, resolver)
@@ -107,9 +109,9 @@ class ArtworkPartsTests(unittest.TestCase):
             )
 
             with (
-                patch("plaineda.commands.artwork.read_session", return_value=session),
-                patch("plaineda.commands.artwork.reconcile", return_value=object()),
-                patch("plaineda.commands.artwork.save") as save,
+                patch("plaineda.native.max.edit_session.read_session", return_value=session),
+                patch("plaineda.native.max.reconcile.reconcile", return_value=object()),
+                patch("plaineda.native.max.edit_session.save") as save,
                 self.assertRaises(PlainEDAError) as failure,
             ):
                 run_artwork(args, workspace, Resolver.workspace(workspace))

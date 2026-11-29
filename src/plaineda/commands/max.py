@@ -9,7 +9,6 @@ from plaineda.application import state_directory
 from plaineda.commands.parsing import CommandGroup
 from plaineda.core.document import canonical_json, freeze, table
 from plaineda.core.workspace import Workspace
-from plaineda.native.max.installation import default_directory, install
 
 
 def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
@@ -22,6 +21,8 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
 
 
 def run(args: argparse.Namespace, workspace: Workspace | None, checkout: Path | None) -> int:
+    from plaineda.native.max.installation import default_directory, install
+
     destination = args.directory or default_directory()
     startup = destination.parent / "PlainEDA.ms" if args.directory is None else None
     installed = install(

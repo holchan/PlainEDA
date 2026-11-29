@@ -27,8 +27,6 @@ from plaineda.footprint import artwork_io
 from plaineda.footprint.artwork import Artwork, artwork_data, artwork_from_data
 from plaineda.footprint.artwork_context import validate_role
 from plaineda.footprint.package import read as read_package
-from plaineda.native.max.edit_session import open_session, read_session, save, write_session
-from plaineda.native.max.reconcile import reconcile
 
 
 def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
@@ -159,6 +157,8 @@ def run(
         print(canonical_json(table(freeze({"scopes": records}))))
         return 0
     if action == "open" or (action == "decode" and args.max_projection):
+        from plaineda.native.max.edit_session import open_session, write_session
+
         selected, owner, graph = _selection(args, resolver)
         transport = getattr(args, "session", None) or (
             state_directory(workspace, selected) / "max/sessions" / str(uuid4()) / "session.json"
@@ -183,6 +183,14 @@ def run(
         print(canonical_json(artwork_data(artwork)))
         return 0
     if action in {"reload", "save", "validate"}:
+        from plaineda.native.max.edit_session import (
+            open_session,
+            read_session,
+            save,
+            write_session,
+        )
+        from plaineda.native.max.reconcile import reconcile
+
         session = read_session(args.file)
         if not getattr(args, "library", ()) and session.resolver.providers:
             resolver = session.resolver
@@ -223,7 +231,14 @@ def run(
         return 0
     fingerprint = content_digest(args.file)
     data = table(read_json(args.file.read_text(encoding="utf-8")))
-    artwork: Artwork = reconcile(data) if action == "reconcile" else artwork_from_data(data)
+    artwork: Artwork
+    if action == "reconcile":
+        from plaineda.native.max.edit_session import read_session
+        from plaineda.native.max.reconcile import reconcile
+
+        artwork = reconcile(data)
+    else:
+        artwork = artwork_from_data(data)
     inputs = ((args.file.resolve(), fingerprint),)
     if action == "reconcile":
         validate_role(artwork, args.role, args.master_name)

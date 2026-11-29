@@ -6,7 +6,7 @@ import argparse
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 from plaineda.application import Context
@@ -30,7 +30,9 @@ from plaineda.footprint import package as footprint_package
 from plaineda.footprint.package import Footprint
 from plaineda.footprint.sources import Sources, clone_document
 from plaineda.footprint.unit_conversion import ConvertedFootprint, convert_sources_units
-from plaineda.native.allegro.observation import NativeValue, Observation
+
+if TYPE_CHECKING:
+    from plaineda.native.allegro.observation import NativeValue, Observation
 
 
 @dataclass(frozen=True)
