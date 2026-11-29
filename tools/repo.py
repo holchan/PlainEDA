@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import ast
+import hashlib
 import json
 import os
 import re
@@ -11,7 +13,9 @@ import subprocess
 import sys
 import tomllib
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -24,6 +28,233 @@ from plaineda.documentation import manual_path, serve_manual  # noqa: E402
 
 if TYPE_CHECKING:
     from implementation_evidence import AuditResult
+
+
+_CATALOG_DIMENSIONS = (
+    "model",
+    "source_read",
+    "source_write",
+    "validate",
+    "native_read",
+    "native_build",
+    "fresh_reopen",
+    "causal_edit",
+    "gen2",
+    "source_isolation",
+    "corpus",
+)
+_CATALOG_STATES = frozenset(
+    {"verified", "characterized", "refused", "absent", "not-run", "not-applicable"}
+)
+_CATALOG_PROOF_ROLES = ("positive", "negative", "reopen", "regression")
+_CATALOG_EVIDENCE_FIELDS = {
+    "capability",
+    "area",
+    "profile",
+    "test_id",
+    "test_file",
+    "sha256",
+}
+_CATALOG_CONTROL_FIELD = "control_evidence_id"
+
+
+@dataclass(frozen=True)
+class _LocalCatalogAudit:
+    """Local catalog results that do not require the Engineering reviewer."""
+
+    errors: tuple[str, ...]
+    gaps: tuple[str, ...]
+    promoted: tuple[str, ...]
+    complete: tuple[str, ...]
+    failed: tuple[str, ...] = ()
+
+
+def _catalog_is_link(path: Path) -> bool:
+    is_junction = getattr(Path, "is_junction", lambda item: False)
+    return path.is_symlink() or is_junction(path)
+
+
+def _catalog_test_path(value: object, root: Path) -> tuple[Path | None, str | None]:
+    if not isinstance(value, str) or not value or "\\" in value:
+        return None, "test_file must be a normalized repository-relative path"
+    relative = PurePosixPath(value)
+    if relative.is_absolute() or any(part in {".", ".."} for part in relative.parts):
+        return None, "test_file is not a safe repository-relative path"
+    if not relative.parts or relative.parts[0] != "tests":
+        return None, "test_file must refer to a file under tests/"
+    root = root.resolve()
+    candidate = root.joinpath(*relative.parts)
+    try:
+        resolved = candidate.resolve(strict=True)
+        resolved.relative_to(root)
+    except (OSError, ValueError):
+        return None, "test_file is missing or escapes the repository"
+    current = candidate
+    while current != root:
+        if _catalog_is_link(current):
+            return None, "test_file traverses a symlink or junction"
+        current = current.parent
+    if not resolved.is_file():
+        return None, "test_file is not an ordinary file"
+    return resolved, None
+
+
+def _catalog_test_symbols(test_id: str, test_file: str) -> tuple[str, ...] | None:
+    expected_module = test_file.removesuffix(".py").replace("/", ".")
+    if "::" in test_id:
+        module, *symbols = test_id.split("::")
+        if module != test_file or not symbols:
+            return None
+    else:
+        prefix = expected_module + "."
+        if not test_id.startswith(prefix):
+            return None
+        symbols = test_id[len(prefix) :].split(".")
+    if not symbols or any(not symbol for symbol in symbols):
+        return None
+    return tuple(symbols)
+
+
+def _catalog_defines_test(path: Path, symbols: tuple[str, ...]) -> bool:
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (OSError, UnicodeError, SyntaxError):
+        return False
+    nodes: list[ast.stmt] = tree.body
+    for symbol in symbols[:-1]:
+        definition = next(
+            (
+                node
+                for node in nodes
+                if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == symbol
+            ),
+            None,
+        )
+        if not isinstance(definition, ast.ClassDef):
+            return False
+        nodes = definition.body
+    final = symbols[-1]
+    return any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == final
+        and node.name.startswith("test_")
+        for node in nodes
+    )
+
+
+def _catalog_file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _audit_catalog_local(
+    rows: object, areas: set[str], root: Path
+) -> _LocalCatalogAudit:
+    """Validate local declarations without importing external review infrastructure."""
+    if not isinstance(rows, list):
+        return _LocalCatalogAudit(("Capability evidence must be an array of records",), (), (), ())
+    errors: list[str] = []
+    promoted: list[str] = []
+    seen: set[str] = set()
+    required = {"id", "area", "scope", "tests", *_CATALOG_DIMENSIONS}
+    optional = {"profile", "proofs"}
+    for row in rows:
+        if not isinstance(row, dict) or not required <= set(row) or set(row) - required - optional:
+            errors.append("Capability evidence must declare every dimension and no unknown fields")
+            continue
+        identity = row["id"]
+        if not isinstance(identity, str) or not identity or identity in seen:
+            errors.append("Capability evidence identity is invalid or duplicated")
+            continue
+        seen.add(identity)
+        if not isinstance(row["area"], str) or row["area"] not in areas:
+            errors.append(f"Unknown capability evidence area: {identity}")
+        if not isinstance(row["scope"], str) or not row["scope"].strip():
+            errors.append(f"Missing capability evidence scope: {identity}")
+        if any(not isinstance(row[key], str) or row[key] not in _CATALOG_STATES for key in _CATALOG_DIMENSIONS):
+            errors.append(f"Unknown capability evidence state: {identity}")
+        tests = row["tests"]
+        if (
+            not isinstance(tests, list)
+            or not tests
+            or not all(isinstance(value, str) and value for value in tests)
+        ):
+            errors.append(f"Missing capability evidence test IDs: {identity}")
+            test_ids: list[str] = []
+        else:
+            test_ids = tests
+        if row.get("native_build") != "verified":
+            continue
+        promoted.append(identity)
+        profile = row.get("profile")
+        if profile is not None and (not isinstance(profile, str) or not profile.strip()):
+            errors.append(f"{identity}: runtime profile must be a nonempty string")
+        proofs = row.get("proofs")
+        if proofs is None:
+            continue
+        if not isinstance(proofs, dict):
+            errors.append(f"{identity}: proofs must be a record")
+            continue
+        allowed = {"capability", "area", "profile", *_CATALOG_PROOF_ROLES}
+        unknown = set(proofs) - allowed
+        if unknown:
+            errors.append(f"{identity}: unknown proof fields {sorted(unknown)}")
+        for binding, expected in (("capability", identity), ("area", row["area"]), ("profile", profile)):
+            actual = proofs.get(binding)
+            if actual is not None and actual != expected:
+                errors.append(f"{identity}: proof {binding} {actual!r} does not match {expected!r}")
+        used_test_ids: dict[str, str] = {}
+        for role in _CATALOG_PROOF_ROLES:
+            references = proofs.get(role)
+            if references is None:
+                continue
+            if not isinstance(references, list):
+                errors.append(f"{identity}: {role} proof references must be an array")
+                continue
+            for index, reference in enumerate(references):
+                location = f"{identity}: {role}[{index}]"
+                if (
+                    not isinstance(reference, dict)
+                    or not set(reference) >= _CATALOG_EVIDENCE_FIELDS
+                    or set(reference) - _CATALOG_EVIDENCE_FIELDS - {_CATALOG_CONTROL_FIELD}
+                ):
+                    errors.append(f"{location}: evidence reference fields are incomplete or unknown")
+                    continue
+                for binding, expected in (("capability", identity), ("area", row["area"]), ("profile", profile)):
+                    if reference[binding] != expected:
+                        errors.append(f"{location}: {binding} {reference[binding]!r} does not match {expected!r}")
+                test_id = reference["test_id"]
+                test_file = reference["test_file"]
+                expected_digest = reference["sha256"]
+                if not isinstance(test_id, str) or test_id not in test_ids:
+                    errors.append(f"{location}: test_id is absent from the capability test list")
+                    continue
+                previous_role = used_test_ids.get(test_id)
+                if previous_role is not None:
+                    errors.append(f"{identity}: one test cannot stand in for both {previous_role} and {role}")
+                else:
+                    used_test_ids[test_id] = role
+                if not isinstance(test_file, str):
+                    errors.append(f"{location}: test_file must be a string")
+                    continue
+                test_path, path_error = _catalog_test_path(test_file, root)
+                if path_error is not None or test_path is None:
+                    errors.append(f"{location}: {path_error}")
+                    continue
+                symbols = _catalog_test_symbols(test_id, test_file)
+                if symbols is None or not _catalog_defines_test(test_path, symbols):
+                    errors.append(f"{location}: test_id does not resolve to a test in test_file")
+                    continue
+                if not isinstance(expected_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_digest):
+                    errors.append(f"{location}: sha256 must be 64 lowercase hexadecimal characters")
+                    continue
+                if _catalog_file_sha256(test_path) != expected_digest:
+                    errors.append(f"{location}: test_file hash mismatch")
+    return _LocalCatalogAudit(tuple(errors), (), tuple(promoted), ())
 
 
 def run(args: list[str], cwd: Path = ROOT) -> None:
@@ -248,8 +479,6 @@ def _catalog_validation(
     root: Path = ROOT, *, control_state: Path | None = None, review: bool = False
 ) -> tuple[list[str], AuditResult]:
     """Validate catalog paths and evidence while retaining reportable proof gaps."""
-    from implementation_evidence import audit, audit_local
-
     catalog = tomllib.loads(
         (root / "tools/catalog/implementation.toml").read_text(encoding="utf-8")
     )
@@ -268,11 +497,12 @@ def _catalog_validation(
         if not location.exists():
             errors.append(f"Missing implementation location for {identity}: {area['path']}")
     rows = catalog.get("verification", [])
-    capability_report = (
-        audit(rows, identities, root, control_state=control_state)
-        if review or control_state is not None
-        else audit_local(rows, identities, root)
-    )
+    if review or control_state is not None:
+        from implementation_evidence import audit
+
+        capability_report = audit(rows, identities, root, control_state=control_state)
+    else:
+        capability_report = _audit_catalog_local(rows, identities, root)
     errors.extend(capability_report.errors)
     return errors, capability_report
 
