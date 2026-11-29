@@ -103,8 +103,22 @@ class UnitTestRunnerTests(unittest.TestCase):
 
     def test_normal_and_optimized_collections_must_match(self):
         records = [
-            {"mode": "normal", "collection_sha256": "a" * 64},
-            {"mode": "optimized", "collection_sha256": "a" * 64},
+            {
+                "mode": "normal",
+                "collection_sha256": "a" * 64,
+                "inventory_sha256": "b" * 64,
+                "slow_sha256": "c" * 64,
+                "profile": "full",
+                "selection": "all",
+            },
+            {
+                "mode": "optimized",
+                "collection_sha256": "a" * 64,
+                "inventory_sha256": "b" * 64,
+                "slow_sha256": "c" * 64,
+                "profile": "full",
+                "selection": "all",
+            },
         ]
         self.assertTrue(_collections_match(records))
         records[1]["collection_sha256"] = "b" * 64
@@ -159,7 +173,9 @@ class UnitTestRunnerTests(unittest.TestCase):
     def test_duplicate_node_ids_reject_collection(self):
         plugin = UnitTestReportPlugin(ROOT)
         node_id = "tests/unit/test_fixture.py::test_same"
-        item = type("Item", (), {"nodeid": node_id})()
+        item = type(
+            "Item", (), {"nodeid": node_id, "get_closest_marker": lambda self, name: None}
+        )()
         session = type("Session", (), {"items": [item, item], "shouldfail": None})()
 
         plugin.pytest_collection_finish(session)

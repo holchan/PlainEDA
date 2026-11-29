@@ -26,7 +26,9 @@ class ParallelUnitRunnerTests(unittest.TestCase):
         for name in ("run_unit_tests.py", "unit_test_worker.py"):
             shutil.copyfile(ROOT / "tools" / name, root / "tools" / name)
         (root / "pyproject.toml").write_text(
-            '[tool.pytest.ini_options]\naddopts = ["--import-mode=importlib"]\n', encoding="utf-8"
+            '[tool.pytest.ini_options]\naddopts = ["--import-mode=importlib"]\n'
+            'markers = ["slow: stress sweep"]\n',
+            encoding="utf-8",
         )
         (root / "tests/unit/test_control.py").write_text(source, encoding="utf-8")
 
@@ -195,6 +197,12 @@ def test_pass(): pass
                 stdout.write_text("output", encoding="utf-8")
                 stderr.write_text("", encoding="utf-8")
                 summary = dict(
+                    profile="full",
+                    selection="all",
+                    inventory_node_ids=nodes,
+                    slow_node_ids=[],
+                    inventory_sha256=digest,
+                    slow_sha256=hashlib.sha256(b"").hexdigest(),
                     collection_node_ids=nodes,
                     assigned_node_ids=nodes[index::2],
                     completed_node_ids=nodes[index::2],
@@ -223,6 +231,12 @@ def test_pass(): pass
                 ("shard_index", 0),
                 ("tests", "invalid"),
                 ("subtests", {"failed": -1}),
+                ("profile", "fast"),
+                ("selection", "not slow"),
+                ("inventory_node_ids", nodes[:1]),
+                ("slow_node_ids", ["tests/unit/test_control.py::test_unknown"]),
+                ("inventory_sha256", "a" * 64),
+                ("slow_sha256", "a" * 64),
                 ("skipped", 1),
             ):
                 with self.subTest(key=key):
@@ -252,6 +266,172 @@ def test_pass(): pass
             self.assertEqual(completed.returncode, 2)
             self.assertIn("requires at least two jobs", completed.stderr)
             self.assertFalse((root / ".plaineda/unit-tests").exists())
+
+    def test_fast_profile_is_exact_and_default_full_executes_the_inventory(self):
+        source = """import sys, unittest
+from pathlib import Path
+import pytest
+def visit(name):
+    directory = Path("visits")
+    directory.mkdir(exist_ok=True)
+    with (directory / f"{int(sys.flags.optimize > 0)}-{name}").open("x") as stream:
+        stream.write(name)
+def test_fast(): visit("fast")
+@pytest.mark.slow
+@pytest.mark.parametrize("v", range(2))
+def test_slow(v): visit(f"slow-{v}")
+@pytest.mark.slow
+class TestSlowClass:
+    def test_class(self): visit("class")
+class TestUnit(unittest.TestCase):
+    @pytest.mark.slow
+    def test_slow_method(self): visit("method")
+    def test_fast_method(self): visit("method-fast")
+"""
+        with temporary_directory() as root:
+            self.prepare(root, source)
+            (root / "tests/unit/test_slow_module.py").write_text(
+                "import pytest\npytestmark = pytest.mark.slow\ndef test_module(): pass\n",
+                encoding="utf-8",
+            )
+            fast = self.invoke(root, "--profile", "fast", "--jobs", "4")
+            self.assertEqual(fast["profile"], "python-unit-fast")
+            self.assertEqual(fast["selection"], "not slow")
+            self.assertFalse(fast["full_inventory"])
+            self.assertEqual(fast["counts"]["tests"], 4)
+            self.assertEqual(
+                {p.name for p in (root / "visits").iterdir()},
+                {f"{m}-{name}" for m in (0, 1) for name in ("fast", "method-fast")},
+            )
+            evidence = root / fast["evidence_root"]
+            for mode in fast["modes"]:
+                summary = json.loads(
+                    (evidence / mode["shards"][0]["logs"]["stdout"]["path"])
+                    .read_text()
+                    .splitlines()[-1]
+                )
+                self.assertEqual(len(summary["inventory_node_ids"]), 7)
+                self.assertEqual(len(summary["slow_node_ids"]), 5)
+                self.assertEqual(len(summary["collection_node_ids"]), 2)
+            shutil.rmtree(root / "visits")
+            full = self.invoke(root, "--jobs", "4")
+            self.assertEqual(full["profile"], "python-unit")
+            self.assertEqual(full["selection"], "all")
+            self.assertTrue(full["full_inventory"])
+            self.assertEqual(full["counts"]["tests"], 14)
+            self.assertEqual(len(list((root / "visits").iterdir())), 12)
+            self.assertEqual(full["fingerprints"]["source"], fast["fingerprints"]["source"])
+            self.assertEqual(full["fingerprints"]["tests"], fast["fingerprints"]["tests"])
+            self.assertNotEqual(full["revision_id"], fast["revision_id"])
+            self.assertNotEqual(
+                full["fingerprints"]["selection"], fast["fingerprints"]["selection"]
+            )
+            for full_mode, fast_mode in zip(full["modes"], fast["modes"], strict=True):
+                self.assertEqual(full_mode["inventory_sha256"], fast_mode["inventory_sha256"])
+                self.assertEqual(full_mode["slow_sha256"], fast_mode["slow_sha256"])
+                self.assertNotEqual(full_mode["collection_sha256"], fast_mode["collection_sha256"])
+
+    def test_fast_refuses_empty_selection_and_mode_dependent_slow_membership(self):
+        with temporary_directory() as root:
+            self.prepare(root, "import pytest\n@pytest.mark.slow\ndef test_slow(): pass\n")
+            result = self.invoke(root, "--profile", "fast", "--jobs", "4", expected=1)
+            self.assertEqual(result["runner_status"], "ERRORED")
+            (root / "tests/unit/test_control.py").write_text(
+                "import sys, pytest\ndef test_fast(): pass\n"
+                "@pytest.mark.slow\ndef test_always_slow(): pass\n"
+                "if sys.flags.optimize:\n"
+                "    @pytest.mark.slow\n    def test_extra_slow(): pass\n",
+                encoding="utf-8",
+            )
+            result = self.invoke(root, "--profile", "fast", "--jobs", "4", expected=1)
+            self.assertEqual(result["runner_status"], "ERRORED")
+            self.assertEqual(
+                result["modes"][0]["collection_sha256"], result["modes"][1]["collection_sha256"]
+            )
+            self.assertIn("collections differ", result["validation_error"])
+            (root / "tests/unit/test_control.py").write_text(
+                "import sys, pytest\ndef test_fast(): pass\n"
+                "@pytest.mark.slow\ndef test_always_slow(): pass\n"
+                "@pytest.mark.slow if sys.flags.optimize else "
+                "pytest.mark.skipif(False, reason='control')\n"
+                "def test_conditional(): pass\n",
+                encoding="utf-8",
+            )
+            result = self.invoke(root, "--profile", "fast", "--jobs", "4", expected=1)
+            self.assertEqual(result["runner_status"], "ERRORED")
+
+    def test_fast_does_not_hide_unmarked_failure_and_full_retains_slow_failure(self):
+        with temporary_directory() as root:
+            self.prepare(
+                root,
+                "import pytest\ndef test_fast(): pass\n"
+                "@pytest.mark.slow\ndef test_slow(): pytest.fail('slow control')\n",
+            )
+            fast = self.invoke(root, "--profile", "fast", "--jobs", "4")
+            self.assertEqual(fast["runner_status"], "PASSED")
+            full = self.invoke(root, "--jobs", "4", expected=1)
+            self.assertEqual(full["runner_status"], "FAILED")
+            self.assertEqual(full["counts"]["failures"], 2)
+            (root / "tests/unit/test_control.py").write_text(
+                "import pytest\ndef test_fast(): pytest.fail('fast control')\n"
+                "@pytest.mark.slow\ndef test_slow(): pass\n",
+                encoding="utf-8",
+            )
+            fast = self.invoke(root, "--profile", "fast", "--jobs", "4", expected=1)
+            self.assertEqual(fast["runner_status"], "FAILED")
+            self.assertEqual(fast["counts"]["failures"], 2)
+
+    def test_parent_rejects_self_consistent_inexact_fast_selections(self):
+        nodes = [f"tests/unit/test_control.py::test_{name}" for name in ("a", "b", "slow")]
+
+        def digest(values):
+            return hashlib.sha256("".join(n + "\n" for n in values).encode()).hexdigest()
+
+        with temporary_directory() as root:
+            stdout, stderr = root / "out", root / "err"
+            stdout.touch()
+            stderr.touch()
+            summary = dict(
+                profile="fast",
+                selection="not slow",
+                inventory_node_ids=nodes,
+                inventory_sha256=digest(nodes),
+                slow_node_ids=nodes[2:],
+                slow_sha256=digest(nodes[2:]),
+                collection_node_ids=nodes[:2],
+                collection_sha256=digest(nodes[:2]),
+                assigned_node_ids=nodes[:2],
+                completed_node_ids=nodes[:2],
+                collection_complete=True,
+                shard_index=0,
+                shard_count=1,
+                optimized=False,
+                tests=2,
+                failures=0,
+                errors=0,
+                skipped=0,
+                failure_cases=[],
+                error_cases=[],
+                skipped_cases=[],
+                subtests={},
+                infrastructure_error=False,
+                successful=True,
+            )
+            result = ProcessResult("PASSED", 0, 0.1, summary, stdout, stderr, "", "")
+            _validate_shards("normal", [result], "fast")
+            with self.assertRaises(ValueError):
+                _validate_shards("normal", [result])
+            for selected in (nodes[:1], nodes, nodes[1:]):
+                forged = dict(
+                    summary,
+                    collection_node_ids=selected,
+                    collection_sha256=digest(selected),
+                    assigned_node_ids=selected,
+                    completed_node_ids=selected,
+                    tests=len(selected),
+                )
+                with self.subTest(selected=selected), self.assertRaises(ValueError):
+                    _validate_shards("normal", [replace(result, summary=forged)], "fast")
 
     def test_cancellation_event_terminates_worker_without_accepting_summary(self):
         with temporary_directory() as root:

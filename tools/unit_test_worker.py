@@ -12,7 +12,14 @@ from typing import Any
 class UnitTestReportPlugin:
     """Retain one terminal outcome for each repository-relative pytest item."""
 
-    def __init__(self, root: Path, shard_index: int = 0, shard_count: int = 1) -> None:
+    def __init__(
+        self, root: Path, shard_index: int = 0, shard_count: int = 1, profile: str = "full"
+    ) -> None:
+        if profile not in {"full", "fast"}:
+            raise ValueError("Unknown unit selection profile.")
+        self.profile = profile
+        self.inventory_node_ids: list[str] = []
+        self.slow_node_ids: list[str] = []
         if not 0 <= shard_index < shard_count:
             raise ValueError("Invalid unit shard coordinates.")
         self.shard_index = shard_index
@@ -58,7 +65,18 @@ class UnitTestReportPlugin:
                 f"Duplicate pytest node IDs: {', '.join(duplicates)}"
             )
             session.shouldfail = "Duplicate pytest node IDs were rejected."
-        self.collection_node_ids = sorted(set(collected))
+        self.inventory_node_ids = sorted(set(collected))
+        self.slow_node_ids = sorted(
+            node_id
+            for item, node_id in zip(session.items, collected, strict=True)
+            if item.get_closest_marker("slow") is not None
+        )
+        slow = set(self.slow_node_ids)
+        self.collection_node_ids = [
+            node_id
+            for node_id in self.inventory_node_ids
+            if self.profile == "full" or node_id not in slow
+        ]
         self.node_ids = self.collection_node_ids[self.shard_index :: self.shard_count]
         selected = set(self.node_ids)
         session.items[:] = [
@@ -149,6 +167,12 @@ class UnitTestReportPlugin:
         summary: dict[str, Any] = {
             "schema": "plaineda/unit-run/1",
             "optimized": sys.flags.optimize > 0,
+            "profile": self.profile,
+            "selection": "all" if self.profile == "full" else "not slow",
+            "inventory_node_ids": self.inventory_node_ids,
+            "slow_node_ids": self.slow_node_ids,
+            "inventory_sha256": _digest(self.inventory_node_ids),
+            "slow_sha256": _digest(self.slow_node_ids),
             "shard_index": self.shard_index,
             "shard_count": self.shard_count,
             "collection_node_ids": self.collection_node_ids or self.node_ids,
@@ -183,14 +207,18 @@ class UnitTestReportPlugin:
         return summary
 
 
+def _digest(nodes: list[str]) -> str:
+    return hashlib.sha256("".join(node + "\n" for node in nodes).encode()).hexdigest()
+
+
 def run_unit_tests(
-    root: Path, shard_index: int = 0, shard_count: int = 1
+    root: Path, shard_index: int = 0, shard_count: int = 1, profile: str = "full"
 ) -> tuple[dict[str, Any], int]:
     """Run tests/unit once and return a hook-derived summary and worker exit code."""
     import pytest
 
     repository = root.resolve()
-    plugin = UnitTestReportPlugin(repository, shard_index, shard_count)
+    plugin = UnitTestReportPlugin(repository, shard_index, shard_count, profile)
     exit_code = int(
         pytest.main(
             [
