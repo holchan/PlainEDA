@@ -21,6 +21,7 @@ from plaineda.schematic.authoring import blank
 from plaineda.schematic.comparison import page_state, state
 from plaineda.schematic.engine import load as load_schematic
 from plaineda.schematic.engine import load_page
+from plaineda.schematic.field_provenance import provenance
 from plaineda.schematic.source import layout
 from plaineda.symbol.source import clone_document
 
@@ -182,6 +183,7 @@ def descriptors() -> tuple[Descriptor, ...]:
             build=build,
             create=create,
             summary=inspect_summary,
+            provenance=provenance,
             reference=provide,
             extract=extract,
             native_inputs=(".dsn",),
@@ -196,6 +198,7 @@ def descriptors() -> tuple[Descriptor, ...]:
             page,
             container="Schematic",
             summary=inspect_summary,
+            provenance=provenance,
             reference=provide,
         ),
     )
