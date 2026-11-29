@@ -15,7 +15,7 @@ import implementation_evidence
 from generate_reference import rendered_outputs
 from implementation_evidence import DIMENSIONS, PROOF_ROLES, audit, check
 
-from tests.support import temporary_directory
+from tests.support import directory_junction, temporary_directory
 
 
 class ImplementationEvidenceTests(unittest.TestCase):
@@ -32,6 +32,34 @@ class ImplementationEvidenceTests(unittest.TestCase):
             hash_crlf,
             implementation_evidence._symbol_sha256(changed, "Owner.build"),
         )
+
+    def test_control_state_rejects_linked_ancestor_before_resolution(self):
+        with temporary_directory() as root:
+            real = root / "real"
+            control = real / "control"
+            control.mkdir(parents=True)
+            state = control / "ops-execution-state.json"
+            original = json.dumps(
+                {"schema": "plaineda/ops-execution-state/1", "evidence": {}, "tasks": []}
+            ).encode()
+            state.write_bytes(original)
+            direct, error = implementation_evidence._load_control_context(state)
+            self.assertIsNone(error)
+            self.assertIsNotNone(direct)
+            alias = root / "alias"
+            try:
+                directory_junction(alias, real)
+            except OSError as exc:
+                self.skipTest(f"Creating a directory link is unavailable: {exc}")
+            try:
+                context, error = implementation_evidence._load_control_context(
+                    alias / "control" / state.name
+                )
+                self.assertIsNone(context)
+                self.assertIn("symlink or junction", error or "")
+                self.assertEqual(state.read_bytes(), original)
+            finally:
+                alias.rmdir()
 
     def _promoted_row(self, root: Path, identity: str = "board-demo") -> dict:
         relative = "tests/native/test_gate_demo.py"

@@ -639,21 +639,24 @@ options:
 [source,text]
 ----
 usage: plaineda symbol new [-h] [--id IDENTITY] [--template TEMPLATE]
-                           [--output OUTPUT] [--json] [--workspace PATH]
-                           [--library NAME=PATH]
+                           [--output OUTPUT] [--unit {mm,mil,in,um}]
+                           [--accuracy {0,1,2,3,4,5,6}] [--json]
+                           [--workspace PATH] [--library NAME=PATH]
                            name
 
 positional arguments:
   name
 
 options:
-  -h, --help           show this help message and exit
-  --id IDENTITY        Choose a stable source identity
-  --template TEMPLATE  Copy a canonical template as an independent source
-  --output OUTPUT      Destination (default: workspace source location)
-  --json               Emit JSON for automation
-  --workspace PATH     Select a workspace explicitly
-  --library NAME=PATH  Add an explicit library provider
+  -h, --help            show this help message and exit
+  --id IDENTITY         Choose a stable source identity
+  --template TEMPLATE   Copy a canonical template as an independent source
+  --output OUTPUT       Destination (default: workspace source location)
+  --unit {mm,mil,in,um}
+  --accuracy {0,1,2,3,4,5,6}
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
 ----
 
 == schematic
@@ -680,21 +683,24 @@ options:
 [source,text]
 ----
 usage: plaineda schematic new [-h] [--id IDENTITY] [--template TEMPLATE]
-                              [--output OUTPUT] [--json] [--workspace PATH]
-                              [--library NAME=PATH]
+                              [--output OUTPUT] [--unit {mm,mil,in,um}]
+                              [--accuracy {0,1,2,3,4,5,6}] [--json]
+                              [--workspace PATH] [--library NAME=PATH]
                               name
 
 positional arguments:
   name
 
 options:
-  -h, --help           show this help message and exit
-  --id IDENTITY        Choose a stable source identity
-  --template TEMPLATE  Copy a canonical template as an independent source
-  --output OUTPUT      Destination (default: workspace source location)
-  --json               Emit JSON for automation
-  --workspace PATH     Select a workspace explicitly
-  --library NAME=PATH  Add an explicit library provider
+  -h, --help            show this help message and exit
+  --id IDENTITY         Choose a stable source identity
+  --template TEMPLATE   Copy a canonical template as an independent source
+  --output OUTPUT       Destination (default: workspace source location)
+  --unit {mm,mil,in,um}
+  --accuracy {0,1,2,3,4,5,6}
+  --json                Emit JSON for automation
+  --workspace PATH      Select a workspace explicitly
+  --library NAME=PATH   Add an explicit library provider
 ----
 
 == board
