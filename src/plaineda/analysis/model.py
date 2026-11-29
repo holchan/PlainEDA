@@ -73,6 +73,7 @@ class BoardMaterialBinding:
     characterization: DielectricCharacterization
     board_value: Decimal | None
     layers: tuple[Table, ...]
+    temperature_covered: bool
     evaluations: tuple[Table, ...]
 
 
