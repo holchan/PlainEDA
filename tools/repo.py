@@ -166,7 +166,9 @@ def check(
         if ops_report.get("checkpoint") != "CURRENT":
             raise RuntimeError(f"External Control checkpoint is not CURRENT at {control_state}.")
         print(f"Control evidence context: {control_state} (state_source=control)")
-    catalog_errors, capability_report = _catalog_validation(control_state=control_state)
+    catalog_errors, capability_report = _catalog_validation(
+        control_state=control_state, review=verify_control_evidence
+    )
     errors.extend(catalog_errors)
     from check_requirements import check as check_requirement_tests
 
@@ -230,19 +232,23 @@ def check(
             "Capability evidence gate failed: "
             f"{len(capability_report.gaps)} promoted capability gap(s); INT1-006 is not complete."
         )
-    print(
-        f"PASS: {len(pages)} pages, local references, registry generation, and example schemas; "
-        f"capability evidence PASS {len(capability_report.complete)}, "
-        f"GAP {len(capability_report.gaps)}, FAIL {len(capability_report.failed)} "
-        f"of {len(capability_report.promoted)} promoted records."
+    summary = (
+        f"PASS: {len(pages)} pages, local references, registry generation, and example schemas"
     )
+    if verify_control_evidence:
+        summary += (
+            f"; capability evidence PASS {len(capability_report.complete)}, "
+            f"GAP {len(capability_report.gaps)}, FAIL {len(capability_report.failed)} "
+            f"of {len(capability_report.promoted)} promoted records."
+        )
+    print(summary)
 
 
 def _catalog_validation(
-    root: Path = ROOT, *, control_state: Path | None = None
+    root: Path = ROOT, *, control_state: Path | None = None, review: bool = False
 ) -> tuple[list[str], AuditResult]:
     """Validate catalog paths and evidence while retaining reportable proof gaps."""
-    from implementation_evidence import audit
+    from implementation_evidence import audit, audit_local
 
     catalog = tomllib.loads(
         (root / "tools/catalog/implementation.toml").read_text(encoding="utf-8")
@@ -261,8 +267,11 @@ def _catalog_validation(
             continue
         if not location.exists():
             errors.append(f"Missing implementation location for {identity}: {area['path']}")
-    capability_report = audit(
-        catalog.get("verification", []), identities, root, control_state=control_state
+    rows = catalog.get("verification", [])
+    capability_report = (
+        audit(rows, identities, root, control_state=control_state)
+        if review or control_state is not None
+        else audit_local(rows, identities, root)
     )
     errors.extend(capability_report.errors)
     return errors, capability_report
@@ -278,7 +287,7 @@ def capability_evidence_report(
     root: Path = ROOT, *, control_state: Path | None = None
 ) -> AuditResult:
     """Return exact proof gaps, optionally against one explicit external Control state."""
-    _, report = _catalog_validation(root, control_state=control_state)
+    _, report = _catalog_validation(root, control_state=control_state, review=True)
     return report
 
 
