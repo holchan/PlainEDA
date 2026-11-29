@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from plaineda.commands.footprint import CommandGroup, state_directory
+from plaineda.application import state_directory
+from plaineda.commands.parsing import CommandGroup
 from plaineda.core.document import canonical_json, freeze, table
 from plaineda.core.workspace import Workspace
 from plaineda.native.max.installation import default_directory, install

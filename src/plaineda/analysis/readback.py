@@ -4,9 +4,30 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal, DecimalException
-from typing import Literal, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 from plaineda.core.diagnostics import PlainEDAError
+
+
+class StoredCoordinate(TypedDict):
+    value: str
+    token: str
+    line: int
+
+
+class CoordinateSeries(TypedDict):
+    kind: Literal["ac-print", "touchstone", "csdf-analog", "csdf-digital"]
+    unit: Literal["Hz", "s"]
+    token_unit: str
+    heading_line: int
+    quantities: NotRequired[tuple[str, ...]]
+    records: list[StoredCoordinate]
+
+
+def stored_coordinate(value: Decimal, token: str, line: int) -> StoredCoordinate:
+    """Preserve the file token and supply a numeric spelling accepted by --at."""
+    return {"value": str(value) if value else "0", "token": token, "line": line}
+
 
 type ResultCode = Literal[
     "RESULT_PRINT_INVALID",

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Protocol
 from uuid import uuid4
 
 from plaineda.application import BuildControls, BuildRequest, Context, ExtractRequest
 from plaineda.application import state_directory as state_directory
+from plaineda.commands.parsing import CommandGroup as CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, table
 from plaineda.core.project import Project
@@ -22,10 +22,6 @@ from plaineda.footprint.operations import (
     replace_padstack,
 )
 from plaineda.footprint.package import Footprint, read
-
-
-class CommandGroup(Protocol):
-    def add_parser(self, name: str, *, help: str = "") -> argparse.ArgumentParser: ...
 
 
 def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:

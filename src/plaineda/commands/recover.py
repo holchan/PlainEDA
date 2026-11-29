@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from plaineda.commands.footprint import CommandGroup
+from plaineda.commands.parsing import CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, sequence, table, text
 from plaineda.core.recovery import (

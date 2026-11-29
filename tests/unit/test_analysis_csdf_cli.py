@@ -120,7 +120,7 @@ def test_time_and_event_selectors_do_not_change_frequency_formats(capsys, tmp_pa
 
 @pytest.mark.parametrize(
     "arguments",
-    [(), ("W(R1)", "--at", "0 s"), ("--events", "--at", "46 ns")],
+    [(), ("--coordinates",), ("W(R1)", "--at", "0 s"), ("--events", "--at", "46 ns")],
 )
 def test_inventory_and_queries_parse_one_captured_byte_snapshot(capsys, report, arguments):
     original = Path.read_bytes
@@ -141,7 +141,7 @@ def test_inventory_and_queries_parse_one_captured_byte_snapshot(capsys, report, 
     assert report.read_bytes() != RAW
 
 
-@pytest.mark.parametrize("arguments", [(), ("W(R1)", "--at", "0 s")])
+@pytest.mark.parametrize("arguments", [(), ("--coordinates",), ("W(R1)", "--at", "0 s")])
 def test_late_incomplete_data_refuses_before_inventory_or_query(capsys, report, arguments):
     report.write_bytes(RAW.rsplit(b"#;", 1)[0] + b"#BROKEN\n")
     code, result = invoke(capsys, report, *arguments)

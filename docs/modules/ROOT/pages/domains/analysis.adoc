@@ -482,6 +482,21 @@ The blanks form a small one-port example when saved together as `study.toml` and
 Add a second face and ordered port with its own interior pick for a larger launch; conductor keys remain shared and exact.
 Renaming a sheet or conductor requires updating its authored port references; stale keys fail.
 
+== Find stored coordinates
+
+Run `plaineda result REPORT --coordinates` to list the exact frequencies or times
+available for a sample query. Each row includes its one-based report line.
+With `--json`, `series` groups the records by Print table, Touchstone matrix or
+CSDF section. Use a record's `value` followed by its series `unit` with `--at`.
+The original coordinate spelling is in `token`, interpreted in `token_unit`.
+The SHA-256 identifies the report bytes used for the listing.
+
+AC Print keeps both quantity tables and their respective row locations.
+Touchstone normalizes the option-line frequency unit to Hz.
+CSDF keeps analog samples and digital updates on their own time grids.
+Repeated digital times retain every update record in file order.
+The listing describes the saved output. Solver integration steps are unknown.
+
 == Saved AC Print results
 
 Read an existing report without a Workspace, original circuit files or a simulator:
