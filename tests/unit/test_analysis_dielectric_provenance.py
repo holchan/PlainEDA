@@ -5,8 +5,8 @@ import json
 import shutil
 import unittest
 from contextlib import redirect_stdout
-from decimal import Decimal as D
 from decimal import ROUND_DOWN, ROUND_UP, Inexact, Rounded, localcontext
+from decimal import Decimal as D
 from pathlib import Path
 
 from plaineda.application import Context, registry
@@ -77,6 +77,8 @@ class DielectricProvenanceTests(unittest.TestCase):
         provider = provider or self.curve
         result = [(self.study, "materials.COUPON_LAM.ref", "inline")]
         result.extend((self.study, f"sweep.{bound}", "inline") for bound in bounds)
+        result.append((self.study, "temperature", "inline"))
+        result.append((provider, "temperature", "shared-ref"))
         if len(points) > 1:
             result.append((provider, "interpolation", "shared-ref"))
         result.extend(
@@ -226,6 +228,142 @@ class DielectricProvenanceTests(unittest.TestCase):
         self.study = self.package / "studies/channel.toml"
         self.curve = self.package / "studies/laminate.toml"
         self.replace(self.study, 'start = "1 GHz"', 'start = "4 GHz"')
+
+    def projection_coupon(self):
+        fixture = (
+            Path(__file__).resolve().parents[1]
+            / "fixtures/analysis/board-return-projection"
+        )
+        self.package = self.root / "board-return-projection"
+        shutil.copytree(fixture, self.package)
+        self.study = self.package / "study.toml"
+        self.curve = self.package / "studies/laminate.toml"
+
+    def readiness_issues(self, loaded):
+        readiness = table(loaded.display.require("readiness"))
+        return tuple(table(issue) for issue in sequence(readiness.require("issues")))
+
+    def test_study_temperature_gates_evaluations_and_preserves_temperature_provenance(self):
+        self.projection_coupon()
+        baseline = self.load()
+        self.assertEqual(
+            [row.require("relative_permittivity") for row in self.rows(baseline)],
+            [D("4.2"), D("3.9"), D("3.6")],
+        )
+        intervals = canonical_json(
+            table(baseline.display.require("return_projection")).require("intervals")
+        )
+        self.assertNotIn(
+            "MODEL_TEMPERATURE_UNCOVERED",
+            {issue.require("code") for issue in self.readiness_issues(baseline)},
+        )
+        self.assertIn(
+            "NATIVE_EXECUTION_UNQUALIFIED",
+            {issue.require("code") for issue in self.readiness_issues(baseline)},
+        )
+
+        self.replace(self.study, 'temperature = "20 degC"', 'temperature = "30 degC"')
+        uncovered = self.load()
+        self.assertEqual(self.rows(uncovered), ())
+        binding = table(table(uncovered.display.require("materials")).require("COUPON_LAM"))
+        self.assertEqual(binding.require("disposition"), "unavailable")
+        self.assertEqual(binding.require("board_scalar"), D("4.2"))
+        model_temperature = table(table(binding.require("model")).require("temperature"))
+        self.assertEqual(model_temperature.require("value"), D("20"))
+        self.assertEqual(model_temperature.require("unit"), "degC")
+        self.assertEqual(len(sequence(table(binding.require("model")).require("points"))), 2)
+        self.assertTrue(sequence(binding.require("layers")))
+        self.assertEqual(
+            canonical_json(
+                table(uncovered.display.require("return_projection")).require("intervals")
+            ),
+            intervals,
+        )
+        temperature_issues = [
+            issue
+            for issue in self.readiness_issues(uncovered)
+            if issue.require("code") == "MODEL_TEMPERATURE_UNCOVERED"
+        ]
+        self.assertEqual(len(temperature_issues), 1)
+        self.assertEqual(temperature_issues[0].require("location"), f"{self.study}:temperature")
+        message = temperature_issues[0].require("message")
+        self.assertIn("COUPON_LAM", message)
+        self.assertIn("20 degC", message)
+        self.assertIn("30 degC", message)
+        self.assertIn(
+            "NATIVE_EXECUTION_UNQUALIFIED",
+            {issue.require("code") for issue in self.readiness_issues(uncovered)},
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            self.reading(uncovered)
+        self.assertEqual(caught.exception.diagnostic.code, "FIELD_NOT_FOUND")
+
+        self.replace(self.curve, 'temperature = "20 degC"', 'temperature = "30 degC"')
+        covered = self.load()
+        self.assertEqual(
+            [row.require("relative_permittivity") for row in self.rows(covered)],
+            [D("4.2"), D("3.9"), D("3.6")],
+        )
+        self.assertNotIn(
+            "MODEL_TEMPERATURE_UNCOVERED",
+            {issue.require("code") for issue in self.readiness_issues(covered)},
+        )
+        self.assertIn(
+            "NATIVE_EXECUTION_UNQUALIFIED",
+            {issue.require("code") for issue in self.readiness_issues(covered)},
+        )
+
+        provider = self.package / "provider.toml"
+        provider.write_bytes(self.curve.read_bytes())
+        forwarding = self.package / "forward.toml"
+        forwarding.write_text('ref = "provider.toml"\n', encoding="utf-8")
+        self.replace(self.study, 'ref = "studies/laminate.toml"', 'ref = "forward.toml"')
+        self.curve = provider
+        forwarded = self.load()
+        self.assertEqual(
+            [row.require("relative_permittivity") for row in self.rows(forwarded)],
+            [D("4.2"), D("3.9"), D("3.6")],
+        )
+        for field, value in (
+            ("relative_permittivity", D("3.9")),
+            ("rounded.relative_permittivity", False),
+        ):
+            path = f"materials.COUPON_LAM.evaluations[index=1].{field}"
+            reading = self.api.read(forwarded, tuple(path.split(".")))
+            self.assertEqual(reading.value, value)
+            self.assertEqual(
+                self.origins(reading),
+                self.expected((0, 1), ("start", "stop"), "relative_permittivity", provider),
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = main(["--json", "why", str(self.study), path])
+            self.assertEqual(code, 0, output.getvalue())
+            why = json.loads(output.getvalue(), parse_float=D)
+            self.assertEqual(why["value"], value)
+            self.assertEqual(
+                [
+                    (Path(event["source"]), event["field"], event["category"])
+                    for event in why["origins"]
+                ],
+                self.expected((0, 1), ("start", "stop"), "relative_permittivity", provider),
+            )
+
+        self.replace(self.study, 'stop = "10 GHz"', 'stop = "12 GHz"')
+        partial = self.load()
+        self.assertEqual(
+            [table(row.require("frequency")).require("value") for row in self.rows(partial)],
+            [D("1e9"), D("6.5e9")],
+        )
+        partial_codes = {issue.require("code") for issue in self.readiness_issues(partial)}
+        self.assertIn("MODEL_OUT_OF_RANGE", partial_codes)
+        self.assertNotIn("MODEL_TEMPERATURE_UNCOVERED", partial_codes)
+        self.assertIn("NATIVE_EXECUTION_UNQUALIFIED", partial_codes)
+        self.assertEqual(self.reading(partial, "index=0").value, D("4.2"))
+        self.assertEqual(
+            self.reading(partial, "index=1").value,
+            D("3.8333333333333333333333333333333333333333333333333"),
+        )
 
     def test_coupon_repeating_loss_is_reproducible_through_inspection_and_why(self):
         self.coupon()

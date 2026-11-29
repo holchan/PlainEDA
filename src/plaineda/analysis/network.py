@@ -130,7 +130,9 @@ def resolve(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
         if not isinstance(raw_binding, Table):
             _fail("EXPECTED_TABLE", "A material binding must be a table.", path, f"materials.{key}")
         bindings.append(
-            dielectric.bind(key, raw_binding, path, board, graph, evaluation_frequencies)
+            dielectric.bind(
+                key, raw_binding, path, board, graph, temperature, evaluation_frequencies
+            )
         )
     return BoardNetworkStudy(
         path.resolve(),
@@ -227,12 +229,15 @@ def inspection(study: BoardNetworkStudy) -> tuple[Table, list[Table]]:
                 "The sweep exceeds characterized frequencies.",
                 "Restrict the sweep or bind a characterization covering its complete band.",
             )
-        if study.temperature.value != model.temperature.value:
+        if not binding.temperature_covered:
+            study_temperature = describe_quantity(quantity_document(study.temperature))
+            model_temperature = describe_quantity(quantity_document(model.temperature))
             issue(
                 "MODEL_TEMPERATURE_UNCOVERED",
                 "temperature",
-                "The model covers another temperature.",
-                "Use the characterized temperature or bind a matching model.",
+                f"Material {binding.board_material} is characterized at {model_temperature}; "
+                f"the study requests {study_temperature}.",
+                "Bind a characterization matching the study temperature.",
             )
         for layer in binding.layers:
             if layer.get("frequency") is not None:
@@ -256,7 +261,11 @@ def inspection(study: BoardNetworkStudy) -> tuple[Table, list[Table]]:
                                 if binding.board_value is not None
                                 else {}
                             ),
-                            "disposition": "study model replaces Board scalar",
+                            "disposition": (
+                                "study model replaces Board scalar"
+                                if binding.temperature_covered
+                                else "unavailable"
+                            ),
                             "layers": binding.layers,
                             "evaluations": binding.evaluations,
                         }
@@ -346,6 +355,9 @@ def provenance(
                         origins.extend(
                             explain(graph, graph.document(study.path), ("sweep", bound), study.path)
                         )
+                    origins.extend(
+                        explain(graph, graph.document(study.path), ("temperature",), study.path)
+                    )
                     origins.extend(
                         dielectric.coefficient_origins(
                             binding.characterization, hz, field, study.path, graph

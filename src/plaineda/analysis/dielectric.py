@@ -152,6 +152,7 @@ def bind(
     path: Path,
     board: board_model.Board,
     graph: SourceGraph,
+    study_temperature: Quantity,
     evaluation_frequencies: tuple[Quantity, ...],
 ) -> BoardMaterialBinding:
     _fields(relation, frozenset({"ref"}), path, f"materials.{key}")
@@ -202,19 +203,22 @@ def bind(
         for layer in board.technology.layers
         if layer.material == key or layer.frequency is not None
     )
+    temperature_covered = study_temperature.value == characterization.temperature.value
     evaluations = tuple(
         _evaluate_characterization(characterization, frequency, path)
         for frequency in evaluation_frequencies
-        if characterization.points[0].frequency.value
+        if temperature_covered
+        and characterization.points[0].frequency.value
         <= frequency.value
         <= characterization.points[-1].frequency.value
     )
     return BoardMaterialBinding(
-        key,
-        characterization,
-        board_material.dielectric_constant,
-        layers,
-        evaluations,
+        board_material=key,
+        characterization=characterization,
+        board_value=board_material.dielectric_constant,
+        layers=layers,
+        temperature_covered=temperature_covered,
+        evaluations=evaluations,
     )
 
 
@@ -285,7 +289,9 @@ def coefficient_origins(
     model: DielectricCharacterization, hz: Decimal, field: str, study: Path, graph: SourceGraph
 ) -> tuple[Provenance, ...]:
     first, last = _bracket(model, hz, study)
-    paths: list[tuple[str, ...]] = [("interpolation",)] if first != last else []
+    paths: list[tuple[str, ...]] = [("temperature",)]
+    if first != last:
+        paths.append(("interpolation",))
     for index in range(first, last + 1):
         row = f"points[index={index}]"
         paths.extend([(row, "frequency"), (row, field)])
