@@ -28,15 +28,21 @@ class ProcessResult:
     stdout_path: Path
     stderr_path: Path
     error: str | None = None
+    partial_path: Path | None = None
 
 
-def worker(shard_index: int = 0, shard_count: int = 1, profile: str = "full") -> int:
+def worker(
+    shard_index: int = 0,
+    shard_count: int = 1,
+    profile: str = "full",
+    partial_output: Path | None = None,
+) -> int:
     """Execute the selected pytest unit collection in one Python mode."""
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "src"))
     from unit_test_worker import run_unit_tests
 
-    summary, exit_code = run_unit_tests(ROOT, shard_index, shard_count, profile)
+    summary, exit_code = run_unit_tests(ROOT, shard_index, shard_count, profile, partial_output)
     print(
         json.dumps(summary, separators=(",", ":")),
         flush=True,
@@ -62,6 +68,97 @@ def _worker_summary(stdout: bytes) -> dict[str, Any] | None:
     return None
 
 
+def _partial_summary(
+    path: Path | None, *, status: str, returncode: int | None, error: str | None
+) -> dict[str, Any] | None:
+    if path is None or not path.is_file():
+        return None
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    value = cast(dict[str, Any], parsed)
+    if value.get("schema") != "plaineda/unit-run-partial/1":
+        return None
+    items_value = value.get("items")
+    if not isinstance(items_value, list) or any(not isinstance(item, dict) for item in items_value):
+        return None
+    items = cast(list[dict[str, Any]], items_value)
+    node_id_values = [item.get("node_id") for item in items]
+    if any(not isinstance(node_id, str) for node_id in node_id_values):
+        return None
+    node_ids = cast(list[str], node_id_values)
+    if len(node_ids) != len(set(node_ids)):
+        return None
+    outcome_values = [item.get("outcome") for item in items]
+    if any(
+        not isinstance(outcome, str) or outcome not in {"passed", "failed", "error", "skipped"}
+        for outcome in outcome_values
+    ):
+        return None
+    outcomes = cast(list[str], outcome_values)
+    subtests_value = value.get("subtests")
+    if not isinstance(subtests_value, dict) or any(
+        type(subtests_value.get(key, 0)) is not int or subtests_value.get(key, 0) < 0
+        for key in ("passed", "failed", "skipped")
+    ):
+        return None
+    subtests = cast(dict[str, Any], subtests_value)
+    interrupted = value.get("last_started_node_id")
+    if interrupted is not None and not isinstance(interrupted, str):
+        return None
+    cases = {
+        "failed": sorted(
+            node_id
+            for node_id, outcome in zip(node_ids, outcomes, strict=True)
+            if outcome == "failed"
+        ),
+        "error": sorted(
+            node_id
+            for node_id, outcome in zip(node_ids, outcomes, strict=True)
+            if outcome == "error"
+        ),
+        "skipped": sorted(
+            node_id
+            for node_id, outcome in zip(node_ids, outcomes, strict=True)
+            if outcome == "skipped"
+        ),
+    }
+    completed = sorted(node_ids)
+    interrupted = interrupted if interrupted not in set(completed) else None
+    return {
+        "schema": "plaineda/unit-run/1",
+        "partial": True,
+        "optimized": value.get("optimized"),
+        "profile": value.get("profile"),
+        "selection": value.get("selection"),
+        "shard_index": value.get("shard_index"),
+        "shard_count": value.get("shard_count"),
+        "inventory_node_ids": value.get("inventory_node_ids"),
+        "slow_node_ids": value.get("slow_node_ids"),
+        "collection_node_ids": value.get("collection_node_ids"),
+        "assigned_node_ids": value.get("assigned_node_ids"),
+        "completed_node_ids": completed,
+        "collection_complete": value.get("collection_complete"),
+        "items": items,
+        "subtests": {key: subtests.get(key, 0) for key in ("passed", "failed", "skipped")},
+        "tests": len(completed),
+        "failures": len(cases["failed"]),
+        "errors": len(cases["error"]),
+        "skipped": len(cases["skipped"]),
+        "failure_cases": cases["failed"],
+        "error_cases": cases["error"],
+        "skipped_cases": cases["skipped"],
+        "interrupted_node_id": interrupted,
+        "successful": False,
+        "infrastructure_error": True,
+        "infrastructure_message": error
+        or f"Worker {status.lower()} (exit code {returncode}) before a complete summary.",
+    }
+
+
 def run_process(
     command: list[str],
     *,
@@ -70,6 +167,7 @@ def run_process(
     stderr_path: Path,
     environment: dict[str, str],
     cancellation: Event | None = None,
+    partial_output_path: Path | None = None,
 ) -> ProcessResult:
     """Run one owned unit worker and stream complete output directly to retained logs."""
     started = time.monotonic()
@@ -122,29 +220,35 @@ def run_process(
                 error = "The owned unit worker was cancelled; its complete logs were retained."
 
     stdout_content = stdout_path.read_bytes()
-    summary = _worker_summary(stdout_content)
-    if status is not None:
-        return ProcessResult(
-            status,
-            returncode,
-            time.monotonic() - started,
-            summary,
-            stdout_path,
-            stderr_path,
-            error,
+    complete_summary = _worker_summary(stdout_content)
+    if complete_summary is None and status is None:
+        status = "ERRORED"
+        error = (
+            f"Worker exited with code {returncode} without a structured pytest summary."
+            if returncode is not None
+            else "Worker exited without a structured pytest summary."
         )
-    if summary is None:
-        status = "ERRORED"
-        error = "Worker exited without a structured pytest summary."
-    elif summary.get("infrastructure_error") is True:
-        status = "ERRORED"
-        error = str(summary.get("infrastructure_message") or "Unit collection or execution failed.")
-    elif returncode == 0 and summary.get("successful") is True:
-        status = "PASSED"
-        error = None
+    if complete_summary is not None:
+        summary = complete_summary
+        if status is None and summary.get("infrastructure_error") is True:
+            status = "ERRORED"
+            error = str(
+                summary.get("infrastructure_message") or "Unit collection or execution failed."
+            )
+        elif status is None and returncode == 0 and summary.get("successful") is True:
+            status = "PASSED"
+            error = None
+        elif status is None:
+            status = "FAILED"
+            error = None
     else:
-        status = "FAILED"
-        error = None
+        assert status is not None
+        summary = _partial_summary(
+            partial_output_path,
+            status=status,
+            returncode=returncode,
+            error=error,
+        )
     return ProcessResult(
         status,
         returncode,
@@ -153,6 +257,11 @@ def run_process(
         stdout_path,
         stderr_path,
         error,
+        partial_output_path
+        if complete_summary is None
+        and partial_output_path is not None
+        and partial_output_path.is_file()
+        else None,
     )
 
 
@@ -189,6 +298,12 @@ def _mode_record(mode: str, result: ProcessResult, run_root: Path) -> dict[str, 
     failures = int(summary.get("failures", 0))
     errors = int(summary.get("errors", 0))
     skipped = int(summary.get("skipped", 0))
+    logs: dict[str, dict[str, str]] = {
+        "stdout": {"path": result.stdout_path.relative_to(run_root).as_posix()},
+        "stderr": {"path": result.stderr_path.relative_to(run_root).as_posix()},
+    }
+    if result.partial_path is not None:
+        logs["partial"] = {"path": result.partial_path.relative_to(run_root).as_posix()}
     record = {
         "mode": mode,
         "runner_status": result.status,
@@ -204,14 +319,7 @@ def _mode_record(mode: str, result: ProcessResult, run_root: Path) -> dict[str, 
         "failure_cases": list(summary.get("failure_cases", [])),
         "error_cases": list(summary.get("error_cases", [])),
         "skipped_cases": list(summary.get("skipped_cases", [])),
-        "logs": {
-            "stdout": {
-                "path": result.stdout_path.relative_to(run_root).as_posix(),
-            },
-            "stderr": {
-                "path": result.stderr_path.relative_to(run_root).as_posix(),
-            },
-        },
+        "logs": logs,
         "error": result.error,
     }
     for key in (
@@ -228,11 +336,46 @@ def _mode_record(mode: str, result: ProcessResult, run_root: Path) -> dict[str, 
     record["subtests"] = {
         key: summary.get("subtests", {}).get(key, 0) for key in ("passed", "failed", "skipped")
     }
-    record["item_diagnostics"] = [
-        {"node_id": node, "outcome": outcome, "log": record["logs"]["stdout"]["path"]}
+    items_value = summary.get("items", [])
+    item_rows = (
+        cast(list[dict[str, Any]], items_value)
+        if isinstance(items_value, list) and all(isinstance(item, dict) for item in items_value)
+        else []
+    )
+    if item_rows:
+        record["item_outcomes"] = item_rows
+    item_by_node: dict[str, dict[str, Any]] = {
+        item["node_id"]: item for item in item_rows if isinstance(item.get("node_id"), str)
+    }
+    stdout_log_path = logs["stdout"]["path"]
+    diagnostics: list[dict[str, Any]] = [
+        {
+            "node_id": node,
+            "outcome": outcome,
+            "log": stdout_log_path,
+            **{
+                key: item_by_node[node][key]
+                for key in ("failed_phase", "failed_subtest", "failure_details", "failure_detail")
+                if node in item_by_node and key in item_by_node[node]
+            },
+        }
         for outcome, key in (("failed", "failure_cases"), ("error", "error_cases"))
         for node in record[key]
     ]
+    interrupted_node_id = summary.get("interrupted_node_id")
+    if isinstance(interrupted_node_id, str):
+        record["interrupted_node_ids"] = [interrupted_node_id]
+        diagnostics.append(
+            {
+                "node_id": interrupted_node_id,
+                "outcome": "interrupted",
+                "log": stdout_log_path,
+                "detail": result.error,
+            }
+        )
+    else:
+        record["interrupted_node_ids"] = []
+    record["item_diagnostics"] = diagnostics
     return record
 
 
@@ -273,9 +416,10 @@ def _aggregate_mode(
         validation_error = None
         try:
             identity = _validate_shard(mode, result, index, len(results), profile)
-            if collection is not None and identity != collection:
+            if identity is not None and collection is not None and identity != collection:
                 raise ValueError("Shard collections differ.")
-            collection = identity
+            if identity is not None:
+                collection = identity
         except (ValueError, TypeError, KeyError) as exc:
             validation_error = str(exc)
         observed = result if validation_error is None else replace(result, summary=None)
@@ -332,6 +476,7 @@ def _aggregate_mode(
         "skipped_cases",
         "assigned_node_ids",
         "completed_node_ids",
+        "interrupted_node_ids",
     ):
         record[key] = sorted(node for shard in shards for node in shard.get(key, []))
     record["item_diagnostics"] = [row for shard in shards for row in shard["item_diagnostics"]]
@@ -344,6 +489,13 @@ def _aggregate_mode(
                     while block := source.read(1024 * 1024):
                         stream.write(block)
         record["logs"][name] = {"path": path.name}
+    partials = [
+        result.partial_path.relative_to(output).as_posix()
+        for result in results
+        if result.partial_path is not None
+    ]
+    if partials:
+        record["partial_outputs"] = partials
     if not record["complete"] and record["returncode"] == 0:
         record["returncode"] = 1
     return record
@@ -367,17 +519,20 @@ def _validate_shards(mode: str, results: list[ProcessResult], profile: str = "fu
     collection = None
     for index, result in enumerate(results):
         identity = _validate_shard(mode, result, index, len(results), profile)
-        if collection is not None and identity != collection:
+        if identity is not None and collection is not None and identity != collection:
             raise ValueError("Shard collections differ.")
-        collection = identity
+        if identity is not None:
+            collection = identity
 
 
 def _validate_shard(
     mode: str, result: ProcessResult, index: int, shard_count: int, profile: str
-) -> tuple[list[str], list[str], list[str]]:
+) -> tuple[list[str], list[str], list[str]] | None:
     summary = result.summary
     if summary is None:
         raise ValueError("A shard has no summary.")
+    if summary.get("partial") is True:
+        return _validate_partial_shard(summary, result, mode, index, shard_count, profile)
     nodes = _node_ids(summary.get("collection_node_ids"))
     if not nodes:
         raise ValueError("A shard lacks a complete unique collection.")
@@ -439,6 +594,117 @@ def _validate_shard(
     return nodes, inventory, slow
 
 
+def _validate_partial_shard(
+    summary: dict[str, Any],
+    result: ProcessResult,
+    mode: str,
+    index: int,
+    shard_count: int,
+    profile: str,
+) -> tuple[list[str], list[str], list[str]] | None:
+    if result.status not in {"ERRORED", "TIMED_OUT", "CANCELLED"}:
+        raise ValueError("A partial shard must have an incomplete process status.")
+    if (
+        summary.get("profile") != profile
+        or summary.get("selection") != _selection(profile)
+        or summary.get("optimized") is not (mode == "optimized")
+        or summary.get("shard_index") != index
+        or summary.get("shard_count") != shard_count
+        or summary.get("collection_complete") not in {True, False}
+    ):
+        raise ValueError("Partial shard identity or selection is inconsistent.")
+    inventory = _node_ids(summary.get("inventory_node_ids"))
+    slow = _node_ids(summary.get("slow_node_ids"))
+    nodes = _node_ids(summary.get("collection_node_ids"))
+    assigned_record = _node_ids(summary.get("assigned_node_ids"))
+    completed = _node_ids(summary.get("completed_node_ids"))
+    items_value = summary.get("items")
+    if not isinstance(items_value, list) or any(not isinstance(item, dict) for item in items_value):
+        raise ValueError("Partial shard item outcomes are invalid.")
+    items = cast(list[dict[str, Any]], items_value)
+    if summary.get("collection_complete") is not True:
+        if any((inventory, slow, nodes, assigned_record, completed, items)):
+            raise ValueError("An interrupted collection cannot report item outcomes.")
+        if any(summary.get(key) != 0 for key in ("tests", "failures", "errors", "skipped")):
+            raise ValueError("An interrupted collection has nonzero item counts.")
+        if summary.get("interrupted_node_id") is not None:
+            raise ValueError("An interrupted collection cannot identify a started item.")
+        return None
+    expected = (
+        inventory if profile == "full" else [node for node in inventory if node not in set(slow)]
+    )
+    if (
+        not nodes
+        or not set(slow) <= set(inventory)
+        or nodes != expected
+        or summary.get("assigned_node_ids") != nodes[index::shard_count]
+        or assigned_record != nodes[index::shard_count]
+        or not set(completed) <= set(assigned_record)
+        or type(summary.get("tests")) is not int
+        or summary["tests"] != len(completed)
+    ):
+        raise ValueError("Partial shard collection or completion is inconsistent.")
+    item_ids: list[str] = []
+    outcome_by_node: dict[str, str] = {}
+    for item in items:
+        node_id = item.get("node_id")
+        outcome = item.get("outcome")
+        if (
+            not isinstance(node_id, str)
+            or outcome not in {"passed", "failed", "error", "skipped"}
+            or item.get("failed_phase") is not None
+            and not isinstance(item.get("failed_phase"), str)
+            or type(item.get("failed_subtest")) is not bool
+            or not isinstance(item.get("failure_detail"), str)
+            or not isinstance(item.get("failure_details"), list)
+        ):
+            raise ValueError("Partial shard item diagnostics are invalid.")
+        item_ids.append(node_id)
+        outcome_by_node[node_id] = outcome
+    if item_ids != completed:
+        raise ValueError("Partial shard outcomes do not match its completed node IDs.")
+    categories = {
+        "failed": sorted(node for node, outcome in outcome_by_node.items() if outcome == "failed"),
+        "error": sorted(node for node, outcome in outcome_by_node.items() if outcome == "error"),
+        "skipped": sorted(
+            node for node, outcome in outcome_by_node.items() if outcome == "skipped"
+        ),
+    }
+    adverse: list[str] = []
+    for outcome, count_key, cases_key in (
+        ("failed", "failures", "failure_cases"),
+        ("error", "errors", "error_cases"),
+        ("skipped", "skipped", "skipped_cases"),
+    ):
+        cases = _node_ids(summary.get(cases_key))
+        if (
+            cases != categories[outcome]
+            or type(summary.get(count_key)) is not int
+            or summary.get(count_key) != len(cases)
+        ):
+            raise ValueError("Partial shard outcome counts are inconsistent.")
+        adverse.extend(cases)
+    subtests = summary.get("subtests")
+    if (
+        not isinstance(subtests, dict)
+        or set(subtests) != {"passed", "failed", "skipped"}
+        or any(type(value) is not int or value < 0 for value in subtests.values())
+    ):
+        raise ValueError("Partial shard subtest counts are invalid.")
+    if subtests["failed"] and not (summary["failures"] or summary["errors"]):
+        raise ValueError("Failed partial subtests lack a failed parent outcome.")
+    if len(adverse) != len(set(adverse)):
+        raise ValueError("Partial shard outcomes overlap.")
+    interrupted = summary.get("interrupted_node_id")
+    if interrupted is not None and (
+        not isinstance(interrupted, str)
+        or interrupted not in assigned_record
+        or interrupted in completed
+    ):
+        raise ValueError("Partial shard interruption does not identify an unfinished item.")
+    return nodes, inventory, slow
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -457,10 +723,11 @@ def main() -> int:
     )
     parser.add_argument("--shard-index", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--shard-count", type=int, default=1, help=argparse.SUPPRESS)
+    parser.add_argument("--partial-output", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
-        return worker(args.shard_index, args.shard_count, args.profile)
+        return worker(args.shard_index, args.shard_count, args.profile, args.partial_output)
     if not 1 <= args.jobs <= 16:
         parser.error("--jobs must be between 1 and 16")
     if args.mode == "both" and args.jobs < 2:
@@ -513,6 +780,8 @@ def main() -> int:
                 str(index),
                 "--shard-count",
                 str(shard_count),
+                "--partial-output",
+                str(output / f"{mode}.{index}.partial.json"),
             ]
             futures[mode, index] = executor.submit(
                 run_process,
@@ -522,6 +791,7 @@ def main() -> int:
                 stderr_path=output / f"{mode}.{index}.stderr.log",
                 environment=environment,
                 cancellation=cancellation,
+                partial_output_path=output / f"{mode}.{index}.partial.json",
             )
         try:
             for mode in selected_modes:

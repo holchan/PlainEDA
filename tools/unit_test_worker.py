@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 
 class UnitTestReportPlugin:
     """Retain one terminal outcome for each repository-relative pytest item."""
 
     def __init__(
-        self, root: Path, shard_index: int = 0, shard_count: int = 1, profile: str = "full"
+        self,
+        root: Path,
+        shard_index: int = 0,
+        shard_count: int = 1,
+        profile: str = "full",
+        partial_output: Path | None = None,
     ) -> None:
         if profile not in {"full", "fast"}:
             raise ValueError("Unknown unit selection profile.")
@@ -31,6 +39,10 @@ class UnitTestReportPlugin:
         self.collection_errors: list[str] = []
         self.infrastructure_messages: list[str] = []
         self.session_exit_code: int | None = None
+        self.partial_output = partial_output
+        self.last_started_node_id: str | None = None
+        self.item_outcomes: dict[str, dict[str, Any]] = {}
+        self._write_partial()
 
     def _relative_nodeid(self, nodeid: str) -> str:
         path_text, separator, suffix = nodeid.replace("\\", "/").partition("::")
@@ -83,6 +95,14 @@ class UnitTestReportPlugin:
             for item, node_id in zip(session.items, collected, strict=True)
             if node_id in selected
         ]
+        self._write_partial()
+
+    def pytest_runtest_logstart(self, nodeid: str, location: Any) -> None:
+        try:
+            self.last_started_node_id = self._relative_nodeid(nodeid)
+        except ValueError as exc:
+            self.infrastructure_messages.append(str(exc))
+        self._write_partial()
 
     def pytest_runtest_logreport(self, report: Any) -> None:
         try:
@@ -93,9 +113,106 @@ class UnitTestReportPlugin:
         if node_id not in self.node_ids:
             self.infrastructure_messages.append(f"Unexpected pytest item report: {node_id}")
         self.reports[node_id].append(report)
+        if self._item_complete(self.reports[node_id]):
+            self.item_outcomes[node_id] = self._item_outcome(node_id, self.reports[node_id])
+            self._write_partial()
 
     def pytest_sessionfinish(self, session: Any, exitstatus: int) -> None:
         self.session_exit_code = int(exitstatus)
+
+    @staticmethod
+    def _item_complete(reports: list[Any]) -> bool:
+        terminal_reports = [
+            report for report in reports if getattr(report, "context", None) is None
+        ]
+        phases = {report.when for report in terminal_reports}
+        setup_passed = any(
+            report.when == "setup" and report.outcome == "passed" for report in terminal_reports
+        )
+        return {"setup", "teardown"} <= phases and (not setup_passed or "call" in phases)
+
+    @staticmethod
+    def _item_outcome(node_id: str, reports: list[Any]) -> dict[str, Any]:
+        complete = UnitTestReportPlugin._item_complete(reports)
+        terminal_reports = [
+            report for report in reports if getattr(report, "context", None) is None
+        ]
+        failed = [report for report in reports if report.outcome == "failed"]
+        phase_error = any(report.when in {"setup", "teardown"} for report in failed)
+        call_failure = any(report.when == "call" for report in failed)
+        skipped = any(report.outcome == "skipped" for report in terminal_reports)
+        if phase_error or not complete:
+            outcome = "error"
+        elif call_failure:
+            outcome = "failed"
+        elif skipped:
+            outcome = "skipped"
+        else:
+            outcome = "passed"
+        failures: list[dict[str, Any]] = []
+        for report in failed:
+            context = getattr(report, "context", None)
+            longrepr = getattr(report, "longrepr", None)
+            failures.append(
+                {
+                    "phase": str(report.when),
+                    "subtest": context is not None,
+                    "context": str(context) if context is not None else None,
+                    "detail": str(longrepr) if longrepr else "",
+                }
+            )
+        failed_phases = sorted({str(entry["phase"]) for entry in failures})
+        return {
+            "node_id": node_id,
+            "outcome": outcome,
+            "failed_phase": ", ".join(failed_phases) if failed_phases else None,
+            "failed_subtest": any(bool(entry["subtest"]) for entry in failures),
+            "failure_details": failures,
+            "failure_detail": "\n\n".join(
+                str(entry["detail"]) for entry in failures if entry["detail"]
+            ),
+        }
+
+    def _partial_record(self) -> dict[str, Any]:
+        completed = sorted(self.item_outcomes)
+        subtests = Counter(
+            report.outcome
+            for node_id in completed
+            for report in self.reports[node_id]
+            if getattr(report, "context", None) is not None
+        )
+        return {
+            "schema": "plaineda/unit-run-partial/1",
+            "optimized": sys.flags.optimize > 0,
+            "profile": self.profile,
+            "selection": "all" if self.profile == "full" else "not slow",
+            "shard_index": self.shard_index,
+            "shard_count": self.shard_count,
+            "inventory_node_ids": self.inventory_node_ids,
+            "slow_node_ids": self.slow_node_ids,
+            "collection_node_ids": self.collection_node_ids,
+            "assigned_node_ids": self.node_ids,
+            "collection_complete": self.collection_complete,
+            "items": [self.item_outcomes[node_id] for node_id in completed],
+            "subtests": {key: subtests.get(key, 0) for key in ("passed", "failed", "skipped")},
+            "last_started_node_id": self.last_started_node_id,
+        }
+
+    def _write_partial(self) -> None:
+        if self.partial_output is None:
+            return
+        staged = self.partial_output.with_name(
+            f".{self.partial_output.name}.{os.getpid()}.{uuid4().hex}.tmp"
+        )
+        try:
+            with staged.open("x", encoding="utf-8", newline="\n") as stream:
+                json.dump(self._partial_record(), stream, separators=(",", ":"))
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(staged, self.partial_output)
+        finally:
+            staged.unlink(missing_ok=True)
 
     def summary(self, exit_code: int) -> dict[str, Any]:
         collection_successful = (
@@ -108,30 +225,22 @@ class UnitTestReportPlugin:
         error_cases: list[str] = []
         skipped_cases: list[str] = []
         completed_node_ids: list[str] = []
+        item_outcomes: list[dict[str, Any]] = []
 
         for node_id in self.node_ids:
             reports = self.reports.get(node_id, [])
-            terminal_reports = [
-                report for report in reports if getattr(report, "context", None) is None
-            ]
-            phases = {report.when for report in terminal_reports}
-            setup_passed = any(
-                report.when == "setup" and report.outcome == "passed" for report in terminal_reports
-            )
-            complete = {"setup", "teardown"} <= phases and (not setup_passed or "call" in phases)
+            complete = self._item_complete(reports)
             if complete:
                 completed_node_ids.append(node_id)
             if not complete:
                 self.infrastructure_messages.append(f"Incomplete pytest item reports: {node_id}")
-            failed = [report for report in reports if report.outcome == "failed"]
-            phase_error = any(report.when in {"setup", "teardown"} for report in failed)
-            call_failure = any(report.when == "call" for report in failed)
-            skipped = any(report.outcome == "skipped" for report in terminal_reports)
-            if phase_error or not complete:
+            item = self._item_outcome(node_id, reports)
+            item_outcomes.append(item)
+            if item["outcome"] == "error":
                 error_cases.append(node_id)
-            elif call_failure:
+            elif item["outcome"] == "failed":
                 failure_cases.append(node_id)
-            elif skipped:
+            elif item["outcome"] == "skipped":
                 skipped_cases.append(node_id)
 
         if self.collection_errors:
@@ -175,6 +284,7 @@ class UnitTestReportPlugin:
             "collection_node_ids": self.collection_node_ids or self.node_ids,
             "assigned_node_ids": self.node_ids,
             "completed_node_ids": completed_node_ids,
+            "items": item_outcomes,
             "subtests": dict(
                 Counter(
                     report.outcome
@@ -200,13 +310,17 @@ class UnitTestReportPlugin:
 
 
 def run_unit_tests(
-    root: Path, shard_index: int = 0, shard_count: int = 1, profile: str = "full"
+    root: Path,
+    shard_index: int = 0,
+    shard_count: int = 1,
+    profile: str = "full",
+    partial_output: Path | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Run tests/unit once and return a hook-derived summary and worker exit code."""
     import pytest
 
     repository = root.resolve()
-    plugin = UnitTestReportPlugin(repository, shard_index, shard_count, profile)
+    plugin = UnitTestReportPlugin(repository, shard_index, shard_count, profile, partial_output)
     exit_code = int(
         pytest.main(
             [

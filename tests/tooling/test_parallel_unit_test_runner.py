@@ -178,6 +178,143 @@ class TestModes(unittest.TestCase):
             crash_log = (evidence / failure["logs"]["stdout"]["path"]).read_text()
             self.assertIn("before exit 23", crash_log)
 
+    def test_interrupted_worker_retains_completed_subtest_and_identifies_next_item(self):
+        source = """import os, unittest
+class TestRecovery(unittest.TestCase):
+    def test_a_pass(self): pass
+    def test_b_named_subtest(self):
+        with self.subTest(case="named-subtest"):
+            self.assertEqual(1, 2, "subtest assertion control")
+    def test_c_exit(self): os._exit(23)
+"""
+        with temporary_directory() as root:
+            self.prepare(root, source)
+            result = self.invoke(root, "--mode", "optimized", "--jobs", "1", expected=1)
+            mode = result["modes"][0]
+            self.assertEqual(mode["runner_status"], "ERRORED")
+            self.assertFalse(mode["complete"])
+            self.assertEqual(
+                mode["counts"],
+                {"tests": 2, "passed": 1, "failures": 1, "errors": 0, "skipped": 0},
+            )
+            self.assertEqual(mode["subtests"]["failed"], 1)
+            self.assertEqual(
+                mode["completed_node_ids"],
+                [
+                    "tests/unit/test_control.py::TestRecovery::test_a_pass",
+                    "tests/unit/test_control.py::TestRecovery::test_b_named_subtest",
+                ],
+            )
+            failure = next(row for row in mode["item_diagnostics"] if row["outcome"] == "failed")
+            self.assertTrue(failure["failed_subtest"])
+            self.assertEqual(failure["failed_phase"], "call")
+            self.assertIn("named-subtest", failure["failure_detail"])
+            self.assertIn("subtest assertion control", failure["failure_detail"])
+            self.assertEqual(
+                mode["interrupted_node_ids"],
+                ["tests/unit/test_control.py::TestRecovery::test_c_exit"],
+            )
+            interruption = next(
+                row for row in mode["item_diagnostics"] if row["outcome"] == "interrupted"
+            )
+            self.assertIn("code 23", interruption["detail"])
+            (process_failure,) = mode["process_failures"]
+            self.assertEqual(process_failure["returncode"], 23)
+            partial = root / result["evidence_root"] / mode["shards"][0]["logs"]["partial"]["path"]
+            self.assertTrue(partial.is_file())
+
+    def test_timed_out_item_keeps_prior_outcomes_and_deadline(self):
+        source = """import time, unittest
+class TestRecovery(unittest.TestCase):
+    def test_a_pass(self): pass
+    def test_b_named_subtest(self):
+        with self.subTest(case="named-subtest"):
+            self.assertEqual(1, 2, "subtest assertion control")
+    def test_c_wait(self): time.sleep(30)
+"""
+        with temporary_directory() as root:
+            self.prepare(root, source)
+            result = self.invoke(
+                root, "--mode", "optimized", "--timeout", "5", "--jobs", "1", expected=1
+            )
+            mode = result["modes"][0]
+            self.assertEqual(mode["runner_status"], "TIMED_OUT")
+            self.assertFalse(mode["complete"])
+            self.assertEqual(
+                mode["counts"],
+                {"tests": 2, "passed": 1, "failures": 1, "errors": 0, "skipped": 0},
+            )
+            self.assertEqual(mode["subtests"]["failed"], 1)
+            self.assertEqual(
+                mode["interrupted_node_ids"],
+                ["tests/unit/test_control.py::TestRecovery::test_c_wait"],
+            )
+            (process_failure,) = mode["process_failures"]
+            self.assertIn("5s process-exit deadline", process_failure["error"])
+            self.assertEqual(process_failure["runner_status"], "TIMED_OUT")
+
+    def test_collection_interruption_reports_zero_completed_and_exit_code(self):
+        with temporary_directory() as root:
+            self.prepare(root, "import os\nos._exit(24)\ndef test_never_collected(): pass\n")
+            result = self.invoke(root, "--mode", "optimized", "--jobs", "1", expected=1)
+            mode = result["modes"][0]
+            self.assertEqual(mode["runner_status"], "ERRORED")
+            self.assertEqual(mode["counts"]["tests"], 0)
+            self.assertEqual(mode["completed_node_ids"], [])
+            self.assertFalse(mode["complete"])
+            (process_failure,) = mode["process_failures"]
+            self.assertEqual(process_failure["returncode"], 24)
+            self.assertIn("code 24", process_failure["error"])
+
+    def test_complete_both_modes_match_ordinary_pytest_counts(self):
+        source = """import pytest
+def test_a_pass(): pass
+def test_b_pass(): pass
+@pytest.mark.skip(reason="ordinary skip")
+def test_c_skip(): pass
+def test_d_failure(): pytest.fail("complete assertion control")
+"""
+        with temporary_directory() as root:
+            self.prepare(root, source)
+            expected_counts = []
+            for optimized in (False, True):
+                command = (
+                    [sys.executable]
+                    + (["-O"] if optimized else [])
+                    + [
+                        "-m",
+                        "pytest",
+                        "-q",
+                    ]
+                )
+                command.append("tests/unit/test_control.py")
+                ordinary = subprocess.run(
+                    command,
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(ordinary.returncode, 1, ordinary.stdout + ordinary.stderr)
+                self.assertIn("1 failed", ordinary.stdout)
+                self.assertIn("2 passed", ordinary.stdout)
+                self.assertIn("1 skipped", ordinary.stdout)
+                expected_counts.append((4, 2, 1, 0, 1))
+            result = self.invoke(root, "--mode", "both", "--jobs", "2", expected=1)
+            self.assertEqual(
+                [
+                    (
+                        mode["counts"]["tests"],
+                        mode["counts"]["passed"],
+                        mode["counts"]["failures"],
+                        mode["counts"]["errors"],
+                        mode["counts"]["skipped"],
+                    )
+                    for mode in result["modes"]
+                ],
+                expected_counts,
+            )
+
     def test_empty_shards_are_valid_but_empty_collection_and_import_errors_are_not(self):
         with temporary_directory() as root:
             self.prepare(root, "def test_one(): pass\n")
