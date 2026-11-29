@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from plaineda.core.document import Table, Value, equal
+from plaineda.core.document import Table, Value, equal, format_key
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,9 @@ def compare(left: Value | None, right: Value | None, path: str = "") -> tuple[Ch
         return tuple(
             change
             for key in keys
-            for change in compare(left.get(key), right.get(key), f"{path}.{key}".strip("."))
+            for change in compare(
+                left.get(key), right.get(key), f"{path}.{format_key(key)}" if path else format_key(key)
+            )
         )
     if isinstance(left, tuple) and isinstance(right, tuple):
         return tuple(

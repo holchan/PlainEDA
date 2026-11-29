@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.core.comparison import compare
 from plaineda.core.composition import Composition, Edit, EditKind, Source, instructions, resolve
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import (
@@ -140,6 +141,66 @@ class ExactDataTests(unittest.TestCase):
         for source in ('("unfinished)', "(1 2", "1 2", '(load "file") trailing'):
             with self.subTest(source=source), self.assertRaises(PlainEDAError):
                 parse(source)
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_literal_keys_are_distinct_from_table_fields_and_array_positions(self):
+        before = document({"a.b": 1, "a": {"b": 2}, "pad[0]": 3, "pad": [4]})
+        after = document({"a.b": 11, "a": {"b": 12}, "pad[0]": 13, "pad": [14]})
+        changes = compare(before, after)
+        self.assertEqual(
+            [(change.path, change.before, change.after) for change in changes],
+            [("a.b", 2, 12), ('"a.b"', 1, 11), ("pad[0]", 4, 14), ('"pad[0]"', 3, 13)],
+        )
+        self.assertEqual(len({change.path for change in changes}), 4)
+
+    def test_literal_key_paths_use_canonical_writer_spelling(self):
+        for key, spelling in (
+            ("SIG", "SIG"),
+            ("SIG.", '"SIG."'),
+            (".SIG", '".SIG"'),
+            ("", '""'),
+            ('quote"key', '"quote\\"key"'),
+            ("back\\slash", '"back\\\\slash"'),
+        ):
+            with self.subTest(key=key):
+                before = document({key: 0})
+                after = document({key: 1})
+                self.assertEqual(dumps(before), f"{spelling} = 0\n")
+                self.assertEqual(loads(dumps(before)), before)
+                self.assertEqual(compare(before, after)[0].path, spelling)
+                nested_before = document({"root": {key: {"value": 0}}})
+                nested_after = document({"root": {key: {"value": 1}}})
+                self.assertIn(f"[root.{spelling}]", dumps(nested_before))
+                self.assertEqual(
+                    compare(nested_before, nested_after)[0].path, f"root.{spelling}.value"
+                )
+
+    def test_nested_indices_prefix_equality_and_zero_deletion_are_preserved(self):
+        before = document({"rows": [[{"x.y": 0}]], "same": Decimal("1.0")})
+        after = document({"rows": [[{}]], "same": 1})
+        for prefix in ("", "scope", ".scope."):
+            with self.subTest(prefix=prefix):
+                changes = compare(before, after, prefix)
+                self.assertEqual(len(changes), 1)
+                change = changes[0]
+                self.assertEqual(
+                    change.path, (prefix + "." if prefix else "") + 'rows[0][0]."x.y"'
+                )
+                self.assertEqual(
+                    change.document(),
+                    document(
+                        {
+                            "path": change.path,
+                            "before": 0,
+                            "before_present": True,
+                            "after_present": False,
+                        }
+                    ),
+                )
+        self.assertEqual(compare((0,), (1,), ".scope.")[0].path, ".scope.[0]")
+        self.assertEqual(compare(before, before, ".scope."), ())
+        self.assertEqual(compare(True, 1)[0].path, "")
 
 
 class CompositionTests(unittest.TestCase):
