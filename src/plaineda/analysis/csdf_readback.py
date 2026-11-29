@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal, cast
 
-from plaineda.analysis.readback import ReportError, scaled
+from plaineda.analysis.readback import CoordinateSeries, ReportError, scaled, stored_coordinate
 
 type Kind = Literal["analog", "digital"]
 
@@ -324,6 +324,19 @@ class Waveform:
     raw: bytes
     analog: Section
     digital: Section
+
+    def coordinates(self) -> tuple[CoordinateSeries, ...]:
+        """List section-local #C records, including repeated digital times."""
+        return tuple(
+            CoordinateSeries(
+                kind="csdf-analog" if section.kind == "analog" else "csdf-digital",
+                unit="s",
+                token_unit="s",
+                heading_line=section.line,
+                records=[stored_coordinate(r.time, r.time_token, r.line) for r in section.records],
+            )
+            for section in (self.analog, self.digital)
+        )
 
     def inventory(self) -> dict[str, object]:
         """Expose section-local quantities, coverage, provenance and byte identity."""

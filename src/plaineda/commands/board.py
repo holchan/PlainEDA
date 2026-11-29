@@ -5,7 +5,7 @@ from pathlib import Path
 
 from plaineda.application import Context, CreateRequest, registry
 from plaineda.commands import artifacts
-from plaineda.commands.footprint import CommandGroup
+from plaineda.commands.parsing import CommandGroup
 from plaineda.core.document import canonical_json
 from plaineda.core.project import Project
 from plaineda.core.resolution import Resolver

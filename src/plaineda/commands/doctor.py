@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
-from plaineda.commands.footprint import CommandGroup, state_directory
+from plaineda.application import state_directory
+from plaineda.commands.parsing import CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Value, canonical_json, freeze, table
 from plaineda.core.workspace import Workspace

@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 
 from plaineda.application import BuildRequest, Context, ExtractRequest
-from plaineda.commands.footprint import CommandGroup
+from plaineda.commands.parsing import CommandGroup
 from plaineda.core.document import canonical_json
 from plaineda.core.resolution import Resolver
 from plaineda.core.workspace import Workspace

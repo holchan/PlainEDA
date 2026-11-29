@@ -18,11 +18,13 @@ from decimal import (
 from typing import cast
 
 from plaineda.analysis.readback import (
-    ReportError as ReportError,
-)
-from plaineda.analysis.readback import (
+    CoordinateSeries,
     bounded_frequency,
     scaled,
+    stored_coordinate,
+)
+from plaineda.analysis.readback import (
+    ReportError as ReportError,
 )
 from plaineda.analysis.readback import (
     parse_frequency as parse_frequency,
@@ -284,6 +286,20 @@ class Report:
     def sha256(self) -> str:
         """Identify the exact byte snapshot used for all report observations."""
         return hashlib.sha256(self.raw).hexdigest()
+
+    def coordinates(self) -> tuple[CoordinateSeries, ...]:
+        """List the rows of each printed quantity table in file order."""
+        return tuple(
+            CoordinateSeries(
+                kind="ac-print",
+                unit="Hz",
+                token_unit="Hz",
+                heading_line=page.heading,
+                quantities=page.columns,
+                records=[stored_coordinate(r.frequency, r.tokens[0], r.line) for r in page.rows],
+            )
+            for page in self.tables
+        )
 
     def inventory(self) -> Document:
         """Expose printed identity, declared sweep and supported saved quantities."""

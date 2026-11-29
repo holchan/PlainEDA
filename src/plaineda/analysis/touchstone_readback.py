@@ -8,7 +8,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from decimal import Decimal
 
-from plaineda.analysis.readback import ReportError, scaled
+from plaineda.analysis.readback import CoordinateSeries, ReportError, scaled, stored_coordinate
 
 ORDER = ("S11", "S21", "S12", "S22")
 UNITS = {"HZ": 0, "KHZ": 3, "MHZ": 6, "GHZ": 9}
@@ -104,6 +104,19 @@ class Network:
     raw: bytes
     basis: Basis
     rows: tuple[Row, ...]
+
+    def coordinates(self) -> tuple[CoordinateSeries, ...]:
+        """List the exact Hz coordinates shared by the matrix coefficients."""
+        return (
+            CoordinateSeries(
+                kind="touchstone",
+                unit="Hz",
+                token_unit=self.basis.frequency_unit,
+                heading_line=self.basis.line,
+                quantities=ORDER,
+                records=[stored_coordinate(r.frequency, r.tokens[0], r.line) for r in self.rows],
+            ),
+        )
 
     def inventory(self) -> dict[str, object]:
         """Expose only the recorded ordinal basis, labels and stored sample count."""

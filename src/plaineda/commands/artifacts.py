@@ -15,7 +15,7 @@ from plaineda.application import (
     Loaded,
     Result,
 )
-from plaineda.commands.footprint import CommandGroup
+from plaineda.commands.parsing import CommandGroup
 from plaineda.core.composition import field_path
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, digest, freeze, sequence, table

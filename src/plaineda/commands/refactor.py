@@ -6,8 +6,8 @@ import argparse
 from collections.abc import Callable
 from pathlib import Path
 
-from plaineda.application import Context
-from plaineda.commands.footprint import CommandGroup, state_directory
+from plaineda.application import Context, state_directory
+from plaineda.commands.parsing import CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json, freeze, table
 from plaineda.core.refactor import Index, Plan, rows

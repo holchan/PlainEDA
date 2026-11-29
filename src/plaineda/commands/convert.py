@@ -6,12 +6,13 @@ import argparse
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal
 from uuid import uuid4
 
 from plaineda.application import Context
 from plaineda.board import source as board_source
 from plaineda.board.unit_conversion import ConvertedBoard, convert_board_units
+from plaineda.commands.parsing import CommandGroup as CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, dumps, freeze, load, sequence, table, text
 from plaineda.core.package_layout import PackageLayout
@@ -30,10 +31,6 @@ from plaineda.footprint.package import Footprint
 from plaineda.footprint.sources import Sources, clone_document
 from plaineda.footprint.unit_conversion import ConvertedFootprint, convert_sources_units
 from plaineda.native.allegro.observation import NativeValue, Observation
-
-
-class CommandGroup(Protocol):
-    def add_parser(self, name: str, *, help: str = "") -> argparse.ArgumentParser: ...
 
 
 @dataclass(frozen=True)
