@@ -34,6 +34,7 @@ from plaineda.native.allegro.board.port import (
 )
 from plaineda.native.allegro.board.routing import plan
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
+from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
 from tests.fixtures.board_native import connected_board
 from tests.fixtures.board_rigid_flex import rigid_flex_board
@@ -646,6 +647,28 @@ class BoardNativeAuditTests(unittest.TestCase):
             properties=(("VERSION_ID", "other-save-time"), ("AUTHOR_INTENT", "keep")),
         )
         self.assertEqual(differences(before, replace(after, objects=(obj,))), ())
+
+    def test_root_fixed_property_differs_in_decoded_board_observations(self):
+        raw = (
+            '("plaineda/allegro-observation/1" ("root" "root") '
+            '("type" "LAYOUT" "BOARD") '
+            '("object" "root" ("objType" "design") nil) '
+            '("selected" nil) ("complete" t))'
+        )
+        with temporary_directory() as root:
+            left, right = root / "left.sexp", root / "right.sexp"
+            left.write_text(raw, encoding="utf-8")
+            right.write_text(raw, encoding="utf-8")
+            before = read_observation(left)
+            self.assertEqual(differences(before, read_observation(right)), ())
+
+            right.write_text(
+                raw.replace('"design") nil', '"design") (("FIXED" t))'), encoding="utf-8"
+            )
+            unknowns = differences(before, read_observation(right))
+            self.assertEqual(len(unknowns), 1)
+            self.assertEqual(unknowns[0].location, "properties/0:design/FIXED")
+            self.assertEqual(unknowns[0].category, "property")
 
     def test_an_authored_property_is_not_hidden_by_a_property_list_pointer(self):
         before = observation()
