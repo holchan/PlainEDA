@@ -73,9 +73,10 @@ partial +
 |Field explanation distinguishes owned files, shared references, inline values, composition and defaults. xref:architecture/references-detail.adoc[Specification]
 |`source-field-provenance` +
 partial +
-`tests.unit.test_provenance.ProvenanceTests.test_owned_and_shared_units_report_the_actual_declaring_source` +
 `tests.unit.test_provenance.ProvenanceTests.test_inline_and_model_default_are_distinct_in_symbol` +
-`tests.unit.test_provenance.ProvenanceTests.test_composition_sources_edits_and_default_are_explained`
+`tests.unit.test_provenance.ProvenanceTests.test_composition_sources_edits_and_default_are_explained` +
+Witness `owned-unit` +
+Witness `shared-unit`
 |`PLN-UX-REFERENCE-001`
 |Public source types expose machine structure using the same fields and defaults as typed validation. xref:reference/source-format.adoc[Specification]
 |`machine-source-reference` +
