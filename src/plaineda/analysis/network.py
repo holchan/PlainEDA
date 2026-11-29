@@ -287,6 +287,17 @@ def inspection(study: BoardNetworkStudy) -> tuple[Table, list[Table]]:
 def provenance(
     study: BoardNetworkStudy, graph: SourceGraph, display: Table, path: tuple[str, ...]
 ) -> tuple[Provenance, ...]:
+    if (
+        len(path) == 3
+        and field_part(path[0]) == ("return_projection", "")
+        and field_part(path[1])[0] == "intervals"
+        and field_part(path[1])[1]
+        and field_part(path[2]) in {("from", ""), ("to", "")}
+    ):
+        point = sequence(lookup(display, path))
+        return return_projection.endpoint(
+            study, graph, table(display.require("return_projection")), point
+        )
     if len(path) >= 3 and field_part(path[0]) == ("materials", ""):
         name = field_part(path[1])[0]
         binding = next(
