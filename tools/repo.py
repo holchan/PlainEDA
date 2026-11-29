@@ -14,8 +14,7 @@ import sys
 import tomllib
 import zipfile
 from dataclasses import dataclass
-from pathlib import Path
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -151,9 +150,7 @@ def _catalog_file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _audit_catalog_local(
-    rows: object, areas: set[str], root: Path
-) -> _LocalCatalogAudit:
+def _audit_catalog_local(rows: object, areas: set[str], root: Path) -> _LocalCatalogAudit:
     """Validate local declarations without importing external review infrastructure."""
     if not isinstance(rows, list):
         return _LocalCatalogAudit(("Capability evidence must be an array of records",), (), (), ())
@@ -175,7 +172,10 @@ def _audit_catalog_local(
             errors.append(f"Unknown capability evidence area: {identity}")
         if not isinstance(row["scope"], str) or not row["scope"].strip():
             errors.append(f"Missing capability evidence scope: {identity}")
-        if any(not isinstance(row[key], str) or row[key] not in _CATALOG_STATES for key in _CATALOG_DIMENSIONS):
+        if any(
+            not isinstance(row[key], str) or row[key] not in _CATALOG_STATES
+            for key in _CATALOG_DIMENSIONS
+        ):
             errors.append(f"Unknown capability evidence state: {identity}")
         tests = row["tests"]
         if (
@@ -203,7 +203,11 @@ def _audit_catalog_local(
         unknown = set(proofs) - allowed
         if unknown:
             errors.append(f"{identity}: unknown proof fields {sorted(unknown)}")
-        for binding, expected in (("capability", identity), ("area", row["area"]), ("profile", profile)):
+        for binding, expected in (
+            ("capability", identity),
+            ("area", row["area"]),
+            ("profile", profile),
+        ):
             actual = proofs.get(binding)
             if actual is not None and actual != expected:
                 errors.append(f"{identity}: proof {binding} {actual!r} does not match {expected!r}")
@@ -222,11 +226,20 @@ def _audit_catalog_local(
                     or not set(reference) >= _CATALOG_EVIDENCE_FIELDS
                     or set(reference) - _CATALOG_EVIDENCE_FIELDS - {_CATALOG_CONTROL_FIELD}
                 ):
-                    errors.append(f"{location}: evidence reference fields are incomplete or unknown")
+                    errors.append(
+                        f"{location}: evidence reference fields are incomplete or unknown"
+                    )
                     continue
-                for binding, expected in (("capability", identity), ("area", row["area"]), ("profile", profile)):
+                for binding, expected in (
+                    ("capability", identity),
+                    ("area", row["area"]),
+                    ("profile", profile),
+                ):
                     if reference[binding] != expected:
-                        errors.append(f"{location}: {binding} {reference[binding]!r} does not match {expected!r}")
+                        errors.append(
+                            f"{location}: {binding} {reference[binding]!r} "
+                            f"does not match {expected!r}"
+                        )
                 test_id = reference["test_id"]
                 test_file = reference["test_file"]
                 expected_digest = reference["sha256"]
@@ -235,7 +248,9 @@ def _audit_catalog_local(
                     continue
                 previous_role = used_test_ids.get(test_id)
                 if previous_role is not None:
-                    errors.append(f"{identity}: one test cannot stand in for both {previous_role} and {role}")
+                    errors.append(
+                        f"{identity}: one test cannot stand in for both {previous_role} and {role}"
+                    )
                 else:
                     used_test_ids[test_id] = role
                 if not isinstance(test_file, str):
@@ -249,7 +264,9 @@ def _audit_catalog_local(
                 if symbols is None or not _catalog_defines_test(test_path, symbols):
                     errors.append(f"{location}: test_id does not resolve to a test in test_file")
                     continue
-                if not isinstance(expected_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_digest):
+                if not isinstance(expected_digest, str) or not re.fullmatch(
+                    r"[0-9a-f]{64}", expected_digest
+                ):
                     errors.append(f"{location}: sha256 must be 64 lowercase hexadecimal characters")
                     continue
                 if _catalog_file_sha256(test_path) != expected_digest:
