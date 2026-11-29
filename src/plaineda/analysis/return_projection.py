@@ -1,0 +1,387 @@
+"""Project an ordered two-port route over declared Board geometry."""
+
+from collections.abc import Callable
+from decimal import Decimal, localcontext
+from typing import cast
+
+from plaineda.analysis import continuity
+from plaineda.analysis.model import BoardNetworkStudy
+from plaineda.board import model as board_model
+from plaineda.core.document import Table, freeze, table
+from plaineda.core.geometry import Geometry, Line
+from plaineda.core.geometry import Path as GeometryPath
+
+
+class _ReturnProjectionUnavailable(Exception):
+    def __init__(self, reason: str, field: str) -> None:
+        super().__init__(reason, field)
+        self.reason = reason
+        self.field = field
+
+
+def _projection_bounds(geometry: Geometry, field: str) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    if (
+        not isinstance(geometry, GeometryPath)
+        or not geometry.closed
+        or len(geometry.segments) != 4
+        or any(not isinstance(segment, Line) for segment in geometry.segments)
+    ):
+        raise _ReturnProjectionUnavailable("unsupported-geometry", field)
+    vertices = tuple(segment.start for segment in geometry.segments)
+    left = min(point.x for point in vertices)
+    right = max(point.x for point in vertices)
+    bottom = min(point.y for point in vertices)
+    top = max(point.y for point in vertices)
+    corners = {
+        (left, bottom),
+        (left, top),
+        (right, bottom),
+        (right, top),
+    }
+    if (
+        len(vertices) != 4
+        or len(corners) != 4
+        or left == right
+        or bottom == top
+        or any(
+            segment.start.x != segment.end.x and segment.start.y != segment.end.y
+            for segment in geometry.segments
+        )
+        or set((point.x, point.y) for point in vertices) != corners
+    ):
+        raise _ReturnProjectionUnavailable("unsupported-geometry", field)
+    return left, bottom, right, top
+
+
+def _projection_cross_section(
+    bounds: tuple[Decimal, Decimal, Decimal, Decimal],
+    y: Decimal,
+    route_start: Decimal,
+    route_end: Decimal,
+    field: str,
+) -> tuple[Decimal, Decimal] | None:
+    left, bottom, right, top = bounds
+    route_low, route_high = sorted((route_start, route_end))
+    if y in (bottom, top):
+        if max(left, route_low) < min(right, route_high):
+            raise _ReturnProjectionUnavailable("boundary-coincidence", field)
+        return None
+    return (left, right) if bottom < y < top else None
+
+
+def _projection_partition(
+    start: Decimal,
+    end: Decimal,
+    y: Decimal,
+    bounds: tuple[tuple[Decimal, Decimal] | None, ...],
+    describe: Callable[[Decimal], dict[str, object] | None],
+) -> list[dict[str, object]]:
+    cuts = {start, end}
+    route_low, route_high = sorted((start, end))
+    for span in bounds:
+        if span is not None:
+            cuts.update(value for value in span if route_low < value < route_high)
+    ordered = sorted(cuts, reverse=start > end)
+    rows: list[dict[str, object]] = []
+    previous: dict[str, object] | None = None
+    for left, right in zip(ordered, ordered[1:], strict=False):
+        midpoint = (left + right) / 2
+        facts = describe(midpoint)
+        if facts is None:
+            previous = None
+            continue
+        if rows and facts == previous and rows[-1]["to"] == [left, y]:
+            rows[-1]["to"] = [right, y]
+        else:
+            rows.append({"from": [left, y], "to": [right, y], **facts})
+        previous = facts
+    return rows
+
+
+def inspect(study: BoardNetworkStudy) -> Table:
+    """Project only an explicitly anchored horizontal route across rectangular sources."""
+
+    def unavailable(reason: str, field: str) -> Table:
+        return table(freeze({"status": "unavailable", "reason": reason, "field": field}))
+
+    try:
+        with localcontext() as context:
+            context.prec = max(context.prec, 200)
+            board = study.board
+            first_port, last_port = study.ports
+            signal_net = first_port.positive.net
+            return_net = first_port.negative.net
+            if (
+                signal_net == return_net
+                or last_port.positive.net != signal_net
+                or last_port.negative.net != return_net
+            ):
+                raise _ReturnProjectionUnavailable("incompatible-ports", "ports")
+            positive_pins = (first_port.positive.authored, last_port.positive.authored)
+            matches = [
+                (index, route)
+                for index, route in enumerate(board.routing.routes)
+                if route.net == signal_net
+                and {route.start_pin, route.end_pin} == set(positive_pins)
+            ]
+            if len(matches) > 1:
+                raise _ReturnProjectionUnavailable("ambiguous-route", "routing.routes")
+            if not matches:
+                raise _ReturnProjectionUnavailable("route-not-found", "routing.routes")
+            route_index, route = matches[0]
+            route_field = f"routing.routes[index={route_index}]"
+            if (
+                board.units.name != "mm"
+                or route.layer != "TOP"
+                or len(route.segments) != 1
+                or not isinstance(route.segments[0].geometry, Line)
+            ):
+                raise _ReturnProjectionUnavailable("unsupported-route", route_field)
+            segment = route.segments[0]
+            route_start = segment.geometry.start
+            route_end = segment.geometry.end
+            if route_start.y != route_end.y or route_start.x == route_end.x:
+                raise _ReturnProjectionUnavailable("unsupported-route", route_field)
+            start, end = (
+                (route_start, route_end)
+                if route.start_pin == positive_pins[0]
+                else (route_end, route_start)
+            )
+            y = start.y
+            outline_rows = [
+                (index, item)
+                for index, item in enumerate(board.drawing.geometry)
+                if item.role is board_model.MechanicalRole.DESIGN_OUTLINE
+            ]
+            if len(outline_rows) != 1:
+                raise _ReturnProjectionUnavailable("unsupported-outline", "drawing.geometry")
+            outline_index, outline = outline_rows[0]
+            outline_field = f"drawing.geometry[index={outline_index}]"
+            outline_bounds = _projection_bounds(outline.geometry, outline_field)
+            left, bottom, right, top = outline_bounds
+            route_low, route_high = sorted((start.x, end.x))
+            if y in (bottom, top) or route_low < left or route_high > right or not bottom < y < top:
+                raise _ReturnProjectionUnavailable("route-outside-outline", outline_field)
+
+            stacks = {item.name: item.layers for item in board.technology.effective_stackups}
+            primary = stacks.get("PRIMARY")
+            if primary is None:
+                raise _ReturnProjectionUnavailable("primary-stackup-missing", "technology.stackups")
+            zones: list[tuple[tuple[Decimal, Decimal] | None, board_model.Zone, int]] = []
+            for index, zone in enumerate(board.technology.zones):
+                field = f"technology.zones[index={index}]"
+                zone_bounds = _projection_bounds(zone.boundary, field)
+                span = _projection_cross_section(zone_bounds, y, start.x, end.x, field)
+                zones.append((span, zone, index))
+            active_zones = [
+                (span, zone, index)
+                for span, zone, index in zones
+                if span is not None and max(route_low, span[0]) < min(route_high, span[1])
+            ]
+            for first_index, (first_span, _, _) in enumerate(active_zones):
+                for second_span, _, _ in active_zones[first_index + 1 :]:
+                    if max(route_low, first_span[0], second_span[0]) < min(
+                        route_high, first_span[1], second_span[1]
+                    ):
+                        raise _ReturnProjectionUnavailable("ambiguous-stackup", "technology.zones")
+
+            canonical_indexes = continuity.copper_indexes(board)
+            return_shapes = [
+                (canonical_indexes[index], shape)
+                for index, shape in enumerate(board.copper.shapes)
+                if shape.net == return_net
+            ]
+            return_shapes.sort(key=lambda item: item[0])
+            layers = {shape.layer for _, shape in return_shapes}
+            if len(layers) > 1:
+                raise _ReturnProjectionUnavailable("ambiguous-return-layer", "copper.shapes")
+            if not return_shapes:
+                raise _ReturnProjectionUnavailable("return-copper-missing", "copper.shapes")
+            (return_layer,) = layers
+            copper: list[
+                tuple[
+                    str,
+                    tuple[Decimal, Decimal] | None,
+                    tuple[tuple[tuple[Decimal, Decimal] | None, str], ...],
+                ]
+            ] = []
+            bounds: list[tuple[Decimal, Decimal] | None] = [span for span, _, _ in zones]
+            for index, shape in return_shapes:
+                shape_field = f"copper.shapes[index={index}]"
+                if (
+                    shape.kind is not board_model.ShapeKind.STATIC
+                    or shape.parameters is not None
+                    or shape.priority is not None
+                ):
+                    raise _ReturnProjectionUnavailable("unsupported-geometry", shape_field)
+                outer_bounds = _projection_bounds(shape.boundary, shape_field)
+                outer = _projection_cross_section(outer_bounds, y, start.x, end.x, shape_field)
+                voids: list[tuple[tuple[Decimal, Decimal] | None, str]] = []
+                for void_index, void in enumerate(shape.voids):
+                    void_field = f"{shape_field}.voids[index={void_index}]"
+                    void_bounds = _projection_bounds(void, void_field)
+                    span = _projection_cross_section(void_bounds, y, start.x, end.x, void_field)
+                    voids.append((span, void_field))
+                    bounds.append(span)
+                copper.append((shape_field, outer, tuple(voids)))
+                bounds.append(outer)
+
+            def interval_facts(x: Decimal) -> dict[str, object]:
+                local_zones = [
+                    (zone, index)
+                    for span, zone, index in zones
+                    if span is not None and span[0] < x < span[1]
+                ]
+                zone, _ = local_zones[0] if local_zones else (None, None)
+                stackup_name = zone.stackup if zone is not None else "PRIMARY"
+                stackup_layers = stacks.get(stackup_name)
+                if stackup_layers is None:
+                    raise _ReturnProjectionUnavailable(
+                        "unknown-stackup", f"technology.zones[index={local_zones[0][1]}]"
+                    )
+                facts: dict[str, object] = {
+                    "stackup": stackup_name,
+                    "state": "uncovered",
+                    "copper": [],
+                    "openings": [],
+                }
+                if zone is not None and zone.name is not None:
+                    facts["zone"] = zone.name
+                if return_layer not in stackup_layers:
+                    facts["state"] = "layer-absent"
+                    return facts
+                contributors: list[str] = []
+                openings: list[str] = []
+                for selector, outer, voids in copper:
+                    if outer is None or not outer[0] < x < outer[1]:
+                        continue
+                    active_voids = [
+                        void_field
+                        for span, void_field in voids
+                        if span is not None and span[0] < x < span[1]
+                    ]
+                    if active_voids:
+                        openings.extend(active_voids)
+                    else:
+                        contributors.append(selector)
+                facts["copper"] = contributors
+                facts["openings"] = openings
+                facts["state"] = (
+                    "covered" if contributors else "opening" if openings else "uncovered"
+                )
+                return facts
+
+            intervals = _projection_partition(start.x, end.x, y, tuple(bounds), interval_facts)
+            lengths = {
+                name: Decimal(0) for name in ("covered", "opening", "layer-absent", "uncovered")
+            }
+            for interval in intervals:
+                interval_start = cast(list[Decimal], interval["from"])
+                interval_end = cast(list[Decimal], interval["to"])
+                lengths[str(interval["state"])] += abs(interval_end[0] - interval_start[0])
+
+            board_net = next(net for net in board.logical.nets if net.name == signal_net)
+            physical_class = board_net.classes.physical
+            csets = {item.name: item for item in board.constraints.csets}
+            region_spans: list[
+                tuple[
+                    tuple[Decimal, Decimal] | None,
+                    board_model.Region,
+                    board_model.RegionClassRule,
+                    Decimal,
+                ]
+            ] = []
+            for region in board.constraints.regions:
+                matching_rules = [
+                    rule
+                    for rule in region.class_rules
+                    if rule.domain is board_model.NetClassDomain.PHYSICAL
+                    and rule.class_name == physical_class
+                ]
+                if not matching_rules:
+                    continue
+                if len(region.shapes) != 1:
+                    raise _ReturnProjectionUnavailable(
+                        "unsupported-geometry", f"constraints.regions[{region.name}].shapes"
+                    )
+                shape = region.shapes[0]
+                region_field = f"constraints.regions[{region.name}]"
+                if shape.layer != "CONSTRAINT REGION/OUTER_LAYERS":
+                    raise _ReturnProjectionUnavailable(
+                        "unsupported-geometry", f"{region_field}.shapes[index=0].layer"
+                    )
+                span = _projection_cross_section(
+                    _projection_bounds(shape.geometry, f"{region_field}.shapes[index=0]"),
+                    y,
+                    start.x,
+                    end.x,
+                    f"{region_field}.shapes[index=0]",
+                )
+                for rule in matching_rules:
+                    cset = csets.get(rule.cset)
+                    if cset is None or cset.family != "physical" or cset.layers:
+                        raise _ReturnProjectionUnavailable(
+                            "unsupported-width-rule", f"{region_field}.class_rules"
+                        )
+                    minimum_value = next(
+                        (item.value for item in cset.rules if item.name == "width_min"), None
+                    )
+                    if isinstance(minimum_value, bool) or not isinstance(
+                        minimum_value, Decimal | int
+                    ):
+                        raise _ReturnProjectionUnavailable(
+                            "unsupported-width-rule", f"{region_field}.class_rules"
+                        )
+                    region_spans.append((span, region, rule, Decimal(minimum_value)))
+
+            width = segment.width if segment.width is not None else route.width
+
+            def width_facts(x: Decimal) -> dict[str, object] | None:
+                active = sorted(
+                    (
+                        (region, rule, minimum)
+                        for span, region, rule, minimum in region_spans
+                        if span is not None and span[0] < x < span[1]
+                    ),
+                    key=lambda item: (item[0].name.casefold(), item[0].name),
+                )
+                if not active:
+                    return None
+                rules = [
+                    {
+                        "region": region.name,
+                        "class": rule.class_name,
+                        "cset": rule.cset,
+                        "width_min": minimum,
+                        "below_minimum": width < minimum,
+                    }
+                    for region, rule, minimum in active
+                ]
+                return {"rules": rules, "precedence": "unresolved" if len(rules) > 1 else "single"}
+
+            width_scopes = _projection_partition(
+                start.x,
+                end.x,
+                y,
+                tuple(span for span, _, _, _ in region_spans),
+                width_facts,
+            )
+            return table(
+                freeze(
+                    {
+                        "status": "described",
+                        "unit": board.units.name,
+                        "route": route_field,
+                        "signal_net": signal_net,
+                        "signal_layer": route.layer,
+                        "return_net": return_net,
+                        "return_layer": return_layer,
+                        "width": width,
+                        "intervals": intervals,
+                        "lengths": lengths,
+                        "width_scopes": width_scopes,
+                    }
+                )
+            )
+    except _ReturnProjectionUnavailable as refusal:
+        return unavailable(refusal.reason, refusal.field)
