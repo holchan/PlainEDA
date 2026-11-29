@@ -26,6 +26,7 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
         prefix, tail = path[:1], path[1:]
     if not tail or field_part(tail[0])[0] != "instances" or not field_part(tail[0])[1]:
         return explain(graph, root, path, owner)
+    name, selector = field_part(tail[0])
     selected_field = field_part(tail[1])[0] if len(tail) > 1 else ""
     if selected_field not in {"at", "rotation", "mirror", "properties"}:
         return explain(graph, root, path, owner)
@@ -33,7 +34,6 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     if prefix:
         display = table(lookup(display, prefix))
     selected = lookup(display, tail[:1])
-    name, selector = field_part(tail[0])
     if selector:
         key, explicit, _ = selector_parts(selector)
         if explicit and key == "index" and isinstance(selected, Table):
