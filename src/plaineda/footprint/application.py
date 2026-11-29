@@ -196,6 +196,31 @@ def _pin_query(value: Loaded, path: tuple[str, ...]) -> tuple[str, ...]:
     return (f"pins[number={canonical_json(number)}]", *path[1:])
 
 
+def _pad_query(recipe: Table, document: Table, path: tuple[str, ...]) -> tuple[str, ...]:
+    """Map sorted pad presentation rows to their authored native selector."""
+    if not path:
+        return path
+    collection, selector = field_part(path[0])
+    if collection != "pads" or not selector:
+        return path
+    key, explicit, _ = selector_parts(selector)
+    if not explicit or key not in {"index", "facts"}:
+        return path
+    selected = lookup(recipe, (path[0],))
+    if not isinstance(selected, Table):
+        return path
+    native_selector = selected.get("selector")
+    if not isinstance(native_selector, str):
+        return path
+    rows = sequence(document.get("pads", ()))
+    matches = tuple(
+        row for row in rows if isinstance(row, Table) and row.get("selector") == native_selector
+    )
+    if len(matches) != 1:
+        return path
+    return (f"pads[selector={canonical_json(native_selector)}]", *path[1:])
+
+
 def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     if value.graph is None or value.path is None:
         raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Provenance requires a source closure.")
@@ -238,7 +263,8 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
             context = graph.owner(raw, owner)
             document = graph.resolve_table(source(raw), owner=context)
             if document.get("name") == name:
-                return explain(graph, raw, path[1:], context)
+                query = _pad_query(selected, document, path[1:])
+                return explain(graph, raw, query, context)
     # Derived artwork/asset projections have no direct manifest field. They must
     # not be attributed to a fictitious inline declaration in the manifest.
     return (Provenance("default/derived", field=path),)
