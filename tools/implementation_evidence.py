@@ -63,7 +63,10 @@ def _control_file(value: object, context: ControlContext) -> tuple[Path | None, 
 def _load_control_context(state_path: Path) -> tuple[ControlContext | None, str | None]:
     """Load external Control explicitly; never discover or fall back to Product state."""
     try:
-        resolved = state_path.resolve(strict=True)
+        supplied = state_path.absolute()
+        if any(is_link(part) for part in (supplied, *supplied.parents)):
+            return None, "Control state path traverses a symlink or junction"
+        resolved = supplied.resolve(strict=True)
         if resolved.name != "ops-execution-state.json" or resolved.parent.name != "control":
             return None, "Control evidence requires control/ops-execution-state.json"
         root = resolved.parent.parent
