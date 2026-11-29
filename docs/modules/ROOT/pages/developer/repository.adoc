@@ -38,7 +38,7 @@ Generated artifacts and development dependency manifests stay with their owning 
 |`src/plaineda/native/allegro/` |Allegro adapter and runtime-scoped profiles.
 |`src/plaineda/native/capture/` |Capture adapter boundary.
 |`src/plaineda/symbol/`, `schematic/` |Their corresponding CAD domain models, source writers and engines.
-|`src/plaineda/analysis/` |Offline studies and provenance; `dc.py` owns signed DC study resolution, `thermal.py` owns thermal maps, and `contacts.py`, `continuity.py` and `quantities.py` share physical pin selection, conductor paths and exact quantities. `em_ports.py` resolves rectangular lumped ports, `port_geometry.py` owns exact neighborhood geometry and `em_reference.py` exposes their authoring records.
+|`src/plaineda/analysis/` |Offline studies and provenance; `dc.py` owns signed DC study resolution, `network.py` owns ordered Network ports and study assembly, `return_projection.py` owns projected return coverage and width scopes, `dielectric.py` owns characterization and coefficient provenance, `thermal.py` owns thermal maps, and `contacts.py`, `continuity.py` and `quantities.py` share physical pin selection, conductor paths and exact quantities. `em_ports.py` resolves rectangular lumped ports, `port_geometry.py` owns exact neighborhood geometry and `em_reference.py` exposes their authoring records.
 |`src/plaineda/commands/` |Argument parsing and human/JSON presentation at command boundaries.
 |`src/extensions/3dsmax/` |Code executing in the Max host.
 |`src/extensions/allegro/` |Code executing in the Allegro host.
