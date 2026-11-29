@@ -1,15 +1,19 @@
 """Physical quantities in authored analysis studies."""
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation, localcontext
+from fractions import Fraction
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-from plaineda.analysis.model import Quantity
 from plaineda.analysis.source import fail as _fail
 from plaineda.analysis.source import location as _location
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, freeze, table
+from plaineda.core.values import decimal_from_fraction, number
+
+if TYPE_CHECKING:
+    from plaineda.analysis.model import Quantity
 
 _CANONICAL_UNIT = {
     "time": "s",
@@ -49,7 +53,7 @@ def _scale_decimal(value: Decimal, exponent: int) -> Decimal:
     return Decimal((sign, digits, cast(int, source_exponent) + exponent))
 
 
-def parse_quantity(value: Value, path: Path, field: str, dimension: str) -> Quantity:
+def parse_quantity(value: Value, path: Path, field: str, dimension: str) -> "Quantity":
     if not isinstance(value, str):
         _fail(
             "UNIT_REQUIRED",
@@ -97,13 +101,35 @@ def parse_quantity(value: Value, path: Path, field: str, dimension: str) -> Quan
             field,
         )
     normalized = _scale_decimal(number, selected[1])
+    from plaineda.analysis.model import Quantity
+
     return Quantity(value, normalized, _CANONICAL_UNIT[dimension], match.group("number"), unit)
 
 
-def quantity_document(quantity: Quantity) -> Table:
+def quantity_document(quantity: "Quantity") -> Table:
     return table(freeze({"value": quantity.value, "unit": quantity.unit}))
 
 
 def describe_quantity(value: Value) -> str:
     item = table(value)
     return f"{item.require('value')} {item.require('unit')}"
+
+
+def decimal_from_rational(
+    value: Fraction, *, round_terminating_over_limit: bool = False
+) -> tuple[Decimal, bool]:
+    """Render a rational exactly when bounded, otherwise round it once to 50 digits."""
+    try:
+        exact = number(decimal_from_fraction(value))
+    except PlainEDAError as error:
+        recoverable = error.diagnostic.code == "NON_TERMINATING_DECIMAL" or (
+            error.diagnostic.code == "INVALID_NUMBER" and round_terminating_over_limit
+        )
+        if not recoverable:
+            raise
+    else:
+        return exact, False
+
+    with localcontext(Context(prec=50, rounding=ROUND_HALF_EVEN)):
+        rounded = Decimal(value.numerator) / Decimal(value.denominator)
+    return number(rounded), True

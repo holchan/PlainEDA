@@ -1,10 +1,12 @@
 """Resolve placed heat sources and explain their Board-space projection."""
 
 from decimal import Decimal, DecimalException, localcontext
+from fractions import Fraction
 from pathlib import Path
 from typing import cast
 
 from plaineda.analysis.model import PowerBlock, PowerMap, ThermalPowerMapStudy
+from plaineda.analysis.quantities import decimal_from_rational
 from plaineda.analysis.source import SCHEMA, fail, fields, load_board, location, required, text
 from plaineda.board import model as board_model
 from plaineda.board import source as board_source
@@ -288,16 +290,12 @@ def _power_map(
                 "Use positive dimensions whose converted area remains representable.",
             )
         try:
-            density = power / area
-        except DecimalException:
-            fail(
-                "INVALID_NUMBER",
-                "Block power density is outside the supported finite range.",
-                owner,
-                f"{prefix}.power",
-                "Choose finite power and size values whose density remains representable.",
+            density, _ = decimal_from_rational(
+                Fraction(power) / Fraction(area), round_terminating_over_limit=True
             )
-        if not density.is_finite():
+        except PlainEDAError as error:
+            if error.diagnostic.code != "INVALID_NUMBER":
+                raise
             fail(
                 "INVALID_NUMBER",
                 "Block power density is outside the supported finite range.",
@@ -373,20 +371,34 @@ def _point_document(point: Point) -> tuple[Decimal, Decimal]:
 def _power_map_document(study: ThermalPowerMapStudy, *, source: bool) -> Table:
     power_map = study.power_map
     by_name = sorted(power_map.blocks, key=lambda item: item.name)
-    blocks = tuple(
-        {
-            "name": block.name,
-            "area": block.area,
-            "power": block.power,
-            "density": block.density,
-            "center": _point_document(block.center),
-            "corners": tuple(_point_document(point) for point in block.corners),
-        }
-        for block in by_name
+    ratios = {
+        block.name: Fraction(block.power) / Fraction(block.area) for block in by_name
+    }
+    peak_ratio = max(ratios.values(), default=Fraction(0))
+    peak, _ = decimal_from_rational(
+        peak_ratio, round_terminating_over_limit=True
     )
+    blocks_list: list[dict[str, object]] = []
+    for block in by_name:
+        density, density_rounded = decimal_from_rational(
+            ratios[block.name], round_terminating_over_limit=True
+        )
+        blocks_list.append(
+            {
+                "name": block.name,
+                "area": block.area,
+                "power": block.power,
+                "density": density,
+                "density_rounded": density_rounded,
+                "center": _point_document(block.center),
+                "corners": tuple(_point_document(point) for point in block.corners),
+            }
+        )
+    blocks = tuple(blocks_list)
     total = power_map.total_power
-    peak = max((block.density for block in by_name), default=Decimal(0))
-    peaks = tuple(block.name for block in by_name if peak > 0 and block.density == peak)
+    peaks = tuple(
+        name for name in sorted(ratios) if peak_ratio > 0 and ratios[name] == peak_ratio
+    )
     values: dict[str, object] = {
         "component": study.component,
         "footprint": power_map.footprint,
@@ -523,15 +535,15 @@ def provenance(
         for name in names:
             if leaf in (None, "name"):
                 origins.extend(block_fields(name, "name"))
-            if leaf in (None, "power", "density"):
+            if leaf in (None, "power", "density", "density_rounded"):
                 origins.extend(block_fields(name, "power"))
             if leaf in (None, "center", "corners"):
                 origins.extend(block_fields(name, "origin"))
-            if leaf in (None, "area", "density", "center", "corners"):
+            if leaf in (None, "area", "density", "density_rounded", "center", "corners"):
                 origins.extend(block_fields(name, "size"))
-        if leaf in (None, "power", "density"):
+        if leaf in (None, "power", "density", "density_rounded"):
             origins.extend(map_field("power_unit"))
-        if leaf in (None, "area", "density", "center", "corners"):
+        if leaf in (None, "area", "density", "density_rounded", "center", "corners"):
             origins.extend(map_field("length_unit"))
         if leaf in (None, "center", "corners"):
             origins.extend(study_field("power_map.component"))
@@ -589,7 +601,8 @@ def summary_rows(document: Table) -> tuple[tuple[str, str], ...]:
             (
                 "Power block",
                 f"{block.require('name')}: {block.require('power')} W, "
-                f"{block.require('density')} W/mm2 at {block.require('center')}",
+                f"{block.require('density')} W/mm2 at {block.require('center')} "
+                f"(density_rounded={block.require('density_rounded')})",
             )
         )
     return tuple(rows)

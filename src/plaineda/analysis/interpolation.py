@@ -1,10 +1,9 @@
 """Reproducible linear interpolation of exact material coefficients."""
 
-from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
+from decimal import Decimal
 from fractions import Fraction
 
-from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.values import decimal_from_fraction, number
+from plaineda.analysis.quantities import decimal_from_rational
 
 
 def linear(
@@ -19,11 +18,4 @@ def linear(
         Fraction(upper_coordinate) - Fraction(lower_coordinate)
     )
     coefficient = Fraction(lower_value) + weight * (Fraction(upper_value) - Fraction(lower_value))
-    try:
-        return number(decimal_from_fraction(coefficient)), False
-    except PlainEDAError as error:
-        if error.diagnostic.code != "NON_TERMINATING_DECIMAL":
-            raise
-    with localcontext(Context(prec=50, rounding=ROUND_HALF_EVEN)):
-        value = Decimal(coefficient.numerator) / Decimal(coefficient.denominator)
-    return number(value), True
+    return decimal_from_rational(coefficient)
