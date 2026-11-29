@@ -11,15 +11,23 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from repo import snapshot
 
+from plaineda.core.workspace import initialize_workspace
 from tests.support import temporary_directory
 
 
 class SnapshotTests(unittest.TestCase):
     def test_snapshot_excludes_state_and_keeps_authored_assets_and_examples(self):
         with temporary_directory() as root:
-            kept = ("README.adoc", "src/model.py", "docs/examples/board.toml", "assets/model.step")
+            kept = (
+                "README.adoc",
+                "src/model.py",
+                "docs/examples/board.toml",
+                "docs/examples/new-example.toml",
+                "assets/model.step",
+                ".env.example",
+                "included/README.adoc",
+            )
             omitted = (
-                ".git/config",
                 ".plaineda/state.json",
                 ".pytest_cache/README.md",
                 "src/__pycache__/model.pyc",
@@ -34,11 +42,22 @@ class SnapshotTests(unittest.TestCase):
                 "pad.pad",
                 "old-review.zip",
                 ".venv/pyvenv.cfg",
+                ".coverage",
+                ".coverage.12345",
+                "htmlcov/index.html",
+                ".env",
+                ".env.local",
             )
             for name in (*kept, *omitted):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(name, encoding="utf-8")
+            workspace, created = initialize_workspace(root / "included" / "bench")
+            self.assertTrue(created)
+            board = workspace.root / workspace.paths.design / "board" / "controller.toml"
+            board.parent.mkdir(parents=True, exist_ok=True)
+            board.write_text("authored board", encoding="utf-8")
+            self.assertFalse((root / ".git").exists())
             first, second = root / "first.zip", root / "second.zip"
             self.assertEqual(snapshot(first, root), len(kept))
             self.assertEqual(snapshot(second, root), len(kept))
@@ -47,6 +66,9 @@ class SnapshotTests(unittest.TestCase):
                 self.assertEqual(set(archive.namelist()), {"PlainEDA/" + name for name in kept})
                 for name in kept:
                     self.assertEqual(archive.read("PlainEDA/" + name), name.encode())
+                self.assertNotIn(
+                    "PlainEDA/included/bench/design/board/controller.toml", archive.namelist()
+                )
 
     def test_existing_snapshot_output_is_preserved(self):
         with temporary_directory() as root:

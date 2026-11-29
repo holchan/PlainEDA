@@ -19,6 +19,7 @@ PAGES = ROOT / "docs/modules/ROOT/pages"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.core.workspace import MANIFEST  # noqa: E402
 from plaineda.documentation import manual_path, serve_manual  # noqa: E402
 
 
@@ -52,21 +53,35 @@ def source_files(root: Path | None = None) -> list[Path]:
         ".ruff_cache",
         ".pytest_cache",
         ".pyright",
+        "htmlcov",
     }
     paths: list[Path] = []
     for directory, names, files in os.walk(root, followlinks=False):
         here = Path(directory)
+        if here != root and (here / MANIFEST).is_file():
+            names[:] = []
+            files[:] = []
+            continue
         names[:] = [
             name
             for name in names
             if name not in excluded
             and not (here / name).is_symlink()
             and not (here / name).is_junction()
+            and not (here / name / MANIFEST).is_file()
         ]
         if here == root:
             names[:] = [name for name in names if name not in {"build", "dist", "workspace"}]
         if here == root / "docs":
             names[:] = [name for name in names if name != "site"]
+        files[:] = [
+            name
+            for name in files
+            if name != ".coverage"
+            and not name.startswith(".coverage.")
+            and name != ".env"
+            and (not name.startswith(".env.") or name == ".env.example")
+        ]
         paths.extend(here / name for name in files)
     return sorted(paths)
 

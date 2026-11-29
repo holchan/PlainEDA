@@ -17,7 +17,11 @@ Native suites remain opt-in. The default run exercises source, contract and tool
 
 For a portable source archive, run `python tools/repo.py snapshot --output PlainEDA-source.zip`.
 The archive includes source, tests, documentation sources and authored examples/assets.
-It excludes the rendered manual, workspaces, local runtime state, dependency installations, caches and native outputs.
+The walk is local to the unpacked checkout: it keeps working-copy edits and new authored files,
+prunes the default `workspace/` and any descendant containing the reserved `plaineda.toml`
+workspace manifest, and omits local runtime files (`.coverage`, `.coverage.*`, `.env`, and `.env.*`)
+plus generated `htmlcov/`. The `.env.example` template remains included. It also excludes the
+rendered manual, dependency installations, caches and native outputs.
 Choose a new output filename when one already exists.
 
 The unit gate collects and executes exactly `tests/unit/` through the pinned pytest development
