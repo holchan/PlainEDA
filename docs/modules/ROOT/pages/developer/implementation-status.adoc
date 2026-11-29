@@ -1,357 +1,154 @@
-= Implementation status and evidence
+= Implementation support
 :page-category: Development
 :page-doc-type: Reference
 
 // Generated from authoritative code or registries by tools/generate_reference.py.
 
-Use the domain pages for product behavior. This page summarizes implementation availability and its verified scope.
-A status applies only to the summary listed for that area; it does not imply full native-format coverage.
+Use the domain pages for product behavior. This page lists the supported operation scope, runtime profile and known limitation for each public execution route.
+Source validity alone does not establish native support; unsupported required semantics remain refused.
 
-Available:: The listed behavior is implemented.
-Partial:: Some behavior is implemented; the summary identifies important limits.
-Boundary:: The page defines an integration boundary, not an implemented feature surface.
-Outside scope:: This implementation adds no behavior in that area.
-Planned:: The listed audit or feature is not implemented.
-
-[cols="2,1,2,5",options="header"]
+[cols="2,4,2,4",options="header"]
 |===
-|Area |Status |Source |Summary
-|`capture-pin-name-default-display`
-|partial
-|`tests/native/test_capture_symbols.py`
-|On Allegro Capture 25.1 S010, the characterized PSpiceModelingAppType=PwlComparator profile preserves FLOAT/Name pin displays, including italic font, through native save/reopen and two source-only generations (Focused). Other profiles and display combinations remain uncharacterized; independent comparison rejects mismatches.
-|`semantic-refactor`
-|partial
-|`src/plaineda/core/refactor.py`
-|Preview-and-apply renames update supported typed references with explicit closure, digest guards, grouped rollback, and final validation. Composition selectors and selected-subresource relationships remain unsupported.
-|`repository-tooling`
-|available
-|`tools/repo.py`
-|Checks repository sources and examples, generates references, builds and serves the manual, and exports source-only review snapshots.
-|`artwork-document-identity-audit`
-|available
-|`src/plaineda/footprint/artwork_io.py`
-|Ordinary drawings use exact CLASS/SUBCLASS keys without document IDs. Layer assertions, duplicate refusal, legacy input, relocation, guarded Max editing and bounded native source-only rebuilds are verified; named masters retain separate keys.
-|`documentation`
-|available
-|`docs/`
-|English AsciiDoc manual with generated references, checked examples, local search, loopback preview, and HTML link and asset validation.
-|`canonical-examples`
-|available
-|`docs/examples/`
-|Maintained examples exercise canonical source layouts, ownership, template copying, and stable regeneration across the supported domains.
-|`core`
-|partial
-|`src/plaineda/core/`
-|Provides exact values and geometry, typed source relationships, dependency resolution, semantic comparison, and guarded publication. Automatic workflow resumption and persistent dependency-lock publication are not available.
-|`application-services`
-|partial
-|`src/plaineda/application.py`
-|Typed application services route create, build, extract, and edit operations through shared domain capabilities. Source descriptors also drive field and structure references.
-|`footprint`
-|partial
-|`src/plaineda/footprint/`
-|Supports Footprint source authoring, templates, scoped geometry, pad recipes, validation, inspection, edits, profile-gated Allegro extraction and build, plus independent normal/debug stage and minimal/diagnostics/full artifact-retention selection. Synthetic lifecycle tests cover the request cross-product, exact retained inventories, STEP assets, first-generation DRA lifetime, and failure cleanup. Native extraction coverage remains bounded by the documented profile and corpus gates.
-|`footprint-artifact-retention`
-|available
-|`src/plaineda/native/allegro/extraction.py`
-|Footprint extraction artifact retention defaults to minimal for normal mode and diagnostics for debug mode. Explicit tiers are independent of proof stages; pruning is confined to an operation-owned evidence tree, preserves authored canonical sources and active recovery state, and drops generated native databases only after their consumers finish.
-|`symbol`
-|partial
-|`src/plaineda/symbol/`
-|Supports typed Symbol, Unit, and collection sources, templates, validation, inspection, and profile-gated OLB extraction and build. Named Symbol graphic groups preserve cubic Bezier members through native save/reopen and two source-only generations on the configured Capture 25.1 runtime. Public normal extraction writes canonical sources and an operation report; debug performs two source-only OLB builds with independent reopen, extraction and semantic comparisons before transactional publication. Eligibility remains bounded by typed reader/builder refusals and characterized native profiles. Required native semantics outside characterized routes refuse publication.
-|`schematic`
-|partial
-|`src/plaineda/schematic/`
-|Supports typed Page and Schematic sources, hierarchy, connectivity, templates, validation, inspection, and profile-gated DSN extraction and build. Where a DSN exposes PortInst presentation flags, the reader verifies them against the referenced SymbolPin and refuses conflicts; absent flags inherit the typed definition. Allegro Capture 25.1 S010 passes independent reopen, extraction and source-only generation two for the characterized placed-pin presentation profile. Public normal extraction checks native topology and flat connectivity and writes an operation report; debug performs two source-only DSN builds, independent reopens, topology/flat checks, extraction and semantic comparisons before transactional publication. An explicitly empty standard Value on a placed/referenced Symbol instance is refused before native materialization with CAPTURE_EMPTY_INSTANCE_VALUE_UNSUPPORTED because independent reopen restores the Symbol default; missing and nonempty values are unchanged. Eligibility remains bounded by typed reader/builder refusals and characterized native profiles. Original-corpus coverage remains a separate gate.
-|`board`
-|partial
-|`src/plaineda/board/`
-|Supports typed Board sources for technology, components, nets, routing, copper, ownership, sparse Physical/Spacing/SameNet CSet definitions and profile-enumerated per-check Physical/Spacing/SameNet on/off Analysis Modes plus Board-wide Electrical Impedance and Maximum_Via_Count modes with on/off/batch and a typed Relative_Propagation_Delay mode accepting on/off/batch; the Allegro 25.1 S010 native proof demonstrates batch only, not native on/off persistence or DRC behavior. Allegro gates cover TOP/BOTTOM thickness, width, conductivity, SI-ignore and etch-factor overrides; PRIMARY stackups with up to four explicitly named internal signal/plane conductors and default FR-4 dielectric entries (six-conductor TOP/GND/INNER1/INNER2/POWER/BOTTOM build, independent reopen, extraction and source-only generation two preserving exact order and plane/signal ownership); static copper circles and closed mixed Line/Arc boundaries and voids on declared conductors, with one characterized INNER1 boundary/void and source-only second generation; one direct design-owned ordinary Drawing path on BOARD GEOMETRY/OUTLINE supports a continuous open chain of straight Line segments with one positive shared width, no fixed state or Text; Allegro 25.1 S010 passes the two-segment chain (10,10)->(12,10)->(14,12) at 0.2 mm through build, independent reopen, extraction and source-only generation two. Longer chains use the same path route but are not separately characterized. Two disjoint direct ordinary one-Line Drawing paths on BOARD GEOMETRY/OUTLINE at independent widths 0.2 and 0.35 mm also pass build, independent reopen, extraction and relocated source-only G2 in mm/4. Other roles, layers, curved/closed/touching/overlapping paths, broader multiplicity, fixed state and Text remain outside this qualification. A separate Allegro 25.1 S010 fixture supports visible, unbounded STRING/INTEGER and scalar REAL Board dictionaries with `objects=["shapes"]` assigned to exact static-copper owners through build, independent reopen, normal extraction and source-only G2; REAL `1.23457` is the exact observed shape roundtrip, while `1.23456789` reopens as `1.23457` and the Product build fails semantic comparison before publication. A separate placed-symbol owner also preserves exact `1.23457` through G1, independent reopen, normal extraction and source-only G2/reopen/extraction; its `1.23456789` request reopens as `1.23457`, fails at `placement.components[0].properties[0].value` before publication and preserves all 11 source inputs. These exact samples give no general precision or rounding guarantee; REAL on physical pins remains gated; one named rigid-flex Zone with a simple closed straight-edge polygon boundary; design-owned visible STRING/INTEGER dictionaries and assignments on named nets, components and physical pins; direct CSet definition APIs with native-profile default canonicalization and Net-owned assignment to uniquely named nets, including a locked Electrical CSet that may carry only Maximum_Via_Count as a non-negative integer; direct Net-owned membership in single-domain Physical and Spacing NetClasses with class-owned Physical/Spacing/SameNet CSet properties; Electrical NetClasses are supported only as either one class with one direct Net and a locked class-owned CSet containing only Maximum_Via_Count=2, or two classes with one distinct direct Net each and distinct locked class-owned CSets containing only values 2 and 3; direct Net Electrical CSet coexistence, extra/unassigned Electrical definitions, mixed class domains, additional classes or members, empty classes, and other Electrical owner/value combinations remain gated, and these routes establish persistence rather than effective DRC behavior or precedence; Rectangular Region profiles include one Region with one to three disjoint child rectangles; two Regions with either one child each or exactly two disjoint rectangles each; and three through five disjoint Regions with one child each. Multi-shape Regions require one direct Physical Region-Class relation, and all same-owner or cross-owner overlap is refused. Allegro 25.1 S010 source-only G1/reopen/extract/G2 evidence covers three children in one Region and the two-Region 2-by-2 profile in normal mode; that 2-by-2 composition is refused in debug. Three-Region normal/debug native evidence and five-Region normal-mode source-only G1/reopen/extract/G2 evidence cover one child per Region. The four-Region one-child typed profile still lacks a separate native roundtrip proof; five-Region debug is not covered. Evidence: tests.native.test_board_regions.NativeBoardRegionTests.test_five_disjoint_region_class_owners_survive_reopen_extraction_and_generation_two. One Region with one circle or one simple closed line-only polygon remains a separate single-child profile. More than five Regions, more than three children, other child-count combinations, three or more multi-shape Regions, other Region-Class owners, arc-based paths and general geometry in debug remain gated. Spatial DRC refresh remains characterized only for one Region. Directed DiffPairs with inherited gap; NetGroups; ordered Buses; unordered direct-net PinPairs retained by membership-only MatchGroups; complete ordered physical-pin Schedules; occurrence-local rectangular TOP SMD padstack recipe bindings; fixed components; millidegree TOP/BOTTOM component rotations with characterized physical-pin grid projection; and a four-definition, twelve-occurrence integration fixture with routed pin/via/copper connectivity. Board technology additionally transports static minimum-island area when its exact square root is representable on the selected native grid; ordinary builds persist the parameter without invoking shape auto-void. Unit conversion is supported only when the square-root length is representable on both source and target native grids; dynamic shape policy, other static shape-policy fields, hidden or ranged/units-bearing copper-shape dictionaries, REAL physical-pin owners, REAL values beyond exact native demonstrations, units, ranges, and typed target overrides remain unsupported. Electrical NetClasses outside the bounded profiles above, non-Net class members, empty or multi-domain classes, non-Net CSet assignment targets, Electrical checks other than Impedance, Maximum_Via_Count, and Relative_Propagation_Delay remain gated; Relative_Propagation_Delay has batch-only native evidence, while native on/off persistence and DRC behavior are not established. Electrical CSet values other than Maximum_Via_Count remain gated. Explicit zero for Physical width_max, dp_neck_gap, dp_primary_gap, and necklength_max remains source-valid but Board build preflight refuses it until Board-specific zero semantics are characterized. Local Physical minimum_width properties may be owned by distinct named Nets in one populated Physical NetClass inheriting one global width_min CSet; the Product route imposes no numeric owner-count ceiling. Allegro 25.1 S010 source-only G1/reopen/extract/G2 proves exactly three Net owners at 0.2 mm (explicitly equal to inherited width_min), 0.35 mm and 0.4 mm. Multiple-owner maximum_width remains refused. Existing single-Net native routes separately preserve maximum_width and combined minimum_width=0.25/maximum_width=0.45 mm over inherited width_min=0.2; maximum_width must exceed the inherited minimum. High-cardinality stress, other class/CSet owners, Region/CSet precedence and DRC effects remain gated or uncharacterized. Public Board debug preflight is no longer bound to Focused fixture cardinalities: Focused integrated profiles and the bounded three-Region profile pass public normal/debug, while the two-Region Region-Class profiles pass source-only G1/G2 with independent reopens and matching canonical source. The native debug geometry and owner gates above remain in force. The transport matrices record field-level evidence and refusals; see xref:developer/board-native-evidence.adoc[Board native evidence] for exact limits. Public normal/debug TOP thermal FLASH reconstruction is verified in Allegro 25.1 S010 at mm/4 for one local Footprint and one unfixed, unrotated TOP component, with named pin-Net memberships, a filled boundary and circular void, registration and six thermal pad records. Both source-only generations independently reopen and compare, normal/debug sources and canonical writer fixed points match, and relocated sources contain no compiled assets. Independent thermal offset drift fails contact verification before Board publication; broader thermal placement, routing, technology and constraint combinations remain gated. A single unfixed TOP/180 occurrence of the characterized non-void TOP REGULAR SHAPE/scalar mm/4 package passes normal extraction, independent native G1/G2 observations and relocated TOML-only reconstruction, preserving literal pose, physical pin/Net bindings, package terminals, master registration and geometry. A separate exact-production TOP/270 regression passes the same bounded normal G1/G2 sequence, independent literal native observations and relocated TOML-only reconstruction for one unfixed non-void mixed SHAPE/scalar mm/4 occurrence. The literal oracle shares the native observer; broader combinations remain unqualified. TOP/180 and TOP/270 debug, rotated BOTTOM, fixed SHAPE occurrences, pin overrides, void-bearing masters and rotated thermal FLASH remain gated.
-|`board-technology-transport-matrix`
-|available
-|`docs/modules/ROOT/attachments/developer/board-technology-transport.tsv`
-|Field-by-field Board Technology transport inventory covering Layer, Material, Stackup, Zone, and policy fields. It distinguishes verified bounded writes from conditional, derived, and readable-only state; completeness is checked against the typed model.
-|`board-constraints-transport-matrix`
-|available
-|`docs/modules/ROOT/attachments/developer/board-constraints-transport.tsv`
-|Complete cross-family inventory for Board ConstraintValues, direct CSet associations, Net-owned class membership, ClassPair fields and every directly declared constraints structure field. BoardConstraints.csets has bounded direct API transport for sparse Physical/Spacing/SameNet definitions and one locked Electrical definition, optionally carrying Maximum_Via_Count, assigned directly to a named Net. Direct CSet assignments and direct Physical/Spacing NetClass membership belong to logical.nets[*]; Physical/Spacing/SameNet class CSet properties are independently transported on the native class. Global and one-Region-scoped ClassPair Spacing relations between directly populated Spacing NetClasses have separate native class-table owners, independent readers, fresh reopen and source-only generation-two evidence; the same unordered pair may coexist globally and for one Region. Profile-enumerated per-check Physical/Spacing/SameNet on/off modes have separate exact native owners and generation-two evidence. The documented Electrical Impedance and Maximum_Via_Count modes preserve on/off/batch through generation two. Relative_Propagation_Delay is accepted by the typed source/API route and has a separate Allegro 25.1 S010 batch-only G1/reopen/extract/source-only G2 proof; native on/off persistence and DRC behavior are not established. Other Electrical mode checks remain gated. Native spatial DRC refresh is characterized only for Physical width_min inside/outside one rectangular Region-Class, including route movement, explicit refresh, reopen, extraction and source-only generation two; broader Physical, SameNet and Electrical refresh remain gated. Regional symmetry and directly populated Spacing A/A are covered by the bounded one-Region route; the separately bounded Physical Region-Class route remains distinct. Bounded rectangular Region profiles cover one Region with one to three disjoint rectangles; two Regions with one rectangle each or exactly two each; and three through five disjoint Regions with one rectangle each. Multi-shape Regions require one direct Physical Region-Class relation. Allegro 25.1 S010 proves the one-Region three-child and two-Region 2-by-2 cases through source-only G1/reopen/extract/G2 in normal mode; the exact 2-by-2 debug combination is refused. Three-Region normal/debug native evidence and five-Region normal-mode source-only G1/reopen/extract/G2 evidence cover one child per Region. The four-Region one-child typed profile still lacks a separate native roundtrip proof; five-Region debug is not covered. Evidence: tests.native.test_board_regions.NativeBoardRegionTests.test_five_disjoint_region_class_owners_survive_reopen_extraction_and_generation_two. A separate one-Region, one-child profile supports a circle or simple closed line-only polygon through G1/reopen/extract/G2. General geometry remains unavailable in Board debug; spatial refresh remains proven only for one Region. Generic BoardConstraints.assignments, overrides, design values, Electrical NetClass owners are limited to the one- and two-class profiles described in the Board catalog. Electrical CSet values other than Maximum_Via_Count and combinations with direct Net Electrical CSet assignments remain gated; more than five Regions, more than three children, overlapping owners, uncharacterized Region child-count combinations, general geometry outside the one-child/one-Region circle or simple closed line-only polygon profile, general geometry in Board debug, unsupported Region-Class owner/CSet combinations, other ClassPair table forms, other tables, and typed ConstraintValues remain gated. Matrix completeness and each promoted field are unit-checked.
-|`dimension-conversion-foundation`
-|partial
-|`src/plaineda/core/values.py`
-|Provides exact rational length conversion, independent unit and accuracy resolution, explicit rounding policies, and exact physical delta rows. Footprint and bounded Board extraction use Policy A half-even quantization and publish a separate report; project preferences, embedded Footprint extent reconstruction, broad Board native proof and cross-grid STEP/Via preservation remain incomplete.
-|`board-unit-conversion`
-|partial
-|`src/plaineda/board/unit_conversion.py`
-|Traverses classified typed Board lengths including contact recipes, routes, copper, drawings, manufacturing and unit-declared properties, applies Policy A, and emits external physical-loss rows. The characterized static minimum-island area converts only by exact square-unit scaling when its square-root length lies on both native Board grids; it is never rounded. Allegro 25.1 S010 evidence proves a no-embedded-Footprint Board converting mil/3 to mm/4, an exact 1 milÂ² static-area conversion through public extraction and two source-only generations, plus extraction converting one owned embedded Footprint definition from mm to mil/3 with its four design extents reported. Shared Footprint references and other area-valued policies remain fail-closed. Typed Module and ViaStructure dimensions convert through nested routes, copper, drawing and via fields with TOML fixed-point equality; native construction remains gated, and broad Board native families remain unproven.
-|`artwork-unit-conversion`
-|partial
-|`src/plaineda/footprint/artwork.py`
-|Converts every typed Footprint Artwork and named pad-master coordinate, radius, entity width, and segment width with exact physical-delta rows. The aggregate Footprint extractor applies Policy A and publishes the quantization report separately from canonical TOML. Board owners remain unsupported.
-|`footprint-contact-unit-conversion`
-|partial
-|`src/plaineda/footprint/contacts.py`
-|Converts Footprint pad recipes, drill and manufacturing dimensions, pin locations and presentation offsets, and via positions with exact physical-delta rows. CLI extraction uses the explicit Policy A half-even rule; cross-grid preservation proof for placed vias and Board owners remain incomplete.
-|`footprint-text-unit-conversion`
-|partial
-|`src/plaineda/footprint/text.py`
-|Converts Footprint text anchors with exact physical-delta rows; text-block metrics are handled by the parameter owner converter. The DRA probe supplies bounded reopened positive/negative half-even observations; Board owner conversion remains incomplete.
-|`footprint-unit-extraction`
-|partial
-|`src/plaineda/footprint/unit_conversion.py`
-|Aggregates conversion across the typed Footprint design extents, stackup, contacts, Artwork and masters, text and text blocks, dimensional Settings, CSet rules, typed dimensional properties, declared material thicknesses and STEP offsets. It generates an external loss report and is integrated into the Footprint extraction's independent two-generation proof. A targeted Allegro 25.1 fixture verifies safe refusal for changed-unit STEP mappings after the reopened solid changed physical scale. Cross-grid preservation for placed vias, STEP mappings and Board owners remains gated.
-|`footprint-root-kind-migration`
-|available
-|`src/plaineda/footprint/sources.py`
-|New Footprint manifests omit the root kind marker; legacy sources remain readable and are normalized by the next canonical write.
-|`design-units-source-migration`
-|partial
-|`src/plaineda/footprint/package.py`
-|Footprint design, Board, and Artwork source writers emit the authoritative units and accuracy pair; legacy singular unit is normalized during reads. Cadence documents native design accuracy 0..4. The mil/5 setter persisted its setting, but no geometric build is certified: Footprint preflight refuses before publication with the observed grid retained in a diagnostic, and original mil/5 extraction does not downgrade or publish unless a supported target is explicitly requested. Quantization remains extraction-only under an explicit target and produces a Policy A loss report. Accuracy limits are specific to design units and do not classify dimensional properties, thicknesses, or other owners; explicit Project preference resolution is available for Footprint and Board extraction, while broader conversion proof remains incomplete.
-|`shared-cset-source-model`
-|partial
-|`src/plaineda/core/constraints.py`
-|A shared immutable CSet source model validates Footprint and Board definitions, open common rules, closed layer groups, typed profile rules, layer eligibility, explicit-cell conflicts and Board target assignments. Catalog-classified dimensional values can be converted across common and layer scopes with exact physical-delta rows; uncharacterized quantization is refused. Eight Allegro 25.1 S010 Footprint rules record native keys, query/set APIs, API-layer behavior, default references, and verified versus unverified drawing contexts. Footprint and Board share the immutable AnalysisMode type. Allegro Footprint builds independently save and reopen the eight classified Physical/Spacing/SameNet rules, including ordered/empty via lists and per-layer expansion. Electrical CSet rules, broader rules, native extraction compaction, Board mode consumers and precedence remain gated. Board per-check mode transport has separate bounded evidence.
-|`project`
-|partial
-|`docs/modules/ROOT/pages/domains/project.adoc`
-|A small versioned Project TOML can provide optional units/accuracy preferences to Footprint and Board extraction and source conversion. Explicit --project wins; when omitted, a resolved Workspace selects its sole top-level Project TOML and fails closed on ambiguity. Projects define no storage paths and do not require input designs to be listed. Independent artifacts remain self-contained. Optional explicit Schematic/Board source relationships validate primitive component references, selected Footprints, mapped physical terminal inventory and exact named net partitions without requiring native execution.
-|`source-unit-conversion`
-|partial
-|`src/plaineda/commands/convert.py`
-|Converts complete extracted Footprint and Board TOML packages in place or to an optional output package, resolving independent unit/accuracy overrides from CLI, Project and source profile. Owned Board Footprints are converted through the source-only typed route; shared Refs, compositions, and unsupported dimensional owners fail without partial publication. An explicit loss report is retained under Workspace analysis when available, or in an adjacent report directory. Native .dra/.brd conversion prepares a candidate, independently reopens and compares currently modeled owners, and publishes recoverably only on success. Unsupported owners and uncharacterized geometric profiles remain refused; the bounded route does not imply complete native design coverage.
-|`analysis`
-|partial
-|`src/plaineda/analysis/`
-|Offline RC transient, Board DC drop, ordered two-port network and placed-component thermal power-map source validation, inspection, references, provenance and complete input closure. DC metal library bindings evaluate exact or linearly interpolated conductivity at the study temperature, retain complete selected curves and source rows, and withhold layer overrides with undefined precedence. Dielectric curves expose exact or interpolated evaluations and coverage issues. Standalone passive RC deck extraction, guarded offline circuit-transient rebuild and thermal power-map projection are supported; physical continuity, native solver execution and temperature fields remain unqualified and blocked. Broader circuits remain unsupported.
-|`analysis-ac-print-readback`
-|partial
-|`src/plaineda/analysis/pspice_readback.py`
-|Offline saved AC Print inventory and exact printed-frequency queries for the bounded archived PSpice 16.6.0/Lite October 2012 ASCII layout. Frozen typed snapshots retain report-byte SHA-256, units, tokens and request/heading/data/column provenance; malformed reports, unsaved quantities and unstored frequencies are refused. Page/column reordering, full DEC axes, relocation, byte preservation and Decimal-context independence have public regressions. Stepped runs, other pagination, transient Print and native execution remain unsupported.
-|`analysis-touchstone-readback`
-|partial
-|`src/plaineda/analysis/touchstone_readback.py`
-|Offline immutable one-line two-port Touchstone S RI inventory and exact stored-frequency queries with explicit common positive real reference. Frozen typed basis, rows and samples retain byte SHA-256, original tokens, ordered labels or ordinals and row/column provenance. Public controls cover directional matrix order, malformed and conflicting basis refusals, snapshot capture, relocation and caller-independent exact frequency conversion. No interpolation, phasor inference, physical terminal assignment or native solver qualification.
-|`allegro-adapter`
-|partial
-|`src/plaineda/native/allegro/`
-|Isolated Allegro 25.1 S010 adapters construct, reopen, and audit characterized Footprint and Board routes. A direct attachment probe verifies the exact 512000-byte binary input boundary and refusal at 512001 bytes; the owned PlainEDA state frame remains on the string route. The fixtures do not claim complete vendor-corpus coverage.
-|`max-extension`
-|partial
-|`src/extensions/3dsmax/`
-|Optional 3ds Max 2026 editing covers Footprint artwork and named-pad geometry with guarded source replacement. Whole-Footprint, Symbol, and Schematic editing are outside the current scope.
-|`allegro-extension`
-|boundary
-|`docs/modules/ROOT/pages/architecture/native-boundary.adoc`
-|Defines the optional interactive Allegro boundary. Canonical design semantics remain owned by the PlainEDA engine.
-|`workspace-cli`
-|available
-|`src/plaineda/cli.py`
-|The common CLI supports source workflows, automatically discovered or explicitly selected workspaces, explicitly selected Project unit preferences for Footprint and Board extraction, Footprint normal/debug stages and independent artifact-retention tiers, providers, domain-aware commands, references, JSON output, and native build and extraction routes. Workspace and Project contexts can be combined; Project preferences do not configure output paths. New workspace manifests omit UUID identity and the redundant local mount; readers preserve compatibility with legacy manifests.
-|`portable-launcher`
-|available
-|`tools/launch.py`
-|`python plaineda.py` starts the checkout with a private standard-library runtime, independent of the shell's current directory. Installed distributions expose `plaineda`.
-|`assertion-audit`
-|available
-|`tools/catalog/assertions.toml`
-|Every retained production assertion has a rationale and a function fingerprint. Repository checks reject unreviewed changes; source tests run in normal and optimized Python.
-|`capture-port`
-|available
-|`src/plaineda/native/capture/port.py`
-|Symbol and Schematic engines use the typed CapturePort. Fake-port tests cover publication guards and refusals without CAD; native corpus and full-source gates remain separate.
-|`symbol-pin-identity-audit`
-|available
-|`docs/modules/ROOT/pages/developer/semantic-keys.adoc`
-|The audit retains `Pin.id` as an explicit view-local source selector because instance pin overrides and terminal occurrence overrides reference it. Native names can repeat, physical mapping/swap/exclusion use `Pin.position`, and Capture extraction resolves instances by position rather than source IDs or native handles. Source rename, duplicate-label, and source-isolated two-generation Capture gates pass; selector spelling is authoring state and is not a native field.
-|`footprint-pin-identity-audit`
-|available
-|`docs/modules/ROOT/pages/developer/semantic-keys.adoc`
-|The Footprint pin audit retains Pin.id because electrical members, property targets and constraint targets select it, including mechanical contacts without labels. Pin.index independently controls native order; changing index and number preserves Pin.id and a property target through source-isolated Allegro generations. Footprint builds use source IDs as temporary aliases and do not persist private identity properties; reopened pins are matched by public physical facts, and equivalent pins with different external targets are refused when ambiguous. Duplicate native numbers, nonempty logical Pin.name, and native electrical/constraint assignments remain outside the proved route.
-|`footprint-stackup-natural-identity`
-|partial
-|`docs/modules/ROOT/pages/developer/semantic-keys.adoc`
-|Footprint PhysicalLayer.id is accepted only as a legacy source key; canonical source uses names and ordered stackup position. Allegro builds do not persist private identity properties on xsection objects. After full stackup verification, property and constraint owner references are rebound to live layers by unique name and order. Unit coverage checks the marker-free plan and binding, while Allegro 25.1 gates cover a legacy layer constraint through independent reopen and source-only generation two, plus marker-free named-layer companions. Broader technology and cross-domain identity migration remain partial.
-|`artwork-identity-void-audit`
-|partial
-|`docs/modules/ROOT/pages/developer/semantic-keys.adoc`
-|The semantic comparator matches Artwork occurrence multisets independently of IDs/order while preserving multiplicity and void ownership, with bounded normalized matching. Ordinary source documents use CLASS/SUBCLASS layer keys; canonical writers omit per-entity IDs and nest voids. Allegro Footprint builds emit no private identity properties, state attachments, or exact-curve attachment for unowned occurrences. Temporary source aliases bind selected property and relation owners through layer, typed public semantic fields, geometry and containment; independent native readback and source-only generation two cover a layer-keyed move and two disjoint filled shapes with direct nested void ownership. Public extraction of the moved mixed-layer fixture refuses incomplete QuickViewJson and an independently unvalidated input label. Authored cubic curves compile to native line proxies without curve-only identity. The native source reader decodes saved curve proxies as line primitives while canonical cubic controls remain in source. The disjoint-shape void-owner gate checks independent native readback and source-only reconstruction; equal-outline owner properties remain source-comparator coverage. A swapped-void-owner adversary is rejected. These checks do not establish public extraction of every combined fixture. QuickView is DERIVED only for characterized Package Geometry circles and grid-exact horizontal/sloped lines, plus filled ETCH circles and circular void boundaries with exact palette, fill alpha, multiplicity, generated JSON label, file-derived text label, units, accuracy, family, and pin count. Vertical preview strokes and unsupported primitives remain fail-closed. Terminal retraces that would be reduced, ambiguous one-arc LINE paths, variable-width cubics, and unproven topology-sensitive fitting remain gated. Per-entity constraint targets, ambiguous duplicate owners beyond characterized property/void signatures, split/merge and native entity-targeted edits remain gated.
-|`footprint-drawing-layer-native-state`
-|partial
-|`src/plaineda/native/allegro/technology.py`
-|The Footprint reader preserves native drawing-layer isEtch, drcPhotoType, nextLayer and custom subclass order in typed technology source. Allegro 25.1 S010 exposes these parameter fields as read-only; source-only builds refuse non-default values before native mutation. The 0603RF source therefore remains blocked at this layer state even after via geometry support.
-|`footprint-quickview-symbol-variants`
-|partial
-|`src/plaineda/native/allegro/foreign_attachments.py`
-|Allegro 25.1 S010 QuickView evidence covers SYMBOL/PACKAGE and SYMBOL/SHAPE previews, both labeled Package while the design subtype remains authored source. Centered REF DES/ASSEMBLY_TOP text is accepted. Unknown SYMBOL subtypes and right-justified reference text remain fail-closed. DIP10_2 and SOT89 pass normal/debug with matching source semantics and two source-only generations.
-|`standalone-text-identity-free-match`
-|partial
-|`docs/modules/ROOT/pages/developer/semantic-keys.adoc`
-|Canonical standalone text source omits id/index unless a property or constraint assignment selects the text key; legacy fields remain readable. Semantic comparison uses exact content bytes, numeric text block, layer, alignment, mirror, rotation, position and multiplicity independently of source IDs and native handles. The Allegro 25.1 gate builds and independently reopens two and three identical texts without source id/index, native identity properties or catalog Text IDs. Builds use selected text IDs only as in-memory aliases and do not persist private identity properties; equivalent texts with distinct external targets are refused when their presentation is ambiguous. An Allegro 25.1 multiline call with two lines is independently reopened as two identity-free text occurrences, extracted into two canonical rows, rebuilt from those rows, and rejected by the comparator after a content mutation; no persistent multiline group is claimed. A Text property/constraint target is refused by both build and extraction because extraction-local occurrence handles cannot serve as canonical relationship keys; no property-local ownership support is claimed.
-|`text-block-boundaries-128`
-|partial
-|`docs/modules/ROOT/pages/footprint/pins-text.adoc`
-|Allegro 25.1 S010 creates and independently reopens native text blocks through 128; canonical source declares one-based numbers and standalone text references them numerically. Legacy ID/index sources remain readable and are rewritten numerically. Standalone text source omits its key and index unless a property or constraint assignment requires the key. A source declaring all 128 definitions retains tested standalone and pin selections through two source-only generations; the native API refuses block 129. A source declaring only block 128 still extracts 128 block records and does not compare equal to its original source. Named Font Styles have a separate bounded typed roundtrip by natural name. Bounded fixtures also implement and characterize No Style and multiline behavior for specific Allegro 25.1 S010 fixtures: selector-free text reopens as Text Block 1 without a named style and reproduces in source-only generation two; a two-line native call reopens as two separate text records and roundtrips from source-only generation two. These results are profile-bounded implementation evidence, not normative qualification: Direct per-text font remains unsupported and unqualified; native text property-owner coverage remains incomplete.
-|`named-font-style-roundtrip`
-|partial
-|`docs/modules/ROOT/pages/footprint/pins-text.adoc`
-|Named Allegro 25.1 Font Styles are represented by their public names and typed font, height, line spacing, width scale, bold, italic and underline characteristics. Standalone text chooses one numeric Text Block or named Font Style. Native textStyle references resolve through the same-open owner inventory; reopened DBIDs are never persisted. When Cadence reopens a text created with both a Font Style and a Text Block, the source records the effective named style observed by Cadence. Unit conversion includes Font Style height and line spacing with owner-specific loss reports. Task 132 adds independent reopen, canonical extraction and source-only generation two coverage; criterion-specific disposition and revision binding are recorded in Control. This route is bounded to the demonstrated Allegro 25.1 S010 styles and effective-reference behavior. No Style and multiline are separately implemented and characterized only. Direct per-text font remains unsupported and unqualified, and native property ownership remains outside this route.
-|`footprint-electrical-relation-identity-audit`
-|partial
-|`docs/modules/ROOT/pages/developer/semantic-keys.adoc`
-|Source refactor updates an electrical Relation.id and its property/constraint targets without changing the selected net or pin members. The Allegro reader synthesizes one pin relation from each observed net. In Allegro 25.1 S010, axlDBAssignNet returned success for a standalone DRA pin, but save and independent reopen retained pin.net=nil and an empty named net; the native writer still refuses membership. Whether net.id can replace the relation key, relation-target property/constraint ownership and merged paths remain unresolved.
-|`relocatable-evidence`
-|available
-|`tools/evidence.py`
-|Verifies relocated evidence bundles with hashes, strict schemas and paths, classified outcomes, and optional Board comparator replay. It does not replace a fresh licensed native run.
-|===
-
-== Capability evidence
-
-Each row names the exact fixture scope. *Characterized* means observed, not supported. *Not-run* means the gate has not executed.
-
-[cols="2,3,4,5",options="header"]
-|===
-|Capability |Fixture scope |Source checks |Native checks
+|Operation |Supported scope |Profile |Limitation
 |`board-static-copper-arcs`
-|One mm/4 TOP/INNER1/BOTTOM Board uses a closed mixed Line/Arc INNER1 copper boundary, one closed curved void and a same-net route endpoint inside copper and outside the void. Build, independent reopen, public extraction/source comparison, and source-only generation two preserve exact geometry and declared stackup ownership. A changed curved void is distinguished from the baseline and preserved through generation two. Arc radii must match exactly; dynamic policy, shape properties and installed-corpus certification remain gated.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
+|One mm/4 TOP/INNER1/BOTTOM Board uses a closed mixed Line/Arc INNER1 copper boundary, one closed curved void and a same-net route endpoint inside copper and outside the void. Build, independent reopen, public extraction/source comparison, and source-only generation two preserve exact geometry and declared stackup ownership. A changed curved void is distinguished from the baseline and preserved through generation two. Arc radii must match exactly; dynamic policy, shape properties and installed-corpus certification remain gated
+|Allegro 25.1-2025 S010
+|One mm/4 TOP/INNER1/BOTTOM Board uses a closed mixed Line/Arc INNER1 copper boundary, one closed curved void and a same-net route endpoint inside copper and outside the void.. dynamic policy, shape properties and installed-corpus certification remain gated.
 |`board-component-fixed`
-|Occurrence-local FIXED, native toggle, unchanged definition and explicit pin membership; source-only generation two.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Occurrence-local FIXED, native toggle, unchanged definition and explicit pin membership; source-only generation two
+|Allegro 25.1-2025 S010
+|Only the named scope is supported; other required semantics remain refused.
 |`board-unit-conversion`
-|Three bounded routes: (1) Allegro 25.1 S010 no-embedded-Footprint Board conversion mil/3 to mm/4 with quantized TOP width loss row; (2) public extraction converts one owned embedded Footprint design extent set mm/4 to mil/3; (3) exact static minimum_island_area conversion accepts only square-root lengths on both Board grids and is verified for 1 mil2 to 0.00064516 mm2 through public extraction and two source-only generations. No rounding, shared Footprint mutation, or Board corpus claim.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
+|Three bounded routes: (1) Allegro 25.1 S010 no-embedded-Footprint Board conversion mil/3 to mm/4 with quantized TOP width loss row; (2) public extraction converts one owned embedded Footprint design extent set mm/4 to mil/3; (3) exact static minimum_island_area conversion accepts only square-root lengths on both Board grids and is verified for 1 mil2 to 0.00064516 mm2 through public extraction and two source-only generations. No rounding, shared Footprint mutation, or Board corpus claim
+|Allegro 25.1-2025 S010
+|Only the named scope is supported; other required semantics remain refused.
 |`board-placement-scale`
-|Four package definitions, twelve mixed-pose occurrences, shared/distinct recipes and explicit nets; no whole-Board corpus claim.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: causal edit, corpus
+|Four package definitions, twelve mixed-pose occurrences, shared/distinct recipes and explicit nets; no whole-Board corpus claim
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`board-nonquarter-rotation`
-|Allegro 25.1 component rotations use 0.001-degree increments. Asymmetric off-axis pins characterize 15, 37.5, 123 and 225.5 degrees on TOP and BOTTOM; high-precision inputs quantify native angle canonicalization. Physical pin origins project to the 0.0001 mm grid in the tested mm/4 Board, with exact half-grid ties refused. TOP 37.5 and BOTTOM 123 connected pin/via/copper routes pass full source-isolated generation two, and a native rotation edit is extracted and rebuilt after original inputs are retired. Other native mirror modes and unmeasured Board unit grids remain gated.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Allegro 25.1 component rotations use 0.001-degree increments. Asymmetric off-axis pins characterize 15, 37.5, 123 and 225.5 degrees on TOP and BOTTOM; high-precision inputs quantify native angle canonicalization. Physical pin origins project to the 0.0001 mm grid in the tested mm/4 Board, with exact half-grid ties refused. TOP 37.5 and BOTTOM 123 connected pin/via/copper routes pass full source-isolated generation two, and a native rotation edit is extracted and rebuilt after original inputs are retired. Other native mirror modes and unmeasured Board unit grids remain gated
+|Allegro 25.1-2025 S010
+|Other native mirror modes and unmeasured Board unit grids remain gated.
 |`board-property-dictionary`
-|Three visible symbol dictionaries (STRING, INTEGER, and unused) survive assignment removal, occurrence deletion, independent reopen, extraction, and source-only generation two. useCount is derived.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Three visible symbol dictionaries (STRING, INTEGER, and unused) survive assignment removal, occurrence deletion, independent reopen, extraction, and source-only generation two. useCount is derived
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`board-component-properties`
-|Visible STRING/INTEGER assignments belong to one placed symbol selected by component refdes; a two-occurrence shared Footprint fixture preserves a fixed R1 and unassigned R2 through a native value edit, extraction and source-only generation two.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Visible STRING/INTEGER assignments belong to one placed symbol selected by component refdes; a two-occurrence shared Footprint fixture preserves a fixed R1 and unassigned R2 through a native value edit, extraction and source-only generation two
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`board-pin-properties`
-|Visible Board-owned STRING/INTEGER dictionaries assign by refdes and declared physical pin number; two pins on R1 retain distinct values while R2 remains untouched through native value edit, extraction and source-only generation two.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Visible Board-owned STRING/INTEGER dictionaries assign by refdes and declared physical pin number; two pins on R1 retain distinct values while R2 remains untouched through native value edit, extraction and source-only generation two
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`board-net-properties`
-|Visible Board-owned STRING net dictionary declaration targets nets; NET_A property edit, empty NET_EMPTY retention and native R1.1 reassignment NET_A to NET_C preserve a NET_C pin/path/via/shape branch through independent observation, extraction and source-isolated generation two.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Visible Board-owned STRING net dictionary declaration targets nets; NET_A property edit, empty NET_EMPTY retention and native R1.1 reassignment NET_A to NET_C preserve a NET_C pin/path/via/shape branch through independent observation, extraction and source-isolated generation two
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`board-diff-pairs`
-|User-defined DIFF_PAIR groups retain their ordered positive/negative named-net members through independent observation, native polarity reversal, extraction and source-only generation two. Authored gap, generated Signoise ownership, XNet members and pair properties remain unsupported.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|User-defined DIFF_PAIR groups retain their ordered positive/negative named-net members through independent observation, native polarity reversal, extraction and source-only generation two. Authored gap, generated Signoise ownership, XNet members and pair properties remain unsupported
+|Allegro 25.1-2025 S010
+|Authored gap, generated Signoise ownership, XNet members and pair properties remain unsupported.
 |`board-net-groups`
-|Top-level user NET_GROUP records retain unordered directly named net membership through independent observation, causal native rename and member replacement, extraction and source-only generation two. Empty groups, overlapping memberships, unsupported member types and names colliding with DiffPairs remain refused.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Top-level user NET_GROUP records retain unordered directly named net membership through independent observation, causal native rename and member replacement, extraction and source-only generation two. Empty groups, overlapping memberships, unsupported member types and names colliding with DiffPairs remain refused
+|Not reported
+|Empty groups, overlapping memberships, unsupported member types and names colliding with DiffPairs remain refused.
 |`board-buses`
-|Top-level BUS objects retain their exact authored name and ordered direct named-net membership through independent observation, causal native member reordering and rename, extraction and source-only generation two. Lexical range names do not infer membership; empty/overlapping Buses, unsupported members/properties and native group-name collisions remain outside the gate.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Top-level BUS objects retain their exact authored name and ordered direct named-net membership through independent observation, causal native member reordering and rename, extraction and source-only generation two. Lexical range names do not infer membership; empty/overlapping Buses, unsupported members/properties and native group-name collisions remain outside the gate
+|Not reported
+|Lexical range names do not infer membership. empty/overlapping Buses, unsupported members/properties and native group-name collisions remain outside the gate.
 |`board-xnets`
-|Typed XNet source retains ordered net and bridge-pin sequences; native materialization is refused. Cadence documents XNET as indirectly defined by SigNoise model assignment, and no fixture proves native owner, decomposition or bridge semantics.
-|verified: model, source read, source write; refused: validation
-|refused: native read, native build; not-run: fresh reopen, causal edit, generation 2, source isolation, corpus
+|Typed XNet source retains ordered net and bridge-pin sequences; native materialization is refused. Cadence documents XNET as indirectly defined by SigNoise model assignment, and no fixture proves native owner, decomposition or bridge semantics
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`board-schedules`
-|A complete ordered user Schedule on a directly named net's physical pins survives independent observation, causal native order edit, extraction and source-only generation two. Partial schedules, rat-T tokens, algorithm-derived sequences and XNet-owned schedules remain refused.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|A complete ordered user Schedule on a directly named net's physical pins survives independent observation, causal native order edit, extraction and source-only generation two. Partial schedules, rat-T tokens, algorithm-derived sequences and XNet-owned schedules remain refused
+|Not reported
+|Partial schedules, rat-T tokens, algorithm-derived sequences and XNet-owned schedules remain refused.
 |`board-pin-pairs`
-|Two unordered physical terminals on the same directly named net form a natural-key PinPair. The pair is retained by a top-level MatchGroup, survives reversed native argument order, native group membership edit, extraction and source-only generation two. XNet-owned or otherwise unowned PinPairs remain refused.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Two unordered physical terminals on the same directly named net form a natural-key PinPair. The pair is retained by a top-level MatchGroup, survives reversed native argument order, native group membership edit, extraction and source-only generation two. XNet-owned or otherwise unowned PinPairs remain refused
+|Not reported
+|XNet-owned or otherwise unowned PinPairs remain refused.
 |`board-match-groups`
-|A named top-level MatchGroup retains unordered direct named-net and direct-net PinPair membership through native member removal, extraction and source-only generation two. Relative-delay/tolerance, XNet/nested members and cross-family name collisions remain refused.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|A named top-level MatchGroup retains unordered direct named-net and direct-net PinPair membership through native member removal, extraction and source-only generation two. Relative-delay/tolerance, XNet/nested members and cross-family name collisions remain refused
+|Not reported
+|Relative-delay/tolerance, XNet/nested members and cross-family name collisions remain refused.
 |`board-layer-conductivity`
-|Integral TOP signal conductivity is acquired in mho/cm, edited natively, restored to the independently observed fresh-bootstrap value, and rebuilt from extracted source in isolation at mm/4 and mil/3. Fractional values are refused before native mutation.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Integral TOP signal conductivity is acquired in mho/cm, edited natively, restored to the independently observed fresh-bootstrap value, and rebuilt from extracted source in isolation at mm/4 and mil/3. Fractional values are refused before native mutation
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`board-layer-etch-factor`
-|TOP etch_factor builds as an integer degree value, changes natively from 120 to 270, survives save/reopen, extracts exactly, and reconstructs in a source-only second generation. Values outside the native integer ranges 45-135 and 225-315 refuse before native mutation; a value equal to the independently observed fresh-bootstrap default canonicalizes to absence.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|TOP etch_factor builds as an integer degree value, changes natively from 120 to 270, survives save/reopen, extracts exactly, and reconstructs in a source-only second generation. Values outside the native integer ranges 45-135 and 225-315 refuse before native mutation; a value equal to the independently observed fresh-bootstrap default canonicalizes to absence
+|Not reported
+|Values outside the native integer ranges 45-135 and 225-315 refuse before native mutation.
 |`board-rigid-flex-zone`
-|One named TOP-only secondary stackup owns a single Zone with a simple closed straight-edge polygon boundary of at most 512 segments. The triangular boundary builds, survives save/reopen, native name/stackup edits, extraction, and source-only generation two. Curves, self-intersections, zero-area, repeated-vertex, and larger boundaries remain refused.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|One named TOP-only secondary stackup owns a single Zone with a simple closed straight-edge polygon boundary of at most 512 segments. The triangular boundary builds, survives save/reopen, native name/stackup edits, extraction, and source-only generation two. Curves, self-intersections, zero-area, repeated-vertex, and larger boundaries remain refused
+|Not reported
+|Curves, self-intersections, zero-area, repeated-vertex, and larger boundaries remain refused.
 |`board-generic-cset-definitions`
-|Sparse Physical, Spacing and SameNet CSet definitions use Allegro's direct CSet APIs, survive independent reopen, and extract after a causal native TOP width edit. Board CSet rules are admitted only when the shared rule profile verifies the Board context; Physical vias remains Footprint-only and is refused for Board. Each named Net owns one direct association per generic family. Direct Physical/Spacing NetClass membership belongs to logical.nets[*].classes, and class-owned Physical/Spacing/SameNet CSet properties remain separate from direct Net assignments. The integration fixture proves all three class CSet property families, a live edit, reopen and source-only generation two after the original Board and source package are retired. Expanded values compare across common/layer spelling; profile defaults canonicalize to absence. A bounded Electrical route preserves one locked Electrical CSet assigned directly to one named Net, including the CSet-wide Maximum_Via_Count integer through source, build, independent reopen, extraction and source-only generation two. Electrical NetClass construction separately supports one class with one direct Net and a locked class-owned Maximum_Via_Count=2 CSet, or two classes with one distinct direct Net each and distinct locked class-owned values 2 and 3 through build, independent reopen, extraction and source-only generation two. Extra/unassigned CSet definitions, direct Net Electrical CSet assignments coexisting with class-owned CSets, mixed domains, additional classes or members, empty classes, other Electrical values and other owner combinations remain gated. These routes establish persistence and reconstruction only, not effective DRC behavior or precedence. Generic BoardConstraints.assignments, non-Net class members, empty or multi-domain classes, other target owners, and typed Board ConstraintValues remain gated. Electrical per-check modes use their separately cataloged named-check routes and do not imply Electrical CSet support.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Sparse Physical, Spacing and SameNet CSet definitions use Allegro's direct CSet APIs, survive independent reopen, and extract after a causal native TOP width edit. Board CSet rules are admitted only when the shared rule profile verifies the Board context; Physical vias remains Footprint-only and is refused for Board. Each named Net owns one direct association per generic family. Direct Physical/Spacing NetClass membership belongs to logical.nets[*].classes, and class-owned Physical/Spacing/SameNet CSet properties remain separate from direct Net assignments. The integration fixture proves all three class CSet property families, a live edit, reopen and source-only generation two after the original Board and source package are retired. Expanded values compare across common/layer spelling; profile defaults canonicalize to absence. A bounded Electrical route preserves one locked Electrical CSet assigned directly to one named Net, including the CSet-wide Maximum_Via_Count integer through source, build, independent reopen, extraction and source-only generation two. Electrical NetClass construction separately supports one class with one direct Net and a locked class-owned Maximum_Via_Count=2 CSet, or two classes with one distinct direct Net each and distinct locked class-owned values 2 and 3 through build, independent reopen, extraction and source-only generation two. Extra/unassigned CSet definitions, direct Net Electrical CSet assignments coexisting with class-owned CSets, mixed domains, additional classes or members, empty classes, other Electrical values and other owner combinations remain gated. These routes establish persistence and reconstruction only, not effective DRC behavior or precedence. Generic BoardConstraints.assignments, non-Net class members, empty or multi-domain classes, other target owners, and typed Board ConstraintValues remain gated. Electrical per-check modes use their separately cataloged named-check routes and do not imply Electrical CSet support
+|Not reported
+|Direct Physical/Spacing NetClass membership belongs to logical.nets[*].classes, and class-owned Physical/Spacing/SameNet CSet properties remain separate from direct Net assignments.. Extra/unassigned CSet definitions, direct Net Electrical CSet assignments coexisting with class-owned CSets, mixed domains, additional classes or members, empty classes, other Electrical values and other owner combinations remain gated.
 |`board-generic-check-modes`
-|Profile-enumerated Physical, Spacing and SameNet Analysis Modes use their global named-check owners, independently of CSet definitions and assignments. Allegro 25.1 S010 preserves three per-check on/off values through source, generation one, fresh reopen, public extraction and source-only generation two. The same check name under Spacing and SameNet remains family-specific. The fixture checks exact native owner readback and confirms selected non-default CSet values remain unchanged. No private identity or injected property is used. Focused covers generic on/off modes and deliberately excludes Electrical and batch; Focused proves Impedance=batch, Focused proves Maximum_Via_Count=batch alongside it, and the separately cataloged Relative_Propagation_Delay route proves batch only.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
+|Profile-enumerated Physical, Spacing and SameNet Analysis Modes use their global named-check owners, independently of CSet definitions and assignments. Allegro 25.1 S010 preserves three per-check on/off values through source, generation one, fresh reopen, public extraction and source-only generation two. The same check name under Spacing and SameNet remains family-specific. The fixture checks exact native owner readback and confirms selected non-default CSet values remain unchanged. No private identity or injected property is used. Focused covers generic on/off modes and deliberately excludes Electrical and batch; Focused proves Impedance=batch, Focused proves Maximum_Via_Count=batch alongside it, and the separately cataloged Relative_Propagation_Delay route proves batch only
+|Not reported
+|The fixture checks exact native owner readback and confirms selected non-default CSet values remain unchanged.
 |`board-electrical-impedance-mode`
-|The documented Board-wide Electrical Impedance check accepts on/off/batch through the existing AnalysisMode owner. Allegro 25.1 S010 preserves Impedance=batch through source, native generation one, independent reopen, public extraction and source-only generation two. Existing Physical/Spacing/SameNet modes and selected generic CSet values remain unchanged. Maximum_Via_Count is independently covered by Focused and Relative_Propagation_Delay by a separate narrowly scoped row; other Electrical check names, Electrical CSet values and assignments remain gated. This is a bounded Focused implementation oracle.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
+|The documented Board-wide Electrical Impedance check accepts on/off/batch through the existing AnalysisMode owner. Allegro 25.1 S010 preserves Impedance=batch through source, native generation one, independent reopen, public extraction and source-only generation two. Existing Physical/Spacing/SameNet modes and selected generic CSet values remain unchanged. Maximum_Via_Count is independently covered by Focused and Relative_Propagation_Delay by a separate narrowly scoped row; other Electrical check names, Electrical CSet values and assignments remain gated. This is a bounded Focused implementation oracle
+|Not reported
+|Existing Physical/Spacing/SameNet modes and selected generic CSet values remain unchanged.. other Electrical check names, Electrical CSet values and assignments remain gated.
 |`board-electrical-maximum-via-count-mode`
-|The audited SPEC's Electrical example and the Cadence named-check API document Maximum_Via_Count=batch. Allegro 25.1 S010 preserves Electrical.Maximum_Via_Count=batch together with Electrical.Impedance=batch through source, generation one, independent reopen, public extraction and source-only generation two. Existing Physical/Spacing/SameNet modes and selected CSet values remain unchanged. Relative_Propagation_Delay is enabled through its separate bounded row; other Electrical check routes remain gated, as do Electrical CSet values and assignments. This is a bounded Focused implementation oracle.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
+|The documented Electrical example and the Cadence named-check API document Maximum_Via_Count=batch. Allegro 25.1 S010 preserves Electrical.Maximum_Via_Count=batch together with Electrical.Impedance=batch through source, generation one, independent reopen, public extraction and source-only generation two. Existing Physical/Spacing/SameNet modes and selected CSet values remain unchanged. Relative_Propagation_Delay is enabled through its separate bounded row; other Electrical check routes remain gated, as do Electrical CSet values and assignments. This is a bounded Focused implementation oracle
+|Not reported
+|Existing Physical/Spacing/SameNet modes and selected CSet values remain unchanged.. other Electrical check routes remain gated, as do Electrical CSet values and assignments.
 |`board-electrical-relative-propagation-delay-mode`
-|The typed Board source and mode plan accept the named Board-wide Electrical Relative_Propagation_Delay Analysis Mode with on, off, or batch. The bounded Allegro 25.1 S010 native proof exercised batch only: the source built as generation one, the mode was read after independent reopen, public extraction matched the authored source, the original source and generation-one Board were retired, and source-only generation two independently reopened and extracted to the same canonical source. No private identity or injected property was used. Native on/off persistence, DRC behavior, other Electrical check names, Electrical CSet values/assignments, and the related constraint requirement qualification are not established; RELEASE_HOLD remains active.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
+|The typed Board source and mode plan accept the named Board-wide Electrical Relative_Propagation_Delay Analysis Mode with on, off, or batch. The bounded Allegro 25.1 S010 native proof exercised batch only: the source built as generation one, the mode was read after independent reopen, public extraction matched the authored source, the original source and generation-one Board were retired, and source-only generation two independently reopened and extracted to the same canonical source. No private identity or injected property was used. Native on/off persistence, DRC behavior, other Electrical check names, Electrical CSet values/assignments, and the related constraint requirement qualification are not established; the related support limitation remains active
+|Allegro 25.1 S010
+|Native on/off persistence, DRC behavior, other Electrical check names, Electrical CSet values/assignments, and the related constraint requirement qualification are not established.
 |`board-electrical-maximum-via-count-net-check`
-|The fixed Allegro built-in INTEGER MAX_VIA_COUNT belongs to a named Net and is authored directly in that Net's properties without a custom PropertyDefinition. The 25.1 S010 paired fixture has two vias on the constrained Net, reads the exact native Net value and Maximum_Via_Count mode after independent reopen, and isolates one full-design batch DRC result against an otherwise-identical off control with every other Electrical and generic mode equal. axlDRCItem returns no per-Net marker for this batch-only result in this profile; the qualified oracle is the paired axlDRCUpdate(t) count delta, not a per-Net marker claim. This Focused implementation evidence does not qualify the related constraint requirement; RELEASE_HOLD remains active.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen; not-run: corpus; not-applicable: causal edit, generation 2, source isolation
+|The fixed Allegro built-in INTEGER MAX_VIA_COUNT belongs to a named Net and is authored directly in that Net's properties without a custom PropertyDefinition. The 25.1 S010 paired fixture has two vias on the constrained Net, reads the exact native Net value and Maximum_Via_Count mode after independent reopen, and isolates one full-design batch DRC result against an otherwise-identical off control with every other Electrical and generic mode equal. axlDRCItem returns no per-Net marker for this batch-only result in this profile; the qualified oracle is the paired axlDRCUpdate(t) count delta, not a per-Net marker claim. This Focused implementation evidence does not qualify the related constraint requirement; the related support limitation remains active
+|Not reported
+|This Focused implementation evidence does not qualify the related constraint requirement.
 |`board-class-class-spacing-owner`
-|A global or named-Region ClassPair between directly populated Spacing NetClasses is written to Allegro's classClass or classClassRegion table with one named Spacing CSet. Independent extraction reads unordered endpoints and scope by natural Region name; Allegro 25.1 S010 characterization confirms that regional A/B and B/A API creation persist one equivalent classClassRegion owner, reverse lookup resolves that same owner, and an inverse create does not add a row. Regional Spacing A/A is supported only for a directly populated Spacing NetClass. Focused regressions cover exact table cardinality, independent reopen, public extraction and source-only generation two for regional A/B, reversed authored source and A/A, plus global-only and same-pair global/regional coexistence. Physical, SameNet, Electrical and other uncharacterized ClassPair forms remain fail-closed.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
+|A global or named-Region ClassPair between directly populated Spacing NetClasses is written to Allegro's classClass or classClassRegion table with one named Spacing CSet. Independent extraction reads unordered endpoints and scope by natural Region name; Allegro 25.1 S010 characterization confirms that regional A/B and B/A API creation persist one equivalent classClassRegion owner, reverse lookup resolves that same owner, and an inverse create does not add a row. Regional Spacing A/A is supported only for a directly populated Spacing NetClass. Focused regressions cover exact table cardinality, independent reopen, public extraction and source-only generation two for regional A/B, reversed authored source and A/A, plus global-only and same-pair global/regional coexistence. Physical, SameNet, Electrical and other uncharacterized ClassPair forms remain fail-closed
+|Allegro 25.1-2025 S010
+|Allegro 25.1 S010 characterization confirms that regional A/B and B/A API creation persist one equivalent classClassRegion owner, reverse lookup resolves that same owner, and an inverse create does not add a row.. Physical, SameNet, Electrical and other uncharacterized ClassPair forms remain fail-closed.
 |`board-occurrence-closure`
-|One combined four-definition/twelve-occurrence fixture reopens and source-isolated rebuilds fixed state, design-owned component and pin dictionaries, one occurrence-local rectangular TOP SMD pin recipe, shared package recipes, three named nets, and a pin-to-via/static-copper route. A native R1 property edit extracts without changing the route or local sibling state. Occurrence deletion/recreation, NC toggles and runtime enumeration reordering are outside this fixture.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|One combined four-definition/twelve-occurrence fixture reopens and source-isolated rebuilds fixed state, design-owned component and pin dictionaries, one occurrence-local rectangular TOP SMD pin recipe, shared package recipes, three named nets, and a pin-to-via/static-copper route. A native R1 property edit extracts without changing the route or local sibling state. Occurrence deletion/recreation, NC toggles and runtime enumeration reordering are outside this fixture
+|Not reported
+|Occurrence deletion/recreation, NC toggles and runtime enumeration reordering are outside this fixture.
 |`board-no-connect`
-|A device NC record persists explicit terminal intent without a function pin. Occurrence setters did not persist it; source mapping remains gated.
-|verified: model, source read, source write, validation
-|characterized: native read, fresh reopen, causal edit; refused: native build; not-run: generation 2, source isolation, corpus
+|A device NC record persists explicit terminal intent without a function pin. Occurrence setters did not persist it; source mapping remains gated
+|Not reported
+|source mapping remains gated.
 |`board-local-pin-padstack`
-|A Board-owned circular or rectangular TOP SMD recipe binds to one physical pin of a package occurrence. Native replacement persists and reopens as an exploded pin; same-package siblings and other occurrences retain their package recipes. Two source-only generations preserve the binding. The Focused routed/Region profile also composes one circular local pin recipe with its routes and Regions through normal/debug extraction and debug source-only generation two; this is one integrated fixture. Other recipe families and pad topologies are not certified.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|A Board-owned circular or rectangular TOP SMD recipe binds to one physical pin of a package occurrence. Native replacement persists and reopens as an exploded pin; same-package siblings and other occurrences retain their package recipes. Two source-only generations preserve the binding. The Focused routed/Region profile also composes one circular local pin recipe with its routes and Regions through normal/debug extraction and debug source-only generation two; this is one integrated fixture. Other recipe families and pad topologies are not certified
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`board-unused-package`
-|Saving after removing the last package occurrences deletes the unused symdef; this native profile deliberately refuses unplaced definitions.
-|verified: model, source read, source write, validation
-|characterized: native read, fresh reopen, causal edit; refused: native build; not-run: corpus; not-applicable: generation 2, source isolation
+|Saving after removing the last package occurrences deletes the unused symdef; this native profile deliberately refuses unplaced definitions
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`ordinary-artwork-layer-key`
-|Three layer scopes with circles and an empty drawing; independent native readback after a move and relocated source-only reconstruction. Public extraction of the combined Package Geometry/ETCH fixture refuses its incomplete QuickViewJson and publishes no canonical source. This is not a public extraction qualification. Guarded Max Save/Reload and independent same-layer sources are separate checks. Preview grammar, geometry, palette, fill alpha and multiplicity remain exact; unknown or incomplete previews refuse.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|Three layer scopes with circles and an empty drawing; independent native readback after a move and relocated source-only reconstruction. Public extraction of the combined Package Geometry/ETCH fixture refuses its incomplete QuickViewJson and publishes no canonical source. This is not a public extraction qualification. Guarded Max Save/Reload and independent same-layer sources are separate checks. Preview grammar, geometry, palette, fill alpha and multiplicity remain exact; unknown or incomplete previews refuse
+|Not reported
+|Preview grammar, geometry, palette, fill alpha and multiplicity remain exact.
 |`artwork-duplicate-void-owner-gen2`
-|Two disjoint filled ETCH circles carry one distinct circular void each through direct owner edges, with no private identity properties. Independent native reopens and canonical source-only generation two preserve each nested void; a full owner swap is rejected. Source comparator tests separately cover equal outlines with distinct owner properties, without qualifying that native topology.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, generation 2, source isolation; not-run: corpus; not-applicable: causal edit
+|Two disjoint filled ETCH circles carry one distinct circular void each through direct owner edges, with no private identity properties. Independent native reopens and canonical source-only generation two preserve each nested void; a full owner swap is rejected. Source comparator tests separately cover equal outlines with distinct owner properties, without qualifying that native topology
+|Not reported
+|Only the named scope is supported; other required semantics remain refused.
 |`footprint-pin-net-assignment-refusal`
-|Allegro 25.1 S010 axlDBAssignNet returns success on one standalone DRA pin, but save and independent reopen retain pin.net=nil and an empty named net; extracted source and source-only generation two remain unassigned. This is evidence for the protective writer refusal, not native assignment support.
-|verified: model, source read, source write, validation
-|verified: native read, fresh reopen, generation 2, source isolation; characterized: causal edit; refused: native build; not-run: corpus
+|Allegro 25.1 S010 axlDBAssignNet returns success on one standalone DRA pin, but save and independent reopen retain pin.net=nil and an empty named net; extracted source and source-only generation two remain unassigned. This is evidence for the protective writer refusal, not native assignment support
+|Not reported
+|extracted source and source-only generation two remain unassigned.
 |`symbol-grouped-bezier`
-|One Normal-view Symbol GraphicGroup contains a cubic Bezier member. Capture saves and independently reopens the OLB, extracts the named group and exact curve, and rebuilds from extracted source alone for generation two. A separate native test performs an independent reopen; a deliberate control-point edit is detected through source-only generation two. Grouped-fill refusal is source-preflight only. Profile: Cadence Tcl/Dbo 25.1.0 d001; maintenance S010 is not emitted and is not asserted. Other grouped drawing, text and image forms remain bounded by their own gates.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|One Normal-view Symbol GraphicGroup contains a cubic Bezier member. Capture saves and independently reopens the OLB, extracts the named group and exact curve, and rebuilds from extracted source alone for generation two. A separate native test performs an independent reopen; a deliberate control-point edit is detected through source-only generation two. Grouped-fill refusal is source-preflight only. Profile: Cadence Tcl/Dbo 25.1.0 d001; maintenance S010 is not emitted and is not asserted. Other grouped drawing, text and image forms remain bounded by their own gates
+|Cadence Tcl/Dbo 25.1.0 d001 (SPB_25.1; Tclsh 8.6.5)
+|Other grouped drawing, text and image forms remain bounded by their own gates.
 |`board-net-local-min-width-override-presence`
-|One named Net in a populated Physical NetClass with inherited global width_min. Allegro 25.1-2025 runtime (maintenance level not emitted in this run) distinguishes inherited-only absence from explicit MIN_LINE_WIDTH even when equal to the inherited value; a different value and deletion are observed after independent reopen. The Product source route survives extraction and source-only generation two. This does not cover simultaneous min/max, multiple targets, Regions, or DRC precedence.
-|verified: model, source read, source write, validation
-|verified: native read, native build, fresh reopen, causal edit, generation 2, source isolation; not-run: corpus
+|One named Net in a populated Physical NetClass with inherited global width_min. Allegro 25.1-2025 runtime (maintenance level not emitted in this run) distinguishes inherited-only absence from explicit MIN_LINE_WIDTH even when equal to the inherited value; a different value and deletion are observed after independent reopen. The Product source route survives extraction and source-only generation two. This does not cover simultaneous min/max, multiple targets, Regions, or DRC precedence
+|Allegro 25.1-2025 (maintenance level not emitted in this run)
+|This does not cover simultaneous min/max, multiple targets, Regions, or DRC precedence.
 |===
 

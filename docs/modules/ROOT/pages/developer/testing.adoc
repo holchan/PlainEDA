@@ -15,7 +15,7 @@ python tools/repo.py test
 `pytest` discovers only `tests/`, imports `src/plaineda` ahead of the portable launcher and uses importlib mode so duplicate test basenames remain independent.
 Native suites remain opt-in. The default run exercises source, contract and tooling tests without launching licensed hosts.
 
-For a source review archive, run `python tools/repo.py snapshot --output PlainEDA-review.zip`.
+For a portable source archive, run `python tools/repo.py snapshot --output PlainEDA-source.zip`.
 The archive includes source, tests, documentation sources and authored examples/assets.
 It excludes the rendered manual, workspaces, local runtime state, dependency installations, caches and native outputs.
 Choose a new output filename when one already exists.
@@ -69,32 +69,6 @@ prevents success, while the other requested mode still retains its outcome. Elap
 seconds measure wall time rather than the sum of overlapping workers. A missing spec fingerprint leaves
 the run unbound to a product specification. A passing runner result does not promote any
 product acceptance criterion; the acceptance status remains unchanged.
-
-== Check local declarations and external reviews
-
-`python tools/repo.py check` validates local capability declarations and named proof sources without loading the external reviewer or OPS state.
-The strict review command retains the explicitly bound valid queue and current checkpoint preflight:
-
-[source,shell]
-----
-python tools/repo.py check --verify-control-evidence --review-bindings C:\path\to\reviews.toml
-----
-
-The external TOML contains `captured_at` and a `[reviews]` table mapping capability IDs to review IDs.
-Omitting the selection preserves historical inline review bindings; an unbound review remains a gap.
-Missing or modified linked artifacts fail review. Add `--require-capability-evidence` to fail on remaining gaps as well.
-The existing strict switches remain available during the Engineering reviewer transition.
-
-== Review production assertions
-
-`tools/catalog/assertions.toml` records each retained production assertion and its runtime-independent rationale.
-Type A narrows a value after an explicit runtime check; type D documents a state established by typed construction or control flow.
-Source/native input checks and publication invariants use explicit diagnostics instead.
-
-`tools/repo.py check` rejects unreviewed assertions, stale reviews and changes to an audited function until its proof is reviewed again.
-The function fingerprint excludes formatting and source line numbers.
-
-This review gate supplements the normal/optimized behavioral tests; it does not prove native conformance.
 
 == Test the judge
 

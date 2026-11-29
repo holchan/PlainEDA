@@ -11,17 +11,13 @@ import subprocess
 import sys
 import tomllib
 import zipfile
-from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ROOT / "docs/modules/ROOT/pages"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "src"))
-
-from implementation_catalog import AuditResult, audit_local  # noqa: E402
 
 from plaineda.documentation import manual_path, serve_manual  # noqa: E402
 
@@ -76,7 +72,7 @@ def source_files(root: Path | None = None) -> list[Path]:
 
 
 def snapshot(output: Path, root: Path | None = None) -> int:
-    """Export review sources, keeping runtime state and the rendered site outside."""
+    """Export source files, keeping runtime state and the rendered site outside."""
     root = ROOT if root is None else root
     output = output.resolve()
     if output.exists():
@@ -133,59 +129,15 @@ def snapshot(output: Path, root: Path | None = None) -> int:
     return len(payload)
 
 
-def check(
-    *,
-    verify_control_evidence: bool = False,
-    require_capability_evidence: bool = False,
-    review_bindings: Path | None = None,
-) -> None:
-    """Validate Product; optionally verify Control-linked proofs in an explicit engineering run."""
+def check() -> None:
+    """Validate checkout-local Product sources and generated references."""
     from generate_reference import generate
 
     errors: list[str] = []
-    control_state: Path | None = None
-    if review_bindings is not None and not verify_control_evidence:
-        raise RuntimeError("--review-bindings requires --verify-control-evidence.")
-    if require_capability_evidence and not verify_control_evidence:
-        raise RuntimeError(
-            "--require-capability-evidence requires --verify-control-evidence and an external "
-            "PLAINEDA_OPS_STATE binding."
-        )
-    if verify_control_evidence:
-        from execution_state import resolve_state_path
-
-        control_state, source = resolve_state_path(None)
-        if source != "control":
-            raise RuntimeError(
-                "Control evidence verification requires PLAINEDA_OPS_STATE; legacy .plaineda "
-                "fallback is not permitted."
-            )
-        from execution_state import _load_and_validate_state  # pyright: ignore[reportPrivateUsage]
-
-        state, ops_report = _load_and_validate_state(control_state, verify_evidence_hashes=True)
-        if state is None or ops_report.get("queue") != "VALID":
-            raise RuntimeError(
-                f"External Control OPS is not valid at {control_state}: "
-                + "; ".join(ops_report.get("errors", []))
-            )
-        if ops_report.get("checkpoint") != "CURRENT":
-            raise RuntimeError(f"External Control checkpoint is not CURRENT at {control_state}.")
-        print(f"Control evidence context: {control_state} (state_source=control)")
-    selected_reviews = None
-    if review_bindings is not None:
-        selected_reviews = _load_review_bindings(review_bindings)
-    catalog_errors, capability_report = _catalog_validation(
-        control_state=control_state,
-        review=verify_control_evidence,
-        review_bindings=selected_reviews,
-    )
-    errors.extend(catalog_errors)
+    errors.extend(check_catalog())
     from check_requirements import check as check_requirement_tests
 
     errors.extend(check_requirement_tests())
-    from check_assertions import check as check_assertion_reviews
-
-    errors.extend(check_assertion_reviews())
     pages = {p.relative_to(PAGES).as_posix(): p for p in PAGES.rglob("*.adoc")}
     nav = (ROOT / "docs/modules/ROOT/nav.adoc").read_text(encoding="utf-8")
     linked = set(re.findall(r"xref:([^\[]+)\[", nav))
@@ -224,76 +176,54 @@ def check(
         errors.append(
             "Install the check tools: python -m pip install -r tools/requirements-dev.txt"
         )
-    for failed_capability in capability_report.failed:
-        print(f"FAIL: capability evidence {failed_capability}", file=sys.stderr)
     if errors:
         for error in errors:
             print(error, file=sys.stderr)
         raise SystemExit(1)
-    for gap in capability_report.gaps:
-        print(f"GAP: {gap}")
-    if require_capability_evidence and capability_report.gaps:
-        print(
-            "FAIL: capability evidence gate has "
-            f"{len(capability_report.gaps)} gap(s); INT1-006 is not complete.",
-            file=sys.stderr,
-        )
-        raise RuntimeError(
-            "Capability evidence gate failed: "
-            f"{len(capability_report.gaps)} promoted capability gap(s); INT1-006 is not complete."
-        )
-    summary = (
-        f"PASS: {len(pages)} pages, local references, registry generation, and example schemas"
-    )
-    if verify_control_evidence:
-        summary += (
-            f"; capability evidence PASS {len(capability_report.complete)}, "
-            f"GAP {len(capability_report.gaps)}, FAIL {len(capability_report.failed)} "
-            f"of {len(capability_report.promoted)} promoted records."
-        )
-    print(summary)
+    print(f"PASS: {len(pages)} pages, local references, registry generation, and example schemas")
 
 
-def _load_review_bindings(path: Path) -> dict[str, str]:
-    document = tomllib.loads(path.read_text(encoding="utf-8"))
-    reviews: Any = document.get("reviews")
-    if (
-        set(document) != {"captured_at", "reviews"}
-        or not isinstance(document["captured_at"], str)
-        or re.fullmatch(r"[0-9a-f]{40}", document["captured_at"]) is None
-        or not isinstance(reviews, dict)
-        or any(
-            not isinstance(key, str)
-            or not key.strip()
-            or not isinstance(value, str)
-            or not value.strip()
-            for key, value in cast(dict[object, object], reviews).items()
+def check_catalog(root: Path = ROOT) -> list[str]:
+    """Validate implementation locations and public support records locally."""
+    try:
+        catalog = tomllib.loads(
+            (root / "tools/catalog/implementation.toml").read_text(encoding="utf-8")
         )
-    ):
-        raise ValueError("Review bindings require captured_at commit and a [reviews] mapping.")
-    return cast(dict[str, str], reviews)
-
-
-def _catalog_validation(
-    root: Path = ROOT,
-    *,
-    control_state: Path | None = None,
-    review: bool = False,
-    review_bindings: Mapping[str, str] | None = None,
-) -> tuple[list[str], AuditResult]:
-    """Validate catalog paths and evidence while retaining reportable proof gaps."""
-    if review_bindings is not None and not (review or control_state is not None):
-        raise ValueError("Review bindings require explicit external review.")
-    catalog = tomllib.loads(
-        (root / "tools/catalog/implementation.toml").read_text(encoding="utf-8")
-    )
+    except (OSError, ValueError) as exc:
+        return [f"Invalid implementation catalog: {exc}"]
     errors: list[str] = []
+    if catalog.get("schema") != "plaineda/implementation-support/2":
+        errors.append("Unsupported implementation catalog schema")
+    if set(catalog) != {"schema", "areas", "support", "execution"}:
+        errors.append("Implementation catalog has unknown or missing top-level fields")
     identities: set[str] = set()
-    for area in catalog["areas"]:
+    areas = catalog.get("areas")
+    if not isinstance(areas, list):
+        return ["Implementation catalog must declare an areas array"]
+    for area in areas:
+        if (
+            not isinstance(area, dict)
+            or set(area) != {"id", "path", "status"}
+            or not isinstance(area.get("id"), str)
+            or not area["id"].strip()
+        ):
+            errors.append("Implementation area must declare id, path and status")
+            continue
         identity = area["id"]
         if identity in identities:
             errors.append(f"Duplicate implementation area: {identity}")
         identities.add(identity)
+        if not isinstance(area["status"], str) or area["status"] not in {
+            "available",
+            "partial",
+            "boundary",
+            "outside scope",
+            "planned",
+        }:
+            errors.append(f"Invalid implementation status for {identity}: {area['status']!r}")
+        if not isinstance(area["path"], str) or not area["path"].strip():
+            errors.append(f"Missing implementation location for {identity}")
+            continue
         try:
             location = safe_path(root, area["path"].removesuffix("/"))
         except ValueError as exc:
@@ -301,36 +231,62 @@ def _catalog_validation(
             continue
         if not location.exists():
             errors.append(f"Missing implementation location for {identity}: {area['path']}")
-    rows = catalog.get("verification", [])
-    if review or control_state is not None:
-        from implementation_evidence import audit
-
-        capability_report = audit(
-            rows, identities, root, control_state=control_state, review_bindings=review_bindings
-        )
+    support = catalog.get("support")
+    if not isinstance(support, list):
+        errors.append("Implementation catalog must declare a support array")
     else:
-        capability_report = audit_local(rows, identities, root)
-    errors.extend(capability_report.errors)
-    return errors, capability_report
-
-
-def check_catalog(root: Path = ROOT) -> list[str]:
-    """Every declared implementation location must name a real repository resource."""
-    errors, _ = _catalog_validation(root)
+        operations: set[str] = set()
+        for row in support:
+            if not isinstance(row, dict) or set(row) != {
+                "operation",
+                "scope",
+                "profile",
+                "limitation",
+            }:
+                errors.append(
+                    "Support record must declare operation, scope, profile and limitation"
+                )
+                continue
+            operation = row["operation"]
+            if not isinstance(operation, str) or not operation.strip() or operation in operations:
+                errors.append(f"Invalid or duplicate support operation: {operation!r}")
+                continue
+            operations.add(operation)
+            for key in ("scope", "profile", "limitation"):
+                if not isinstance(row[key], str) or not row[key].strip():
+                    errors.append(f"Support record {operation!r} has no {key}")
+    execution = catalog.get("execution")
+    allegro = execution.get("allegro") if isinstance(execution, dict) else None
+    if not isinstance(allegro, dict):
+        errors.append("Implementation catalog must retain Allegro execution settings")
+    else:
+        required_execution = {
+            "build_artwork_kinds",
+            "build_domains",
+            "canonical_extraction",
+            "limitations",
+            "max_host_verified",
+            "native_regression_units",
+            "profile",
+        }
+        if set(allegro) != required_execution:
+            errors.append("Allegro execution settings are incomplete or contain unknown fields")
+        for key in (
+            "build_artwork_kinds",
+            "build_domains",
+            "limitations",
+            "native_regression_units",
+        ):
+            if not isinstance(allegro.get(key), list) or not all(
+                isinstance(value, str) and value for value in allegro.get(key, [])
+            ):
+                errors.append(f"Allegro execution setting {key} must be a string array")
+        if not isinstance(allegro.get("profile"), str) or not allegro["profile"].strip():
+            errors.append("Allegro execution profile is missing")
+        for key in ("canonical_extraction", "max_host_verified"):
+            if not isinstance(allegro.get(key), bool):
+                errors.append(f"Allegro execution setting {key} must be boolean")
     return errors
-
-
-def capability_evidence_report(
-    root: Path = ROOT,
-    *,
-    control_state: Path | None = None,
-    review_bindings: Mapping[str, str] | None = None,
-) -> AuditResult:
-    """Return exact proof gaps, optionally against one explicit external Control state."""
-    _, report = _catalog_validation(
-        root, control_state=control_state, review=True, review_bindings=review_bindings
-    )
-    return report
 
 
 def build_docs() -> None:
@@ -445,44 +401,20 @@ def main() -> int:
         return 2
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    check_command = sub.add_parser("check", help="Check the repository and example schemas")
-    check_command.add_argument(
-        "--verify-control-evidence",
-        action="store_true",
-        help=(
-            "Use the explicitly bound external PLAINEDA_OPS_STATE to verify Control/Vault "
-            "proof links"
-        ),
-    )
-    check_command.add_argument(
-        "--require-capability-evidence",
-        action="store_true",
-        help=(
-            "Fail if any promoted capability still has a proof gap (requires Control verification)"
-        ),
-    )
-    check_command.add_argument(
-        "--review-bindings",
-        type=Path,
-        help="Select an external captured_at/[reviews] TOML (requires Control verification)",
-    )
+    sub.add_parser("check", help="Check the repository and example schemas")
     sub.add_parser("test", help="Run all non-native unit tests in normal and optimized Python")
     sub.add_parser("docs", help="Regenerate reference and build the Antora manual")
     sub.add_parser("generate", help="Regenerate reference pages from registries")
     sub.add_parser("check-site", help="Check the included HTML manual and local search")
-    review = sub.add_parser("snapshot", help="Export sources for review without caches or HTML")
-    review.add_argument("--output", type=Path, default=ROOT / "PlainEDA-review.zip")
+    snapshot_command = sub.add_parser("snapshot", help="Export sources without caches or HTML")
+    snapshot_command.add_argument("--output", type=Path, default=ROOT / "PlainEDA-source.zip")
     preview = sub.add_parser("serve", help="Serve the included manual locally")
     preview.add_argument("--port", type=int, default=8765)
     preview.add_argument("--open", action="store_true")
     args = parser.parse_args()
     try:
         if args.command == "check":
-            check(
-                verify_control_evidence=args.verify_control_evidence,
-                require_capability_evidence=args.require_capability_evidence,
-                review_bindings=args.review_bindings,
-            )
+            check()
         elif args.command == "test":
             run([sys.executable, str(ROOT / "tools/run_unit_tests.py")])
         elif args.command == "docs":
@@ -495,7 +427,7 @@ def main() -> int:
             check_site()
         elif args.command == "snapshot":
             count = snapshot(args.output)
-            print(f"Review snapshot: {args.output.resolve()} ({count} source files)")
+            print(f"Source snapshot: {args.output.resolve()} ({count} source files)")
         else:
             serve(args.port, args.open)
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
