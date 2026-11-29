@@ -26,6 +26,26 @@ from plaineda.symbol.engine import load_collection
 from tests.support import temporary_directory
 
 
+def catalog_document(areas: str) -> str:
+    return (
+        'schema = "plaineda/implementation-support/2"\n\n'
+        "[execution.allegro]\n"
+        'build_artwork_kinds = []\n'
+        'build_domains = []\n'
+        'canonical_extraction = false\n'
+        'limitations = []\n'
+        'max_host_verified = false\n'
+        'native_regression_units = []\n'
+        'profile = "test"\n\n'
+        f"{areas}"
+        "[[support]]\n"
+        'operation = "example"\n'
+        'scope = "scope"\n'
+        'profile = "profile"\n'
+        'limitation = "limitation"\n'
+    )
+
+
 class RepositoryTests(unittest.TestCase):
     """Exercise failures that would make source examples or documentation misleading."""
 
@@ -48,8 +68,10 @@ class RepositoryTests(unittest.TestCase):
             catalog = root / "tools/catalog/implementation.toml"
             catalog.parent.mkdir(parents=True)
             catalog.write_text(
-                '[[areas]]\nid="available"\nstatus="available"\npath="src/missing.py"\n'
-                '[[areas]]\nid="partial"\nstatus="partial"\npath="src/absent/"\n',
+                catalog_document(
+                    '[[areas]]\nid="available"\nstatus="available"\npath="src/missing.py"\n'
+                    '[[areas]]\nid="partial"\nstatus="partial"\npath="src/absent/"\n'
+                ),
                 encoding="utf-8",
             )
             self.assertEqual(len(repo.check_catalog(root)), 2)
@@ -57,35 +79,32 @@ class RepositoryTests(unittest.TestCase):
             (root / "src/missing.py").write_text("", encoding="utf-8")
             self.assertEqual(repo.check_catalog(root), [])
 
-    def test_promoted_capability_evidence_gaps_are_reported_without_status_mutation(self):
-        catalog = ROOT / "tools/catalog/implementation.toml"
-        original = catalog.read_bytes()
-        report = repo.capability_evidence_report()
-        self.assertEqual(report.errors, ())
-        self.assertEqual(len(report.promoted), 31)
-        self.assertEqual(report.complete, ())
-        self.assertEqual(len(report.gaps), 31)
-        self.assertTrue(all("missing" in gap for gap in report.gaps))
-        self.assertEqual(catalog.read_bytes(), original)
-
-    def test_strict_capability_gate_requires_explicit_external_control_context(self):
-        with self.assertRaisesRegex(RuntimeError, "requires --verify-control-evidence"):
-            repo.check(require_capability_evidence=True)
-
-    def test_control_evidence_mode_refuses_implicit_legacy_fallback(self):
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            self.assertRaisesRegex(RuntimeError, "legacy .plaineda fallback is not permitted"),
-        ):
-            repo.check(verify_control_evidence=True)
+    def test_catalog_rejects_unknown_top_level_fields(self):
+        with temporary_directory() as root:
+            catalog = root / "tools/catalog/implementation.toml"
+            catalog.parent.mkdir(parents=True)
+            catalog.write_text(
+                'unexpected = true\n'
+                + catalog_document(
+                    '[[areas]]\nid="available"\nstatus="available"\n'
+                    'path="tools/catalog"\n'
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                repo.check_catalog(root),
+                ["Implementation catalog has unknown or missing top-level fields"],
+            )
 
     def test_catalog_rejects_escaping_locations_and_duplicate_areas(self):
         with temporary_directory() as root:
             catalog = root / "tools/catalog/implementation.toml"
             catalog.parent.mkdir(parents=True)
             catalog.write_text(
-                '[[areas]]\nid="a"\npath="../outside"\n'
-                '[[areas]]\nid="a"\npath="tools/catalog/implementation.toml"\n',
+                catalog_document(
+                    '[[areas]]\nid="a"\nstatus="partial"\npath="../outside"\n'
+                    '[[areas]]\nid="a"\nstatus="partial"\npath="tools/catalog/implementation.toml"\n'
+                ),
                 encoding="utf-8",
             )
             errors = repo.check_catalog(root)

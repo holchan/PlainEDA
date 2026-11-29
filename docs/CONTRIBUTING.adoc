@@ -28,4 +28,4 @@ Document stable product behavior in the manual.
 Maintain execution support in `tools/catalog/implementation.toml` and regenerate reference pages with `python tools/repo.py generate`.
 Native conformance requires tests of the implemented engine and independent observation.
 
-Before review, describe the resulting behavior, checks, and material limitations.
+Before submitting, describe the resulting behavior, checks, and material limitations.

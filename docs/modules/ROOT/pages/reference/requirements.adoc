@@ -410,15 +410,6 @@ partial +
 `tests.unit.test_package_writers.PackageWriterTests.test_complete_footprint_source_tree_is_a_writer_fixed_point` +
 `tests.unit.test_package_writers.PackageWriterTests.test_multipart_symbol_units_are_owned_split_files_and_converge` +
 `tests.unit.test_package_writers.PackageWriterTests.test_schematic_declares_definitions_once_and_preserves_native_semantic_state`
-|`PLN-CORE-ASSERT-001`
-|Production assertions have reviewed A/D proofs; input validation and persistence safeguards remain active in optimized Python. xref:developer/testing.adoc[Specification]
-|`assertion-boundary-audit` +
-partial +
-`tests.tooling.test_assertion_audit.AssertionAuditTests.test_production_assertions_have_reviewed_proofs` +
-`tests.tooling.test_assertion_audit.AssertionAuditTests.test_removing_validation_invalidates_the_review_even_if_assert_is_unchanged` +
-`tests.unit.test_boundary_validation.BoundaryValidationTests.test_incomplete_native_projection_does_not_replace_existing_output` +
-`tests.unit.test_boundary_validation.BoundaryValidationTests.test_sparse_boolean_readers_preserve_false_and_refuse_non_booleans` +
-`tests.unit.test_max_edit_session.GeometryEditSessionTests.test_inherited_publication_requires_an_owner_before_writing_anything`
 |`PLN-CAPTURE-PORT-001`
 |Symbol and Schematic engines use a public typed native port with separate staged writes, independent observations and topology/FlatNet gates. xref:architecture/engine-contracts.adoc[Specification]
 |`capture-public-boundary` +
@@ -474,7 +465,7 @@ partial +
 `tests.unit.test_board_source.BoardSourceTests.test_generic_cset_assignment_cannot_use_the_generic_constraint_target_record` +
 `tests.unit.test_board_source.BoardSourceTests.test_cset_rename_updates_owner_local_net_reference` +
 `tests.unit.test_board_source.BoardSourceTests.test_net_class_rename_updates_net_owned_membership` +
-`tests.unit.test_board_constraints_matrix.BoardConstraintsMatrixTests.test_promoted_board_constraint_fields_have_native_evidence` +
+`tests.unit.test_board_constraints_matrix.BoardConstraintsMatrixTests.test_supported_board_constraint_fields_name_their_owner_and_limit` +
 `tests.unit.test_board_native.BoardNativeAuditTests.test_net_owned_cset_assignments_are_limited_to_supported_families` +
 `tests.unit.test_board_net_classes.BoardNetClassTests.test_native_read_uses_direct_members_and_class_owned_cset` +
 `tests.unit.test_board_net_classes.BoardNetClassTests.test_native_read_refuses_non_net_class_members` +

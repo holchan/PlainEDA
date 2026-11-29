@@ -26,15 +26,6 @@ def cell(value: str) -> str:
     return value.replace("|", "\\|")
 
 
-def evidence_summary(row: dict, dimensions: tuple[tuple[str, str], ...]) -> str:
-    """Group matching evidence states so readers can scan a capability at a glance."""
-    states: dict[str, list[str]] = defaultdict(list)
-    for key, label in dimensions:
-        states[row[key]].append(label)
-    order = ("verified", "characterized", "refused", "absent", "not-run", "not-applicable")
-    return "; ".join(f"{state}: {', '.join(states[state])}" for state in order if states.get(state))
-
-
 def heading(title: str, category: str = "Reference") -> list[str]:
     """Start one generated page with deterministic provenance."""
     return [
@@ -527,68 +518,25 @@ def rendered_outputs() -> dict[str, str]:
         ]
     lines += ["|===", ""]
     output["requirements.adoc"] = "\n".join(lines) + "\n"
-    lines = heading("Implementation status and evidence", "Development")
+    lines = heading("Implementation support", "Development")
     lines += [
-        "Use the domain pages for product behavior. "
-        "This page summarizes implementation availability and its verified scope.",
-        "A status applies only to the summary listed for that area; "
-        "it does not imply full native-format coverage.",
+        "Use the domain pages for product behavior. This page lists the supported operation scope, "
+        "runtime profile and known limitation for each public execution route.",
+        "Source validity alone does not establish native support; unsupported required semantics "
+        "remain refused.",
         "",
-        "Available:: The listed behavior is implemented.",
-        "Partial:: Some behavior is implemented; the summary identifies important limits.",
-        "Boundary:: The page defines an integration boundary, not an implemented feature surface.",
-        "Outside scope:: This implementation adds no behavior in that area.",
-        "Planned:: The listed audit or feature is not implemented.",
-        "",
-        '[cols="2,1,2,5",options="header"]',
+        '[cols="2,4,2,4",options="header"]',
         "|===",
-        "|Area |Status |Source |Summary",
+        "|Operation |Supported scope |Profile |Limitation",
     ]
-    for area in areas:
+    for row in implementation.get("support", []):
         lines += [
-            f"|`{area['id']}`",
-            f"|{area['status']}",
-            f"|`{area['path']}`",
-            f"|{cell(area['description'])}",
+            f"|`{row['operation']}`",
+            f"|{cell(row['scope'])}",
+            f"|{cell(row['profile'])}",
+            f"|{cell(row['limitation'])}",
         ]
     lines += ["|===", ""]
-    if implementation.get("verification"):
-        lines += [
-            "== Capability evidence",
-            "",
-            "Each row names the exact fixture scope. "
-            "*Characterized* means observed, not supported. "
-            "*Not-run* means the gate has not executed.",
-            "",
-            '[cols="2,3,4,5",options="header"]',
-            "|===",
-            "|Capability |Fixture scope |Source checks |Native checks",
-        ]
-        source_dimensions = (
-            ("model", "model"),
-            ("source_read", "source read"),
-            ("source_write", "source write"),
-            ("validate", "validation"),
-        )
-        native_dimensions = (
-            ("native_read", "native read"),
-            ("native_build", "native build"),
-            ("fresh_reopen", "fresh reopen"),
-            ("causal_edit", "causal edit"),
-            ("gen2", "generation 2"),
-            ("source_isolation", "source isolation"),
-            ("corpus", "corpus"),
-        )
-        for row in implementation["verification"]:
-            source = evidence_summary(row, source_dimensions)
-            native = evidence_summary(row, native_dimensions)
-            lines += [
-                f"|`{row['id']}`",
-                f"|{cell(row['scope'])}",
-                f"|{source}",
-                f"|{native}",
-            ]
-        lines += ["|===", ""]
     output["../developer/implementation-status.adoc"] = "\n".join(lines) + "\n"
     lines = heading("Semantic failure conditions")
     lines += [

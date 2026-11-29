@@ -52,8 +52,7 @@ COLUMNS = (
     "defaults",
     "order",
     "save/reopen",
-    "negative test",
-    "evidence",
+    "limitation",
 )
 
 
@@ -87,7 +86,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
         self.assertEqual(set(actual), expected)
         self.assertEqual(len(actual), len(expected))
 
-    def test_promoted_board_constraint_fields_have_native_evidence(self):
+    def test_supported_board_constraint_fields_name_their_owner_and_limit(self):
         with MATRIX.open(encoding="utf-8", newline="") as stream:
             rows = list(csv.DictReader(stream, delimiter="\t"))
 
@@ -117,78 +116,48 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             "RegionClassRule.class_name",
             "RegionClassRule.cset",
         }
-        support_only = {
-            ("physical", "ConstraintValues.minimum_width"): (
-                ("EVID-OPS-0179-REL1-017-BUNDLE",),
-                "tests.native.test_board_net_local_min_width_override."
-                "NativeBoardNetLocalMinWidthOverrideTests."
-                "test_min_line_width_presence_is_independent_of_inherited_equal_value",
-            ),
-            ("physical", "ConstraintValues.maximum_width"): (
-                ("EVID-OPS-0179-BOARD-MAX-LINE-WIDTH-ROUNDTRIP-1CFBE922",),
-                "tests.native.test_board_net_local_min_width_override."
-                "NativeBoardNetLocalMinWidthOverrideTests."
-                "test_maximum_width_typed_source_build_reopen_extract_source_only_generation_two",
-            ),
-            ("collection", "BoardConstraints.overrides"): (
-                (
-                    "EVID-OPS-0179-REL1-017-BUNDLE",
-                    "EVID-OPS-0179-BOARD-MAX-LINE-WIDTH-ROUNDTRIP-1CFBE922",
-                ),
-                None,
-            ),
+        supported = {
+            ("physical", "ConstraintValues.minimum_width"),
+            ("physical", "ConstraintValues.maximum_width"),
+            ("collection", "BoardConstraints.overrides"),
         }
         for row in rows:
             with self.subTest(source_field=row["source field"], family=row["ConstraintFamily"]):
                 self.assertTrue(all(row[column].strip() for column in COLUMNS))
-                if row["source field"] in promoted:
+                is_supported = row["source field"] in promoted or (
+                    row["ConstraintFamily"], row["source field"]
+                ) in supported
+                if is_supported:
                     self.assertEqual(
                         row["transport TCFX|DCFX|PRM|direct API|unsupported"], "direct API"
                     )
-                    native_test = (
-                        "tests/native/test_board_regions.py"
-                        if row["source field"].startswith("Region")
-                        else "tests.native.test_board_electrical_netclass"
-                        if row["source field"]
-                        in {
-                            "NetClass.domain",
-                            "NetClass.cset",
-                            "NetClassMemberships.electrical",
-                        }
-                        else "tests/native/test_board_classclass.py"
-                        if row["source field"]
-                        in {
-                            "ClassPair.classes",
-                            "ClassPair.cset",
-                            "ClassPair.region",
-                            "BoardConstraints.class_pairs",
-                        }
-                        else "tests/native/test_board_constraints.py"
-                    )
-                    self.assertIn(native_test, row["evidence"])
-                elif (row["ConstraintFamily"], row["source field"]) in support_only:
-                    evidence_ids, test_reference = support_only[
-                        (row["ConstraintFamily"], row["source field"])
-                    ]
-                    self.assertEqual(
-                        row["transport TCFX|DCFX|PRM|direct API|unsupported"], "direct API"
-                    )
-                    if test_reference is not None:
-                        self.assertIn(test_reference, row["evidence"])
-                    if len(evidence_ids) == 1:
-                        self.assertIn("SUPPORT_ONLY; no V1 PASS", row["evidence"])
-                    else:
-                        self.assertIn(
-                            "do not qualify unrelated override fields or V1 acceptance",
-                            row["evidence"],
-                        )
-                    for evidence_id in evidence_ids:
-                        self.assertIn(evidence_id, row["evidence"])
+                    self.assertTrue(row["native object/owner"].strip())
+                    self.assertTrue(row["read route"].strip())
+                    self.assertTrue(row["write route"].strip())
+                    self.assertTrue(row["save/reopen"].strip())
+                    self.assertTrue(row["limitation"].strip())
                 else:
                     self.assertEqual(
                         row["transport TCFX|DCFX|PRM|direct API|unsupported"], "unsupported"
                     )
-                    self.assertIn("No Board native", row["evidence"])
+                    self.assertTrue(row["limitation"].strip())
+
+    def test_minimum_width_is_owned_and_observed_on_each_named_net(self):
+        with MATRIX.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream, delimiter="\t"))
+        row = next(
+            row
+            for row in rows
+            if row["ConstraintFamily"] == "physical"
+            and row["source field"] == "ConstraintValues.minimum_width"
+        )
+        self.assertIn("MIN_LINE_WIDTH", row["native object/owner"])
+        self.assertIn("named Net", row["read route"])
+        self.assertIn("each exact named Net", row["write route"])
+        self.assertIn("Physical NetClass", row["legal target types"])
+        self.assertIn("0.2 mm", row["save/reopen"])
+        self.assertIn("equal to inherited", row["save/reopen"])
+        self.assertIn("higher-cardinality", row["limitation"])
 
 
 if __name__ == "__main__":

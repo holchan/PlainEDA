@@ -42,7 +42,7 @@ COLUMNS = (
     "setter_order",
     "persistence",
     "dependency",
-    "probe",
+    "native observation",
     "comparator_location",
     "negative",
     "gate_decision",
