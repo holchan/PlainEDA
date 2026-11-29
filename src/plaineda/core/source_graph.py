@@ -88,6 +88,11 @@ class Compose:
 Source = Inline | File | Ref | Compose
 
 
+@dataclass(frozen=True, kw_only=True)
+class ImportedOrigin(Origin):
+    target: Source
+
+
 def source(value: Table) -> Source:
     """Decode relationship forms; a reference never implicitly composes an overlay."""
     forms = {key for key, _ in value.entries} & {"inline", "file", "ref", "compose"}
