@@ -1,5 +1,6 @@
 """Public operations share typed services and reject unsupported source capabilities."""
 
+import argparse
 import ast
 import io
 import json
@@ -364,6 +365,96 @@ class ApplicationTests(unittest.TestCase):
             self.assertNotIn("Traceback", output.getvalue() + error.getvalue())
             self.assertEqual(list(working.iterdir()), [])
             self.assertEqual(list(checkout.iterdir()), [])
+
+    def test_home_reports_registered_root_commands_inside_and_outside_a_workspace(self):
+        with temporary_directory() as root:
+            working = root / "empty"
+            working.mkdir()
+            workspace, _ = initialize_workspace(root / "selected-workspace")
+
+            interface = command_interface()
+            root_subparsers = next(
+                action
+                for action in interface.root._actions
+                if isinstance(action, argparse._SubParsersAction)
+            )
+            registered = list(root_subparsers.choices)
+            self.assertEqual(len(registered), len(set(registered)))
+            self.assertIn("result", registered)
+            self.assertIn("refactor", registered)
+            self.assertEqual(registered.count("build"), 1)
+
+            footprint_subparsers = next(
+                action
+                for action in root_subparsers.choices["footprint"]._actions
+                if isinstance(action, argparse._SubParsersAction)
+            )
+            artwork_subparsers = next(
+                action
+                for action in root_subparsers.choices["artwork"]._actions
+                if isinstance(action, argparse._SubParsersAction)
+            )
+            self.assertIn("build", footprint_subparsers.choices)
+            self.assertIn("decode", artwork_subparsers.choices)
+            self.assertNotIn("decode", registered)
+            self.assertEqual(
+                interface.root.parse_args(
+                    ["footprint", "build", "source.toml"]
+                ).compatibility_alias,
+                "build",
+            )
+            self.assertEqual(
+                interface.root.parse_args(["footprint", "build", "source.toml"]).command,
+                "footprint",
+            )
+            self.assertTrue(
+                interface.root.parse_args(
+                    ["artwork", "decode", "geometry.json"]
+                ).internal_transport
+            )
+
+            with patch("plaineda.cli.Path.cwd", return_value=working):
+                with redirect_stdout(io.StringIO()) as empty_output:
+                    self.assertEqual(main(["--json"]), 0)
+                empty_document = json.loads(empty_output.getvalue())
+                self.assertIn("version", empty_document)
+                self.assertFalse(empty_document["workspace_found"])
+                self.assertNotIn("workspace", empty_document)
+                self.assertEqual(empty_document["commands"], registered)
+
+                with redirect_stdout(io.StringIO()) as selected_output:
+                    self.assertEqual(
+                        main(["--workspace", str(workspace.root), "--json"]), 0
+                    )
+                selected_document = json.loads(selected_output.getvalue())
+                self.assertTrue(selected_document["workspace_found"])
+                self.assertEqual(selected_document["workspace"]["path"], str(workspace.root))
+                self.assertEqual(selected_document["commands"], registered)
+                self.assertEqual(
+                    selected_document["commands"], empty_document["commands"]
+                )
+
+                result_command = selected_document["commands"][
+                    selected_document["commands"].index("result")
+                ]
+                report = ROOT / "tests/fixtures/analysis/pspice-ac-print/sweep.out"
+                with redirect_stdout(io.StringIO()) as result_output:
+                    self.assertEqual(
+                        main(
+                            [
+                                result_command,
+                                str(report),
+                                "VP(OUT)",
+                                "--at",
+                                "1 kHz",
+                                "--json",
+                            ]
+                        ),
+                        0,
+                    )
+                sample = json.loads(result_output.getvalue())
+                self.assertEqual(sample["value"], "-7.234E+01")
+                self.assertEqual(sample["unit"], "deg")
 
     def test_extract_uses_current_and_explicit_workspace_precedence(self):
         with temporary_directory() as root:

@@ -83,6 +83,18 @@ class CommandInterface:
     root: argparse.ArgumentParser
     commands: tuple[argparse.ArgumentParser, ...]
 
+    @property
+    def root_commands(self) -> tuple[str, ...]:
+        """Return public commands registered directly on the root parser."""
+        return tuple(
+            dict.fromkeys(
+                name
+                for action in self.root._actions
+                if isinstance(action, argparse._SubParsersAction)
+                for name in action.choices
+            )
+        )
+
 
 def command_interface() -> CommandInterface:
     """Build the parser shared by every entry point and generated reference."""
@@ -228,7 +240,11 @@ def _status(workspace: Workspace, machine: bool = False) -> None:
 
 
 def _home(
-    checkout: Path | None, explicit: Path | None, interactive: bool, machine: bool = False
+    checkout: Path | None,
+    explicit: Path | None,
+    interactive: bool,
+    machine: bool,
+    commands: tuple[str, ...],
 ) -> int:
     workspace = discover_workspace(Path.cwd(), explicit, checkout)
     if machine:
@@ -237,32 +253,7 @@ def _home(
                 {
                     "version": __version__,
                     "workspace_found": workspace is not None,
-                    "commands": [
-                        "new",
-                        "footprint",
-                        "symbol",
-                        "schematic",
-                        "board",
-                        "validate",
-                        "inspect",
-                        "graph",
-                        "refs",
-                        "why",
-                        "diff",
-                        "build",
-                        "extract",
-                        "edit",
-                        "convert",
-                        "artwork",
-                        "doctor",
-                        "reference",
-                        "refactor",
-                        "max",
-                        "recover",
-                        "init",
-                        "status",
-                        "docs",
-                    ],
+                    "commands": list(commands),
                 }
             )
         )
@@ -341,7 +332,8 @@ def _resolver(args: argparse.Namespace, workspace: Workspace | None) -> Resolver
 
 def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
     """Run the same shared operations from installed and portable entry points."""
-    args = command_interface().root.parse_args(argv)
+    interface = command_interface()
+    args = interface.root.parse_args(argv)
     try:
         project: Project | None = None
         generic_project_supported_extract = args.command == "extract" and Path(
@@ -472,7 +464,11 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
             serve_manual(manual_path(checkout, args.path), args.port, not args.no_open)
         else:
             return _home(
-                checkout, args.workspace, sys.stdin.isatty() and sys.stdout.isatty(), args.json
+                checkout,
+                args.workspace,
+                sys.stdin.isatty() and sys.stdout.isatty(),
+                args.json,
+                interface.root_commands,
             )
     except (OSError, ValueError, StopIteration) as exc:
         if args.json:
