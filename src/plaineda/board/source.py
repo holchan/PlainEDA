@@ -23,6 +23,7 @@ from plaineda.core.document import Table, Value, digest, dumps, freeze, sequence
 from plaineda.core.geometry import Circle, Geometry, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.package_layout import PackageLayout
+from plaineda.core.resolution import logical_reference
 from plaineda.core.source_clone import clone
 from plaineda.core.source_encoding import filenames
 from plaineda.core.source_graph import File, Inline, Ref, Resolved, SourceGraph, source
@@ -454,13 +455,15 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
         asset = graph.locator(locator, owner)
         payload = graph.read_bytes(asset)
         graph.record(str(owner), str(asset), "asset" if form == "file" else "ref")
+        if form == "ref":
+            refs.append(("attachments", text(row.require("name")), Ref(locator), asset))
         attachments.append(
             m.Attachment(
                 text(row.require("name")),
                 text(row.require("media_type")),
                 payload,
                 asset.name,
-                (locator if "@" in locator else str(asset)) if form == "ref" else "",
+                locator if form == "ref" else "",
             )
         )
     board = from_data(resolved, footprints=tuple(definitions), attachments=tuple(attachments))
@@ -631,8 +634,8 @@ def data(board: m.Board) -> Table:
     return table(canonical_value(Table(tuple(sorted(fields_)))))
 
 
-def write_source(board: m.Board, path: Path) -> Path:
-    """Write a caller-owned package candidate with only nonempty explicit section Files."""
+def write_source(board: m.Board, path: Path, *, final_manifest: Path | None = None) -> Path:
+    """Write physical package bytes with Refs relative to the final manifest location."""
     board = _canonical_csets(_padstack_names(board))
     if any(
         binding.scope == "padstacks"
@@ -651,12 +654,13 @@ def write_source(board: m.Board, path: Path) -> Path:
         raise PlainEDAError(
             "DESTINATION_EXISTS", "Source writing requires fresh caller-owned staging.", str(path)
         )
+    final_manifest = final_manifest.resolve() if final_manifest is not None else path
     package = layout(path)
     root = blank(board.name, board.id.value, board.units.name, board.units.accuracy)
     bindings = {(binding.scope, binding.key): binding for binding in board.source_bindings}
     for name in m.SECTIONS:
         selected = _section_encoded(getattr(board, name))
-        reference = _shared(bindings, name, "", selected, path.parent)
+        reference = _shared(bindings, name, "", selected, final_manifest.parent)
         if reference is not None:
             root = root.with_field(name, reference)
             continue
@@ -697,26 +701,11 @@ def write_source(board: m.Board, path: Path) -> Path:
                     f"footprints[id={definition.id.value}]",
                     "Edit the shared source deliberately or replace its Ref with owned source.",
                 )
-            # Keep the explicit provider locator; never deduce it from equal content.
-            locator = relationship.locator
-            if (
-                "@" not in locator
-                and not Path(locator).is_absolute()
-                and definition.footprint.manifest_path is not None
-            ):
-                locator = str(definition.footprint.manifest_path)
+            locator = _ref_locator(
+                relationship.locator, definition.footprint.manifest_path, final_manifest.parent
+            )
             definitions.append(
-                Table(
-                    tuple(
-                        sorted(
-                            (
-                                ("id", definition.id.value),
-                                ("ref", locator),
-                                ("schema", "plaineda/footprint/1"),
-                            )
-                        )
-                    )
-                )
+                _reference_data(relationship, locator).with_field("id", definition.id.value)
             )
             continue
         child_root = package.child("footprints") / Path(definition_names[definition.id.value]).stem
@@ -728,7 +717,7 @@ def write_source(board: m.Board, path: Path) -> Path:
             copied = clone(
                 graph,
                 manifest,
-                child_root / "footprint.toml",
+                final_manifest.parent / child_root.relative_to(path.parent) / "footprint.toml",
                 identity=footprint.id.value,
                 name=footprint.name,
                 rewrite_document=clone_document,
@@ -773,7 +762,7 @@ def write_source(board: m.Board, path: Path) -> Path:
             schema = (
                 "plaineda/footprint-padstack/1" if name == "padstacks" else section_schema(kind)
             )
-            reference = _shared(bindings, name, identity, row, path.parent)
+            reference = _shared(bindings, name, identity, row, final_manifest.parent)
             if reference is not None:
                 entries.append(reference)
                 continue
@@ -800,8 +789,13 @@ def write_source(board: m.Board, path: Path) -> Path:
         row = Table((("media_type", attachment.media_type), ("name", attachment.name)))
         if attachment.reference:
             ref = attachment.reference
-            if "@" not in ref:
-                target = Path(ref) if Path(ref).is_absolute() else (path.parent / ref).resolve()
+            if not logical_reference(ref):
+                binding = bindings.get(("attachments", attachment.name))
+                target = (
+                    binding.target
+                    if binding is not None and binding.relationship.locator == ref
+                    else (final_manifest.parent / ref).resolve()
+                )
                 if target.is_file() and target.read_bytes() != attachment.payload:
                     raise PlainEDAError(
                         "BOARD_SHARED_SOURCE_CHANGED",
@@ -809,11 +803,7 @@ def write_source(board: m.Board, path: Path) -> Path:
                         "attachments",
                         "Edit the shared asset deliberately or replace its Ref with owned payload.",
                     )
-                if Path(ref).is_absolute():
-                    try:
-                        ref = Path(os.path.relpath(target, start=path.parent)).as_posix()
-                    except ValueError:
-                        ref = str(target)
+                ref = _ref_locator(ref, target, final_manifest.parent)
             row = row.with_field("ref", ref)
         else:
             child = (
@@ -847,7 +837,31 @@ def _binding_values(board: m.Board) -> dict[tuple[str, str], Value]:
         for value in cast(tuple[object, ...], getattr(board, scope)):
             row = table(encode(value))
             result[scope, text(row.require("name" if scope == "padstacks" else "id"))] = row
+    for attachment in board.attachments:
+        result["attachments", attachment.name] = hashlib.sha256(attachment.payload).hexdigest()
     return result
+
+
+def _ref_locator(locator: str, target: Path | None, owner: Path) -> str:
+    if logical_reference(locator) or Path(locator).is_absolute() or target is None:
+        return locator
+    if (owner / locator).resolve() == target.resolve():
+        return locator
+    try:
+        return Path(os.path.relpath(target, start=owner)).as_posix()
+    except ValueError:
+        return str(target)
+
+
+def _reference_data(relationship: Ref, locator: str) -> Table:
+    row = Table((("ref", locator),))
+    if relationship.identity:
+        row = row.with_field("id", relationship.identity)
+    if relationship.schema:
+        row = row.with_field("schema", relationship.schema)
+    if relationship.section:
+        row = row.with_field("section", ".".join(relationship.section))
+    return row
 
 
 def _shared(
@@ -868,20 +882,7 @@ def _shared(
             "Edit the shared source deliberately or replace its Ref with owned source.",
         )
     relationship = binding.relationship
-    locator = relationship.locator
-    if "@" not in locator and not Path(locator).is_absolute():
-        try:
-            locator = Path(os.path.relpath(binding.target, start=owner)).as_posix()
-        except ValueError:
-            locator = str(binding.target)
-    row = Table((("ref", locator),))
-    if relationship.identity:
-        row = row.with_field("id", relationship.identity)
-    if relationship.schema:
-        row = row.with_field("schema", relationship.schema)
-    if relationship.section:
-        row = row.with_field("section", ".".join(relationship.section))
-    return row
+    return _reference_data(relationship, _ref_locator(relationship.locator, binding.target, owner))
 
 
 def required_features(board: m.Board) -> tuple[Feature, ...]:

@@ -5,6 +5,7 @@ import io
 import json
 import unittest
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,7 +13,7 @@ from plaineda.cli import main
 from plaineda.commands.artifacts import load as load_artifact
 from plaineda.commands.footprint import artifact as load_footprint
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import dumps, load
+from plaineda.core.document import dumps, freeze, load, table
 from plaineda.core.library import Index, register
 from plaineda.core.resolution import Provider, Reference, Resolver
 from plaineda.core.transactions import Publication
@@ -85,6 +86,98 @@ class LibraryTests(unittest.TestCase):
             with self.assertRaises(PlainEDAError) as failure:
                 load_artifact(Path("symbol:part"), resolver)
             self.assertEqual(failure.exception.diagnostic.code, "REFERENCE_AMBIGUOUS")
+
+    def test_board_conversion_preserves_unqualified_and_qualified_section_selectors(self):
+        from plaineda.board.source import load as load_board
+
+        for reference in ("board:coupon", "board@parts:coupon"):
+            with self.subTest(reference=reference), temporary_directory() as root:
+                first, second = root / "parts", root / "other"
+                shared = root / "coupon.toml"
+                shared.write_text(
+                    dumps(
+                        table(
+                            freeze(
+                                {
+                                    "schema": "plaineda/board/1",
+                                    "id": "board:coupon",
+                                    "name": "Coupon",
+                                    "units": "mm",
+                                    "accuracy": 2,
+                                    "design": {
+                                        "schema": "plaineda/board-design/1",
+                                        "description": "Parts",
+                                        "origin": [Decimal("1.25"), 0],
+                                    },
+                                }
+                            )
+                        )
+                    ),
+                    encoding="utf-8",
+                )
+                register(first, "board:coupon", shared, root / "state")
+                consumer = root / "consumer/board.toml"
+                consumer.parent.mkdir()
+                consumer.write_text(
+                    dumps(
+                        table(
+                            freeze(
+                                {
+                                    "schema": "plaineda/board/1",
+                                    "id": "board:consumer",
+                                    "name": "Consumer",
+                                    "units": "mm",
+                                    "accuracy": 2,
+                                    "design": {
+                                        "ref": reference,
+                                        "section": "design",
+                                        "id": "board:coupon",
+                                        "schema": "plaineda/board/1",
+                                    },
+                                }
+                            )
+                        )
+                    ),
+                    encoding="utf-8",
+                )
+                destination = root / "copy/deeper/board"
+                stream = io.StringIO()
+                with contextlib.redirect_stdout(stream):
+                    code = main(
+                        [
+                            "convert",
+                            str(consumer),
+                            "--accuracy",
+                            "3",
+                            "--output",
+                            str(destination),
+                            "--library",
+                            "parts=" + str(first),
+                            "--library",
+                            "other=" + str(second),
+                            "--json",
+                        ]
+                    )
+                self.assertEqual(code, 0, stream.getvalue())
+                emitted = table(load(destination / "board.toml").require("design"))
+                self.assertEqual(emitted.require("ref"), reference)
+                self.assertEqual(emitted.require("section"), "design")
+                self.assertEqual(emitted.require("id"), "board:coupon")
+                self.assertEqual(emitted.require("schema"), "plaineda/board/1")
+                resolver = Resolver((Provider("parts", first), Provider("other", second)))
+                selected = load_board(destination / "board.toml", resolver.source_graph())
+                self.assertEqual(selected.value.design.description, "Parts")
+                other = root / "other-coupon.toml"
+                other.write_bytes(shared.read_bytes().replace(b"Parts", b"Other"))
+                register(second, "board:coupon", other, root / "state")
+                resolver = Resolver((Provider("parts", first), Provider("other", second)))
+                if reference == "board:coupon":
+                    with self.assertRaises(PlainEDAError) as failure:
+                        load_board(destination / "board.toml", resolver.source_graph())
+                    self.assertEqual(failure.exception.diagnostic.code, "REFERENCE_AMBIGUOUS")
+                else:
+                    selected = load_board(destination / "board.toml", resolver.source_graph())
+                    self.assertEqual(selected.value.design.description, "Parts")
 
     def test_capture_common_domain_and_template_routes_accept_declared_library_references(self):
         with temporary_directory() as root:
@@ -281,6 +374,7 @@ class LibraryTests(unittest.TestCase):
     def test_canonical_index_sorting_and_digest(self):
         from plaineda.core.document import digest
         from plaineda.core.library import Entry
+
         a = Index((Entry("symbol:A", "A.toml"), Entry("symbol:B", "B.toml")))
         b = Index((Entry("symbol:B", "B.toml"), Entry("symbol:A", "A.toml")))
         self.assertEqual(dumps(a.document()), dumps(b.document()))

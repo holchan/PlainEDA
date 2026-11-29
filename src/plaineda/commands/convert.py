@@ -221,7 +221,9 @@ def _publish_source_conversion(
             )
             candidate_manifest = package_publication.staged / "footprint.toml"
             candidate = footprint_package.read(
-                package_publication.staged, resolver, graph=resolver.source_graph()
+                package_publication.staged,
+                resolver,
+                graph=resolver.source_graph(locations=((package_publication.staged, destination),)),
             )
             if (
                 candidate.units != conversion.target_units
@@ -234,13 +236,16 @@ def _publish_source_conversion(
             if conversion.converted_board is None:
                 raise PlainEDAError("CONVERSION_STATE_INVALID", "Missing converted Board state.")
             board_source.write_source(
-                conversion.converted_board.board, package_publication.staged / "board.toml"
+                conversion.converted_board.board,
+                package_publication.staged / "board.toml",
+                final_manifest=destination / "board.toml",
             )
             _preserve_unrelated_files(
                 source_root, package_publication.staged, conversion.snapshot, manifest
             )
             board_candidate = board_source.load(
-                package_publication.staged / "board.toml", resolver.source_graph()
+                package_publication.staged / "board.toml",
+                resolver.source_graph(locations=((package_publication.staged, destination),)),
             )
             if board_candidate.value.units != conversion.target_units:
                 raise PlainEDAError(
@@ -927,7 +932,11 @@ def _stage_footprint(
     _preserve_unrelated_files(source_root, staged_root, original.snapshot, source_manifest)
 
     staged_manifest = staged_root / source_manifest.name
-    candidate = footprint_package.read(staged_root, resolver, graph=resolver.source_graph())
+    candidate = footprint_package.read(
+        staged_root,
+        resolver,
+        graph=resolver.source_graph(locations=((staged_root, final_root),)),
+    )
     if candidate.snapshot is None:
         raise PlainEDAError("CONVERSION_STATE_INVALID", "Missing staged Footprint snapshot.")
     owned: frozenset[Path] = candidate.snapshot.owned_sources(staged_manifest.resolve())
