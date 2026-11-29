@@ -6,7 +6,7 @@ import shutil
 import unittest
 from contextlib import redirect_stdout
 from decimal import Decimal as D
-from decimal import localcontext
+from decimal import ROUND_DOWN, ROUND_UP, Inexact, Rounded, localcontext
 from pathlib import Path
 
 from plaineda.application import Context, registry
@@ -218,6 +218,111 @@ class DielectricProvenanceTests(unittest.TestCase):
             loaded = self.load()
             self.assertEqual(self.reading(loaded).value, D("3.8"))
             self.assertEqual(self.reading(loaded, field="loss_tangent").value, D(".018"))
+
+    def coupon(self):
+        fixture = Path(__file__).resolve().parents[1] / "fixtures/analysis/board"
+        self.package = self.root / "network-coupon"
+        shutil.copytree(fixture, self.package)
+        self.study = self.package / "studies/channel.toml"
+        self.curve = self.package / "studies/laminate.toml"
+        self.replace(self.study, 'start = "1 GHz"', 'start = "4 GHz"')
+
+    def test_coupon_repeating_loss_is_reproducible_through_inspection_and_why(self):
+        self.coupon()
+        expected_loss = D("0.021666666666666666666666666666666666666666666666667")
+        for rounding in (ROUND_UP, ROUND_DOWN):
+            for trapped in (False, True):
+                with self.subTest(rounding=rounding, trapped=trapped), localcontext() as context:
+                    context.prec = 28
+                    context.rounding = rounding
+                    context.traps[Inexact] = trapped
+                    context.traps[Rounded] = trapped
+                    context.flags[Inexact] = trapped
+                    context.flags[Rounded] = trapped
+                    settings = (context.prec, context.rounding, dict(context.traps))
+                    flags = dict(context.flags)
+                    loaded = self.load()
+                    first = self.rows(loaded)[0]
+                    for field, value, rounded in (
+                        ("relative_permittivity", D(4), False),
+                        ("loss_tangent", expected_loss, True),
+                    ):
+                        self.assertEqual(first.require(field), value)
+                        self.assertIs(table(first.require("rounded")).require(field), rounded)
+                        for suffix, expected_value in (
+                            ((field,), value), (("rounded", field), rounded)
+                        ):
+                            path = ("materials", "COUPON_LAM", "evaluations[index=0]", *suffix)
+                            reading = self.api.read(loaded, path)
+                            self.assertEqual(reading.value, expected_value)
+                            self.assertEqual(
+                                self.origins(reading), self.expected((0, 1), ("start",), field)
+                            )
+                            output = io.StringIO()
+                            with redirect_stdout(output):
+                                code = main(["--json", "why", str(self.study), ".".join(path)])
+                            self.assertEqual(code, 0, output.getvalue())
+                            why = json.loads(output.getvalue(), parse_float=D)
+                            self.assertEqual(why["value"], expected_value)
+                            self.assertEqual(
+                                [
+                                    (Path(e["source"]), e["field"], e["category"])
+                                    for e in why["origins"]
+                                ],
+                                self.expected((0, 1), ("start",), field),
+                            )
+                    self.assertEqual(
+                        (context.prec, context.rounding, dict(context.traps)), settings
+                    )
+                    self.assertEqual(dict(context.flags), flags)
+
+    def test_coupon_cancelling_weight_preserves_long_terminating_coefficient_and_knot(self):
+        self.coupon()
+        upper = "4." + "0" * 59 + "3"
+        expected = D("4." + "0" * 59 + "1")
+        self.replace(self.curve, "relative_permittivity = 4.2", "relative_permittivity = 4.0")
+        self.replace(self.curve, "relative_permittivity = 3.6", "relative_permittivity = " + upper)
+        with localcontext() as context:
+            context.prec = 28
+            context.traps[Inexact] = True
+            context.traps[Rounded] = True
+            context.clear_flags()
+            loaded = self.load()
+            for index, value, points, bounds in (
+                (0, expected, (0, 1), ("start",)),
+                (2, D(upper), (1,), ("stop",)),
+            ):
+                row = self.rows(loaded)[index]
+                for suffix, result in (
+                    (("relative_permittivity",), value),
+                    (("rounded", "relative_permittivity"), False),
+                ):
+                    reading = self.api.read(
+                        loaded, ("materials", "COUPON_LAM", f"evaluations[index={index}]", *suffix)
+                    )
+                    self.assertEqual(reading.value, result)
+                    self.assertEqual(
+                        self.origins(reading),
+                        self.expected(points, bounds, "relative_permittivity"),
+                    )
+                if index == 2:
+                    self.assertFalse(table(row.require("rounded")).require("loss_tangent"))
+            self.assertFalse(any(context.flags.values()))
+
+    def test_dielectric_reference_keeps_authored_fields_and_states_rounding_policy(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = main(
+                ["--json", "reference", "analysis", "--schema", "dielectric-characterization"]
+            )
+        self.assertEqual(code, 0, output.getvalue())
+        reference = json.loads(output.getvalue())
+        self.assertEqual(
+            {field["name"] for field in reference["fields"]},
+            {"schema", "material", "temperature", "interpolation", "points"},
+        )
+        self.assertIn("50 significant digits, half-even", output.getvalue())
+        self.assertIn("rounded.loss_tangent", output.getvalue())
 
     def test_public_why_reports_standalone_and_study_owners(self):
         for source, field, value, expected in (

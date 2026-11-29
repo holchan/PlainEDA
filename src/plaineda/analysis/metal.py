@@ -2,17 +2,16 @@
 
 import re
 from dataclasses import dataclass
-from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
-from fractions import Fraction
+from decimal import Decimal
 from pathlib import Path
 
+from plaineda.analysis.interpolation import linear
 from plaineda.board.model import Board
 from plaineda.core.composition import field_path
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, table
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import Ref, SourceGraph
-from plaineda.core.values import decimal_from_fraction
 from plaineda.footprint.materials import Library
 
 
@@ -89,17 +88,7 @@ def _evaluate(
     upper = next(index for index, row in enumerate(ordered) if row[0] > temperature)
     lo, low_value, low_row = ordered[upper - 1]
     hi, high_value, high_row = ordered[upper]
-    weight = (Fraction(temperature) - Fraction(lo)) / (Fraction(hi) - Fraction(lo))
-    sigma = Fraction(low_value) + weight * (Fraction(high_value) - Fraction(low_value))
-    rounded = False
-    try:
-        value = decimal_from_fraction(sigma)
-    except PlainEDAError as error:
-        if error.diagnostic.code != "NON_TERMINATING_DECIMAL":
-            raise
-        with localcontext(Context(prec=50, rounding=ROUND_HALF_EVEN)):
-            value = Decimal(sigma.numerator) / Decimal(sigma.denominator)
-        rounded = True
+    value, rounded = linear(temperature, lo, hi, low_value, high_value)
     return (
         _document(
             {

@@ -329,8 +329,10 @@ def provenance(
             locator = Provenance("inline", str(study.path), (*path[:2], "ref"))
             if group in {"ref", "source"} and len(path) == 3:
                 return (locator,)
-            if group == "evaluations" and selector and len(path) == 4:
-                field = field_part(path[3])[0]
+            if group == "evaluations" and selector and (
+                len(path) == 4 or (len(path) == 5 and field_part(path[3]) == ("rounded", ""))
+            ):
+                field = field_part(path[-1])[0]
                 if field in {"relative_permittivity", "loss_tangent"}:
                     row = table(lookup(display, path[:3]))
                     hz = cast(Decimal, table(row.require("frequency")).require("value"))
