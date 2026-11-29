@@ -803,7 +803,7 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
     from plaineda.board import source as board_source
     from plaineda.footprint.contacts import Pin as FootprintPin
     from plaineda.schematic import connectivity, hierarchy
-    from plaineda.schematic import engine as schematic_engine
+    from plaineda.schematic import source as schematic_source
     from plaineda.schematic.model import primitive_for, symbol_for
 
     if project.schematic is None or project.board is None:
@@ -824,7 +824,7 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
     board_path = graph.locator(project.board, project.path)
     graph.record(str(project.path), str(schematic_path), "ref")
     graph.record(str(project.path), str(board_path), "ref")
-    schematic = schematic_engine.load(schematic_path, graph).value
+    schematic = schematic_source.load(schematic_path, graph).value
     board = board_source.load(board_path, graph).value
 
     from plaineda.schematic.model import Bus

@@ -4,256 +4,46 @@ from __future__ import annotations
 
 import hashlib
 import shutil
-from dataclasses import replace as replaced
 from pathlib import Path
 from typing import Literal
 
 from plaineda.capture.report import CaptureExtractionReport
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, digest, dumps, sequence, table
-from plaineda.core.source_encoding import filenames
-from plaineda.core.source_graph import Resolved, SourceGraph, source
+from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.native.capture.port import CapturePort, schematic_state
-from plaineda.schematic.connectivity import compile as compile_connectivity
 from plaineda.schematic.model import (
-    PAGE_SCHEMA,
-    SCHEMA,
-    Page,
     Schematic,
-    data,
-    from_data,
-    page_data,
-    page_from_data,
-    validate_definitions,
 )
-from plaineda.schematic.source import layout, page_source_data, source_data
-from plaineda.symbol.engine import resolve_document, resolve_unit
-from plaineda.symbol.engine import write_source as write_symbol_source
-from plaineda.symbol.images import provider as asset_provider
-from plaineda.symbol.images import publish as publish_image
-from plaineda.symbol.model import (
-    SCHEMA as SYMBOL_SCHEMA,
+from plaineda.schematic.source import (
+    layout as layout,
 )
-from plaineda.symbol.model import (
-    UNIT_SCHEMA,
-    Symbol,
-    Unit,
-    unit_data,
+from plaineda.schematic.source import (
+    load as load,
 )
-
-
-def resolve_symbol(graph: SourceGraph, relationship: Table, owner: Path) -> Symbol:
-    document = graph.resolve_table(
-        source(relationship),
-        owner=graph.owner(relationship, owner),
-        expected_schema=SYMBOL_SCHEMA,
-        allow_compose=False,
-    )
-    return resolve_document(document, graph, owner)
-
-
-def resolve_page(graph: SourceGraph, relationship: Table, owner: Path) -> Page:
-    document = graph.resolve_table(
-        source(relationship), owner=graph.owner(relationship, owner), expected_schema=PAGE_SCHEMA
-    )
-    definitions: dict[str, Symbol] = {}
-    for item in sequence(document.get("symbols", ())):
-        symbol = resolve_symbol(graph, table(item), owner)
-        if symbol.id in definitions:
-            raise PlainEDAError(
-                "DUPLICATE_ID",
-                "A Page cannot declare duplicate Symbol identities.",
-                symbol.id,
-            )
-        definitions[symbol.id] = symbol
-    for collection in ("instances", "connections"):
-        rows: list[Table] = []
-        for raw in sequence(document.get(collection, ())):
-            row = table(raw)
-            definition_source = row.require("definition")
-            if isinstance(definition_source, Table):
-                selected = graph.resolve_table(
-                    source(definition_source), owner=graph.owner(definition_source, owner)
-                )
-                if collection == "instances" and selected.get("schema") == UNIT_SCHEMA:
-                    local = resolve_unit(definition_source, graph, owner)
-                    rows.append(row.with_field("definition", unit_data(local)))
-                    continue
-                symbol = resolve_symbol(graph, definition_source, graph.owner(row, owner))
-                previous = definitions.get(symbol.id)
-                if previous is not None and previous != symbol:
-                    raise PlainEDAError(
-                        "REFERENCE_AMBIGUOUS", "A Page selects conflicting Symbols.", symbol.id
-                    )
-                definitions[symbol.id] = symbol
-                row = row.with_field("definition", symbol.id)
-            rows.append(row)
-        document = document.with_field(collection, tuple(rows))
-    return page_from_data(
-        document,
-        asset_provider(graph, owner),
-        symbols=tuple(definitions.values()),
-    )
-
-
-def load_page(path: Path, graph: SourceGraph | None = None) -> Resolved[Page]:
-    graph = graph or SourceGraph()
-    root = graph.resolve_table(path, expected_schema=PAGE_SCHEMA)
-    value = resolve_page(graph, root, path.resolve())
-    try:
-        validate_definitions(value, value.symbols)
-    except PlainEDAError as exc:
-        raise PlainEDAError(
-            exc.diagnostic.code,
-            exc.diagnostic.message,
-            f"{path}: {exc.diagnostic.location}",
-            "Open the containing Schematic source, or declare definitions in this standalone Page.",
-        ) from exc
-    document = page_data(value)
-    return Resolved(value, document, digest(document), graph.snapshot(), ())
-
-
-def load(path: Path, graph: SourceGraph | None = None) -> Resolved[Schematic]:
-    graph = graph or SourceGraph()
-    path = path.resolve()
-    root = graph.resolve_table(path, allow_compose=False)
-    if root.get("schema") == PAGE_SCHEMA:
-        page = resolve_page(graph, root, path)
-        value = Schematic(page.id, page.name, (page,))
-    elif root.get("schema") == SCHEMA:
-        pages = tuple(
-            resolve_page(graph, table(item), path) for item in sequence(root.require("pages"))
-        )
-        symbols = tuple(
-            resolve_symbol(graph, table(item), path) for item in sequence(root.get("symbols", ()))
-        )
-        try:
-            value = from_data(root, pages=pages, symbols=symbols)
-        except PlainEDAError as exc:
-            diagnostic = exc.diagnostic
-            if not diagnostic.location.startswith(("scenes[", "schematic.defaults")):
-                raise
-            raise PlainEDAError(
-                diagnostic.code,
-                diagnostic.message,
-                f"{graph.owner(root, path)}: {diagnostic.location}",
-                diagnostic.remedy,
-                diagnostic.report_path,
-            ) from exc
-    else:
-        raise PlainEDAError("SOURCE_DOMAIN_MISMATCH", "Select a Schematic or standalone Page.")
-    compile_connectivity(value)
-    document = data(value)
-    return Resolved(value, document, digest(document), graph.snapshot(), ())
-
-
-def _page_assets(page: Page, owner: Path, assets: Path) -> Page:
-    def publish_unit(unit: Unit) -> Unit:
-        return replaced(
-            unit,
-            views=tuple(
-                replaced(
-                    view,
-                    images=tuple(publish_image(image, owner, assets) for image in view.images),
-                )
-                for view in unit.views
-            ),
-        )
-
-    return replaced(
-        page,
-        instances=tuple(
-            replaced(
-                instance,
-                definition=publish_unit(instance.definition),
-            )
-            if isinstance(instance.definition, Unit)
-            else instance
-            for instance in page.instances
-        ),
-        symbols=tuple(
-            replaced(symbol, units=tuple(publish_unit(unit) for unit in symbol.units))
-            for symbol in page.symbols
-        ),
-        images=tuple(publish_image(image, owner, assets) for image in page.images),
-    )
-
-
-def _require_valid_connection_interfaces(value: Schematic) -> None:
-    from plaineda.schematic.model import ConnectionRole
-
-    for page in value.pages:
-        defs = {symbol.id: symbol for symbol in value.page_definitions(page)}
-        for index, connection in enumerate(page.connections):
-            if connection.role not in {
-                ConnectionRole.GLOBAL,
-                ConnectionRole.OFFPAGE,
-                ConnectionRole.PORT,
-            }:
-                continue
-            definition = defs[connection.definition]
-            if len(definition.units[0].views[0].pins) != 1:
-                raise PlainEDAError(
-                    "CONNECTION_INTERFACE_UNSUPPORTED",
-                    "An electrical connection Symbol must declare exactly one pin.",
-                    f"{page.id}/connections[{index}]",
-                )
-
-
-def write_source(value: Schematic, path: Path) -> Path:
-    """Use one inline Page for a small design; split Pages and private definitions otherwise."""
-    _require_valid_connection_interfaces(value)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    storage = layout(path)
-    assets = storage.child("assets")
-    if len(value.pages) <= 1 and not value.symbols:
-        pages = tuple(_page_assets(page, path, assets) for page in value.pages)
-        path.write_text(
-            dumps(source_data(replaced(value, pages=pages))), encoding="utf-8", newline="\n"
-        )
-        return path
-    page_directory, symbol_directory = storage.child("pages"), storage.child("symbols")
-    page_directory.mkdir(parents=True, exist_ok=True)
-    if value.symbols:
-        symbol_directory.mkdir(parents=True, exist_ok=True)
-    symbol_paths: dict[str, str] = {}
-    names = filenames(tuple((symbol.id, symbol.name) for symbol in value.symbols))
-    for symbol in value.symbols:
-        selected = symbol_directory / names[symbol.id]
-        symbol_paths[symbol.id] = selected.relative_to(path.parent).as_posix()
-        write_symbol_source(symbol, selected)
-    page_refs: list[Table] = []
-    names = filenames(tuple((page.id, page.name) for page in value.pages))
-    for page in value.pages:
-        page_path = page_directory / names[page.id]
-        page = _page_assets(page, page_path, assets)
-        document = page_source_data(page)
-        page_path.write_text(dumps(document), encoding="utf-8", newline="\n")
-        page_refs.append(
-            Table(
-                (
-                    ("file", page_path.relative_to(path.parent).as_posix()),
-                    ("id", page.id),
-                    ("schema", PAGE_SCHEMA),
-                )
-            )
-        )
-    selected_symbols = tuple(
-        Table((("file", symbol_paths[symbol.id]), ("id", symbol.id), ("schema", SYMBOL_SCHEMA)))
-        for symbol in value.symbols
-    )
-    root = source_data(value).with_field("pages", tuple(page_refs))
-    if selected_symbols:
-        root = root.with_field("symbols", selected_symbols)
-    path.write_text(dumps(root), encoding="utf-8", newline="\n")
-    return path
-
-
-def write_sources(value: Schematic, destination: Path) -> Path:
-    """Create a dedicated package using the same source layout as standalone creation."""
-    destination.mkdir(parents=True, exist_ok=False)
-    return write_source(value, destination / "schematic.toml")
+from plaineda.schematic.source import (
+    load_page as load_page,
+)
+from plaineda.schematic.source import (
+    page_source_data as page_source_data,
+)
+from plaineda.schematic.source import (
+    resolve_page as resolve_page,
+)
+from plaineda.schematic.source import (
+    resolve_symbol as resolve_symbol,
+)
+from plaineda.schematic.source import (
+    source_data as source_data,
+)
+from plaineda.schematic.source import (
+    write_source as write_source,
+)
+from plaineda.schematic.source import (
+    write_sources as write_sources,
+)
+from plaineda.symbol.source import resolve_document as resolve_document
+from plaineda.symbol.source import resolve_unit as resolve_unit
 
 
 def extract(

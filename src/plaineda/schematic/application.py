@@ -19,10 +19,9 @@ from plaineda.core.document import freeze, sequence, table
 from plaineda.core.source_graph import SourceGraph
 from plaineda.schematic.authoring import blank
 from plaineda.schematic.comparison import page_state, state
-from plaineda.schematic.engine import load as load_schematic
-from plaineda.schematic.engine import load_page
 from plaineda.schematic.field_provenance import provenance
-from plaineda.schematic.source import layout
+from plaineda.schematic.source import layout, load_page
+from plaineda.schematic.source import load as load_schematic
 from plaineda.symbol.source import clone_document
 
 

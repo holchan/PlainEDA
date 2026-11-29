@@ -1,21 +1,99 @@
 """Unit tests for the NativeCapture port adapter."""
 
 import unittest
+from dataclasses import replace
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import Point
-from plaineda.native.capture.flat import Observation as FlatObservation
-from plaineda.native.capture.port import NativeCapture, SchematicObservation
-from plaineda.native.capture.topology import Observation as TopologyObservation
+from plaineda.native.capture.port import NativeCapture
+from plaineda.native.capture.schematics import read_design
+from plaineda.native.capture.semantics import schematic_state, symbol_state
+from plaineda.native.capture.symbols import read_library, write_library
 from plaineda.schematic.model import Instance, Page, Schematic
-from plaineda.symbol.model import Library, Symbol, Unit, View
+from plaineda.schematic.source import load as load_schematic
+from plaineda.symbol import engine as symbol_engine
+from plaineda.symbol.model import Symbol, Unit, View
+from plaineda.symbol.source import load_collection
 from tests.support import temporary_directory
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "docs/examples"
 
 
 class NativeCapturePortTests(unittest.TestCase):
+    def test_symbol_plan_preserves_named_physical_pin_mappings_and_views(self):
+        value = load_collection(EXAMPLES / "symbol/dual-amplifier/symbol.toml").value
+        with temporary_directory() as root:
+            path = root / "library.xml"
+            planned = NativeCapture(MagicMock()).plan_symbols(value, path)
+            reopened = read_library(path)
+            self.assertEqual(planned, reopened)
+
+        self.assertEqual(
+            tuple(symbol_state(item) for item in value.symbols),
+            tuple(symbol_state(item) for item in reopened.symbols),
+        )
+        symbol = reopened.symbols[0]
+        units = {unit.id: unit for unit in symbol.units}
+        named_numbers = {
+            mapping.designator: {
+                pin.name: dict(mapping.numbers)[pin.position]
+                for pin in units[mapping.unit].views[0].pins
+            }
+            for mapping in symbol.mappings
+        }
+        self.assertEqual(
+            named_numbers,
+            {
+                "A": {"+": "3", "-": "2", "OUT": "1"},
+                "B": {"+": "5", "-": "6", "OUT": "7"},
+            },
+        )
+        changed_mapping = replace(symbol.mappings[0], numbers=((0, "99"), (1, "2"), (2, "1")))
+        changed = replace(symbol, mappings=(changed_mapping, *symbol.mappings[1:]))
+        self.assertNotEqual(symbol_state(reopened.symbols[0]), symbol_state(changed))
+        self.assertEqual(tuple(view.name for view in units["A"].views), ("normal", "convert"))
+
+    def test_schematic_plan_reopens_placed_instance_references(self):
+        value = load_schematic(EXAMPLES / "schematic/two-channels/schematic.toml").value
+        with temporary_directory() as root:
+            path = root / "design.xml"
+            NativeCapture(MagicMock()).plan_schematic(value, path)
+            reopened = read_design(path)
+
+        self.assertEqual(schematic_state(value), schematic_state(reopened))
+        references = {instance.reference for page in reopened.pages for instance in page.instances}
+        self.assertEqual(references, {"X1", "X2", "R1"})
+
+    def test_changed_xml_pin_mapping_refuses_before_native_materialization(self):
+        class ChangedMappingCapture:
+            def plan_symbols(self, value, path):
+                planned = NativeCapture(MagicMock()).plan_symbols(value, path)
+                symbol = planned.symbols[0]
+                mapping = replace(symbol.mappings[0], numbers=((0, "99"), (1, "2"), (2, "1")))
+                changed = replace(symbol, mappings=(mapping, *symbol.mappings[1:]))
+                write_library(replace(planned, symbols=(changed, *planned.symbols[1:])), path)
+                return read_library(path)
+
+            def materialize_symbols(self, *args, **kwargs):
+                raise AssertionError("A changed XML plan must refuse before materialization.")
+
+        with temporary_directory() as root:
+            destination = root / "previous.olb"
+            destination.write_bytes(b"previous library")
+            with self.assertRaises(PlainEDAError) as caught:
+                symbol_engine.build(
+                    EXAMPLES / "symbol/dual-amplifier/symbol.toml",
+                    destination,
+                    root / "state",
+                    ChangedMappingCapture(),
+                    replace=True,
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "BUILD_PLAN_MISMATCH")
+            self.assertEqual(destination.read_bytes(), b"previous library")
+
     def test_plan_schematic_refuses_empty_placed_value(self):
         runtime = MagicMock()
         port = NativeCapture(runtime)
@@ -46,69 +124,3 @@ class NativeCapturePortTests(unittest.TestCase):
             self.assertEqual(
                 ctx.exception.diagnostic.code, "CAPTURE_EMPTY_INSTANCE_VALUE_UNSUPPORTED"
             )
-
-    def test_symbol_and_schematic_port_methods_delegate_cleanly(self):
-        runtime = MagicMock()
-        port = NativeCapture(runtime)
-        lib = Library(())
-        sch = Schematic("s1", "S1", pages=())
-        with temporary_directory() as root:
-            plan_xml = root / "plan.xml"
-            native = root / "out.olb"
-            with (
-                patch("plaineda.native.capture.port.symbols.write_library") as w_lib,
-                patch("plaineda.native.capture.port.symbols.read_library", return_value=lib),
-            ):
-                self.assertEqual(port.plan_symbols(lib, plan_xml), lib)
-                w_lib.assert_called_once_with(lib, plan_xml)
-
-            with (
-                patch("plaineda.native.capture.port.materialize.symbol_projection"),
-                patch("plaineda.native.capture.port.materialize.finish_library"),
-            ):
-                port.materialize_symbols(lib, plan_xml, native, root / "sym-work")
-                runtime.materialize.assert_called_once()
-
-            with patch("plaineda.native.capture.port.symbols.read_library", return_value=lib):
-                self.assertEqual(port.observe_symbols(native, root / "sym-obs"), lib)
-                runtime.export.assert_called_once()
-
-            with (
-                patch("plaineda.native.capture.port.schematics.write_design"),
-                patch("plaineda.native.capture.port.schematics.read_design", return_value=sch),
-                patch(
-                    "plaineda.native.capture.port.reference_assignment.plan",
-                    return_value=sch,
-                ),
-            ):
-                self.assertEqual(port.plan_schematic(sch, plan_xml), sch)
-
-            with (
-                patch("plaineda.native.capture.port.materialize.symbol_projection"),
-                patch("plaineda.native.capture.port.materialize.finish_library"),
-            ):
-                port.materialize_schematic(sch, plan_xml, root / "out.dsn", root / "sch-work")
-
-            topo = TopologyObservation((), ())
-            with (
-                patch("plaineda.native.capture.port.topology.observe", return_value=topo),
-                patch("plaineda.native.capture.port.schematics.read_design", return_value=sch),
-                patch(
-                    "plaineda.native.capture.port.reference_assignment.observed",
-                    return_value=sch,
-                ),
-            ):
-                observed = port.observe_schematic(root / "out.dsn", root / "sch-obs")
-                self.assertEqual(observed, SchematicObservation(sch, topo))
-
-            with patch("plaineda.native.capture.port.topology.verify") as v_topo:
-                port.verify_topology(sch, SchematicObservation(sch, topo))
-                v_topo.assert_called_once_with(sch, topo)
-
-            flat = FlatObservation((), (), ())
-            with (
-                patch("plaineda.native.capture.port.flat.observe", return_value=flat),
-                patch("plaineda.native.capture.port.flat.verify") as v_flat,
-            ):
-                port.verify_flat(sch, Path(root / "out.dsn"), root / "flat")
-                v_flat.assert_called_once_with(sch, flat)

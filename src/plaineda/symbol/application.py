@@ -22,10 +22,17 @@ from plaineda.core.source_graph import Compose, File, Inline, Ref, SourceGraph, 
 from plaineda.core.values import integer
 from plaineda.symbol.authoring import blank
 from plaineda.symbol.comparison import collection, unit_state
-from plaineda.symbol.engine import load as load_symbol
-from plaineda.symbol.engine import load_collection, unit_documents
 from plaineda.symbol.images import provider
-from plaineda.symbol.source import clone_document, layout, unit_source_state
+from plaineda.symbol.source import (
+    clone_document,
+    layout,
+    load_collection,
+    unit_documents,
+    unit_source_state,
+)
+from plaineda.symbol.source import (
+    load as load_symbol,
+)
 
 
 def create(request: CreateRequest, context: Context) -> Result:

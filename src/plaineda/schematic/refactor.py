@@ -173,7 +173,7 @@ def collect(index: Index, path: Path) -> None:
 def _view_contents(index: Index, document: Table, scenes: dict[str, int], owner: Path) -> None:
     if document.get("schema") == "plaineda/symbol/1":
         for relationship in rows(document, "units"):
-            from plaineda.symbol.engine import unit_documents
+            from plaineda.symbol.source import unit_documents
 
             for unit_document in unit_documents(relationship, index.graph, owner):
                 _view_contents(index, unit_document, scenes, owner)
