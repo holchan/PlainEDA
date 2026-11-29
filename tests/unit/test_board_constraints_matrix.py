@@ -157,7 +157,7 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
         self.assertIn("Physical NetClass", row["legal target types"])
         self.assertIn("0.2 mm", row["save/reopen"])
         self.assertIn("equal to inherited", row["save/reopen"])
-        self.assertIn("higher-cardinality", row["limitation"])
+        self.assertIn("Higher-cardinality", row["limitation"])
 
 
 if __name__ == "__main__":

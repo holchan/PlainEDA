@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import shutil
 import unittest
 from contextlib import redirect_stdout
@@ -1024,6 +1025,14 @@ def test_axis_projection_keeps_refusals_and_width_limits(vertical, case):
             )
         elif case == "coincident":
             source = source.replace("[1, 2]", "[1, 5]").replace("[24, 2]", "[24, 5]")
+            before_void, void_section = source.split("[[shapes.voids]]", maxsplit=1)
+            void, after_void = void_section.split("[[shapes]]", maxsplit=1)
+            void = re.sub(
+                r"(\[\d+,\s*)([46])(\])",
+                lambda match: f"{match[1]}{'6' if match[2] == '4' else '7'}{match[3]}",
+                void,
+            )
+            source = f"{before_void}[[shapes.voids]]{void}[[shapes]]{after_void}"
         else:
             source = source.replace("to = [22, 5]", "to = [22, 5], taper = { end_width = 0.30 }")
         path.write_text(source)
