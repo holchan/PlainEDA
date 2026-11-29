@@ -4,11 +4,15 @@ import json
 import shutil
 import tomllib
 import unittest
+from contextlib import redirect_stdout
 from decimal import Decimal as D
+from decimal import Inexact, Rounded, localcontext
+from io import StringIO
 from pathlib import Path
 
 from plaineda.analysis.application import summary
 from plaineda.application import Context, registry
+from plaineda.cli import main
 from plaineda.core.document import canonical_json, dumps, freeze, table
 from plaineda.core.resolution import Resolver
 from tests.support import temporary_directory
@@ -93,6 +97,59 @@ class ReturnConnectivityTests(unittest.TestCase):
         self.assertEqual(reverse["path"], expected[::-1])
         self.assertEqual(reverse["terminals"], result["terminals"][::-1])
 
+    def test_inspect_is_independent_of_decimal_context(self):
+        study = FIXTURE / "board-return-connectivity" / "study.toml"
+
+        def inspect():
+            output = StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["inspect", str(study), "--json"]), 0)
+            document = json.loads(output.getvalue())
+            self.assertEqual(document["readiness"]["status"], "blocked")
+            return document["continuity"]["return_path"]
+
+        expected = inspect()
+        for preset_flag in (False, True):
+            for traps_enabled in (False, True):
+                with self.subTest(preset_flag=preset_flag, traps_enabled=traps_enabled):
+                    with localcontext() as context:
+                        context.prec = 2
+                        context.traps[Inexact] = traps_enabled
+                        context.traps[Rounded] = traps_enabled
+                        context.clear_flags()
+                        if preset_flag:
+                            context.flags[Inexact] = True
+                        before = (
+                            context.prec,
+                            context.Emin,
+                            context.Emax,
+                            dict(context.traps),
+                            dict(context.flags),
+                        )
+                        actual = inspect()
+                        after = (
+                            context.prec,
+                            context.Emin,
+                            context.Emax,
+                            dict(context.traps),
+                            dict(context.flags),
+                        )
+                    self.assertEqual(after, before)
+                    self.assertEqual(actual, expected)
+        self.assertEqual(expected["status"], "connected")
+        self.assertEqual(
+            expected["path"],
+            [
+                "J1.2",
+                "routing.vias[index=0]",
+                "copper.shapes[index=0]",
+                "copper.shapes[index=1]",
+                "copper.shapes[index=2]",
+                "routing.vias[index=1]",
+                "J2.2",
+            ],
+        )
+
     def test_bridge_gap_boundary_and_positive_sliver(self):
         for end, status, reason in (
             ("21.3999", "separated", "separate-islands"),
@@ -106,9 +163,14 @@ class ReturnConnectivityTests(unittest.TestCase):
                         boundary=rectangle("19.5", "6.65", end, "7.15")
                     ),
                 )
-                result, _ = self.inspect()
+                with localcontext() as context:
+                    context.prec = 2
+                    context.traps[Inexact] = True
+                    context.traps[Rounded] = True
+                    result, _ = self.inspect()
                 self.assertEqual(result["status"], status)
                 self.assertEqual(result.get("reason"), reason)
+                self.assertEqual([item["contact"] for item in result["terminals"]], ["J1.2", "J2.2"])
                 self.assertTrue(all(t["landings"] for t in result["terminals"]))
                 if status == "unverified":
                     self.assertEqual(

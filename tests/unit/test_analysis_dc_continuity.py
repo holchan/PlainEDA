@@ -150,6 +150,32 @@ class DcContinuityTests(unittest.TestCase):
             self.assertEqual(doc["continuity"][key]["status"], "connected")
         self.assertIn("routing.vias[index=0]", doc["continuity"]["return_path"]["path"])
         self.assertIn("routing.routes[index=0]", doc["continuity"]["supply_path"]["path"])
+        expected_rails = {
+            key: doc["continuity"][key] for key in ("supply_path", "return_path")
+        }
+        with localcontext() as context:
+            context.prec = 2
+            context.traps[Inexact] = True
+            context.traps[Rounded] = True
+            context.clear_flags()
+            before = (
+                context.prec,
+                context.Emin,
+                context.Emax,
+                dict(context.traps),
+                dict(context.flags),
+            )
+            low_precision, _ = self.inspect()
+            after = (
+                context.prec,
+                context.Emin,
+                context.Emax,
+                dict(context.traps),
+                dict(context.flags),
+            )
+        self.assertEqual(after, before)
+        for key, expected in expected_rails.items():
+            self.assertEqual(low_precision["continuity"][key], expected)
 
     def test_each_open_rail_and_boundary_contact(self):
         for index, key, code, low, high in (
