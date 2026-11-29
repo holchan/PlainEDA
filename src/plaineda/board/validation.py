@@ -7,6 +7,7 @@ from decimal import Decimal
 from plaineda.board import model as m
 from plaineda.board.placement import component_pin_position
 from plaineda.board.routing import validate_arcs
+from plaineda.core import boundaries
 from plaineda.core.constraints import CSet, normalize_cset
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
@@ -777,9 +778,19 @@ def validate(board: m.Board) -> None:
         net(array.net)
         for locator in array.members:
             via(locator, array.net)
-    for shape in board.copper.shapes:
+    for index, shape in enumerate(board.copper.shapes):
         net(shape.net)
         layer(shape.layer)
+        if boundaries.supported(shape.boundary):
+            for void_index, hole in enumerate(shape.voids):
+                if boundaries.supported(hole) and not boundaries.strictly_contains(
+                    shape.boundary, hole
+                ):
+                    raise PlainEDAError(
+                        "BOARD_INVALID_COPPER_VOID",
+                        "A copper void must be strictly contained within its parent boundary.",
+                        f"copper.shapes[index={index},net={shape.net}].voids[{void_index}]",
+                    )
     for drawing in board.drawing.geometry:
         if drawing.layer and "/" not in drawing.layer:
             layer(drawing.layer)

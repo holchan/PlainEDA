@@ -6,7 +6,7 @@ from decimal import Decimal as D
 
 from plaineda.board import model as m
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Arc, Line, Path, Point
+from plaineda.core.geometry import Arc, Circle, Line, Path, Point
 from plaineda.native.allegro.board import copper
 from plaineda.native.allegro.board.routing import plan
 from tests.fixtures.board_copper import copper_board, polygon
@@ -147,3 +147,56 @@ class BoardCopperTests(unittest.TestCase):
         self.assertEqual(program.count("axlDBCreateVoid"), 3)
         with self.assertRaises(PlainEDAError):
             copper.validate(replace(board.copper.shapes[0], priority=2))
+
+    def test_void_crossing_a_concave_notch_is_rejected_even_when_corners_are_inside(self):
+        parent = polygon(
+            ((0, 0), (8, 0), (8, 8), (6, 8), (6, 2), (2, 2), (2, 8), (0, 8))
+        )
+        crossing = polygon(((1, 4), (7, 4), (7, 5), (1, 5)))
+        with self.assertRaises(PlainEDAError) as caught:
+            copper.validate(m.CopperShape("N", "TOP", parent, voids=(crossing,)))
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID")
+
+        board = copper_board()
+        with self.assertRaises(PlainEDAError) as caught:
+            replace(
+                board,
+                copper=m.BoardCopper(
+                    (m.CopperShape("TOP_NET", "TOP", parent, voids=(crossing,)),)
+                ),
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID")
+
+        arm_hole = polygon(((".5", 4), ("1.5", 4), ("1.5", 5), (".5", 5)))
+        copper.validate(m.CopperShape("N", "TOP", parent, voids=(arm_hole,)))
+
+    def test_void_circle_tangency_and_between_sample_arc_penetration_are_rejected(self):
+        parent = Circle(Point(D(0), D(0)), D(5))
+        tangent = Circle(Point(D(3), D(0)), D(2))
+        with self.assertRaises(PlainEDAError) as caught:
+            copper.validate(m.CopperShape("N", "TOP", parent, voids=(tangent,)))
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID")
+
+        penetrating_arc = Path(
+            (
+                Arc(Point(D(-3), D(3)), Point(D(3), D(3)), Point(D(0), D(3)), clockwise=True),
+                Line(Point(D(3), D(3)), Point(D(-3), D(3))),
+            ),
+            True,
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            copper.validate(m.CopperShape("N", "TOP", parent, voids=(penetrating_arc,)))
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID")
+
+    def test_reversed_mixed_line_arc_void_is_strictly_contained(self):
+        outer, hole = self.rounded_boundary(), self.arced_void()
+        reversed_hole = Path(
+            tuple(
+                Arc(segment.end, segment.start, segment.center, not segment.clockwise)
+                if isinstance(segment, Arc)
+                else Line(segment.end, segment.start)
+                for segment in reversed(hole.segments)
+            ),
+            True,
+        )
+        copper.validate(m.CopperShape("N", "TOP", outer, voids=(hole, reversed_hole)))

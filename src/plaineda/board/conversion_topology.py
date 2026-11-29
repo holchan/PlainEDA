@@ -8,11 +8,11 @@ from fractions import Fraction
 from plaineda.board import conversion_contacts as contacts
 from plaineda.board import model as m
 from plaineda.board.placement import component_pin_position
+from plaineda.core import boundaries
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Cubic, Line, Path, Point
 from plaineda.core.values import Units, decimal_from_fraction
 from plaineda.footprint.contacts import Padstack, Pin, padstack_registry, pin_padstack
-from plaineda.native.allegro.board import copper as allegro_copper
 
 
 def _via_radius_on_layer(
@@ -658,8 +658,8 @@ def verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                     else ()
                 )
                 if connected(ga) and any(
-                    allegro_copper.contains(p, ga.boundary)
-                    and not any(allegro_copper.contains(p, hole) for hole in ga.voids)
+                    boundaries.contains(p, ga.boundary)
+                    and not any(boundaries.contains(p, hole) for hole in ga.voids)
                     for p in witnesses
                 ):
                     return True

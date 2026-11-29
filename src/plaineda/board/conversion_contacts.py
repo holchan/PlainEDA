@@ -8,10 +8,10 @@ from fractions import Fraction
 from math import isqrt
 
 from plaineda.board import model as m
+from plaineda.core import boundaries
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Line, Path, Point
 from plaineda.core.values import decimal_from_fraction
-from plaineda.native.allegro.board import copper as allegro_copper
 
 
 def _dist_point_to_segment_sq(p: Point, a: Point, b: Point) -> Decimal:
@@ -78,7 +78,7 @@ def _point_touches_arc(p: Point, r: Decimal, arc: Arc, arc_w: Decimal) -> bool:
     threshold = r + arc_w / Decimal(2)
     r_arc = _arc_radius(arc)
     d_c_sq = _dist_sq(p, arc.center)
-    if allegro_copper.point_in_arc_sector(p, arc):
+    if boundaries.point_in_arc_sector(p, arc):
         d_c = _safe_sqrt(d_c_sq)
         if abs(d_c - r_arc) <= threshold:
             return True
@@ -108,7 +108,7 @@ def _line_touches_arc(line: Line, line_w: Decimal, arc: Arc, arc_w: Decimal) -> 
     # 1. Line endpoints to arc
     for p in (line.start, line.end):
         d = _safe_sqrt(_dist_sq(p, arc.center))
-        if abs(d - r_arc) <= threshold and allegro_copper.point_in_arc_sector(p, arc):
+        if abs(d - r_arc) <= threshold and boundaries.point_in_arc_sector(p, arc):
             return True
         if (
             _dist_sq(p, arc.start) <= threshold * threshold
@@ -132,7 +132,7 @@ def _line_touches_arc(line: Line, line_w: Decimal, arc: Arc, arc_w: Decimal) -> 
         t_clamped = max(Decimal(0), min(Decimal(1), t))
         proj = Point(line.start.x + t_clamped * dx, line.start.y + t_clamped * dy)
         d_proj = _safe_sqrt(_dist_sq(proj, arc.center))
-        if abs(d_proj - r_arc) <= threshold and allegro_copper.point_in_arc_sector(proj, arc):
+        if abs(d_proj - r_arc) <= threshold and boundaries.point_in_arc_sector(proj, arc):
             return True
         # 4. Secant intersections of line with arc circle
         fx = line.start.x - arc.center.x
@@ -148,7 +148,7 @@ def _line_touches_arc(line: Line, line_w: Decimal, arc: Arc, arc_w: Decimal) -> 
             ):
                 if Decimal(0) <= t_sec <= Decimal(1):
                     p_sec = Point(line.start.x + t_sec * dx, line.start.y + t_sec * dy)
-                    if allegro_copper.point_in_arc_sector(p_sec, arc):
+                    if boundaries.point_in_arc_sector(p_sec, arc):
                         return True
     return False
 
@@ -160,23 +160,23 @@ def _arc_touches_arc(a1: Arc, w1: Decimal, a2: Arc, w2: Decimal) -> bool:
 
     if dist_c <= threshold and abs(r1 - r2) <= threshold:
         if (
-            allegro_copper.point_in_arc_sector(a1.start, a2)
-            or allegro_copper.point_in_arc_sector(a1.end, a2)
-            or allegro_copper.point_in_arc_sector(a2.start, a1)
-            or allegro_copper.point_in_arc_sector(a2.end, a1)
+            boundaries.point_in_arc_sector(a1.start, a2)
+            or boundaries.point_in_arc_sector(a1.end, a2)
+            or boundaries.point_in_arc_sector(a2.start, a1)
+            or boundaries.point_in_arc_sector(a2.end, a1)
         ):
             return True
         m1 = Point(
             a1.center.x + (a1.start.x - a1.center.x + a1.end.x - a1.center.x) / Decimal(2),
             a1.center.y + (a1.start.y - a1.center.y + a1.end.y - a1.center.y) / Decimal(2),
         )
-        if allegro_copper.point_in_arc_sector(m1, a2):
+        if boundaries.point_in_arc_sector(m1, a2):
             return True
         m2 = Point(
             a2.center.x + (a2.start.x - a2.center.x + a2.end.x - a2.center.x) / Decimal(2),
             a2.center.y + (a2.start.y - a2.center.y + a2.end.y - a2.center.y) / Decimal(2),
         )
-        if allegro_copper.point_in_arc_sector(m2, a1):
+        if boundaries.point_in_arc_sector(m2, a1):
             return True
 
     if dist_c > 0:
@@ -185,21 +185,21 @@ def _arc_touches_arc(a1: Arc, w1: Decimal, a2: Arc, w2: Decimal) -> bool:
         if abs(dist_c - (r1 + r2)) <= threshold:
             p1 = Point(a1.center.x + r1 * ux, a1.center.y + r1 * uy)
             p2 = Point(a2.center.x - r2 * ux, a2.center.y - r2 * uy)
-            if allegro_copper.point_in_arc_sector(p1, a1) and allegro_copper.point_in_arc_sector(
+            if boundaries.point_in_arc_sector(p1, a1) and boundaries.point_in_arc_sector(
                 p2, a2
             ):
                 return True
         if abs(r1 - r2 - dist_c) <= threshold:
             p1 = Point(a1.center.x + r1 * ux, a1.center.y + r1 * uy)
             p2 = Point(a2.center.x + r2 * ux, a2.center.y + r2 * uy)
-            if allegro_copper.point_in_arc_sector(p1, a1) and allegro_copper.point_in_arc_sector(
+            if boundaries.point_in_arc_sector(p1, a1) and boundaries.point_in_arc_sector(
                 p2, a2
             ):
                 return True
         if abs(r2 - r1 - dist_c) <= threshold:
             p1 = Point(a1.center.x - r1 * ux, a1.center.y - r1 * uy)
             p2 = Point(a2.center.x - r2 * ux, a2.center.y - r2 * uy)
-            if allegro_copper.point_in_arc_sector(p1, a1) and allegro_copper.point_in_arc_sector(
+            if boundaries.point_in_arc_sector(p1, a1) and boundaries.point_in_arc_sector(
                 p2, a2
             ):
                 return True
@@ -215,13 +215,13 @@ def _arc_touches_arc(a1: Arc, w1: Decimal, a2: Arc, w2: Decimal) -> bool:
             p_mid_y = a1.center.y + a * uy
             p_sec1 = Point(p_mid_x - h * uy, p_mid_y + h * ux)
             p_sec2 = Point(p_mid_x + h * uy, p_mid_y - h * ux)
-            if allegro_copper.point_in_arc_sector(
+            if boundaries.point_in_arc_sector(
                 p_sec1, a1
-            ) and allegro_copper.point_in_arc_sector(p_sec1, a2):
+            ) and boundaries.point_in_arc_sector(p_sec1, a2):
                 return True
-            if allegro_copper.point_in_arc_sector(
+            if boundaries.point_in_arc_sector(
                 p_sec2, a1
-            ) and allegro_copper.point_in_arc_sector(p_sec2, a2):
+            ) and boundaries.point_in_arc_sector(p_sec2, a2):
                 return True
 
     return False
@@ -246,9 +246,9 @@ def _element_touches_path(g: Line | Arc | Circle | Path, w: Decimal, p: Path) ->
         if isinstance(seg, (Line, Arc)) and _elements_touch(g, w, seg, Decimal(0)):
             return True
     if isinstance(g, (Line, Arc)):
-        if allegro_copper.contains(g.start, p) or allegro_copper.contains(g.end, p):
+        if boundaries.contains(g.start, p) or boundaries.contains(g.end, p):
             return True
-    elif isinstance(g, Circle) and allegro_copper.contains(g.center, p):
+    elif isinstance(g, Circle) and boundaries.contains(g.center, p):
         return True
     return False
 
@@ -287,9 +287,9 @@ def _elements_touch(
                 ):
                     return True
         for s1 in g1.segments:
-            if allegro_copper.contains(s1.start, g2):
+            if boundaries.contains(s1.start, g2):
                 return True
-        return any(allegro_copper.contains(s2.start, g1) for s2 in g2.segments)
+        return any(boundaries.contains(s2.start, g1) for s2 in g2.segments)
     if isinstance(g1, Path):
         return _element_touches_path(g2, w2, g1)
     if isinstance(g2, Path):
@@ -317,7 +317,7 @@ def element_bounds(
             Point(g.center.x, g.center.y + rad),
             Point(g.center.x, g.center.y - rad),
         ):
-            if allegro_copper.point_in_arc_sector(cardinal, g):
+            if boundaries.point_in_arc_sector(cardinal, g):
                 pts.append(cardinal)
         min_x = min(p.x for p in pts) - r
         max_x = max(p.x for p in pts) + r
@@ -343,7 +343,7 @@ def element_bounds(
                 Point(s.center.x, s.center.y + s_rad),
                 Point(s.center.x, s.center.y - s_rad),
             ):
-                if allegro_copper.point_in_arc_sector(cardinal, s):
+                if boundaries.point_in_arc_sector(cardinal, s):
                     pts.append(cardinal)
     min_x = min(p.x for p in pts) - r
     max_x = max(p.x for p in pts) + r
@@ -376,14 +376,14 @@ def _element_inside_void(
                 Point(g.center.x, g.center.y + rad),
                 Point(g.center.x, g.center.y - rad),
             ):
-                if allegro_copper.point_in_arc_sector(cardinal, g):
+                if boundaries.point_in_arc_sector(cardinal, g):
                     d_max = max(d_max, _safe_sqrt(_dist_sq(cardinal, void.center)))
             dist_centers = _safe_sqrt(_dist_sq(g.center, void.center))
             if dist_centers > 0:
                 ux = (g.center.x - void.center.x) / dist_centers
                 uy = (g.center.y - void.center.y) / dist_centers
                 p_far = Point(g.center.x + rad * ux, g.center.y + rad * uy)
-                if allegro_copper.point_in_arc_sector(p_far, g):
+                if boundaries.point_in_arc_sector(p_far, g):
                     d_max = max(d_max, dist_centers + rad)
             return d_max + r < void.radius
         if not all(
@@ -392,10 +392,10 @@ def _element_inside_void(
         ):
             return False
         void_edge_pt = Point(void.center.x + void.radius, void.center.y)
-        return not allegro_copper.contains(void_edge_pt, g)
+        return not boundaries.contains(void_edge_pt, g)
 
     if isinstance(g, Line):
-        if not (allegro_copper.contains(g.start, void) and allegro_copper.contains(g.end, void)):
+        if not (boundaries.contains(g.start, void) and boundaries.contains(g.end, void)):
             return False
         return not any(
             isinstance(seg, (Line, Arc)) and _elements_touch(g, w, seg, Decimal(0))
@@ -403,7 +403,7 @@ def _element_inside_void(
         )
     if isinstance(g, Circle):
         effective_circle = Circle(g.center, g.radius + r) if r > 0 else g
-        if not allegro_copper.contains(g.center, void):
+        if not boundaries.contains(g.center, void):
             return False
         return not any(
             isinstance(seg, (Line, Arc))
@@ -411,7 +411,7 @@ def _element_inside_void(
             for seg in void.segments
         )
     if isinstance(g, Arc):
-        if not (allegro_copper.contains(g.start, void) and allegro_copper.contains(g.end, void)):
+        if not (boundaries.contains(g.start, void) and boundaries.contains(g.end, void)):
             return False
         rad = _arc_radius(g)
         chord_mid_x = (g.start.x + g.end.x) / Decimal(2) - g.center.x
@@ -422,7 +422,7 @@ def _element_inside_void(
                 g.center.x + rad * chord_mid_x / chord_len,
                 g.center.y + rad * chord_mid_y / chord_len,
             )
-            if not allegro_copper.contains(arc_mid, void):
+            if not boundaries.contains(arc_mid, void):
                 return False
         return not any(
             isinstance(seg, (Line, Arc)) and _elements_touch(g, w, seg, Decimal(0))
@@ -432,7 +432,7 @@ def _element_inside_void(
         isinstance(seg, (Line, Arc)) and _element_inside_void(seg, w, void) for seg in g.segments
     ):
         return False
-    return not bool(void.segments and allegro_copper.contains(void.segments[0].start, g))
+    return not bool(void.segments and boundaries.contains(void.segments[0].start, g))
 
 
 def _element_touches_copper_shape(
@@ -561,7 +561,7 @@ def _exact_arc_point_contact(arc: Arc, point: Point, allowance: Fraction) -> boo
     threshold = allowance * allowance
     if min((px - ax) ** 2 + (py - ay) ** 2, (px - bx) ** 2 + (py - by) ** 2) <= threshold:
         return True
-    if not allegro_copper.point_in_arc_sector(point, arc):
+    if not boundaries.point_in_arc_sector(point, arc):
         return False
     distance_squared = px * px + py * py
     remainder = distance_squared + radius_squared - threshold

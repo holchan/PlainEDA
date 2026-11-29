@@ -24,6 +24,7 @@ from plaineda.cli import main
 from plaineda.commands import convert as convert_command
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import load, table
+from plaineda.core.geometry import Circle, Point
 from plaineda.core.resolution import Resolver
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
@@ -68,6 +69,33 @@ class ConvertCommandTests(unittest.TestCase):
         )
         write_source(value, package / "board.toml")
         (package / "author-note.txt").write_text("keep this board note\n", encoding="utf-8")
+        return package
+
+    def board_with_copper_void(self, workspace, center: str) -> Path:
+        package = workspace.root / workspace.paths.design / "copper-board"
+        package.mkdir(exist_ok=True)
+        value = board_model.Board(
+            EntityId("board:copper-conversion-test"),
+            "Copper conversion test",
+            Units("mm", 2),
+            technology=board_model.BoardTechnology(
+                layers=(board_model.Layer("TOP"),),
+            ),
+            logical=board_model.BoardLogical(nets=(board_model.Net("TOP_NET"),)),
+            copper=board_model.BoardCopper(
+                shapes=(
+                    board_model.CopperShape(
+                        "TOP_NET",
+                        "TOP",
+                        Circle(Point(Decimal(0), Decimal(0)), Decimal(5)),
+                        voids=(
+                            Circle(Point(Decimal(center), Decimal(0)), Decimal(2)),
+                        ),
+                    ),
+                )
+            ),
+        )
+        write_source(value, package / "board.toml")
         return package
 
     def invoke(self, arguments: list[str]) -> tuple[int, str]:
@@ -248,6 +276,58 @@ class ConvertCommandTests(unittest.TestCase):
             )
             self.assertTrue(Path(result["report"]).is_file())
             self.assertTrue(result["in_place"])
+
+    def test_board_copper_void_conversion_refuses_tangency_and_preserves_source(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            package = self.board_with_copper_void(workspace, "2.96")
+            before = content_digest(package)
+            board_bytes = (package / "board.toml").read_bytes()
+
+            code, output = self.invoke(
+                [
+                    "convert",
+                    str(package / "board.toml"),
+                    "--accuracy",
+                    "1",
+                    "--workspace",
+                    str(workspace.root),
+                    "--json",
+                ]
+            )
+
+            self.assertEqual(code, 1)
+            self.assertIn("BOARD_INVALID_COPPER_VOID", output)
+            self.assertEqual(content_digest(package), before)
+            self.assertEqual((package / "board.toml").read_bytes(), board_bytes)
+
+    def test_board_copper_void_cli_conversion_keeps_one_grid_clearance(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            package = self.board_with_copper_void(workspace, "2.94")
+
+            code, output = self.invoke(
+                [
+                    "convert",
+                    str(package / "board.toml"),
+                    "--accuracy",
+                    "1",
+                    "--workspace",
+                    str(workspace.root),
+                    "--json",
+                ]
+            )
+
+            self.assertEqual(code, 0, output)
+            converted = load(package / "board.toml")
+            self.assertEqual(converted.require("accuracy"), 1)
+            copper_ref = table(converted.require("copper")).require("file")
+            copper_document = load(package / str(copper_ref))
+            void_center = table(copper_document).require("shapes")
+            self.assertEqual(
+                table(void_center[0]).require("voids")[0].require("center")[0],
+                Decimal("2.9"),
+            )
 
     def test_explicit_project_overrides_the_automatically_discovered_project(self):
         with temporary_directory() as root:
