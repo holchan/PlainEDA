@@ -35,6 +35,7 @@ Generated artifacts and development dependency manifests stay with their owning 
 |`src/plaineda/application.py` |Typed operation requests and explicit source-capability registry; domain `application.py` modules implement the services.
 |`src/plaineda/documentation.py` |Bundled manual discovery and local serving.
 |`src/plaineda/footprint/` |Footprint model and its domain-owned schemas and field catalog.
+|`src/plaineda/board/` |Board model and source operations; `unit_conversion.py` owns dimensional conversion and proof selection, `conversion_topology.py` owns contact correspondence and partition preservation, and `conversion_contacts.py` owns exact geometric contact predicates.
 |`src/plaineda/native/allegro/` |Allegro adapter and runtime-scoped profiles.
 |`src/plaineda/native/capture/` |Capture adapter boundary.
 |`src/plaineda/symbol/`, `schematic/` |Their corresponding CAD domain models, source writers and engines.

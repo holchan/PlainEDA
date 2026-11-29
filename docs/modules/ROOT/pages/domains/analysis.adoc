@@ -342,6 +342,13 @@ Each port has a unique `name`, signed `positive` and `negative` contacts and `re
 Its `[sweep]` table declares `start = "1 GHz"`, `stop = "10 GHz"` and `sampling = "adaptive"`.
 Voltage, current, impedance and frequency quantities require explicit dimensionally correct units and positive values; sweep start must be lower than stop.
 
+For a supported horizontal single-segment route, `return_projection` reports centerline coverage and physical width-rule scopes.
+`why` on a rule's `width_min` identifies its physical CSet and Region-Class relation; `below_minimum` also identifies the effective route or segment width.
+A segment width override owns the comparison even when it equals the route default.
+Physical and spacing CSets with the same name remain separate.
+If a taper has different end widths, the projection retains coverage, rule minima and unresolved precedence, but reports `width_limitation` with reason `variable-width` and the taper field.
+The scalar `width` and rule `below_minimum` are then absent; querying either returns `FIELD_NOT_FOUND`.
+
 Bind a dielectric through `[materials.COUPON_LAM]` with `ref = "laminate.toml"`.
 The referenced source uses `schema = "plaineda/dielectric-characterization/1"`, matching `material = "COUPON_LAM"`, `temperature = "20 degC"` and `interpolation = "linear-in-frequency"`.
 Each `[[points]]` entry declares a positive frequency with units, positive numeric `relative_permittivity` and nonnegative numeric `loss_tangent`.
