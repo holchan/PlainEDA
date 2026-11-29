@@ -293,7 +293,10 @@ _THERMAL_CONTRACT = Contract(
         ),
     ),
     "Offline projection of a shared Footprint-local power map onto one placed Board occurrence. "
-    "Temperature results and native execution are unavailable.",
+    "Peak density compares exact ratios, and all positive exact ties are reported in name order. "
+    "Terminating densities within Product's exact decimal bounds remain exact; repeating or "
+    "over-limit terminating readings are rounded once to 50 significant digits, half-even, and "
+    "each block reports density_rounded. Temperature results and native execution are unavailable.",
     natural_key="kind",
 )
 _MODEL_FIELDS = (
