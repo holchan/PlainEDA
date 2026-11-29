@@ -66,6 +66,8 @@ class NativeCapturePortTests(unittest.TestCase):
         self.assertEqual(schematic_state(value), schematic_state(reopened))
         references = {instance.reference for page in reopened.pages for instance in page.instances}
         self.assertEqual(references, {"X1", "X2", "R1"})
+        channel = next(page for page in reopened.pages if page.name == "Channel")
+        self.assertEqual(tuple(instance.reference for instance in channel.instances), ("R1",))
 
     def test_changed_xml_pin_mapping_refuses_before_native_materialization(self):
         class ChangedMappingCapture:
