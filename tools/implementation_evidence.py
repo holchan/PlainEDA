@@ -711,13 +711,14 @@ def _verify_control_role_review(
                 )
 
 
-def audit(
+def _audit(
     rows: object,
     areas: set[str],
     root: Path | None = None,
     *,
     control_state: Path | None = None,
     product_revision: str | None = None,
+    local_only: bool = False,
 ) -> AuditResult:
     """Check Product refs and, only when explicitly supplied, external Control proofs."""
     if not isinstance(rows, list):
@@ -879,9 +880,11 @@ def audit(
                     actual_digest = _file_sha256(test_path)
                     if actual_digest != expected_digest:
                         errors.append(f"{location}: test_file hash mismatch")
-                    if not reference.get(CONTROL_EVIDENCE_FIELD):
+                    if not local_only and not reference.get(CONTROL_EVIDENCE_FIELD):
                         missing.append(f"{role} Control role review binding")
 
+            if local_only:
+                continue
             if control_state is not None:
                 if control_context is None or current_head is None or control_error is not None:
                     errors.append(f"{identity}: explicit Control evidence review is unavailable")
@@ -910,6 +913,8 @@ def audit(
 
         if len(errors) > row_error_start:
             failed.append(identity)
+        if local_only:
+            continue
         if missing:
             gaps.append(f"{identity}: missing " + ", ".join(dict.fromkeys(missing)))
         elif identity not in failed:
@@ -917,6 +922,23 @@ def audit(
     return AuditResult(tuple(errors), tuple(gaps), tuple(promoted), tuple(complete), tuple(failed))
 
 
+def audit_local(rows: object, areas: set[str], root: Path | None = None) -> AuditResult:
+    """Validate checkout structure, test symbols and bytes without reviewing external proof."""
+    return _audit(rows, areas, root, local_only=True)
+
+
+def audit(
+    rows: object,
+    areas: set[str],
+    root: Path | None = None,
+    *,
+    control_state: Path | None = None,
+    product_revision: str | None = None,
+) -> AuditResult:
+    """Retain the historical inline-bound review API for explicit engineering callers."""
+    return _audit(rows, areas, root, control_state=control_state, product_revision=product_revision)
+
+
 def check(rows: object, areas: set[str]) -> list[str]:
     """Compatibility wrapper used by repository checks that need only hard errors."""
-    return list(audit(rows, areas).errors)
+    return list(audit_local(rows, areas).errors)
