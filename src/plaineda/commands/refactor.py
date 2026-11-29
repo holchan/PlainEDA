@@ -67,10 +67,9 @@ def _collect(index: Index, path: Path, resolver: Resolver) -> None:
 
         collect(index, path)
     elif schema in {"plaineda/symbol/1", "plaineda/collection/1", "plaineda/symbol-unit/1"}:
-        from plaineda.symbol.engine import load_collection
         from plaineda.symbol.images import provider
         from plaineda.symbol.refactor import collect
-        from plaineda.symbol.source import unit_source_state
+        from plaineda.symbol.source import load_collection, unit_source_state
 
         if schema == "plaineda/symbol-unit/1":
             graph.resolve(path, lambda document: unit_source_state(document, provider(graph, path)))
@@ -78,8 +77,8 @@ def _collect(index: Index, path: Path, resolver: Resolver) -> None:
             load_collection(path, graph)
         collect(index, path)
     elif schema in {"plaineda/schematic/1", "plaineda/schematic-page/1"}:
-        from plaineda.schematic.engine import load, load_page
         from plaineda.schematic.refactor import collect
+        from plaineda.schematic.source import load, load_page
 
         (load_page if schema == "plaineda/schematic-page/1" else load)(path, graph)
         collect(index, path)

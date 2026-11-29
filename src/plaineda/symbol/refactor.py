@@ -6,8 +6,7 @@ from pathlib import Path
 from plaineda.core.document import Table, text
 from plaineda.core.refactor import Index, rows
 from plaineda.core.source_graph import source
-from plaineda.symbol.engine import unit_documents
-from plaineda.symbol.source import source_views
+from plaineda.symbol.source import source_views, unit_documents
 
 
 @dataclass(frozen=True)
