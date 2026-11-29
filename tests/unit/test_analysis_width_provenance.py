@@ -143,6 +143,88 @@ class WidthProvenanceTests(unittest.TestCase):
                     )
                     self.assertEqual(self.read(loaded, "NECK").value, D(".18"))
 
+    def test_layer_minimum_uses_authored_group_even_when_equal_to_common(self):
+        groups = (
+            'layers = [{ names = ["BOTTOM"], width_min = 0.30 }, '
+            '{ names = ["TOP"], width_min = 0.23 }]'
+        )
+        self.replace(
+            "constraints.toml",
+            "rules = { width_min = 0.18 }",
+            "rules = { width_min = 0.18 }\n" + groups,
+        )
+        for minimum in ("0.23", "0.18", None):
+            with self.subTest(minimum=minimum):
+                if minimum == "0.18":
+                    self.replace("constraints.toml", "width_min = 0.23", "width_min = 0.18")
+                elif minimum is None:
+                    self.replace("constraints.toml", ', { names = ["TOP"], width_min = 0.18 }', "")
+                loaded = self.load()
+                reading = self.read(loaded, "NECK")
+                self.assertEqual(reading.value, D(minimum or "0.18"))
+                self.assertIs(self.read(loaded, "NECK", "below_minimum").value, minimum == "0.23")
+                owners = self.owners(reading)
+                prefix = 'csets[name="NECK_WIDTH"]'
+                expected = "rules.width_min" if minimum is None else "layers[index=1].width_min"
+                self.assertIn(("constraints.toml", prefix + "." + expected), owners)
+                self.assertIn(("board.toml", "routing.routes[index=0].layer"), owners)
+                if minimum is not None:
+                    self.assertIn(("constraints.toml", prefix + ".layers[index=1].names"), owners)
+                    self.assertNotIn(("constraints.toml", prefix + ".rules.width_min"), owners)
+                self.assertEqual(self.read(loaded).value, D(".24"))
+
+    def test_irrelevant_geometry_is_skipped_and_relevant_geometry_limits_only_scopes(self):
+        baseline = self.projection(self.load())
+        self.replace(
+            "constraints.toml",
+            'type = "rectangle", origin = [4, 3], size = [8, 4]',
+            'type = "circle", center = [8, 5], radius = 2',
+        )
+        self.replace("constraints.toml", "width_min = 0.18", "width_max = 0.28")
+        self.replace("constraints.toml", "width_min = 0.24", "width_max = 0.28")
+        loaded = self.load()
+        self.assertEqual(self.scopes(loaded), ())
+        self.assertIsNone(self.projection(loaded).get("width_scope_limitation"))
+        self.replace("constraints.toml", "width_max = 0.28", "width_min = 0.18", 1)
+        self.replace("constraints.toml", "width_max = 0.28", "width_min = 0.24", 1)
+        loaded = self.load()
+        projection = self.projection(loaded)
+        self.assertEqual(projection.require("status"), "described")
+        self.assertIsNone(projection.get("width_scopes"))
+        self.assertEqual(
+            dict(table(projection.require("width_scope_limitation")).entries),
+            {
+                "reason": "unsupported-geometry",
+                "field": "constraints.regions[NECK].shapes[index=0]",
+            },
+        )
+        for key in ("intervals", "lengths", "width"):
+            self.assertEqual(projection.require(key), baseline.require(key))
+        rows = dict(summary_rows(loaded.display))
+        self.assertIn("14 mm covered", rows["Return coverage"])
+        self.assertIn("unsupported-geometry", rows["Width scopes"])
+        opening = next(
+            i
+            for i, row in enumerate(map(table, sequence(projection.require("intervals"))))
+            if row.require("state") == "opening"
+        )
+        reading = self.api.read(
+            loaded, ("return_projection", f"intervals[index={opening}]", "from")
+        )
+        self.assertEqual(reading.value, (6, 5))
+        self.assertTrue(any(name == "copper.toml" for name, _ in self.owners(reading)))
+        with self.assertRaises(PlainEDAError) as caught:
+            self.api.read(loaded, ("return_projection", "width_scopes[index=0]", "from"))
+        self.assertEqual(caught.exception.diagnostic.code, "FIELD_NOT_FOUND")
+        self.replace(
+            "board.toml",
+            'kind = "line", to = [22, 5]',
+            'kind = "line", to = [22, 5], taper = { end_width = 0.30 }',
+        )
+        projection = self.projection(self.load())
+        self.assertIsNotNone(projection.get("width_scope_limitation"))
+        self.assertIsNotNone(projection.get("width_limitation"))
+
     def test_equal_segment_override_owns_width_and_comparison(self):
         self.replace(
             "board.toml", 'kind = "line", to = [22, 5]', 'kind = "line", to = [22, 5], width = 0.20'

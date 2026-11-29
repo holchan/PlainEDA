@@ -21,7 +21,7 @@ from plaineda.analysis.source import required as _required
 from plaineda.analysis.source import text as _text
 from plaineda.board.validation import pin_selector_map
 from plaineda.core.composition import field_part, lookup
-from plaineda.core.document import Table, Value, freeze, sequence, table
+from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import SourceGraph
 
@@ -515,16 +515,27 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
                     (
                         "Return gap",
                         "from "
-                        + str(start_point[0])
+                        + canonical_json(start_point)
                         + " to "
-                        + str(end_point[0])
+                        + canonical_json(end_point)
                         + " "
                         + str(projection.require("unit"))
                         + ": "
                         + cause,
                     )
                 )
-            for raw_scope in sequence(projection.require("width_scopes")):
+            scope_limit = projection.get("width_scope_limitation")
+            if isinstance(scope_limit, Table):
+                rows.append(
+                    (
+                        "Width scopes",
+                        "Unavailable: "
+                        + str(scope_limit.require("reason"))
+                        + " at "
+                        + str(scope_limit.require("field")),
+                    )
+                )
+            for raw_scope in sequence(projection.get("width_scopes", ())):
                 scope = table(raw_scope)
                 start_point = sequence(scope.require("from"))
                 end_point = sequence(scope.require("to"))
@@ -546,9 +557,9 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
                 rows.append(
                     (
                         "Width scope",
-                        str(start_point[0])
+                        canonical_json(start_point)
                         + " to "
-                        + str(end_point[0])
+                        + canonical_json(end_point)
                         + " "
                         + str(projection.require("unit"))
                         + ": "

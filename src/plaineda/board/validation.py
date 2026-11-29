@@ -8,7 +8,7 @@ from plaineda.board import model as m
 from plaineda.board.placement import component_pin_position
 from plaineda.board.routing import validate_arcs
 from plaineda.core import boundaries
-from plaineda.core.constraints import CSet, normalize_cset
+from plaineda.core.constraints import CSet, NormalizedCSet, normalize_cset
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import Point, area_geometry_data
@@ -20,6 +20,11 @@ from plaineda.footprint.sources import Sources
 
 def normalized_csets(board: m.Board) -> tuple[CSet, ...]:
     """Validate CSet profile values and order layer scopes by the Board stackup."""
+    return tuple(item.source for item in cset_scopes(board))
+
+
+def cset_scopes(board: m.Board) -> tuple[NormalizedCSet, ...]:
+    """Resolve CSet values against the Board stackup and eligible conductors."""
     if not board.constraints.csets:
         return ()
     from plaineda.footprint.constraints import cset_catalog
@@ -54,7 +59,7 @@ def normalized_csets(board: m.Board) -> tuple[CSet, ...]:
             eligible_layers=eligible_layers,
             layer_order=layer_order,
             cset_index=index,
-        ).source
+        )
         for index, cset in enumerate(board.constraints.csets)
     )
 
