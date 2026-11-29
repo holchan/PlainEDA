@@ -41,9 +41,17 @@ on line 2. Both explanations include the study's `circuit` declaration and an
 operand (`Cstore.IC` or `Rload.value`). Human output identifies the file and line.
 Component names, ordered terminals, authored literals and normalized quantities
 follow the same statement owners. Inspection formats resistance in ohms and
-capacitance in farads. Moving statements or changing line endings changes source
-locations without changing electrical meaning. Editing the asset invalidates a
-previously captured snapshot; a fresh read captures the new statement locations.
+capacitance in farads. It also reports the ideal parallel-RC natural response:
+the `1 us` time constant and each saved vector's signed voltage at time zero.
+For the shipped study, `V(out,0)` starts at `+1 V`; changing `Rload` from `1k`
+to `2k` doubles the time constant without changing that initial voltage. Reversing
+the saved vector reverses its sign, while an equal pair starts at `0 V`. The
+equilibrium initial-state policy makes every saved voltage `0 V` and leaves the
+authored capacitor `IC` visible under `circuit_semantics`. The response is a
+continuous coefficient model independent of print and integration steps.
+Moving statements or changing line endings changes source locations without
+changing electrical meaning. Editing the asset invalidates a previously captured
+snapshot; a fresh read captures the new statement locations.
 
 == Build and extract
 
