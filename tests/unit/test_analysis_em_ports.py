@@ -11,7 +11,18 @@ from pathlib import Path
 from plaineda import application
 from plaineda.core.composition import field_path
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, digest, dumps, freeze, load, loads, sequence, table
+from plaineda.core.document import (
+    Table,
+    canonical_json,
+    digest,
+    dumps,
+    freeze,
+    load,
+    loads,
+    sequence,
+    table,
+)
+from plaineda.core.provenance import Provenance
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_reference import ReferenceRequest
 
@@ -89,6 +100,140 @@ class EmPortTests(unittest.TestCase):
         previous = digest(self.loaded().semantic)
         self.path.write_text(dumps(doc), encoding="utf-8")
         self.assertNotEqual(digest(self.loaded().semantic), previous)
+
+    def test_equivalent_selectors_trace_only_selected_face_and_terminal(self):
+        value = self.loaded()
+        selectors = ("name=input", "index=0", "facts=" + canonical_json(self.ports(value)[0]))
+        face_origins = (
+            Provenance("inline", str(self.path), field_path("geometry.ref")),
+            *(
+                Provenance("inline", str(self.path), field_path("ports[index=0]." + field))
+                for field in ("surface.sheet", "surface.at")
+            ),
+            *(
+                Provenance("shared-ref", str(self.geometry), field_path(field))
+                for field in (
+                    "length_unit",
+                    'sheets."launch".faces[index=0].min',
+                    'sheets."launch".faces[index=0].max',
+                )
+            ),
+        )
+
+        def terminal(role, conductor):
+            return (
+                Provenance("inline", str(self.path), field_path("ports[index=0]." + role)),
+                *(
+                    Provenance(
+                        "shared-ref",
+                        str(self.geometry),
+                        field_path(f'conductors."{conductor}".{k}'),
+                    )
+                    for k in ("min", "max")
+                ),
+            )
+
+        reference, positive = terminal("reference", "REF"), terminal("positive", "SIG")
+        for field, expected_value, expected_origins in (
+            ("surface.area_mm2", 2, face_origins),
+            ("surface.min_mm", (0, -1, 0), face_origins),
+            ("surface.max_mm", (0, 1, 1), face_origins),
+            ("line.from_mm", (0, 0, 0), (*face_origins, *reference)),
+            ("line.to_mm", (0, 0, 1), (*face_origins, *positive)),
+            (
+                "line",
+                freeze({"from_mm": (0, 0, 0), "to_mm": (0, 0, 1)}),
+                (*face_origins, *reference, *positive),
+            ),
+        ):
+            for selector in selectors:
+                with self.subTest(field=field, selector=selector):
+                    path = field_path(f"ports[{selector}].{field}")
+                    reading = self.registry.read(value, path)
+                    self.assertEqual(reading.value, expected_value)
+                    self.assertEqual(reading.origins, expected_origins)
+
+    def test_forwarded_geometry_uses_provider_and_current_face_row(self):
+        original = self.loaded()
+        facts = "facts=" + canonical_json(self.ports(original)[0])
+        geometry = load(self.geometry)
+        faces = sequence(
+            table(table(geometry.require("sheets")).require("launch")).require("faces")
+        )
+        self.change(self.geometry, "sheets.launch.faces", faces[::-1])
+        provider = self.geometry.with_name("actual.toml")
+        self.geometry.rename(provider)
+        self.geometry.write_text('ref = "actual.toml"\n', encoding="utf-8")
+        value = self.loaded()
+        self.assertEqual(digest(value.semantic), digest(original.semantic))
+        self.assertEqual(value.display.require("geometry_source"), str(provider))
+        self.assertEqual(
+            table(value.document.require("geometry")).require("ref"), "geometry/launch.toml"
+        )
+        self.assertEqual(
+            {Path(item.path) for item in value.snapshot.inputs},
+            {self.path, self.geometry, provider},
+        )
+        for owner, target in ((self.path, self.geometry), (self.geometry, provider)):
+            self.assertTrue(
+                any(
+                    edge.owner == str(owner)
+                    and edge.target == str(target)
+                    and edge.relationship == "ref"
+                    for edge in value.snapshot.edges
+                )
+            )
+        for field in ("surface.area_mm2", "line.from_mm", "line.to_mm"):
+            expected = self.registry.explain(value, field_path(f"ports[name=input].{field}"))
+            for selector in ("index=0", facts):
+                self.assertEqual(
+                    self.registry.explain(value, field_path(f"ports[{selector}].{field}")), expected
+                )
+            geometry_origins = tuple(o for o in expected if o.category == "shared-ref")
+            self.assertTrue(geometry_origins)
+            self.assertEqual({o.source for o in geometry_origins}, {str(provider)})
+            self.assertEqual(
+                tuple(o.field for o in geometry_origins if o.field[0] == "sheets"),
+                tuple(field_path(f'sheets."launch".faces[index=1].{k}') for k in ("min", "max")),
+            )
+        self.change(provider, "sheets.launch.faces", (faces[0], faces[0], faces[1]))
+        with self.assertRaises(PlainEDAError) as raised:
+            self.loaded()
+        self.assertEqual(raised.exception.diagnostic.code, "PORT_SURFACE_AMBIGUOUS")
+        self.assertIn(f"{provider}:sheets.launch.faces[1]", raised.exception.diagnostic.message)
+
+    def test_polarity_edit_updates_origins_and_refuses_stale_facts(self):
+        original = self.loaded()
+        old_path = field_path("ports[facts=" + canonical_json(self.ports(original)[0]) + "].line")
+        original_origins = {
+            field: self.registry.explain(original, field_path(f"ports[name=input].line.{field}"))
+            for field in ("from_mm", "to_mm")
+        }
+        self.row_change(0, "positive", "REF")
+        self.row_change(0, "reference", "SIG")
+        value = self.loaded()
+        for field, point, conductor, previous in (
+            ("from_mm", (0, 0, 1), "SIG", "to_mm"),
+            ("to_mm", (0, 0, 0), "REF", "from_mm"),
+        ):
+            path = field_path(f"ports[name=input].line.{field}")
+            reading = self.registry.read(value, path)
+            self.assertEqual(reading.value, point)
+            origins = reading.origins
+            self.assertEqual(
+                tuple(o for o in origins if o.field[0] == "conductors"),
+                tuple(o for o in original_origins[previous] if o.field[0] == "conductors"),
+            )
+            self.assertEqual(
+                tuple(o.field for o in origins if o.field[0] == "conductors"),
+                tuple(field_path(f'conductors."{conductor}".{k}') for k in ("min", "max")),
+            )
+        with self.assertRaises(PlainEDAError) as raised:
+            self.registry.read(value, old_path)
+        self.assertEqual(raised.exception.diagnostic.code, "FIELD_NOT_FOUND")
+        with self.assertRaises(PlainEDAError) as raised:
+            self.registry.explain(value, old_path)
+        self.assertEqual(raised.exception.diagnostic.code, "FIELD_NOT_FOUND")
 
     def test_guarded_inputs_and_relocation(self):
         original = self.loaded()
@@ -215,16 +360,35 @@ class EmPortTests(unittest.TestCase):
     def test_quoted_natural_keys_have_authored_provenance(self):
         doc = load(self.geometry)
         metals = table(doc.require("conductors"))
+        sheet = 'launch.[]"'
         self.change(
             self.geometry,
             "conductors",
             metals.without("SIG").with_field("SIG.+", metals.require("SIG")),
         )
+        sheets = table(doc.require("sheets"))
+        self.change(
+            self.geometry,
+            "sheets",
+            sheets.without("launch").with_field(sheet, sheets.require("launch")),
+        )
         for i in (0, 1):
             self.row_change(i, "positive", "SIG.+")
+            surface = table(table(sequence(load(self.path).require("ports"))[i]).require("surface"))
+            self.row_change(
+                i,
+                "surface",
+                surface.with_field("sheet", sheet),
+            )
         value = self.loaded()
         origins = self.registry.explain(value, field_path("ports[name=input].line"))
-        self.assertTrue(any('"SIG.+"' in ".".join(o.field) for o in origins))
+        for field in (
+            'conductors."SIG.+".min',
+            'conductors."SIG.+".max',
+            f"sheets.{canonical_json(sheet)}.faces[index=0].min",
+            f"sheets.{canonical_json(sheet)}.faces[index=0].max",
+        ):
+            self.assertIn(Provenance("shared-ref", str(self.geometry), field_path(field)), origins)
 
     def test_reference_blanks_roundtrip_sparse_sources(self):
         from plaineda.analysis.em_reference import provide
