@@ -42,7 +42,7 @@ from tests.board_width_support import (
 from tests.board_width_support import (
     write as write_width_board,
 )
-from tests.support import temporary_directory
+from tests.support import directory_junction, temporary_directory
 
 
 class ConvertCommandTests(unittest.TestCase):
@@ -759,6 +759,277 @@ class ConvertCommandTests(unittest.TestCase):
             self.assertIn("PROJECT_SCHEMA_UNSUPPORTED", output)
             self.assertEqual(content_digest(package), before)
             self.assertFalse(destination.exists())
+
+    def test_project_preference_snapshot_guards_copy_and_retry(self):
+        for timing in ("before-target", "before-commit", "after-replacement"):
+            with self.subTest(timing=timing), temporary_directory() as root:
+                workspace = self.workspace(root)
+                project = self.project(workspace, units="mm", accuracy=2)
+                package = self.footprint(workspace, root)
+                before = content_digest(package)
+                destination = root / "converted-footprint"
+                arguments = [
+                    "convert",
+                    str(package / "footprint.toml"),
+                    "--unit",
+                    "mil",
+                    "--project",
+                    str(project),
+                    "--output",
+                    str(destination),
+                    "--workspace",
+                    str(workspace.root),
+                    "--json",
+                ]
+                prepare = convert_command._convert_source_package
+                commit = convert_command.PublicationGroup.commit
+
+                def edit_project():
+                    project.write_text(project.read_text().replace("accuracy = 2", "accuracy = 4"))
+
+                def prepare_with_edit(*args, **kwargs):
+                    edit_project()
+                    return prepare(*args, **kwargs)
+
+                def commit_with_edit(group, validate=None):
+                    if timing == "after-replacement":
+                        return commit(group, edit_project)
+                    edit_project()
+                    return commit(group, validate)
+
+                target = (
+                    patch.object(convert_command, "_convert_source_package", prepare_with_edit)
+                    if timing == "before-target"
+                    else patch.object(convert_command.PublicationGroup, "commit", commit_with_edit)
+                )
+                with target:
+                    code, output = self.invoke(arguments)
+
+                self.assertEqual(code, 1, output)
+                diagnostic = json.loads(output)
+                self.assertEqual(diagnostic["error"], "INPUT_CHANGED")
+                self.assertEqual(Path(diagnostic["location"]), project)
+                self.assertNotIn('"ok":true', output)
+                self.assertEqual(content_digest(package), before)
+                self.assertFalse(destination.exists())
+                reports = workspace.root / workspace.paths.analysis / "unit-conversions"
+                self.assertEqual(list(reports.glob("*.toml")), [])
+
+                code, output = self.invoke(arguments)
+                self.assertEqual(code, 0, output)
+                result = json.loads(output)
+                converted = read_footprint(destination)
+                self.assertEqual(converted.units, Units("mil", 4))
+                self.assertEqual((result["target_units"], result["target_accuracy"]), ("mil", 4))
+                report = table(load(Path(result["report"])).require("report"))
+                self.assertEqual(report.require("target_units"), "mil")
+                self.assertEqual(report.require("target_accuracy"), 4)
+                self.assertEqual(content_digest(package), before)
+
+    def test_discovered_project_edit_refuses_in_place_board_without_losing_inputs(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            project = self.project(workspace, units="mm", accuracy=2)
+            package = self.board(workspace, root)
+            before = content_digest(package)
+            edited = project.read_bytes().replace(b"accuracy = 2", b"accuracy = 4")
+            commit = convert_command.PublicationGroup.commit
+
+            def edit_before_commit(group, validate=None):
+                project.write_bytes(edited)
+                return commit(group, validate)
+
+            with patch.object(convert_command.PublicationGroup, "commit", edit_before_commit):
+                code, output = self.invoke(
+                    [
+                        "convert",
+                        str(package / "board.toml"),
+                        "--unit",
+                        "mil",
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                )
+
+            self.assertEqual(code, 1, output)
+            self.assertIn("INPUT_CHANGED", output)
+            self.assertEqual(content_digest(package), before)
+            self.assertEqual(project.read_bytes(), edited)
+            reports = workspace.root / workspace.paths.analysis / "unit-conversions"
+            self.assertEqual(list(reports.glob("*.toml")), [])
+
+    def test_project_beside_manifest_is_preserved_through_in_place_relocation(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            package = self.board(workspace, root)
+            project = package / "project.toml"
+            original = b'schema = "plaineda/project/1"\nname = "Local"\naccuracy = 2\n'
+            project.write_bytes(original)
+
+            code, output = self.invoke(
+                [
+                    "convert",
+                    str(package / "board.toml"),
+                    "--unit",
+                    "mil",
+                    "--project",
+                    str(project),
+                    "--workspace",
+                    str(workspace.root),
+                    "--json",
+                ]
+            )
+
+            self.assertEqual(code, 0, output)
+            self.assertEqual(load_board(package / "board.toml").value.units, Units("mil", 2))
+            self.assertEqual(project.read_bytes(), original)
+            self.assertTrue(Path(json.loads(output)["report"]).is_file())
+
+    def test_project_directory_retarget_with_identical_bytes_refuses_publication(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            project = self.project(workspace, units="mm", accuracy=2)
+            replacement = root / "other-project"
+            replacement.mkdir()
+            (replacement / project.name).write_bytes(project.read_bytes())
+            alias = root / "selected-project"
+
+            def link(target):
+                if sys.platform == "win32":
+                    directory_junction(alias, target)
+                else:
+                    alias.symlink_to(target, target_is_directory=True)
+
+            link(project.parent)
+            try:
+                package = self.footprint(workspace, root)
+                before = content_digest(package)
+                destination = root / "converted"
+                commit = convert_command.PublicationGroup.commit
+
+                def retarget(group, validate=None):
+                    if alias.is_symlink():
+                        alias.unlink()
+                    else:
+                        alias.rmdir()
+                    link(replacement)
+                    return commit(group, validate)
+
+                with patch.object(convert_command.PublicationGroup, "commit", retarget):
+                    code, output = self.invoke(
+                        [
+                            "convert",
+                            str(package / "footprint.toml"),
+                            "--unit",
+                            "mil",
+                            "--project",
+                            str(alias / project.name),
+                            "--output",
+                            str(destination),
+                            "--workspace",
+                            str(workspace.root),
+                            "--json",
+                        ]
+                    )
+
+                self.assertEqual(code, 1, output)
+                self.assertIn("INPUT_CHANGED", output)
+                self.assertIn("different filesystem target", output)
+                self.assertEqual(content_digest(package), before)
+                self.assertFalse(destination.exists())
+                reports = workspace.root / workspace.paths.analysis / "unit-conversions"
+                self.assertEqual(list(reports.glob("*.toml")), [])
+            finally:
+                if alias.is_symlink():
+                    alias.unlink()
+                else:
+                    alias.rmdir()
+
+    def test_explicit_grid_only_validates_project_at_selection(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            project = self.project(workspace, units="mm", accuracy=2)
+            package = self.footprint(workspace, root)
+            destination = root / "converted"
+            arguments = [
+                "convert",
+                str(package / "footprint.toml"),
+                "--unit",
+                "mil",
+                "--accuracy",
+                "3",
+                "--project",
+                str(project),
+                "--output",
+                str(destination),
+                "--workspace",
+                str(workspace.root),
+                "--json",
+            ]
+            commit = convert_command.PublicationGroup.commit
+
+            def edit_before_commit(group, validate=None):
+                project.write_text('schema = "invalid"\nname = "Edited"\n', encoding="utf-8")
+                return commit(group, validate)
+
+            with patch.object(convert_command.PublicationGroup, "commit", edit_before_commit):
+                code, output = self.invoke(arguments)
+
+            self.assertEqual(code, 0, output)
+            self.assertEqual(read_footprint(destination).units, Units("mil", 3))
+            self.assertTrue(Path(json.loads(output)["report"]).is_file())
+            with patch.object(convert_command, "_convert_source_package") as prepare:
+                code, output = self.invoke(arguments)
+            self.assertEqual(code, 1, output)
+            self.assertIn("PROJECT_SCHEMA_UNSUPPORTED", output)
+            prepare.assert_not_called()
+
+    def test_native_project_preference_race_preserves_input_and_publishes_no_report(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            project = self.project(workspace, units="mm", accuracy=2)
+            native = root / "source.brd"
+            native.write_bytes(b"original board")
+            candidate = root / "verified-candidate.brd"
+            candidate.write_bytes(b"verified converted board")
+            prepared = convert_command._NativeConversion(
+                candidate,
+                Units("mm", 4),
+                Units("mil", 2),
+                convert_command._empty_conversion_report(Units("mm", 4), Units("mil", 2)),
+                "test-independent-reopen",
+                "PASSED",
+            )
+            edited = project.read_bytes().replace(b"accuracy = 2", b"accuracy = 4")
+            commit = convert_command.PublicationGroup.commit
+
+            def edit_before_commit(group, validate=None):
+                project.write_bytes(edited)
+                return commit(group, validate)
+
+            with (
+                patch.object(convert_command, "_prepare_native_board", return_value=prepared),
+                patch.object(convert_command.PublicationGroup, "commit", edit_before_commit),
+            ):
+                code, output = self.invoke(
+                    [
+                        "convert",
+                        str(native),
+                        "--unit",
+                        "mil",
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                )
+
+            self.assertEqual(code, 1, output)
+            self.assertIn("INPUT_CHANGED", output)
+            self.assertEqual(native.read_bytes(), b"original board")
+            self.assertEqual(project.read_bytes(), edited)
+            reports = workspace.root / workspace.paths.analysis / "unit-conversions"
+            self.assertEqual(list(reports.glob("*.toml")), [])
 
     def test_concurrent_source_change_aborts_the_grouped_publication(self):
         with temporary_directory() as root:

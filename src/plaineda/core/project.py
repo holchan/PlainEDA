@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.source_graph import SourceGraph
+from plaineda.core.source_graph import Snapshot, SourceGraph
 from plaineda.core.values import Units
 from plaineda.core.workspace import Workspace
 
@@ -24,6 +24,7 @@ class Project:
     accuracy: int | None = None
     schematic: str | None = None
     board: str | None = None
+    snapshot: Snapshot | None = field(default=None, compare=False, repr=False, kw_only=True)
 
     def resolve_path(self, raw: str) -> Path:
         candidate = Path(raw)
@@ -32,7 +33,8 @@ class Project:
 
 def load_project(path: Path, graph: SourceGraph | None = None) -> Project:
     """Load one explicitly selected Project TOML file without discovering a Project."""
-    selected = path.resolve()
+    graph = graph if graph is not None else SourceGraph()
+    selected = graph.physical(path)
     if not selected.is_file():
         raise PlainEDAError(
             "PROJECT_FILE_REQUIRED",
@@ -40,17 +42,15 @@ def load_project(path: Path, graph: SourceGraph | None = None) -> Project:
             str(selected),
         )
     try:
-        parsed = (
-            tomllib.loads(graph.read_bytes(selected).decode("utf-8"))
-            if graph is not None
-            else tomllib.loads(selected.read_text(encoding="utf-8"))
-        )
+        with graph.scope() as scope:
+            parsed = tomllib.loads(graph.read_bytes(path).decode("utf-8"))
+        snapshot = graph.snapshot(scope)
     except (OSError, tomllib.TOMLDecodeError, ValueError) as exc:
         raise PlainEDAError(
             "PROJECT_READ_FAILED", f"Cannot read Project TOML: {exc}", str(selected)
         ) from exc
 
-    return _project(selected, parsed)
+    return replace(_project(selected, parsed), snapshot=snapshot)
 
 
 def project_at_root(path: Path, graph: SourceGraph) -> Project | None:
