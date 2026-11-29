@@ -2,11 +2,13 @@
 
 import shutil
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 from plaineda.application import Context, registry
+from plaineda.core.composition import field_path
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import canonical_json, sequence, table
+from plaineda.core.document import canonical_json, sequence, table, text
 from plaineda.core.resolution import Resolver
 from tests.analysis_projection_support import transpose_package
 from tests.support import temporary_directory
@@ -23,6 +25,9 @@ class ProjectionProvenanceTests(unittest.TestCase):
 
     def load(self):
         return self.api.load(self.study, Context(Resolver(())), portable=True)
+
+    def load_board(self):
+        return self.api.load(self.root / "board.toml", Context(Resolver(())), portable=True)
 
     def replace(self, filename, old, new):
         path = self.root / filename
@@ -48,7 +53,8 @@ class ProjectionProvenanceTests(unittest.TestCase):
         return reading
 
     def owners(self, reading):
-        return {(Path(event.source).name, ".".join(event.field)) for event in reading.origins}
+        origins = getattr(reading, "origins", reading)
+        return {(Path(event.source).name, ".".join(event.field)) for event in origins}
 
     def edge(self, filename, prefix, suffixes):
         return {(filename, f"{prefix}.{suffix}") for suffix in suffixes}
@@ -128,6 +134,178 @@ class ProjectionProvenanceTests(unittest.TestCase):
         self.assertEqual(self.read(loaded, 5, "to").value, (2, 5))
         self.assertIn(
             ("study.toml", "ports[index=1].positive"), self.owners(self.read(loaded, 5, "to"))
+        )
+
+    def add_fixed_return_route(self):
+        marker = "[[routing.routes]]"
+        route = (
+            '[[routing.routes]]\nnet = "GND"\nlayer = "TOP"\nstart = [2, 8]\n'
+            "width = 0.30\nfixed = true\nsegments = [{ kind = \"line\", to = [4, 8] }]\n\n"
+        )
+        self.replace("board.toml", marker, route + marker)
+
+    def swap_route_rows(self):
+        path = self.root / "board.toml"
+        source = path.read_text(encoding="utf-8")
+        marker = "[[routing.routes]]"
+        first_start = source.index(marker)
+        second_start = source.index(marker, first_start + len(marker))
+        copper_start = source.index("\n[copper]", second_start)
+        first = source[first_start + len(marker) : second_start]
+        second = source[second_start + len(marker) : copper_start]
+        path.write_text(
+            source[:first_start]
+            + marker
+            + second
+            + marker
+            + first
+            + source[copper_start:],
+            encoding="utf-8",
+        )
+
+    def test_public_route_selector_survives_authored_row_reordering(self):
+        self.add_fixed_return_route()
+        loaded = self.load()
+        route = text(table(loaded.display.require("return_projection")).require("route"))
+        board = self.load_board()
+        route_path = field_path(route)
+        self.assertEqual(self.api.read(board, (*route_path, "net")).value, "SIGNAL")
+        self.assertEqual(self.api.read(board, (*route_path, "start_pin")).value, "J1.1")
+        self.assertEqual(self.api.read(board, (*route_path, "end_pin")).value, "J2.1")
+        self.assertEqual(self.api.read(board, (*route_path, "width")).value, Decimal("0.20"))
+        self.assertIn(
+            ("board.toml", "routing.routes[index=1].width"),
+            self.owners(self.api.explain(loaded, ("return_projection", "width"))),
+        )
+
+        self.swap_route_rows()
+        reordered = self.load()
+        reordered_route = text(
+            table(reordered.display.require("return_projection")).require("route")
+        )
+        self.assertEqual(reordered_route, route)
+        reordered_board = self.load_board()
+        reordered_path = field_path(reordered_route)
+        self.assertEqual(self.api.read(reordered_board, (*reordered_path, "net")).value, "SIGNAL")
+        self.assertEqual(
+            self.api.read(reordered_board, (*reordered_path, "start_pin")).value, "J1.1"
+        )
+        self.assertEqual(
+            self.api.read(reordered_board, (*reordered_path, "end_pin")).value, "J2.1"
+        )
+        self.assertEqual(
+            self.api.read(reordered_board, (*reordered_path, "width")).value, Decimal("0.20")
+        )
+        self.assertIn(
+            ("board.toml", "routing.routes[index=0].width"),
+            self.owners(self.api.explain(reordered, ("return_projection", "width"))),
+        )
+
+    def add_shifted_void_before_original(self):
+        path = self.root / "copper.toml"
+        source = path.read_text(encoding="utf-8")
+        first = source.index("[[shapes.voids]]")
+        next_shape = source.index("\n[[shapes]]", first)
+        original = source[first:next_shape]
+        shifted = original.replace("[6,", "[18,").replace("[10,", "[22,")
+        path.write_text(
+            source[:first] + shifted + "\n" + original + source[next_shape:],
+            encoding="utf-8",
+        )
+
+    def reverse_void_rows(self):
+        path = self.root / "copper.toml"
+        source = path.read_text(encoding="utf-8")
+        marker = "[[shapes.voids]]"
+        first_start = source.index(marker)
+        second_start = source.index(marker, first_start + len(marker))
+        next_shape = source.index("\n[[shapes]]", second_start)
+        first = source[first_start + len(marker) : second_start]
+        second = source[second_start + len(marker) : next_shape]
+        path.write_text(
+            source[:first_start] + marker + second + marker + first + source[next_shape:],
+            encoding="utf-8",
+        )
+
+    def void_extent(self, board, selector):
+        path = field_path(selector)
+        start = self.api.read(board, (*path, "start")).value
+        segment_rows = sequence(self.api.read(board, (*path, "segments")).value)
+        points = [start]
+        for index, _ in enumerate(segment_rows):
+            points.append(
+                self.api.read(board, (*path, f"segments[index={index}]", "to")).value
+            )
+        return (
+            min(point[0] for point in points),
+            max(point[0] for point in points),
+        )
+
+    def test_opening_selectors_follow_inspected_voids_and_authored_edges(self):
+        self.add_shifted_void_before_original()
+        loaded = self.load()
+        board = self.load_board()
+        rows = self.rows(loaded)
+        selected = {
+            row.require("from")[0]: row
+            for row in rows
+            if row.require("from")[0] in (6, 18) and row.require("from")[1] == 5
+        }
+        self.assertEqual(set(selected), {6, 18})
+        for x in (6, 18):
+            opening, = sequence(selected[x].require("openings"))
+            self.assertEqual(self.void_extent(board, text(opening)), (x, x + 4))
+
+        first_intervals = tuple(selected[x] for x in (6, 18))
+        first_owners = self.owners(
+            self.api.explain(
+                loaded,
+                ("return_projection", f"intervals[index={rows.index(selected[6])}]", "from"),
+            )
+        )
+        self.assertIn(
+            ("copper.toml", "shapes[index=0].voids[index=1].start"), first_owners
+        )
+        self.assertEqual(
+            dict(
+                table(table(loaded.display.require("return_projection")).require("lengths")).entries
+            ),
+            {"covered": 10, "opening": 6, "layer-absent": 4, "uncovered": 0},
+        )
+
+        self.reverse_void_rows()
+        reordered = self.load()
+        reordered_board = self.load_board()
+        reordered_rows = self.rows(reordered)
+        reordered_selected = {
+            row.require("from")[0]: row
+            for row in reordered_rows
+            if row.require("from")[0] in (6, 18) and row.require("from")[1] == 5
+        }
+        self.assertEqual(tuple(reordered_selected[x] for x in (6, 18)), first_intervals)
+        for x in (6, 18):
+            opening, = sequence(reordered_selected[x].require("openings"))
+            self.assertEqual(self.void_extent(reordered_board, text(opening)), (x, x + 4))
+        reordered_owners = self.owners(
+            self.api.explain(
+                reordered,
+                (
+                    "return_projection",
+                    f"intervals[index={reordered_rows.index(reordered_selected[6])}]",
+                    "from",
+                ),
+            )
+        )
+        self.assertIn(
+            ("copper.toml", "shapes[index=0].voids[index=0].start"), reordered_owners
+        )
+        self.assertEqual(
+            dict(
+                table(
+                    table(reordered.display.require("return_projection")).require("lengths")
+                ).entries
+            ),
+            {"covered": 10, "opening": 6, "layer-absent": 4, "uncovered": 0},
         )
 
     def test_coincident_visible_and_hidden_opening_edges(self):

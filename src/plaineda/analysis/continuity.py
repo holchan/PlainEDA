@@ -7,9 +7,9 @@ from typing import cast
 
 from plaineda.analysis.model import BoardContact
 from plaineda.board import model as board_model
-from plaineda.board import source as board_source
 from plaineda.board.placement import component_pin_position
-from plaineda.core.document import Table, canonical_json, freeze, sequence, table
+from plaineda.board.source_selectors import copper_positions
+from plaineda.core.document import Table, freeze, table
 from plaineda.core.geometry import Circle, Geometry, Line
 from plaineda.footprint.contacts import Pad, Padstack
 from plaineda.footprint.sources import Sources
@@ -27,14 +27,7 @@ def description(status: str) -> Table:
 
 
 def copper_indexes(board: board_model.Board) -> dict[int, int]:
-    rows: list[tuple[str, int]] = []
-    for source_index, shape in enumerate(board.copper.shapes):
-        encoded = sequence(
-            board_source.section_data("copper", board_model.BoardCopper((shape,))).require("shapes")
-        )[0]
-        rows.append((canonical_json(encoded), source_index))
-    rows.sort(key=lambda item: item[0])
-    return {source_index: canonical_index for canonical_index, (_, source_index) in enumerate(rows)}
+    return copper_positions(board)
 
 
 _ReturnBox = tuple[Decimal, Decimal, Decimal, Decimal]

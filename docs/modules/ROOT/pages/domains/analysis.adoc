@@ -345,7 +345,7 @@ Voltage, current, impedance and frequency quantities require explicit dimensiona
 For a supported horizontal or vertical single-segment TOP route with both signal pins anchored, `return_projection` reports centerline coverage and physical width-rule scopes.
 Rectangular outline, stackup zones, return copper, voids and active Regions are intersected along the routing axis; endpoints follow the declared port order and lengths use Board units.
 Diagonal routes remain unavailable; a route running along a copper, void, zone or active Region rectangle edge reports `boundary-coincidence`.
-`why` on a copper interval or width-scope endpoint identifies its contributing authored edge, including shared Refs; a port-clipped endpoint retains its port and route anchor.
+Route, `copper` and `openings` selectors use the Board inspection row order. Follow an `openings` selector directly in `plaineda inspect BOARD`; use `plaineda why STUDY 'return_projection.intervals[index=N].from'` to locate the authored void edge, including after source rows are reordered or through a shared Ref. `why` on a copper interval or width-scope endpoint identifies its contributing authored edge; a port-clipped endpoint retains its port and route anchor.
 `why` on a rule's `width_min` identifies its physical CSet and Region-Class relation; `below_minimum` also identifies the effective route or segment width.
 A segment width override owns the comparison even when it equals the route default.
 Physical and spacing CSets with the same name remain separate.
