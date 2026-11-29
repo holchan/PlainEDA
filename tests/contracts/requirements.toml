@@ -69,11 +69,12 @@ tests = ["tests.unit.test_creation_workspaces.CreationWorkspaceTests.test_worksp
 
 [[requirements]]
 id = "PLN-UX-PROVENANCE-001"
+witnesses = ["owned-unit", "shared-unit"]
 text = "Field explanation distinguishes owned files, shared references, inline values, composition and defaults."
 doc = "architecture/references-detail.adoc"
 gate = "source-field-provenance"
 implementation_test = "partial"
-tests = ["tests.unit.test_provenance.ProvenanceTests.test_owned_and_shared_units_report_the_actual_declaring_source", "tests.unit.test_provenance.ProvenanceTests.test_inline_and_model_default_are_distinct_in_symbol", "tests.unit.test_provenance.ProvenanceTests.test_composition_sources_edits_and_default_are_explained"]
+tests = ["tests.unit.test_provenance.ProvenanceTests.test_inline_and_model_default_are_distinct_in_symbol", "tests.unit.test_provenance.ProvenanceTests.test_composition_sources_edits_and_default_are_explained"]
 
 [[requirements]]
 id = "PLN-UX-REFERENCE-001"

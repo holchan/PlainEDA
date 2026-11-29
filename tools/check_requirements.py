@@ -7,6 +7,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from requirement_witnesses import static_errors
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -22,7 +24,11 @@ def check(root: Path = ROOT) -> list[str]:
             errors.append(f"Duplicate requirement: {identity}")
         seen.add(identity)
         references = requirement.get("tests", [])
-        if requirement["implementation_test"] != "planned" and not references:
+        if (
+            requirement["implementation_test"] != "planned"
+            and not references
+            and not requirement.get("witnesses")
+        ):
             errors.append(f"Mapped requirement has no protecting test: {identity}")
         for reference in references:
             if not re.fullmatch(r"tests(?:\.[A-Za-z_]\w*){4}", reference):
@@ -47,7 +53,7 @@ def check(root: Path = ROOT) -> list[str]:
             )
             if not found:
                 errors.append(f"Missing protecting test for {identity}: {reference}")
-    return errors
+    return errors + static_errors(root)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ plaineda = "plaineda.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: long combinatorial stress sweep; excluded only by explicit fast selection"]
+markers = ["requirement(id, case): stable scoped source behavior witness", "slow: long combinatorial stress sweep; excluded only by explicit fast selection"]
 pythonpath = ["src"]
 addopts = ["--import-mode=importlib"]
 

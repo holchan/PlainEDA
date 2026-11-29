@@ -303,3 +303,20 @@ residual comparator over retained observations using the included source;
 the original repository and native working directories are unnecessary.
 This verifies evidence integrity and replayable comparisons, not a fresh native run.
 The bundle's externally reported SHA-256 binds its manifest and complete content.
+
+== Scoped requirement witnesses
+
+The owned and shared Symbol unit CLI cases carry individual
+`requirement(id, case)` markers. The registry keeps stable behavior keys; pytest
+node IDs identify the items actually collected. Host-independent registry checks
+verify literal marker bindings without importing tests. Historical dotted test
+references remain existence checks.
+
+New unit receipts retain the full binding inventory before fast selection and
+sharding, then record assigned setup, call and teardown reports. Only three
+passing phases without skips, expected failures or adverse subtests provide a
+passing observation. Fast-excluded cases provide no observation. Parents reconcile
+all shard bindings and assignments; receipts bind source, tests, fixtures, harness,
+profile and mode to executed IDs. Legacy receipts remain historical evidence and
+do not establish these observations. This source-only pilot leaves the parent
+requirement partial and does not qualify native support.

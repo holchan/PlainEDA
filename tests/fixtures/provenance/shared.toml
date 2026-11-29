@@ -1,0 +1,4 @@
+schema="plaineda/symbol/1"
+id="Probe"
+name="Probe"
+units=[{ref="units/unit.toml"}]
