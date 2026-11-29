@@ -6,6 +6,7 @@ import json
 import shutil
 import sys
 import unittest
+from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -341,6 +342,156 @@ class FootprintTests(unittest.TestCase):
                 if table(row).get("number") in {"2", None}
             )
         )
+
+    def test_padstack_replacement_quotes_the_actual_number_in_cli_preview_and_apply(self):
+        shutil.copytree(ROOT / "docs/examples/footprint/contacts-basics", self.package)
+        pins_path = self.package / "footprint.sources" / "pins.toml"
+        pins = load(pins_path)
+        rows = sequence(pins.require("pins"))
+        changed = (
+            rows[0],
+            table(rows[1]).with_field("padstack", "SMD_CIRCLE"),
+            table(rows[2]).with_field("number", '"1"').with_field("padstack", "SMD_CIRCLE"),
+        )
+        pins_path.write_text(dumps(pins.with_field("pins", changed)), encoding="utf-8")
+        workspace_root = self.root / "workspace"
+        initialize_workspace(workspace_root)
+        workspace = load_workspace(workspace_root)
+        arguments = [
+            "footprint",
+            "replace-padstack",
+            str(self.package),
+            "--to",
+            "SMD_1_0x1_2",
+            "--pins",
+            '"1"',
+            "--workspace",
+            str(workspace.root),
+            "--json",
+        ]
+        before = content_digest(self.package)
+        with contextlib.redirect_stdout(io.StringIO()) as preview:
+            self.assertEqual(main(arguments), 0)
+        self.assertEqual(content_digest(self.package), before)
+        preview_result = json.loads(preview.getvalue())
+        expected_path = r'pins[number="\"1\""].padstack'
+        self.assertEqual(preview_result["applied"], False)
+        self.assertEqual(preview_result["changes"][0]["path"], expected_path)
+
+        with contextlib.redirect_stdout(io.StringIO()) as applied:
+            self.assertEqual(main([*arguments, "--apply"]), 0)
+        applied_result = json.loads(applied.getvalue())
+        self.assertEqual(applied_result["applied"], True)
+        self.assertEqual(applied_result["changes"][0]["path"], expected_path)
+        result = read(self.package)
+        assignments = {
+            table(pin).get("number"): table(pin).require("padstack")
+            for pin in sequence(result.section("pins").require("pins"))
+        }
+        self.assertEqual(assignments["1"], "SMD_CIRCLE")
+        self.assertEqual(assignments['"1"'], "SMD_1_0x1_2")
+        self.assertEqual(assignments[None], "SMD_CIRCLE")
+
+    def test_padstack_replacement_encodes_brackets_and_preserves_shared_pin_source(self):
+        shutil.copytree(ROOT / "docs/examples/footprint/contacts-basics", self.package)
+        shared = self.root / "shared" / "pins.toml"
+        shared.parent.mkdir()
+        pins_path = self.package / "footprint.sources" / "pins.toml"
+        pins_path.replace(shared)
+        pins = load(shared)
+        rows = sequence(pins.require("pins"))
+        shared.write_text(
+            dumps(
+                pins.with_field(
+                    "pins",
+                    (rows[0], rows[1], table(rows[2]).with_field("number", "A]1")),
+                )
+            ),
+            encoding="utf-8",
+        )
+        original = shared.read_bytes()
+        manifest = load(self.package / "footprint.toml")
+        domains = table(manifest.require("domains")).with_field(
+            "pins", table(freeze({"ref": "../shared/pins.toml"}))
+        )
+        (self.package / "footprint.toml").write_text(
+            dumps(manifest.with_field("domains", domains)), encoding="utf-8"
+        )
+        plan = replace_padstack(
+            read(self.package),
+            "SMD_1_0x1_2",
+            previous="SMD_CIRCLE",
+            pins=("A]1",),
+        )
+        self.assertEqual(plan.changes[0].path, 'pins[number="A]1"].padstack')
+        updated = apply_replacement(plan, self.state)
+        self.assertEqual(shared.read_bytes(), original)
+        selected = next(
+            table(pin)
+            for pin in sequence(updated.section("pins").require("pins"))
+            if table(pin).get("number") == "A]1"
+        )
+        self.assertEqual(selected.require("padstack"), "SMD_1_0x1_2")
+
+        pins = load(shared)
+        rows = sequence(pins.require("pins"))
+        shared.write_text(
+            dumps(
+                pins.with_field(
+                    "pins",
+                    (
+                        table(rows[2]).with_field("x", -4),
+                        rows[1],
+                        rows[0],
+                    ),
+                )
+            ),
+            encoding="utf-8",
+        )
+        reopened = read(self.package)
+        selected = next(
+            table(pin)
+            for pin in sequence(reopened.section("pins").require("pins"))
+            if table(pin).get("number") == "A]1"
+        )
+        self.assertEqual(selected.require("x"), -4)
+        self.assertEqual(selected.require("padstack"), "SMD_1_0x1_2")
+
+    def test_padstack_apply_refuses_a_valid_but_misdirected_plan(self):
+        shutil.copytree(ROOT / "docs/examples/footprint/contacts-basics", self.package)
+        pins_path = self.package / "footprint.sources" / "pins.toml"
+        pins = load(pins_path)
+        rows = sequence(pins.require("pins"))
+        pins_path.write_text(
+            dumps(
+                pins.with_field(
+                    "pins",
+                    (
+                        rows[0],
+                        table(rows[1]).with_field("padstack", "SMD_CIRCLE"),
+                        table(rows[2]).with_field("number", '"1"').with_field(
+                            "padstack", "SMD_CIRCLE"
+                        ),
+                    ),
+                )
+            ),
+            encoding="utf-8",
+        )
+        plan = replace_padstack(
+            read(self.package),
+            "SMD_1_0x1_2",
+            previous="SMD_CIRCLE",
+            pins=('"1"',),
+        )
+        redirected = replace(
+            plan,
+            changes=(replace(plan.changes[0], path="pins[number=1].padstack"),),
+        )
+        before = content_digest(self.package)
+        with self.assertRaises(PlainEDAError) as caught:
+            apply_replacement(redirected, self.state)
+        self.assertEqual(caught.exception.diagnostic.code, "REPLACEMENT_PLAN_MISMATCH")
+        self.assertEqual(content_digest(self.package), before)
 
     def test_padstack_apply_refuses_a_read_only_workspace_mount_without_publication(self):
         with temporary_directory() as root:

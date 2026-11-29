@@ -6,11 +6,13 @@ import fnmatch
 import hashlib
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 from plaineda.core.comparison import Change as Change
 from plaineda.core.comparison import compare as compare
+from plaineda.core.composition import identity_selector
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import (
     Table,
@@ -184,7 +186,7 @@ def replace_padstack(
         )
         if selected and aliases[text(pin.require("padstack"))].name != replacement:
             selector = (
-                f"number={typed_pin.number}"
+                identity_selector(pin, f"number={typed_pin.number}", key="number")
                 if typed_pin.kind == "NUMBERED"
                 else f"facts={canonical_json(pin.without('id', 'index'))}"
             )
@@ -319,7 +321,31 @@ def apply_replacement(
         (publication.staged / manifest_name).write_text(
             dumps(manifest.with_field("domains", domains)), encoding="utf-8"
         )
+
+        def validate_candidate(candidate: Path) -> Footprint:
+            staged = read(candidate / manifest_name, resolver, location=footprint.root)
+            if _pin_assignments(staged.section("pins")) != _pin_assignments(plan.pins):
+                raise PlainEDAError(
+                    "REPLACEMENT_PLAN_MISMATCH",
+                    "Resolved pin assignments differ from the replacement plan.",
+                )
+            return staged
+
         publication.commit(
-            lambda candidate: read(candidate / manifest_name, resolver, location=footprint.root)
+            validate_candidate
         )
     return read(footprint.root / manifest_name, resolver)
+
+
+def _pin_assignments(document: Table) -> Counter[tuple[str, str, str]]:
+    assignments: Counter[tuple[str, str, str]] = Counter()
+    for raw in sequence(document.get("pins")):
+        pin = table(raw)
+        padstack = text(pin.get("padstack", ""))
+        number = text(pin.get("number", ""))
+        if number:
+            assignments[("number", canonical_json(number), padstack)] += 1
+        else:
+            facts = canonical_json(pin.without("id", "index", "padstack"))
+            assignments[("facts", facts, padstack)] += 1
+    return assignments
