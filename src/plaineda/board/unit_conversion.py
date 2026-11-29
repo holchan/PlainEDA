@@ -1223,6 +1223,25 @@ def _item_touches(
     g2: Line | Arc | Circle | Path | m.CopperShape,
     w2: Decimal,
 ) -> bool:
+    for shape, other, width in ((g1, g2, w2), (g2, g1, w1)):
+        edges = _rectangle_edges(shape) if isinstance(shape, m.CopperShape) else None
+        if edges is None:
+            continue
+        if isinstance(other, Arc):
+            exact = _exact_arc_rectangle_contact(other, width, edges)
+            if exact is not None:
+                return exact
+        if isinstance(other, Line | Circle):
+            points = (other.start, other.end) if isinstance(other, Line) else (other.center,)
+            return any(
+                min(edge.start.x for edge in edges)
+                <= point.x
+                <= max(edge.start.x for edge in edges)
+                and min(edge.start.y for edge in edges)
+                <= point.y
+                <= max(edge.start.y for edge in edges)
+                for point in points
+            ) or any(_exact_track_contact(edge, Decimal(0), other, width) for edge in edges)
     if isinstance(g1, m.CopperShape):
         if isinstance(g2, m.CopperShape):
             return _copper_shape_touches_copper_shape(g1, g2)
@@ -1249,6 +1268,31 @@ def _via_radius_on_layer(
             if padstack.drill.kind != "NONE" and padstack.drill.width > 0:
                 return padstack.drill.width / Decimal(2)
     return Decimal(0)
+
+
+def _via_rectangle_on_layer(board: m.Board, via: m.Via, layer: str) -> m.CopperShape | None:
+    pads = [
+        pad
+        for recipe in board.padstacks
+        if recipe.name == via.padstack
+        for pad in recipe.pads
+        if pad.selector.upper() == layer.upper() and pad.category == "REGULAR"
+    ]
+    if len(pads) != 1 or pads[0].shape != "RECTANGLE" or pads[0].flash is not None:
+        return None
+    pad = pads[0]
+    x = Fraction(via.at.x) + Fraction(pad.offset.x)
+    y = Fraction(via.at.y) + Fraction(pad.offset.y)
+    dx, dy = Fraction(pad.width) / 2, Fraction(pad.height) / 2
+    corners = tuple(
+        Point(decimal_from_fraction(x + a * dx), decimal_from_fraction(y + b * dy))
+        for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    )
+    return m.CopperShape(
+        via.net,
+        layer,
+        Path(tuple(Line(corners[i], corners[(i + 1) % 4]) for i in range(4)), closed=True),
+    )
 
 
 def _via_spans_layer(via: m.Via, layer: str, stackup_layers: tuple[str, ...]) -> bool:
@@ -1333,6 +1377,24 @@ def _verify_converted_topology(orig_board: m.Board, conv_board: m.Board) -> None
             if not via.net or not _via_spans_layer(via, layer, stackup_tuple):
                 continue
             orig_via = orig_board.routing.vias[v_idx]
+            rectangle = _via_rectangle_on_layer(conv_board, via, layer)
+            original_rectangle = _via_rectangle_on_layer(orig_board, orig_via, layer)
+            if rectangle is not None and original_rectangle is not None:
+                b = _element_bounds(rectangle.boundary, Decimal(0))
+                conv_items.append(
+                    (
+                        b[0],
+                        b[1],
+                        b[2],
+                        b[3],
+                        via.net,
+                        rectangle,
+                        Decimal(0),
+                        f"routing.vias[index={v_idx},net={via.net}]",
+                    )
+                )
+                orig_items.append((original_rectangle, Decimal(0)))
+                continue
             r_conv = _via_radius_on_layer(conv_board.padstacks, via.padstack, layer)
             r_orig = _via_radius_on_layer(orig_board.padstacks, orig_via.padstack, layer)
             b = (
