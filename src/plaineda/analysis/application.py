@@ -512,15 +512,60 @@ def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
 
 
 def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
-    """Explain expanded sink members through the study and Board source owners."""
+    """Explain derived study fields through their declaring sources and assets."""
     if value.graph is None or value.path is None:
         raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Explanation requires a source closure.")
     graph, owner = value.graph, value.path
+    value.snapshot.verify()
     if value.document.get("schema") == port_geometry.SCHEMA:
         return explain(graph, value.document, path, owner)
     if value.document.get("schema") == dielectric.SCHEMA:
         return dielectric.provenance(graph, owner, value.display, path)
     study = resolve_study(owner, graph)
+    if isinstance(study, CircuitTransientStudy) and path[:1] == ("circuit_semantics",):
+        origins = explain(graph, study.document, ("circuit",), study.path)
+        circuit = study.circuit
+        components = (
+            (
+                "resistor",
+                circuit.resistor.name,
+                circuit.resistor_line,
+                {
+                    "name": ("name",),
+                    "terminals": ("positive", "negative"),
+                    "resistance": ("value",),
+                    "authored_value": ("value",),
+                },
+            ),
+            (
+                "capacitor",
+                circuit.capacitor.name,
+                circuit.capacitor_line,
+                {
+                    "name": ("name",),
+                    "positive": ("positive",),
+                    "negative": ("negative",),
+                    "capacitance": ("value",),
+                    "authored_capacitance": ("value",),
+                    "initial_voltage": ("IC",),
+                    "authored_initial_voltage": ("IC",),
+                },
+            ),
+        )
+        for component, name, line, operands in components:
+            if len(path) > 1 and path[1] != component:
+                continue
+            selected = (
+                operands.get(path[2], ())
+                if len(path) > 2
+                else tuple(dict.fromkeys(operand for row in operands.values() for operand in row))
+            )
+            origins += tuple(
+                Provenance("asset", str(study.circuit_path), (name, operand), line=line)
+                for operand in selected
+            )
+        graph.snapshot().verify()
+        return origins
     if isinstance(study, BoardNetworkStudy):
         return network.provenance(study, graph, value.display, path)
     if isinstance(study, BoardDcDropStudy):
@@ -591,8 +636,14 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
     return (
         ("Kind", "circuit-transient"),
         ("Circuit", str(document.require("circuit"))),
-        ("Resistor", f"{resistor.require('name')} = {resistor.require('resistance')}"),
-        ("Capacitor", f"{capacitor.require('name')} = {capacitor.require('capacitance')}"),
+        (
+            "Resistor",
+            f"{resistor.require('name')} = {describe_quantity(resistor.require('resistance'))}",
+        ),
+        (
+            "Capacitor",
+            f"{capacitor.require('name')} = {describe_quantity(capacitor.require('capacitance'))}",
+        ),
         ("Native execution", str(readiness.require("status"))),
     )
 

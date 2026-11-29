@@ -345,7 +345,16 @@ def parse_circuit(raw: bytes, path: Path) -> ParsedCircuit:
         if line_bytes.endswith(b"\r")
         else b"\n"
     )
-    return ParsedCircuit(title, observed_node, resistor, capacitor, end_indexes[0], line_ending)
+    return ParsedCircuit(
+        title,
+        observed_node,
+        resistor,
+        capacitor,
+        end_indexes[0],
+        line_ending,
+        next(line for device, _, line in devices if device == "R"),
+        next(line for device, _, line in devices if device == "C"),
+    )
 
 
 def validate_vectors(vectors: tuple[VoltageVector, ...], nodes: frozenset[str], path: Path) -> None:

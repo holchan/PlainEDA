@@ -6,6 +6,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from dataclasses import replace
 from decimal import Decimal, getcontext
 from pathlib import Path
 
@@ -96,6 +97,9 @@ class AnalysisRCTests(unittest.TestCase):
         self.assertEqual(study.circuit.resistor.resistance.value, Decimal("1000"))
         self.assertEqual(study.circuit.capacitor.capacitance.value, Decimal("1e-9"))
         self.assertEqual(study.circuit.capacitor.initial_voltage.value, Decimal("1"))
+        self.assertEqual(study.circuit.resistor_line, 2)
+        self.assertEqual(study.circuit.capacitor_line, 3)
+        self.assertEqual(study.circuit, replace(study.circuit, resistor_line=4, capacitor_line=2))
         self.assertFalse(any(decimal_context.flags.values()))
 
         plan = plan_deck(study)
