@@ -1,8 +1,9 @@
 """Dielectric characterization sources, Board bindings and evaluations."""
 
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from pathlib import Path
 
+from plaineda.analysis.interpolation import linear
 from plaineda.analysis.model import (
     BoardMaterialBinding,
     DielectricCharacterization,
@@ -242,17 +243,23 @@ def _evaluate_characterization(
     lower, upper = model.points[first], model.points[last]
     if first == last:
         permittivity, loss, method = lower.relative_permittivity, lower.loss_tangent, "exact"
+        permittivity_rounded = loss_rounded = False
         basis = f"{model.path}:points[{first}]"
     else:
-        with localcontext() as context:
-            context.prec = 50
-            ratio = (frequency.value - lower.frequency.value) / (
-                upper.frequency.value - lower.frequency.value
-            )
-            permittivity = lower.relative_permittivity + ratio * (
-                upper.relative_permittivity - lower.relative_permittivity
-            )
-            loss = lower.loss_tangent + ratio * (upper.loss_tangent - lower.loss_tangent)
+        permittivity, permittivity_rounded = linear(
+            frequency.value,
+            lower.frequency.value,
+            upper.frequency.value,
+            lower.relative_permittivity,
+            upper.relative_permittivity,
+        )
+        loss, loss_rounded = linear(
+            frequency.value,
+            lower.frequency.value,
+            upper.frequency.value,
+            lower.loss_tangent,
+            upper.loss_tangent,
+        )
         method = "interpolated"
         basis = f"{model.path}:points[{first}:{last}]"
     return table(
@@ -261,6 +268,10 @@ def _evaluate_characterization(
                 "frequency": {"value": frequency.value, "unit": frequency.unit},
                 "relative_permittivity": permittivity,
                 "loss_tangent": loss,
+                "rounded": {
+                    "relative_permittivity": permittivity_rounded,
+                    "loss_tangent": loss_rounded,
+                },
                 "evaluation": method,
                 "source": str(model.path),
                 "model": model.material,

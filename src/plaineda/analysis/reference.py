@@ -362,7 +362,12 @@ _CONTRACTS = {
         "dielectric-characterization",
         "plaineda/dielectric-characterization/1",
         _MODEL_FIELDS,
-        "Temperature-specific dielectric curve with unique ascending frequencies.",
+        "Temperature-specific dielectric curve with unique ascending frequencies. "
+        "Linear interpolation evaluates the final coefficient exactly as a rational number. "
+        "Representable terminating results remain exact; other results are rounded once to "
+        "50 significant digits, half-even, independently of the caller's Decimal context. "
+        "Each evaluation reports rounded.relative_permittivity and rounded.loss_tangent; "
+        "exact knots have two false flags. Product numeric bounds apply.",
         natural_key="material",
     ),
 }

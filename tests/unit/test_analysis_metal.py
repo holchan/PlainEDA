@@ -5,7 +5,7 @@ import json
 import shutil
 import unittest
 from contextlib import redirect_stdout
-from decimal import Decimal, Inexact, Rounded, getcontext, localcontext
+from decimal import ROUND_DOWN, ROUND_UP, Decimal, Inexact, Rounded, localcontext
 from pathlib import Path
 
 from plaineda.application import Context, registry
@@ -131,18 +131,26 @@ class MetalStudyTests(unittest.TestCase):
         with temporary_directory() as root:
             study, _ = self.package(root)
             self.edit(study, "50 degC", "30 degC")
-            getcontext().clear_flags()
-            with localcontext() as context:
-                context.prec = 2
-                context.traps[Inexact] = True
-                context.traps[Rounded] = True
-                row = table(sequence(self.binding(load(study)).require("evaluations"))[0])
-            self.assertEqual(
-                table(row.require("conductivity")).get("value"),
-                Decimal("57095856.666666666666666666666666666666666666666667"),
-            )
-            self.assertTrue(row.get("rounded"))
-            self.assertFalse(any(getcontext().flags.values()))
+            for rounding in (ROUND_UP, ROUND_DOWN):
+                with self.subTest(rounding=rounding), localcontext() as context:
+                    context.prec = 2
+                    context.rounding = rounding
+                    context.traps[Inexact] = True
+                    context.traps[Rounded] = True
+                    context.flags[Inexact] = True
+                    settings = (context.prec, context.rounding, dict(context.traps))
+                    flags = dict(context.flags)
+                    row = table(sequence(self.binding(load(study)).require("evaluations"))[0])
+                    self.assertEqual(
+                        table(row.require("conductivity")).get("value"),
+                        Decimal("57095856.666666666666666666666666666666666666666667"),
+                    )
+                    self.assertIs(row.get("rounded"), True)
+                    self.assertEqual(sequence(row.require("rows")), (1, 2))
+                    self.assertEqual(
+                        (context.prec, context.rounding, dict(context.traps)), settings
+                    )
+                    self.assertEqual(dict(context.flags), flags)
 
     def test_multiple_bindings_quoted_rename_and_case_insensitive_member(self):
         with temporary_directory() as root:
