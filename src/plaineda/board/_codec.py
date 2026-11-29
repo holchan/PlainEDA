@@ -204,8 +204,6 @@ def route(document: Table) -> m.Route:
         kwargs = {key: value(annotations[key], selected) for key, selected in row.entries}
         construct_segment = cast(Callable[..., m.RouteSegment], m.RouteSegment)
         segment = construct_segment(geometry=geometry, **kwargs)
-        if segment.width == width:
-            segment = replace(segment, width=None)
         # Whole-routing normalization knows via/endpoint barriers. A local
         # record decoder must not erase a boundary before that context exists.
         segments.append(segment)
@@ -278,6 +276,17 @@ def mergeable(first: m.RouteSegment, second: m.RouteSegment) -> bool:
     return False
 
 
+def physical_route(route: m.Route) -> m.Route:
+    """Retain ordered geometry while eliding physically redundant width assignments."""
+    return replace(
+        route,
+        segments=tuple(
+            replace(segment, width=None) if segment.width == route.width else segment
+            for segment in route.segments
+        ),
+    )
+
+
 def route_data(route: m.Route) -> Table:
     rows: list[Table] = []
     for segment in route.segments:
@@ -289,8 +298,6 @@ def route_data(route: m.Route) -> Table:
             row = row.with_field("center", encode(geometry.center)).with_field(
                 "clockwise", geometry.clockwise
             )
-        if segment.width == route.width:
-            row = row.without("width")
         rows.append(row)
     fields_: list[tuple[str, Value]] = [
         ("net", route.net),

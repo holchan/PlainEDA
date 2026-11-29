@@ -239,6 +239,7 @@ def _publish_source_conversion(
                 conversion.converted_board.board,
                 package_publication.staged / "board.toml",
                 final_manifest=destination / "board.toml",
+                authored_routing=True,
             )
             _preserve_unrelated_files(
                 source_root, package_publication.staged, conversion.snapshot, manifest

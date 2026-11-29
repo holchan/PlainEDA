@@ -4,7 +4,7 @@ from collections import defaultdict, deque
 from dataclasses import replace
 
 from plaineda.board import model, source
-from plaineda.board._codec import encode
+from plaineda.board._codec import encode, physical_route
 from plaineda.core.document import Table, Value, canonical_json, sequence, table
 
 
@@ -33,7 +33,7 @@ def _shape_document(shape: model.CopperShape) -> Table:
 def route_positions(board: model.Board) -> dict[int, int]:
     """Map unchanged model routes to their normalized Board inspection rows."""
     visible = sequence(_canonical_section("routing", board.routing).get("routes", ()))
-    source_rows = tuple(encode(route) for route in board.routing.routes)
+    source_rows = tuple(encode(physical_route(route)) for route in board.routing.routes)
     return _positions(source_rows, visible)
 
 

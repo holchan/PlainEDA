@@ -1,5 +1,6 @@
 """Board capabilities behind the same source operations as the other CAD engines."""
 
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,7 +20,7 @@ from plaineda.application import (
 )
 from plaineda.board import engine, source
 from plaineda.board._codec import route as decode_route
-from plaineda.board.model import Board
+from plaineda.board.model import Board, Route
 from plaineda.core.composition import field_part, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
@@ -207,6 +208,20 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     return explain(graph, graph.document(owner), query, owner)
 
 
+def _ordered_physical_route(route: Route) -> Route:
+    width = route.segments[0].width
+    if width is None:
+        width = route.width
+    return replace(
+        route,
+        width=width,
+        segments=tuple(
+            replace(segment, width=segment.width if segment.width is not None else route.width)
+            for segment in route.segments
+        ),
+    )
+
+
 def read(value: Loaded, path: tuple[str, ...]) -> FieldReading | None:
     """Resolve constant segment widths and their unique ordered authored counterpart."""
     if (
@@ -237,9 +252,12 @@ def read(value: Loaded, path: tuple[str, ...]) -> FieldReading | None:
     declaration = table(root.require("routing"))
     authored = graph.resolve_table(relationship(declaration), owner=graph.owner(declaration, owner))
     rows = tuple(table(row) for row in sequence(authored.get("routes", ())))
-    # Decoder equality includes oriented geometry and segment order, but elides
-    # equal width overrides. Inspect raw presence only after this correspondence.
-    matches = [index for index, row in enumerate(rows) if decode_route(row) == resolved]
+    physical = _ordered_physical_route(resolved)
+    matches = [
+        index
+        for index, row in enumerate(rows)
+        if _ordered_physical_route(decode_route(row)) == physical
+    ]
     origins = (Provenance("default/derived", field=path),)
     if len(matches) == 1:
         index = matches[0]
