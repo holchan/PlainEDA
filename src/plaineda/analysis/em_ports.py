@@ -22,7 +22,7 @@ from plaineda.analysis.port_geometry import (
     record,
     triple,
 )
-from plaineda.core.composition import field_part, field_path, selector_parts
+from plaineda.core.composition import field_part, field_path, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, freeze, table
 from plaineda.core.provenance import Provenance, explain
@@ -112,6 +112,7 @@ def resolve(
             f"{path}:geometry.ref",
             "Use a portable existing port-geometry Ref. " + exc.diagnostic.remedy,
         ) from exc
+    geometry_path = graph.owner(raw, geometry_path)
     geometry = parse(raw, geometry_path)
     sheets, metals = dict(geometry.sheets), dict(geometry.conductors)
     ports: list[LumpedPort] = []
@@ -267,23 +268,22 @@ def provenance(
     name, selector = field_part(path[0])
     if name != "ports" or not selector:
         return explain(graph, study.document, path, study.path)
-    key, _, selected = selector_parts(selector)
-    candidates = [
-        (i, p)
-        for i, p in enumerate(study.ports)
-        if (
-            p.name == selected if key == "name" else str(i) == selected if key == "index" else False
-        )
-    ]
-    if len(candidates) != 1:
-        return explain(graph, study.document, path, study.path)
-    _, port = candidates[0]
-    prefix = path[0]
-    fields = [f"{prefix}.{k}" for k in ("positive", "reference", "surface.sheet", "surface.at")]
+    selected = lookup(inspection(study), path[:1])
+    matched = next(
+        ((i, p) for i, p in enumerate(study.ports) if port_document(p) == selected), None
+    )
+    if matched is None:
+        raise PlainEDAError("FIELD_NOT_FOUND", "Resolved field does not exist.", ".".join(path))
+    index, port = matched
+    prefix = f"ports[index={index}]"
+    fields = [f"{prefix}.surface.sheet", f"{prefix}.surface.at"]
     result = [
-        origin
-        for field in fields
-        for origin in explain(graph, study.document, field_path(field), study.path)
+        Provenance("inline", str(study.path), ("geometry", "ref")),
+        *(
+            origin
+            for field in fields
+            for origin in explain(graph, study.document, field_path(field), study.path)
+        ),
     ]
     geometry_fields = [
         "length_unit",
@@ -291,14 +291,26 @@ def provenance(
             f"sheets.{json.dumps(port.sheet)}.faces[index={port.face_index}].{k}"
             for k in ("min", "max")
         ),
-        *(
-            f"conductors.{json.dumps(c)}.{k}"
-            for c in (port.positive, port.reference)
-            for k in ("min", "max")
-        ),
     ]
     result.extend(
         Provenance("shared-ref", str(study.geometry.path), field_path(field))
         for field in geometry_fields
     )
+    if path[1] == "line":
+        endpoint = path[2] if len(path) > 2 else ""
+        for field, role, conductor in (
+            ("from_mm", "reference", port.reference),
+            ("to_mm", "positive", port.positive),
+        ):
+            if endpoint and endpoint != field:
+                continue
+            result.extend(explain(graph, study.document, (prefix, role), study.path))
+            result.extend(
+                Provenance(
+                    "shared-ref",
+                    str(study.geometry.path),
+                    field_path(f"conductors.{json.dumps(conductor)}.{k}"),
+                )
+                for k in ("min", "max")
+            )
     return tuple(result)
