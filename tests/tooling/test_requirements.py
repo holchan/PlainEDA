@@ -37,6 +37,27 @@ class RequirementTests(unittest.TestCase):
             self.assertEqual(len(check(root)), 1)
             self.assertIn("Missing protecting test", check(root)[0])
 
+    def test_registry_witness_checks_do_not_import_the_test_module(self):
+        with temporary_directory() as root:
+            registry = root / "tests/contracts/requirements.toml"
+            registry.parent.mkdir(parents=True)
+            registry.write_text(
+                '[[requirements]]\nid="TEST"\nimplementation_test="partial"\n'
+                'witnesses=["owned-unit"]\n',
+                encoding="utf-8",
+            )
+            module = root / "tests/unit/test_fixture.py"
+            module.parent.mkdir()
+            source = (
+                'raise RuntimeError("never import")\n'
+                '@pytest.mark.requirement("TEST", "owned-unit")\n'
+                "def test_renamable(): pass\n"
+            )
+            module.write_text(source, encoding="utf-8")
+            self.assertEqual(check(root), [])
+            module.write_text(source.replace("owned-unit", "unknown-unit"), encoding="utf-8")
+            self.assertTrue(check(root))
+
 
 if __name__ == "__main__":
     unittest.main()

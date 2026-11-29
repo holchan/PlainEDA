@@ -19,6 +19,9 @@ from threading import Event
 from typing import Any, cast
 from uuid import uuid4
 
+from requirement_witnesses import SCHEMA, definitions, observations, validate_inventory
+from requirement_witnesses import digest as witness_digest
+
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED_DIRECTORIES = frozenset(
     {"__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "node_modules"}
@@ -111,6 +114,7 @@ def revision_fingerprints(
             (
                 ROOT / "tools/run_unit_tests.py",
                 ROOT / "tools/unit_test_worker.py",
+                ROOT / "tools/requirement_witnesses.py",
                 ROOT / "conftest.py",
                 ROOT / "pyproject.toml",
                 ROOT / "pytest.ini",
@@ -123,7 +127,13 @@ def revision_fingerprints(
         "spec": spec_fingerprint,
         "selection": hashlib.sha256(
             json.dumps(
-                {"profile": profile, "selection": _selection(profile)}, sort_keys=True
+                {
+                    "profile": profile,
+                    "selection": _selection(profile),
+                    "witness_schema": SCHEMA,
+                    "bindings": definitions(ROOT),
+                },
+                sort_keys=True,
             ).encode()
         ).hexdigest(),
     }
@@ -314,6 +324,17 @@ def _mode_record(mode: str, result: ProcessResult, run_root: Path) -> dict[str, 
     for key in ("collection_sha256", "inventory_sha256", "slow_sha256", "profile", "selection"):
         if isinstance(summary.get(key), str):
             record[key] = summary[key]
+    for key in (
+        "witness_schema",
+        "requirement_inventory",
+        "requirement_inventory_sha256",
+        "requirement_outcomes",
+        "requirement_observations",
+        "assigned_node_ids",
+        "completed_node_ids",
+    ):
+        if key in summary:
+            record[key] = summary[key]
     return record
 
 
@@ -353,7 +374,10 @@ def _collections_match(records: list[dict[str, Any]]) -> bool:
         and re.fullmatch(r"[0-9a-f]{64}", records[0][key]) is not None
         and records[0][key] == records[1].get(key)
         for key in ("collection_sha256", "inventory_sha256", "slow_sha256")
-    ) and all(records[0].get(key) == records[1].get(key) for key in ("profile", "selection"))
+    ) and all(
+        records[0].get(key) == records[1].get(key)
+        for key in ("profile", "selection", "witness_schema", "requirement_inventory_sha256")
+    )
 
 
 def _selection(profile: str) -> str:
@@ -396,6 +420,21 @@ def _aggregate_mode(
         else 0
         for key in ("passed", "failed", "skipped")
     }
+    record["requirement_observations"] = (
+        sorted(
+            (row for shard in shards for row in shard.get("requirement_observations", [])),
+            key=lambda row: (row["requirement"], row["case"]),
+        )
+        if validation_error is None
+        else []
+    )
+    for key in ("assigned_node_ids", "completed_node_ids"):
+        record[key] = sorted(node for shard in shards for node in shard.get(key, []))
+    record["requirement_outcomes"] = (
+        [row for shard in shards for row in shard.get("requirement_outcomes", [])]
+        if validation_error is None
+        else []
+    )
     for name in ("stdout", "stderr"):
         path = output / f"{mode}.{name}.log"
         with path.open("wb") as stream:
@@ -427,6 +466,7 @@ def _node_ids(value: Any) -> list[str]:
 def _validate_shards(mode: str, results: list[ProcessResult], profile: str = "full") -> None:
     if not results:
         raise ValueError("No unit shards completed.")
+    binding_inventory = None
     collection: tuple[list[str], list[str], list[str]] | None = None
     for index, result in enumerate(results):
         summary = result.summary
@@ -468,6 +508,29 @@ def _validate_shards(mode: str, results: list[ProcessResult], profile: str = "fu
             or summary.get("tests") != len(assigned)
         ):
             raise ValueError("Shard identity, collection or completion is inconsistent.")
+        if summary.get("witness_schema") != SCHEMA:
+            raise ValueError("Missing current requirement witness scheme.")
+        bindings = validate_inventory(
+            summary.get("requirement_inventory"), definitions(ROOT), inventory
+        )
+        if summary.get("requirement_inventory_sha256") != witness_digest(bindings):
+            raise ValueError("Requirement inventory digest differs.")
+        if binding_inventory is not None and bindings != binding_inventory:
+            raise ValueError("Shard requirement binding inventories differ.")
+        binding_inventory = bindings
+        observed = observations(bindings, assigned, summary.get("requirement_outcomes"))
+        if summary.get("requirement_observations") != observed:
+            raise ValueError("Requirement observations disagree with assigned phase evidence.")
+        for row in observed:
+            if row["observation"] == "passed" and (
+                row["node_id"] not in summary["completed_node_ids"]
+                or any(
+                    row["node_id"] in summary.get(key, [])
+                    for key in ("failure_cases", "error_cases", "skipped_cases")
+                )
+                or summary.get("infrastructure_error") is not False
+            ):
+                raise ValueError("Requirement passed observation conflicts with item outcome.")
         subtests = cast(dict[str, Any], summary.get("subtests"))
         if (
             not isinstance(summary.get("subtests"), dict)
@@ -552,6 +615,7 @@ def main() -> int:
     before = revision_fingerprints(args.spec_fingerprint, args.profile)
     manifest: dict[str, Any] = {
         "schema": "plaineda/unit-test-run/1",
+        "witness_schema": SCHEMA,
         "run_id": run_id,
         "suite": "tests/unit",
         "profile": "python-unit" if args.profile == "full" else "python-unit-fast",

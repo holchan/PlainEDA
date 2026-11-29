@@ -8,6 +8,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from requirement_witnesses import SCHEMA, definitions, digest, observations, validate_inventory
+
 
 class UnitTestReportPlugin:
     """Retain one terminal outcome for each repository-relative pytest item."""
@@ -17,6 +19,8 @@ class UnitTestReportPlugin:
     ) -> None:
         if profile not in {"full", "fast"}:
             raise ValueError("Unknown unit selection profile.")
+        self.requirement_inventory: list[dict[str, str]] = []
+        self.requirement_definitions = definitions(root)
         self.profile = profile
         self.inventory_node_ids: list[str] = []
         self.slow_node_ids: list[str] = []
@@ -71,6 +75,29 @@ class UnitTestReportPlugin:
             for item, node_id in zip(session.items, collected, strict=True)
             if item.get_closest_marker("slow") is not None
         )
+        for item, node_id in zip(session.items, collected, strict=True):
+            for marker in getattr(item, "iter_markers", lambda name: [])("requirement"):
+                if (
+                    len(marker.args) != 2
+                    or marker.kwargs
+                    or any(not isinstance(arg, str) for arg in marker.args)
+                ):
+                    self.infrastructure_messages.append("Malformed requirement marker.")
+                    continue
+                self.requirement_inventory.append(
+                    {
+                        "requirement": marker.args[0],
+                        "case": marker.args[1],
+                        "node_id": node_id,
+                    }
+                )
+        self.requirement_inventory.sort(key=lambda row: (row["requirement"], row["case"]))
+        try:
+            validate_inventory(
+                self.requirement_inventory, self.requirement_definitions, self.inventory_node_ids
+            )
+        except ValueError as exc:
+            self.infrastructure_messages.append(str(exc))
         slow = set(self.slow_node_ids)
         self.collection_node_ids = [
             node_id
@@ -164,7 +191,34 @@ class UnitTestReportPlugin:
             and not error_cases
             and not infrastructure_error
         )
+        requirement_outcomes = [
+            {
+                "node_id": binding["node_id"],
+                "reports": [
+                    {
+                        "phase": report.when,
+                        "outcome": report.outcome,
+                        "expected_failure": hasattr(report, "wasxfail"),
+                        "subtest": getattr(report, "context", None) is not None,
+                    }
+                    for report in self.reports.get(binding["node_id"], [])
+                ],
+            }
+            for binding in self.requirement_inventory
+            if binding["node_id"] in self.node_ids
+        ]
+        requirement_observations = observations(
+            self.requirement_inventory, self.node_ids, requirement_outcomes
+        )
+        if infrastructure_error:
+            for observation in requirement_observations:
+                observation["observation"] = "not-passed"
         summary: dict[str, Any] = {
+            "witness_schema": SCHEMA,
+            "requirement_inventory": self.requirement_inventory,
+            "requirement_inventory_sha256": digest(self.requirement_inventory),
+            "requirement_outcomes": requirement_outcomes,
+            "requirement_observations": requirement_observations,
             "schema": "plaineda/unit-run/1",
             "optimized": sys.flags.optimize > 0,
             "profile": self.profile,
