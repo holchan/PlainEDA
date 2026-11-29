@@ -1664,9 +1664,36 @@ def _exact_arc_rectangle_contact(arc: Arc, width: Decimal, edges: tuple[Line, ..
 def _exact_arc_line_contact(
     arc: Arc, arc_width: Decimal, line: Line, line_width: Decimal
 ) -> bool | None:
-    """Compare a circular stroke with an axis-aligned straight stroke exactly."""
+    """Compare round strokes in an axis-aligned or finite exact rotated frame."""
     if line.start.x != line.end.x and line.start.y != line.end.y:
-        return None
+        dx = Fraction(line.end.x) - Fraction(line.start.x)
+        dy = Fraction(line.end.y) - Fraction(line.start.y)
+        squared = dx * dx + dy * dy
+        length = Fraction(isqrt(squared.numerator), isqrt(squared.denominator))
+        if length * length != squared:
+            return None
+        cosine, sine = dx / length, dy / length
+        try:
+            decimal_from_fraction(cosine)
+            decimal_from_fraction(sine)
+        except PlainEDAError as error:
+            if error.diagnostic.code != "NON_TERMINATING_DECIMAL":
+                raise
+            return None
+
+        center = arc.center
+
+        def rotate(point: Point) -> Point:
+            x = Fraction(point.x) - Fraction(center.x)
+            y = Fraction(point.y) - Fraction(center.y)
+            return Point(
+                decimal_from_fraction(cosine * x + sine * y),
+                decimal_from_fraction(-sine * x + cosine * y),
+            )
+
+        # This determinant-one isometry preserves distances, caps and sweep sense.
+        arc = Arc(rotate(arc.start), rotate(arc.end), rotate(center), arc.clockwise)
+        line = Line(rotate(line.start), rotate(line.end))
     # A segment is a degenerate axis-aligned rectangle. The two stroke radii
     # sum to the distance allowance, including both round endpoint caps.
     return _exact_arc_rectangle_contact(
