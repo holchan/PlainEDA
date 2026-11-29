@@ -1,8 +1,12 @@
 """Keep public references and operation snapshots independent of traversal accidents."""
 
+import json
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
+from io import StringIO
 
+from plaineda.cli import main
 from plaineda.commands.artifacts import load
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps
@@ -181,6 +185,60 @@ class SourceEncodingTests(unittest.TestCase):
                 )
                 loaded.append(load(path, EMPTY_RESOLVER))
             self.assertEqual(compare(loaded[0].semantic, loaded[1].semantic), ())
+
+    def test_port_geometry_diff_distinguishes_literal_conductor_keys(self):
+        header = 'schema = "plaineda/port-geometry/1"\nlength_unit = "mm"\nsheets = {}\n'
+        signal = '[conductors.SIG]\nmin = [0, 0, 0]\nmax = [10, 1, 1]\n'
+        dotted = '[conductors."SIG."]\nmin = [15, 0, 0]\nmax = [20, 1, 1]\n'
+        with temporary_directory() as root:
+            before, after, reordered = (
+                root / name for name in ("before.toml", "after.toml", "reordered.toml")
+            )
+            before.write_text(header + signal + dotted, encoding="utf-8")
+            after.write_text(
+                header + signal.replace("[10,", "[11,") + dotted.replace("[20,", "[22,"),
+                encoding="utf-8",
+            )
+            reordered.write_text(header + dotted + signal, encoding="utf-8")
+            for flags in ([], ["--json"]):
+                with self.subTest(flags=flags):
+                    output = StringIO()
+                    with redirect_stdout(output):
+                        code = main(["diff", str(before), str(after), *flags])
+                    self.assertEqual(code, 2, output.getvalue())
+                    if flags:
+                        self.assertEqual(
+                            json.loads(output.getvalue()),
+                            {
+                                "equivalent": False,
+                                "changes": [
+                                    {
+                                        "path": path,
+                                        "before": old,
+                                        "after": new,
+                                        "before_present": True,
+                                        "after_present": True,
+                                    }
+                                    for path, old, new in (
+                                        ("conductors.SIG.max[0]", 10, 11),
+                                        ('conductors."SIG.".max[0]', 20, 22),
+                                    )
+                                ],
+                            },
+                        )
+                    else:
+                        self.assertIn("conductors.SIG.max[0]: 10 -> 11", output.getvalue())
+                        self.assertIn('conductors."SIG.".max[0]: 20 -> 22', output.getvalue())
+                    output = StringIO()
+                    with redirect_stdout(output):
+                        code = main(["diff", str(before), str(reordered), *flags])
+                    self.assertEqual(code, 0, output.getvalue())
+                    if flags:
+                        self.assertEqual(
+                            json.loads(output.getvalue()), {"equivalent": True, "changes": []}
+                        )
+                    else:
+                        self.assertEqual(output.getvalue(), "Semantically equivalent\n")
 
 
 if __name__ == "__main__":

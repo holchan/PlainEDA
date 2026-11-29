@@ -252,7 +252,8 @@ def _ordered_entries(entries: tuple[tuple[str, Value], ...]) -> tuple[tuple[str,
     )
 
 
-def _key(key: str) -> str:
+def format_key(key: str) -> str:
+    """Format one literal table key using canonical TOML quoting."""
     if re.fullmatch(r"[A-Za-z0-9_-]+", key):
         return key
     return json.dumps(key, ensure_ascii=False).replace("\x7f", "\\u007f")
@@ -263,7 +264,7 @@ def _inline(value: Value) -> str:
         return (
             "{ "
             + ", ".join(
-                f"{_key(key)} = {_inline(item)}" for key, item in _ordered_entries(value.entries)
+                f"{format_key(key)} = {_inline(item)}" for key, item in _ordered_entries(value.entries)
             )
             + " }"
         )
@@ -299,12 +300,12 @@ def dumps(document: Table) -> str:
                 and all(isinstance(item, Table) for item in value)
             ):
                 continue
-            lines.append(f"{_key(key)} = {_inline(value)}")
+            lines.append(f"{format_key(key)} = {_inline(value)}")
             if not prefix and key == "schema" and index == 0:
                 lines.append("")
         for key, value in entries:
             path = (*prefix, key)
-            name = ".".join(map(_key, path))
+            name = ".".join(map(format_key, path))
             if isinstance(value, Table):
                 emit(value, path, f"[{name}]")
             elif (
