@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from decimal import Decimal
 
 from plaineda.board import model as m
@@ -152,9 +153,6 @@ def _validate_components_and_pins(
     check_point = cast(Callable[[Point], None], point)
     terminal_positions: dict[str, Point] = {}
     terminals: set[str] = set()
-    pin_catalog = {
-        key: Pin.read_all(footprint.section("pins")) for key, footprint in definitions.items()
-    }
     for component in board.placement.components:
         if component.footprint not in definitions:
             raise PlainEDAError(
@@ -163,21 +161,19 @@ def _validate_components_and_pins(
                 component.footprint,
             )
         check_point(component.at)
-        footprint = definitions[component.footprint]
-        for terminal in pin_catalog[component.footprint]:
-            if terminal.kind != "NUMBERED":
-                continue
-            selector = component.refdes + "." + terminal.number
-            if selector in terminals:
-                raise PlainEDAError(
-                    "BOARD_AMBIGUOUS_PIN_REFERENCE",
-                    "A component pin number is not unique.",
-                    selector,
-                )
-            terminals.add(selector)
-            position = component_pin_position(board, component, footprint, terminal)
-            if position is not None:
-                terminal_positions[selector] = position
+    for component, footprint, terminal in _placed_numbered_pins(board, definitions):
+        selector = component.refdes + "." + terminal.number
+        if selector in terminals:
+            raise PlainEDAError(
+                "BOARD_AMBIGUOUS_PIN_REFERENCE",
+                "A component pin number is not unique.",
+                selector,
+            )
+        terminals.add(selector)
+        position = component_pin_position(board, component, footprint, terminal)
+        if position is not None:
+            terminal_positions[selector] = position
+    for component in board.placement.components:
         m.unique(tuple(override.pin for override in component.pin_overrides), "pin override")
         for override in component.pin_overrides:
             if component.refdes + "." + override.pin not in terminals:
@@ -193,6 +189,19 @@ def _validate_components_and_pins(
                     f"placement.components[{component.refdes}].pin_overrides[{override.pin}].padstack",
                 )
     return terminals, terminal_positions
+
+
+def _placed_numbered_pins(
+    board: m.Board, definitions: dict[str, Footprint]
+) -> Iterator[tuple[m.Component, Footprint, Pin]]:
+    """Yield each numbered pin on every placed Footprint occurrence."""
+    for component in board.placement.components:
+        footprint = definitions.get(component.footprint)
+        if footprint is None:
+            continue
+        for pin in Pin.read_all(footprint.section("pins")):
+            if pin.kind == "NUMBERED":
+                yield component, footprint, pin
 
 
 def _validate_logical_relations(
@@ -846,17 +855,14 @@ def pin_selector_map(board: m.Board) -> dict[str, tuple[str, str]]:
     """Map every `refdes.pin` selector on `board` to its unambiguous `(refdes, pin_number)`."""
     definitions = {definition.id.value: definition.footprint for definition in board.footprints}
     mapping: dict[str, tuple[str, str]] = {}
-    for component in board.placement.components:
-        footprint = definitions.get(component.footprint)
-        if footprint is None:
-            continue
-        for pin in Pin.read_all(footprint.section("pins")):
-            selector = f"{component.refdes}.{pin.number}"
-            if selector in mapping and mapping[selector] != (component.refdes, pin.number):
-                raise PlainEDAError(
-                    "BOARD_AMBIGUOUS_PIN_SELECTOR",
-                    "Multiple component/pin pairs share the same selector.",
-                    selector,
-                )
-            mapping[selector] = (component.refdes, pin.number)
+    for component, _footprint, pin in _placed_numbered_pins(board, definitions):
+        selector = f"{component.refdes}.{pin.number}"
+        pair = (component.refdes, pin.number)
+        if selector in mapping and mapping[selector] != pair:
+            raise PlainEDAError(
+                "BOARD_AMBIGUOUS_PIN_SELECTOR",
+                "Multiple component/pin pairs share the same selector.",
+                selector,
+            )
+        mapping[selector] = pair
     return mapping

@@ -17,6 +17,7 @@ from plaineda.board.comparison import compare
 from plaineda.board.contracts import CONTRACTS
 from plaineda.board.reference import provide
 from plaineda.board.routing import normalize
+from plaineda.board.validation import pin_selector_map
 from plaineda.commands.refactor import prepare
 from plaineda.core.constraints import ConstraintRule, CSet, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
@@ -57,6 +58,80 @@ def write(path, document):
 
 
 class BoardSourceTests(unittest.TestCase):
+    def test_pin_selector_map_uses_numbered_pins_and_preserves_dotted_identity(self):
+        with temporary_directory() as root:
+            package = root / "contacts-basics"
+            shutil.copytree(ROOT / "docs/examples/footprint/contacts-basics", package)
+            pins = package / "footprint.sources/pins.toml"
+            pins.write_text(
+                pins.read_text(encoding="utf-8").replace('number = "1"', 'number = "1."')
+            )
+            footprint = read_footprint(package / "footprint.toml")
+            value = board(
+                footprints=(m.FootprintDefinition(footprint.id, footprint),),
+                placement=m.BoardPlacement(
+                    (
+                        m.Component("J", footprint.id.value, P(10, 10)),
+                        m.Component("J.1", footprint.id.value, P(20, 10)),
+                    )
+                ),
+                logical=m.BoardLogical(
+                    nets=(
+                        m.Net("SIG", ("J.1.", "J.1.1.")),
+                        m.Net("GND", ("J.2", "J.1.2")),
+                    )
+                ),
+            )
+
+            selectors = pin_selector_map(value)
+            self.assertEqual(len(selectors), 4)
+            self.assertEqual(selectors["J.1."], ("J", "1."))
+            self.assertEqual(selectors["J.1.2"], ("J.1", "2"))
+            self.assertNotIn("J.", selectors)
+
+    def test_numbered_selector_collision_is_refused_in_either_placement_order(self):
+        with temporary_directory() as root:
+            first_path = root / "first"
+            second_path = root / "second"
+            shutil.copytree(ROOT / "docs/examples/footprint/contacts-basics", first_path)
+            shutil.copytree(ROOT / "docs/examples/footprint/contacts-basics", second_path)
+            first_manifest = first_path / "footprint.toml"
+            first_manifest.write_text(
+                first_manifest.read_text(encoding="utf-8").replace(
+                    'id = "example:contacts-basics"', 'id = "example:contacts-first"'
+                )
+            )
+            second_manifest = second_path / "footprint.toml"
+            second_manifest.write_text(
+                second_manifest.read_text(encoding="utf-8").replace(
+                    'id = "example:contacts-basics"', 'id = "example:contacts-second"'
+                )
+            )
+            first_pins = first_path / "footprint.sources/pins.toml"
+            first_pins.write_text(
+                first_pins.read_text(encoding="utf-8").replace('number = "1"', 'number = "1.2"')
+            )
+            first = read_footprint(first_manifest)
+            second = read_footprint(second_manifest)
+            components = (
+                m.Component("J", first.id.value, P(10, 10)),
+                m.Component("J.1", second.id.value, P(20, 10)),
+            )
+            for ordered in (components, tuple(reversed(components))):
+                with self.subTest(order=tuple(item.refdes for item in ordered)):
+                    with self.assertRaises(PlainEDAError) as error:
+                        board(
+                            footprints=(
+                                m.FootprintDefinition(first.id, first),
+                                m.FootprintDefinition(second.id, second),
+                            ),
+                            placement=m.BoardPlacement(ordered),
+                        )
+                    self.assertEqual(
+                        error.exception.diagnostic.code, "BOARD_AMBIGUOUS_PIN_REFERENCE"
+                    )
+                    self.assertEqual(error.exception.diagnostic.location, "J.1.2")
+
     def test_blank_has_only_numeric_contract_and_source_labels(self):
         value = source.blank()
         self.assertEqual(
