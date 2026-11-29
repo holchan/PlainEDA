@@ -188,6 +188,60 @@ class BoardCopperTests(unittest.TestCase):
             copper.validate(m.CopperShape("N", "TOP", parent, voids=(penetrating_arc,)))
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID")
 
+    def assert_void_validation(self, parent, hole, *, valid):
+        shape = m.CopperShape("TOP_NET", "TOP", parent, voids=(hole,))
+        board = copper_board()
+        if valid:
+            copper.validate(shape)
+            constructed = replace(board, copper=m.BoardCopper((shape,)))
+            self.assertEqual(constructed.copper.shapes, (shape,))
+        else:
+            with self.assertRaises(PlainEDAError) as caught:
+                copper.validate(shape)
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID")
+            with self.assertRaises(PlainEDAError) as caught:
+                replace(board, copper=m.BoardCopper((shape,)))
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID")
+            self.assertEqual(
+                caught.exception.diagnostic.location,
+                "copper.shapes[index=0,net=TOP_NET].voids[0]",
+            )
+
+    def test_circular_void_must_be_inside_rather_than_surround_its_parent(self):
+        parent = polygon(((-2, -2), (2, -2), (2, 2), (-2, 2)))
+        for radius in (1, 2, 3):
+            with self.subTest(radius=radius):
+                self.assert_void_validation(
+                    parent, Circle(Point(D(0), D(0)), D(radius)), valid=radius == 1
+                )
+
+    def test_oblique_arc_void_tangency_and_crossing_in_both_windings(self):
+        start, end, center = Point(D(9), D(8)), Point(D(6), D(11)), Point(D(6), D(8))
+        for reverse in (False, True):
+            hole = Path(
+                (Arc(end, start, center, clockwise=True), Line(start, end))
+                if reverse
+                else (Arc(start, end, center), Line(end, start)),
+                True,
+            )
+            for radius in ("12.99", "13", "13.01"):
+                with self.subTest(reverse=reverse, radius=radius):
+                    self.assert_void_validation(
+                        Circle(Point(D(0), D(0)), D(radius)), hole, valid=radius == "13.01"
+                    )
+
+    def test_supporting_circle_tangency_outside_void_arc_sweep_is_allowed(self):
+        start, end, center = Point(D(-3), D(8)), Point(D(-6), D(11)), Point(D(-6), D(8))
+        for reverse in (False, True):
+            hole = Path(
+                (Arc(end, start, center, clockwise=True), Line(start, end))
+                if reverse
+                else (Arc(start, end, center), Line(end, start)),
+                True,
+            )
+            with self.subTest(reverse=reverse):
+                self.assert_void_validation(Circle(Point(D(0), D(0)), D(13)), hole, valid=True)
+
     def test_reversed_mixed_line_arc_void_is_strictly_contained(self):
         outer, hole = self.rounded_boundary(), self.arced_void()
         reversed_hole = Path(
