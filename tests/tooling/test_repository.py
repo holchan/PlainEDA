@@ -21,6 +21,7 @@ from repo import safe_path, source_files
 from validate_examples import load, schemas, semantic_errors, validate
 
 from plaineda.cli import command_interface
+from plaineda.core.workspace import initialize_workspace
 from plaineda.schematic.engine import load as load_schematic
 from plaineda.symbol.engine import load_collection
 from tests.support import temporary_directory
@@ -210,11 +211,16 @@ class RepositoryTests(unittest.TestCase):
             source = root / "src/plaineda/footprint/build/engine.py"
             generated = root / "build/output.toml"
             user = root / "workspace/project/user.toml"
-            for path in (source, generated, user):
+            authored = root / "docs/examples/fixture.json"
+            for path in (source, generated, user, authored):
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("", encoding="utf-8")
+                path.write_text("{}" if path == authored else "", encoding="utf-8")
+            workspace, created = initialize_workspace(root / "included" / "bench")
+            self.assertTrue(created)
+            invalid = workspace.root / workspace.paths.design / "invalid.json"
+            invalid.write_text("{", encoding="utf-8")
             with patch.object(repo, "ROOT", root):
-                self.assertEqual(source_files(), [source])
+                self.assertEqual(source_files(), [authored, source])
 
     def test_unknown_manifest_field_is_rejected(self):
         data = load(ROOT / "docs/examples/footprint/blank/footprint.toml")
