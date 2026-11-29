@@ -13,8 +13,6 @@ from plaineda.commands.parsing import CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Value, canonical_json, freeze, table
 from plaineda.core.workspace import Workspace
-from plaineda.native.allegro.profile import release, verify
-from plaineda.native.allegro.runtime import Runtime
 
 
 def parser(sub: CommandGroup) -> argparse.ArgumentParser:
@@ -38,6 +36,9 @@ def run(args: argparse.Namespace, workspace: Workspace | None, checkout: Path | 
         freeze({"name": "python", "status": "ready", "version": sys.version.split()[0]})
     ]
     try:
+        from plaineda.native.allegro.profile import release, verify
+        from plaineda.native.allegro.runtime import Runtime
+
         runtime = Runtime.discover(args.cadence_root, args.product, args.timeout)
         fields: dict[str, object] = {
             "name": "allegro",
