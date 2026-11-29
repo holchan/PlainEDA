@@ -8,7 +8,8 @@ from typing import cast
 from plaineda.analysis import continuity
 from plaineda.analysis.model import BoardNetworkStudy
 from plaineda.board import model as board_model
-from plaineda.core.composition import field_path, lookup
+from plaineda.board.source_selectors import route_positions, void_positions
+from plaineda.core.composition import lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table, text
 from plaineda.core.geometry import Geometry, Line
@@ -23,6 +24,22 @@ class _ReturnProjectionUnavailable(Exception):
         super().__init__(reason, field)
         self.reason = reason
         self.field = field
+
+
+def _source_route_path(study: BoardNetworkStudy) -> tuple[str, ...]:
+    first_port, last_port = study.ports
+    positive_pins = (first_port.positive.authored, last_port.positive.authored)
+    matches = [
+        index
+        for index, route in enumerate(study.board.routing.routes)
+        if route.net == first_port.positive.net
+        and {route.start_pin, route.end_pin} == set(positive_pins)
+    ]
+    if len(matches) != 1:
+        raise PlainEDAError(
+            "FIELD_NOT_FOUND", "The projected route has no unique authored Board row."
+        )
+    return ("routing", f"routes[index={matches[0]}]")
 
 
 def _projection_bounds(geometry: Geometry, field: str) -> tuple[Decimal, Decimal, Decimal, Decimal]:
@@ -155,8 +172,11 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 raise _ReturnProjectionUnavailable("ambiguous-route", "routing.routes")
             if not matches:
                 raise _ReturnProjectionUnavailable("route-not-found", "routing.routes")
-            route_index, route = matches[0]
-            route_field = f"routing.routes[index={route_index}]"
+            source_route_index, route = matches[0]
+            displayed_route_index = route_positions(board).get(source_route_index)
+            if displayed_route_index is None:
+                raise _ReturnProjectionUnavailable("unsupported-route", "routing.routes")
+            route_field = f"routing.routes[index={displayed_route_index}]"
             if (
                 board.units.name != "mm"
                 or route.layer != "TOP"
@@ -220,12 +240,12 @@ def inspect(study: BoardNetworkStudy) -> Table:
 
             canonical_indexes = continuity.copper_indexes(board)
             return_shapes = [
-                (canonical_indexes[index], shape)
+                (canonical_indexes[index], index, shape)
                 for index, shape in enumerate(board.copper.shapes)
                 if shape.net == return_net
             ]
             return_shapes.sort(key=lambda item: item[0])
-            layers = {shape.layer for _, shape in return_shapes}
+            layers = {shape.layer for _, _, shape in return_shapes}
             if len(layers) > 1:
                 raise _ReturnProjectionUnavailable("ambiguous-return-layer", "copper.shapes")
             if not return_shapes:
@@ -239,7 +259,7 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 ]
             ] = []
             bounds: list[tuple[Decimal, Decimal] | None] = [span for span, _, _ in zones]
-            for index, shape in return_shapes:
+            for index, source_shape_index, shape in return_shapes:
                 shape_field = f"copper.shapes[index={index}]"
                 if (
                     shape.kind is not board_model.ShapeKind.STATIC
@@ -252,8 +272,12 @@ def inspect(study: BoardNetworkStudy) -> Table:
                     outer_bounds, fixed, start_value, end_value, shape_field, axis
                 )
                 voids: list[tuple[tuple[Decimal, Decimal] | None, str]] = []
+                displayed_void_indexes = void_positions(board, source_shape_index)
                 for void_index, void in enumerate(shape.voids):
-                    void_field = f"{shape_field}.voids[index={void_index}]"
+                    displayed_void_index = displayed_void_indexes.get(void_index)
+                    if displayed_void_index is None:
+                        raise _ReturnProjectionUnavailable("unsupported-geometry", shape_field)
+                    void_field = f"{shape_field}.voids[index={displayed_void_index}]"
                     void_bounds = _projection_bounds(void, void_field)
                     span = _projection_cross_section(
                         void_bounds, fixed, start_value, end_value, void_field, axis
@@ -462,10 +486,11 @@ def _boundaries(
         path = ("copper", f"shapes[index={index}]")
         if selector in visible or any(item.startswith(selector + ".") for item in visible):
             yield (*path, "boundary"), shape.boundary
+        displayed_void_indexes = void_positions(study.board, index)
         for void_index, void in enumerate(shape.voids):
-            key = f"voids[index={void_index}]"
-            if f"{selector}.{key}" in visible:
-                yield (*path, key), void
+            displayed_key = f"voids[index={displayed_void_indexes[void_index]}]"
+            if f"{selector}.{displayed_key}" in visible:
+                yield (*path, f"voids[index={void_index}]"), void
 
 
 def _edge_points(raw: Table, coordinate: Value, axis: int) -> Iterator[tuple[str, ...]]:
@@ -523,7 +548,7 @@ def endpoint(
         return explain(graph, graph.document(board), path, board)
 
     origins = list(explain(graph, graph.document(owner), ("board",), owner))
-    route_path = field_path(text(projection.require("route")))
+    route_path = _source_route_path(study)
     route = _raw_field(graph, board, route_path)
     start = ("start",)
     end = ("segments[index=0]", "to")
@@ -622,7 +647,7 @@ def width_origins(
             ]
         )
     if field in {"width", "below_minimum"}:
-        route = field_path(text(projection.require("route")))
+        route = _source_route_path(study)
         segment = (*route, "segments[index=0]")
         explicit = _raw_field(graph, board, segment).get("width") is not None
         paths.append((*(segment if explicit else route), "width"))
