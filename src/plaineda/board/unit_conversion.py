@@ -1295,6 +1295,29 @@ def _via_rectangle_on_layer(board: m.Board, via: m.Via, layer: str) -> m.CopperS
     )
 
 
+def _via_circle_on_layer(board: m.Board, via: m.Via, layer: str) -> Circle | None:
+    pads = [
+        pad
+        for recipe in board.padstacks
+        if recipe.name == via.padstack
+        for pad in recipe.pads
+        if pad.selector.upper() == layer.upper() and pad.category == "REGULAR"
+    ]
+    if (
+        len(pads) != 1
+        or pads[0].shape != "CIRCLE"
+        or pads[0].flash is not None
+        or pads[0].width != pads[0].height
+    ):
+        return None
+    pad = pads[0]
+    center = Point(
+        decimal_from_fraction(Fraction(via.at.x) + Fraction(pad.offset.x)),
+        decimal_from_fraction(Fraction(via.at.y) + Fraction(pad.offset.y)),
+    )
+    return Circle(center, decimal_from_fraction(Fraction(pad.width) / 2))
+
+
 def _via_spans_layer(via: m.Via, layer: str, stackup_layers: tuple[str, ...]) -> bool:
     if not via.from_layer and not via.to_layer:
         return True
@@ -1394,6 +1417,24 @@ def _verify_converted_topology(orig_board: m.Board, conv_board: m.Board) -> None
                     )
                 )
                 orig_items.append((original_rectangle, Decimal(0)))
+                continue
+            circle = _via_circle_on_layer(conv_board, via, layer)
+            original_circle = _via_circle_on_layer(orig_board, orig_via, layer)
+            if circle is not None and original_circle is not None:
+                b = _element_bounds(circle, Decimal(0))
+                conv_items.append(
+                    (
+                        b[0],
+                        b[1],
+                        b[2],
+                        b[3],
+                        via.net,
+                        circle,
+                        Decimal(0),
+                        f"routing.vias[index={v_idx},net={via.net}]",
+                    )
+                )
+                orig_items.append((original_circle, Decimal(0)))
                 continue
             r_conv = _via_radius_on_layer(conv_board.padstacks, via.padstack, layer)
             r_orig = _via_radius_on_layer(orig_board.padstacks, orig_via.padstack, layer)
