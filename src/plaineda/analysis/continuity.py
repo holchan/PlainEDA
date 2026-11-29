@@ -2,7 +2,16 @@
 
 from collections import defaultdict, deque
 from dataclasses import dataclass, replace
-from decimal import Decimal, DecimalException, Inexact, Rounded, localcontext
+from decimal import (
+    Context,
+    Decimal,
+    DecimalException,
+    Inexact,
+    MAX_EMAX,
+    MIN_EMIN,
+    Rounded,
+    localcontext,
+)
 from typing import cast
 
 from plaineda.analysis.model import BoardContact
@@ -296,15 +305,25 @@ def _return_pin_metals(
 
 
 def network_return_path(board: board_model.Board, contacts: tuple[BoardContact, ...]) -> Table:
-    return _contact_path_document(board, contacts)
+    return _exact_contact_path(board, contacts, scalar_dc=False)
 
 
 def scalar_path(board: board_model.Board, contacts: tuple[BoardContact, BoardContact]) -> Table:
+    return _exact_contact_path(board, contacts, scalar_dc=True)
+
+
+def _exact_contact_path(
+    board: board_model.Board,
+    contacts: tuple[BoardContact, ...],
+    *,
+    scalar_dc: bool,
+) -> Table:
     try:
-        with localcontext(prec=200) as context:
-            context.traps[Inexact] = True
-            context.traps[Rounded] = True
-            return _contact_path_document(board, contacts, scalar_dc=True)
+        context = Context(prec=200, Emin=MIN_EMIN, Emax=MAX_EMAX)
+        context.traps[Inexact] = True
+        context.traps[Rounded] = True
+        with localcontext(context):
+            return _contact_path_document(board, contacts, scalar_dc=scalar_dc)
     except DecimalException:
         return table(
             freeze(
