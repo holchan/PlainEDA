@@ -56,7 +56,6 @@ Exact execution support is maintained in xref:developer/support.adoc[Implementat
 `docs/ui/` owns its interface and `docs/site/` contains the generated local site.
 
 `tests/fixtures/` owns minimal regression data.
-`tests/contracts/requirements.toml` owns conformance obligations.
 Test code is grouped by responsibility under `tests/`.
 
 == Maintenance

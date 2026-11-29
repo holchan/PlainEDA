@@ -1,7 +1,6 @@
-"""Adversarial controls for deterministic unit shards and their parent receipts."""
+"""Adversarial controls for deterministic unit shards and their parent results."""
 
 import copy
-import hashlib
 import json
 import os
 import shutil
@@ -11,7 +10,6 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
-from unittest.mock import patch
 
 from tests.support import temporary_directory
 
@@ -24,7 +22,7 @@ class ParallelUnitRunnerTests(unittest.TestCase):
     def prepare(self, root, source):
         (root / "tools").mkdir()
         (root / "tests/unit").mkdir(parents=True)
-        for name in ("run_unit_tests.py", "unit_test_worker.py", "requirement_witnesses.py"):
+        for name in ("run_unit_tests.py", "unit_test_worker.py"):
             shutil.copyfile(ROOT / "tools" / name, root / "tools" / name)
         (root / "pyproject.toml").write_text(
             '[tool.pytest.ini_options]\naddopts = ["--import-mode=importlib"]\n'
@@ -33,12 +31,11 @@ class ParallelUnitRunnerTests(unittest.TestCase):
         )
         (root / "tests/unit/test_control.py").write_text(source, encoding="utf-8")
 
-    def invoke(self, root, *arguments, expected=0, stable=True, extra_env=None):
+    def invoke(self, root, *arguments, expected=0):
         env = os.environ.copy()
         env.update(
             PYTHONOPTIMIZE="2", PYTEST_ADDOPTS="--maxfail=1", PYTEST_PLUGINS="missing_plugin"
         )
-        env.update(extra_env or {})
         completed = subprocess.run(
             [sys.executable, str(root / "tools/run_unit_tests.py"), *arguments],
             cwd=root,
@@ -48,20 +45,15 @@ class ParallelUnitRunnerTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(completed.returncode, expected, completed.stdout + completed.stderr)
-        receipt = json.loads(completed.stdout.splitlines()[-1])
-        self.assertEqual(receipt["revision_stable"], stable)
-        self.assertEqual(receipt["acceptance_status"], "UNCHANGED")
-        evidence = root / receipt["evidence_root"]
-        for mode in receipt["modes"]:
+        result = json.loads(completed.stdout.splitlines()[-1])
+        evidence = root / result["evidence_root"]
+        for mode in result["modes"]:
             for record in [mode, *mode["shards"]]:
                 for log in record["logs"].values():
-                    self.assertEqual(
-                        hashlib.sha256((evidence / log["path"]).read_bytes()).hexdigest(),
-                        log["sha256"],
-                    )
-        return receipt
+                    self.assertTrue((evidence / log["path"]).is_file())
+        return result
 
-    def test_parallel_modes_overlap_and_execute_each_item_once_with_stable_fingerprints(self):
+    def test_parallel_modes_overlap_and_execute_each_item_once(self):
         source = """import sys, time
 from pathlib import Path
 import pytest
@@ -88,14 +80,14 @@ def test_visit(case):
             shutil.rmtree(root / "visits")
             # Two processes provide concurrent modes without intra-mode shards.
             serial = self.invoke(root, "--jobs", "2")
-            self.assertEqual(parallel["fingerprints"], serial["fingerprints"])
+            self.assertEqual(parallel["counts"], serial["counts"])
             self.assertEqual(
-                [m["collection_sha256"] for m in parallel["modes"]],
-                [m["collection_sha256"] for m in serial["modes"]],
+                [m["collection_node_ids"] for m in parallel["modes"]],
+                [m["collection_node_ids"] for m in serial["modes"]],
             )
             self.assertEqual([m["mode"] for m in parallel["modes"]], ["normal", "optimized"])
 
-    def test_failed_skipped_subtests_and_setup_errors_preserve_parent_counts(self):
+    def test_failed_skipped_subtests_and_fixture_errors_preserve_parent_counts(self):
         source = """import unittest
 import pytest
 class TestMixed(unittest.TestCase):
@@ -110,6 +102,11 @@ class TestMixed(unittest.TestCase):
 @pytest.fixture
 def broken(): raise ValueError("setup control")
 def test_error(broken): pass
+@pytest.fixture
+def broken_teardown():
+    yield
+    raise RuntimeError("teardown control")
+def test_teardown_error(broken_teardown): pass
 def test_pass(): pass
 """
         with temporary_directory() as root:
@@ -120,10 +117,66 @@ def test_pass(): pass
             for mode in result["modes"]:
                 self.assertEqual(
                     mode["counts"],
-                    {"tests": 5, "passed": 2, "failures": 1, "errors": 1, "skipped": 1},
+                    {"tests": 6, "passed": 2, "failures": 1, "errors": 2, "skipped": 1},
                 )
                 self.assertEqual(mode["subtests"]["failed"], 1)
                 self.assertEqual(mode["subtests"]["skipped"], 1)
+                self.assertTrue(mode["complete"])
+                errors = {
+                    row["node_id"]: row
+                    for row in mode["item_diagnostics"]
+                    if row["outcome"] == "error"
+                }
+                self.assertEqual(len(errors), 2)
+                for case, phase, exception in (
+                    ("test_error", "setup", "ValueError: setup control"),
+                    ("test_teardown_error", "teardown", "RuntimeError: teardown control"),
+                ):
+                    row = errors[f"tests/unit/test_control.py::{case}"]
+                    log = (root / result["evidence_root"] / row["log"]).read_text()
+                    self.assertIn(f"ERROR at {phase} of {case}", log)
+                    self.assertIn(exception, log)
+
+    def test_optimized_crash_preserves_sibling_failed_parent_and_subtest(self):
+        source = """import os, sys, unittest
+class TestModes(unittest.TestCase):
+    def test_a_subtest(self):
+        if sys.flags.optimize:
+            with self.subTest(value="optimized-control"):
+                self.assertEqual(1, 2, "subtest assertion control")
+    def test_b_exit(self):
+        if sys.flags.optimize:
+            print("before exit 23", flush=True)
+            os._exit(23)
+"""
+        with temporary_directory() as root:
+            self.prepare(root, source)
+            result = self.invoke(root, "--mode", "both", "--jobs", "4", expected=1)
+            self.assertEqual(result["runner_status"], "ERRORED")
+            normal, optimized = result["modes"]
+            self.assertEqual(normal["runner_status"], "PASSED")
+            self.assertTrue(normal["complete"])
+            self.assertEqual(normal["counts"]["passed"], 2)
+            self.assertFalse(optimized["complete"])
+            self.assertEqual(
+                optimized["counts"],
+                {"tests": 1, "passed": 0, "failures": 1, "errors": 0, "skipped": 0},
+            )
+            self.assertEqual(optimized["subtests"]["failed"], 1)
+            self.assertEqual(
+                optimized["failure_cases"],
+                ["tests/unit/test_control.py::TestModes::test_a_subtest"],
+            )
+            (failure,) = optimized["process_failures"]
+            self.assertEqual(failure["mode"], "optimized")
+            self.assertEqual(failure["shard_index"], 1)
+            self.assertEqual(failure["returncode"], 23)
+            evidence = root / result["evidence_root"]
+            log = (evidence / optimized["item_diagnostics"][0]["log"]).read_text()
+            self.assertIn("optimized-control", log)
+            self.assertIn("subtest assertion control", log)
+            crash_log = (evidence / failure["logs"]["stdout"]["path"]).read_text()
+            self.assertIn("before exit 23", crash_log)
 
     def test_empty_shards_are_valid_but_empty_collection_and_import_errors_are_not(self):
         with temporary_directory() as root:
@@ -147,6 +200,14 @@ def test_pass(): pass
             self.assertEqual(result["runner_status"], "TIMED_OUT")
             self.assertEqual(len(result["modes"]), 2)
             self.assertTrue(all(mode["runner_status"] == "TIMED_OUT" for mode in result["modes"]))
+            for mode in result["modes"]:
+                self.assertFalse(mode["complete"])
+                (failure,) = mode["process_failures"]
+                self.assertEqual(failure["mode"], mode["mode"])
+                self.assertEqual(failure["shard_index"], 0)
+                self.assertIn("1s process-exit deadline", failure["error"])
+                log = root / result["evidence_root"] / failure["logs"]["stdout"]["path"]
+                self.assertIn("partial", log.read_text())
 
     def test_mode_collection_mismatch_and_abrupt_worker_exit_prevent_success(self):
         with temporary_directory() as root:
@@ -166,32 +227,8 @@ def test_pass(): pass
             self.assertEqual(result["runner_status"], "ERRORED")
             self.assertTrue(all(mode["shards"][0]["returncode"] == 23 for mode in result["modes"]))
 
-    def test_single_worker_modes_keep_fingerprints_and_source_mutation_invalidates(self):
-        with temporary_directory() as root:
-            self.prepare(root, "def test_one(): pass\n")
-            serial = self.invoke(root, "--jobs", "2")
-            parallel = self.invoke(root, "--jobs", "4")
-            self.assertEqual(serial["fingerprints"], parallel["fingerprints"])
-            self.assertEqual(serial["counts"], parallel["counts"])
-            source = root / "src/control.py"
-            source.parent.mkdir()
-            source.write_text("initial", encoding="utf-8")
-            (root / "tests/unit/test_control.py").write_text(
-                "from pathlib import Path\ndef test_mutation():\n"
-                '    Path("src/control.py").write_text("changed")\n',
-                encoding="utf-8",
-            )
-            result = self.invoke(root, "--jobs", "2", expected=1, stable=False)
-            self.assertEqual(result["runner_status"], "INVALIDATED")
-            self.assertNotEqual(
-                result["fingerprints"]["source"], result["revision_after_run"]["source"]
-            )
-            self.assertEqual(result["fingerprints"]["tests"], result["revision_after_run"]["tests"])
-
-    @patch("run_unit_tests.definitions", return_value=[])
-    def test_parent_rejects_incomplete_mismatched_or_forged_shards(self, _definitions):
+    def test_parent_rejects_incomplete_mismatched_or_forged_shards(self):
         nodes = ["tests/unit/test_control.py::test_a", "tests/unit/test_control.py::test_b"]
-        digest = hashlib.sha256("".join(node + "\n" for node in nodes).encode()).hexdigest()
         with temporary_directory() as root:
             results = []
             for index in range(2):
@@ -203,12 +240,9 @@ def test_pass(): pass
                     selection="all",
                     inventory_node_ids=nodes,
                     slow_node_ids=[],
-                    inventory_sha256=digest,
-                    slow_sha256=hashlib.sha256(b"").hexdigest(),
                     collection_node_ids=nodes,
                     assigned_node_ids=nodes[index::2],
                     completed_node_ids=nodes[index::2],
-                    collection_sha256=digest,
                     collection_complete=True,
                     shard_index=index,
                     shard_count=2,
@@ -224,15 +258,7 @@ def test_pass(): pass
                     infrastructure_error=False,
                     successful=True,
                 )
-                results.append(ProcessResult("PASSED", 0, 0.1, summary, stdout, stderr, "", ""))
-            for result in results:
-                result.summary.update(
-                    witness_schema="plaineda/requirement-witnesses/1",
-                    requirement_inventory=[],
-                    requirement_inventory_sha256=hashlib.sha256(b"[]").hexdigest(),
-                    requirement_outcomes=[],
-                    requirement_observations=[],
-                )
+                results.append(ProcessResult("PASSED", 0, 0.1, summary, stdout, stderr))
             _validate_shards("normal", results)
             for key, value in (
                 ("completed_node_ids", []),
@@ -245,8 +271,6 @@ def test_pass(): pass
                 ("selection", "not slow"),
                 ("inventory_node_ids", nodes[:1]),
                 ("slow_node_ids", ["tests/unit/test_control.py::test_unknown"]),
-                ("inventory_sha256", "a" * 64),
-                ("slow_sha256", "a" * 64),
                 ("skipped", 1),
             ):
                 with self.subTest(key=key):
@@ -255,7 +279,7 @@ def test_pass(): pass
                     bad = [results[0], replace(results[1], summary=changed)]
                     with self.assertRaises((ValueError, TypeError)):
                         _validate_shards("normal", bad)
-                    # Aggregation must still retain an error receipt for malformed counts.
+                    # Invalid shard data must not suppress a valid sibling outcome.
                     record = _aggregate_mode("normal", bad, root)
                     self.assertEqual(record["runner_status"], "ERRORED")
                     (root / "normal.stdout.log").unlink()
@@ -330,16 +354,12 @@ class TestUnit(unittest.TestCase):
             self.assertTrue(full["full_inventory"])
             self.assertEqual(full["counts"]["tests"], 14)
             self.assertEqual(len(list((root / "visits").iterdir())), 12)
-            self.assertEqual(full["fingerprints"]["source"], fast["fingerprints"]["source"])
-            self.assertEqual(full["fingerprints"]["tests"], fast["fingerprints"]["tests"])
-            self.assertNotEqual(full["revision_id"], fast["revision_id"])
-            self.assertNotEqual(
-                full["fingerprints"]["selection"], fast["fingerprints"]["selection"]
-            )
             for full_mode, fast_mode in zip(full["modes"], fast["modes"], strict=True):
-                self.assertEqual(full_mode["inventory_sha256"], fast_mode["inventory_sha256"])
-                self.assertEqual(full_mode["slow_sha256"], fast_mode["slow_sha256"])
-                self.assertNotEqual(full_mode["collection_sha256"], fast_mode["collection_sha256"])
+                self.assertEqual(full_mode["inventory_node_ids"], fast_mode["inventory_node_ids"])
+                self.assertEqual(full_mode["slow_node_ids"], fast_mode["slow_node_ids"])
+                self.assertNotEqual(
+                    full_mode["collection_node_ids"], fast_mode["collection_node_ids"]
+                )
 
     def test_fast_refuses_empty_selection_and_mode_dependent_slow_membership(self):
         with temporary_directory() as root:
@@ -356,7 +376,7 @@ class TestUnit(unittest.TestCase):
             result = self.invoke(root, "--profile", "fast", "--jobs", "4", expected=1)
             self.assertEqual(result["runner_status"], "ERRORED")
             self.assertEqual(
-                result["modes"][0]["collection_sha256"], result["modes"][1]["collection_sha256"]
+                result["modes"][0]["collection_node_ids"], result["modes"][1]["collection_node_ids"]
             )
             self.assertIn("collections differ", result["validation_error"])
             (root / "tests/unit/test_control.py").write_text(
@@ -379,6 +399,13 @@ class TestUnit(unittest.TestCase):
             )
             fast = self.invoke(root, "--profile", "fast", "--jobs", "4")
             self.assertEqual(fast["runner_status"], "PASSED")
+            path = root / "tests/unit/test_control.py"
+            path.write_text(path.read_text().replace("test_fast", "test_renamed"), encoding="utf-8")
+            renamed = self.invoke(root, "--profile", "fast", "--jobs", "4")
+            for mode in renamed["modes"]:
+                self.assertEqual(
+                    mode["completed_node_ids"], ["tests/unit/test_control.py::test_renamed"]
+                )
             full = self.invoke(root, "--jobs", "4", expected=1)
             self.assertEqual(full["runner_status"], "FAILED")
             self.assertEqual(full["counts"]["failures"], 2)
@@ -390,13 +417,13 @@ class TestUnit(unittest.TestCase):
             fast = self.invoke(root, "--profile", "fast", "--jobs", "4", expected=1)
             self.assertEqual(fast["runner_status"], "FAILED")
             self.assertEqual(fast["counts"]["failures"], 2)
+            full = self.invoke(root, "--jobs", "4", expected=1)
+            self.assertEqual(full["counts"]["failures"], 2)
+            for mode in full["modes"]:
+                self.assertEqual(mode["failure_cases"], ["tests/unit/test_control.py::test_fast"])
 
-    @patch("run_unit_tests.definitions", return_value=[])
-    def test_parent_rejects_self_consistent_inexact_fast_selections(self, _definitions):
+    def test_parent_rejects_self_consistent_inexact_fast_selections(self):
         nodes = [f"tests/unit/test_control.py::test_{name}" for name in ("a", "b", "slow")]
-
-        def digest(values):
-            return hashlib.sha256("".join(n + "\n" for n in values).encode()).hexdigest()
 
         with temporary_directory() as root:
             stdout, stderr = root / "out", root / "err"
@@ -406,11 +433,8 @@ class TestUnit(unittest.TestCase):
                 profile="fast",
                 selection="not slow",
                 inventory_node_ids=nodes,
-                inventory_sha256=digest(nodes),
                 slow_node_ids=nodes[2:],
-                slow_sha256=digest(nodes[2:]),
                 collection_node_ids=nodes[:2],
-                collection_sha256=digest(nodes[:2]),
                 assigned_node_ids=nodes[:2],
                 completed_node_ids=nodes[:2],
                 collection_complete=True,
@@ -428,14 +452,7 @@ class TestUnit(unittest.TestCase):
                 infrastructure_error=False,
                 successful=True,
             )
-            summary.update(
-                witness_schema="plaineda/requirement-witnesses/1",
-                requirement_inventory=[],
-                requirement_inventory_sha256=hashlib.sha256(b"[]").hexdigest(),
-                requirement_outcomes=[],
-                requirement_observations=[],
-            )
-            result = ProcessResult("PASSED", 0, 0.1, summary, stdout, stderr, "", "")
+            result = ProcessResult("PASSED", 0, 0.1, summary, stdout, stderr)
             _validate_shards("normal", [result], "fast")
             with self.assertRaises(ValueError):
                 _validate_shards("normal", [result])
@@ -443,7 +460,6 @@ class TestUnit(unittest.TestCase):
                 forged = dict(
                     summary,
                     collection_node_ids=selected,
-                    collection_sha256=digest(selected),
                     assigned_node_ids=selected,
                     completed_node_ids=selected,
                     tests=len(selected),

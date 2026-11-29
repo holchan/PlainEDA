@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
-
-from requirement_witnesses import SCHEMA, definitions, digest, observations, validate_inventory
 
 
 class UnitTestReportPlugin:
@@ -19,8 +16,6 @@ class UnitTestReportPlugin:
     ) -> None:
         if profile not in {"full", "fast"}:
             raise ValueError("Unknown unit selection profile.")
-        self.requirement_inventory: list[dict[str, str]] = []
-        self.requirement_definitions = definitions(root)
         self.profile = profile
         self.inventory_node_ids: list[str] = []
         self.slow_node_ids: list[str] = []
@@ -75,29 +70,6 @@ class UnitTestReportPlugin:
             for item, node_id in zip(session.items, collected, strict=True)
             if item.get_closest_marker("slow") is not None
         )
-        for item, node_id in zip(session.items, collected, strict=True):
-            for marker in getattr(item, "iter_markers", lambda name: [])("requirement"):
-                if (
-                    len(marker.args) != 2
-                    or marker.kwargs
-                    or any(not isinstance(arg, str) for arg in marker.args)
-                ):
-                    self.infrastructure_messages.append("Malformed requirement marker.")
-                    continue
-                self.requirement_inventory.append(
-                    {
-                        "requirement": marker.args[0],
-                        "case": marker.args[1],
-                        "node_id": node_id,
-                    }
-                )
-        self.requirement_inventory.sort(key=lambda row: (row["requirement"], row["case"]))
-        try:
-            validate_inventory(
-                self.requirement_inventory, self.requirement_definitions, self.inventory_node_ids
-            )
-        except ValueError as exc:
-            self.infrastructure_messages.append(str(exc))
         slow = set(self.slow_node_ids)
         self.collection_node_ids = [
             node_id
@@ -191,42 +163,13 @@ class UnitTestReportPlugin:
             and not error_cases
             and not infrastructure_error
         )
-        requirement_outcomes = [
-            {
-                "node_id": binding["node_id"],
-                "reports": [
-                    {
-                        "phase": report.when,
-                        "outcome": report.outcome,
-                        "expected_failure": hasattr(report, "wasxfail"),
-                        "subtest": getattr(report, "context", None) is not None,
-                    }
-                    for report in self.reports.get(binding["node_id"], [])
-                ],
-            }
-            for binding in self.requirement_inventory
-            if binding["node_id"] in self.node_ids
-        ]
-        requirement_observations = observations(
-            self.requirement_inventory, self.node_ids, requirement_outcomes
-        )
-        if infrastructure_error:
-            for observation in requirement_observations:
-                observation["observation"] = "not-passed"
         summary: dict[str, Any] = {
-            "witness_schema": SCHEMA,
-            "requirement_inventory": self.requirement_inventory,
-            "requirement_inventory_sha256": digest(self.requirement_inventory),
-            "requirement_outcomes": requirement_outcomes,
-            "requirement_observations": requirement_observations,
             "schema": "plaineda/unit-run/1",
             "optimized": sys.flags.optimize > 0,
             "profile": self.profile,
             "selection": "all" if self.profile == "full" else "not slow",
             "inventory_node_ids": self.inventory_node_ids,
             "slow_node_ids": self.slow_node_ids,
-            "inventory_sha256": _digest(self.inventory_node_ids),
-            "slow_sha256": _digest(self.slow_node_ids),
             "shard_index": self.shard_index,
             "shard_count": self.shard_count,
             "collection_node_ids": self.collection_node_ids or self.node_ids,
@@ -251,18 +194,9 @@ class UnitTestReportPlugin:
             "successful": successful,
             "infrastructure_error": infrastructure_error,
         }
-        if collection_successful:
-            digest_input = "".join(
-                f"{node_id}\n" for node_id in (self.collection_node_ids or self.node_ids)
-            )
-            summary["collection_sha256"] = hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
         if infrastructure_error:
             summary["infrastructure_message"] = "; ".join(sorted(set(self.infrastructure_messages)))
         return summary
-
-
-def _digest(nodes: list[str]) -> str:
-    return hashlib.sha256("".join(node + "\n" for node in nodes).encode()).hexdigest()
 
 
 def run_unit_tests(
@@ -279,6 +213,7 @@ def run_unit_tests(
                 "--rootdir",
                 str(repository),
                 "--color=no",
+                "--capture=tee-sys",
                 "-p",
                 "no:cacheprovider",
                 str(repository / "tests/unit"),

@@ -14,7 +14,6 @@ from run_unit_tests import (
     ProcessResult,
     _collections_match,
     _mode_record,
-    revision_fingerprints,
     run_process,
 )
 from unit_test_worker import UnitTestReportPlugin
@@ -56,8 +55,6 @@ class UnitTestRunnerTests(unittest.TestCase):
             self.assertEqual(actual_stdout, json.dumps(summary))
             actual_stderr = result.stderr_path.read_text(encoding="utf-8").strip()
             self.assertEqual(actual_stderr, "complete stderr")
-            self.assertEqual(len(result.stdout_sha256), 64)
-            self.assertEqual(len(result.stderr_sha256), 64)
 
     def test_test_failure_is_distinct_from_worker_crash(self):
         summary = {
@@ -89,69 +86,40 @@ class UnitTestRunnerTests(unittest.TestCase):
                 "failure_cases": ["suite.Test.test_failed"],
                 "error_cases": [],
                 "skipped_cases": ["suite.Test.test_skipped", "suite.Other.test_skip"],
-                "collection_sha256": "c" * 64,
             }
-            result = ProcessResult("FAILED", 1, 1.25, summary, stdout, stderr, "a" * 64, "b" * 64)
+            result = ProcessResult("FAILED", 1, 1.25, summary, stdout, stderr)
             record = _mode_record("normal", result, root)
             self.assertEqual(
                 record["counts"],
                 {"tests": 12, "passed": 9, "failures": 1, "errors": 0, "skipped": 2},
             )
             self.assertEqual(record["failure_cases"], ["suite.Test.test_failed"])
-            self.assertEqual(record["logs"]["stdout"]["sha256"], "a" * 64)
-            self.assertEqual(record["collection_sha256"], "c" * 64)
+            self.assertEqual(record["item_diagnostics"][0]["log"], stdout.name)
 
     def test_normal_and_optimized_collections_must_match(self):
         records = [
             {
                 "mode": "normal",
-                "collection_sha256": "a" * 64,
-                "inventory_sha256": "b" * 64,
-                "slow_sha256": "c" * 64,
+                "collection_node_ids": ["tests/unit/test_a.py::test_a"],
+                "inventory_node_ids": ["tests/unit/test_a.py::test_a"],
+                "slow_node_ids": [],
                 "profile": "full",
                 "selection": "all",
             },
             {
                 "mode": "optimized",
-                "collection_sha256": "a" * 64,
-                "inventory_sha256": "b" * 64,
-                "slow_sha256": "c" * 64,
+                "collection_node_ids": ["tests/unit/test_a.py::test_a"],
+                "inventory_node_ids": ["tests/unit/test_a.py::test_a"],
+                "slow_node_ids": [],
                 "profile": "full",
                 "selection": "all",
             },
         ]
         self.assertTrue(_collections_match(records))
-        records[1]["collection_sha256"] = "b" * 64
+        records[1]["collection_node_ids"] = ["tests/unit/test_a.py::test_b"]
         self.assertFalse(_collections_match(records))
-        records[1]["collection_sha256"] = None
+        records[1]["collection_node_ids"] = None
         self.assertFalse(_collections_match(records))
-
-    def test_harness_fingerprint_includes_pytest_worker_config_and_dev_lock(self):
-        with temporary_directory() as root:
-            for directory in ("src", "tests/unit", "tests/fixtures", "tools"):
-                (root / directory).mkdir(parents=True, exist_ok=True)
-            fixed_files = (
-                "tools/run_unit_tests.py",
-                "tools/unit_test_worker.py",
-                "tools/requirement_witnesses.py",
-                "conftest.py",
-                "pyproject.toml",
-                "tools/requirements-dev.txt",
-                "tests/conftest.py",
-            )
-            for relative in fixed_files:
-                path = root / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("initial", encoding="utf-8")
-
-            with patch("run_unit_tests.ROOT", root):
-                previous = revision_fingerprints(None)["harness"]
-                for relative in fixed_files:
-                    path = root / relative
-                    path.write_text("changed", encoding="utf-8")
-                    current = revision_fingerprints(None)["harness"]
-                    self.assertNotEqual(current, previous, relative)
-                    previous = current
 
     def test_collection_failure_is_classified_as_worker_infrastructure_error(self):
         summary = {
@@ -184,7 +152,6 @@ class UnitTestRunnerTests(unittest.TestCase):
 
         self.assertEqual(summary["tests"], 1)
         self.assertTrue(summary["infrastructure_error"])
-        self.assertNotIn("collection_sha256", summary)
         self.assertIsNotNone(session.shouldfail)
 
     def test_setup_and_teardown_errors_count_once_with_error_precedence(self):
@@ -208,7 +175,7 @@ class UnitTestRunnerTests(unittest.TestCase):
         self.assertEqual(summary["error_cases"], [node_id])
         self.assertFalse(summary["infrastructure_error"])
 
-    def test_import_and_empty_collection_fail_without_a_digest(self):
+    def test_import_and_empty_collection_fail(self):
         plugin = UnitTestReportPlugin(ROOT)
         report = type(
             "CollectionReport", (), {"failed": True, "nodeid": "tests/unit/test_bad.py"}
@@ -221,7 +188,6 @@ class UnitTestRunnerTests(unittest.TestCase):
 
         self.assertEqual(summary["tests"], 0)
         self.assertTrue(summary["infrastructure_error"])
-        self.assertNotIn("collection_sha256", summary)
 
     def test_worker_crash_without_summary_is_infrastructure_error(self):
         with temporary_directory() as root:

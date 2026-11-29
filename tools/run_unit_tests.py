@@ -1,13 +1,10 @@
-"""Run non-native unit tests and retain a fingerprinted, compact result."""
+"""Run unit tests in isolated Python modes and retain observed outcomes and logs."""
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
-import platform
-import re
 import subprocess
 import sys
 import time
@@ -19,13 +16,7 @@ from threading import Event
 from typing import Any, cast
 from uuid import uuid4
 
-from requirement_witnesses import SCHEMA, definitions, observations, validate_inventory
-from requirement_witnesses import digest as witness_digest
-
 ROOT = Path(__file__).resolve().parents[1]
-EXCLUDED_DIRECTORIES = frozenset(
-    {"__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "node_modules"}
-)
 
 
 @dataclass(frozen=True)
@@ -36,8 +27,6 @@ class ProcessResult:
     summary: dict[str, Any] | None
     stdout_path: Path
     stderr_path: Path
-    stdout_sha256: str
-    stderr_sha256: str
     error: str | None = None
 
 
@@ -59,90 +48,6 @@ def _ordinary(path: Path) -> bool:
     return not path.is_symlink() and not (hasattr(path, "is_junction") and path.is_junction())
 
 
-def _source_files(paths: tuple[Path, ...]) -> list[Path]:
-    files: set[Path] = set()
-    for root in paths:
-        if root.is_file():
-            if _ordinary(root):
-                files.add(root)
-            continue
-        if not root.is_dir() or not _ordinary(root):
-            continue
-        for directory, names, filenames in os.walk(root, followlinks=False):
-            parent = Path(directory)
-            names[:] = [
-                name
-                for name in names
-                if name not in EXCLUDED_DIRECTORIES and _ordinary(parent / name)
-            ]
-            for name in filenames:
-                candidate = parent / name
-                if candidate.suffix in {".pyc", ".pyo"} or not _ordinary(candidate):
-                    continue
-                files.add(candidate)
-    return sorted(files)
-
-
-def fingerprint(paths: tuple[Path, ...], *, root: Path | None = None) -> str:
-    """Hash selected source trees by relative path and complete file contents."""
-    root = root or ROOT
-    digest = hashlib.sha256(b"plaineda/fingerprint-tree/1\0")
-    for path in _source_files(paths):
-        digest.update(path.relative_to(root).as_posix().encode("utf-8"))
-        digest.update(b"\0")
-        with path.open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(block)
-        digest.update(b"\0")
-    return digest.hexdigest()
-
-
-def revision_fingerprints(
-    spec_fingerprint: str | None, profile: str = "full"
-) -> dict[str, str | None]:
-    fingerprints: dict[str, str | None] = {
-        "source": fingerprint((ROOT / "src",)),
-        "tests": fingerprint(
-            (
-                ROOT / "tests/unit",
-                ROOT / "tests/fixtures",
-                ROOT / "tests/__init__.py",
-                ROOT / "tests/support.py",
-            )
-        ),
-        "harness": fingerprint(
-            (
-                ROOT / "tools/run_unit_tests.py",
-                ROOT / "tools/unit_test_worker.py",
-                ROOT / "tools/requirement_witnesses.py",
-                ROOT / "tests/contracts/requirements.toml",
-                ROOT / "conftest.py",
-                ROOT / "pyproject.toml",
-                ROOT / "pytest.ini",
-                ROOT / "setup.cfg",
-                ROOT / "tox.ini",
-                ROOT / "tools/requirements-dev.txt",
-                ROOT / "tests/conftest.py",
-            )
-        ),
-        "spec": spec_fingerprint,
-        "selection": hashlib.sha256(
-            json.dumps(
-                {
-                    "profile": profile,
-                    "selection": _selection(profile),
-                    "witness_schema": SCHEMA,
-                    "bindings": definitions(ROOT),
-                },
-                sort_keys=True,
-            ).encode()
-        ).hexdigest(),
-    }
-    identity = json.dumps(fingerprints, sort_keys=True, separators=(",", ":"))
-    fingerprints["revision"] = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-    return fingerprints
-
-
 def _worker_summary(stdout: bytes) -> dict[str, Any] | None:
     for line in reversed(stdout.decode("utf-8", errors="replace").splitlines()):
         try:
@@ -155,11 +60,6 @@ def _worker_summary(stdout: bytes) -> dict[str, Any] | None:
         ):
             return cast(dict[str, Any], value)
     return None
-
-
-def _file_sha256(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def run_process(
@@ -222,8 +122,6 @@ def run_process(
                 error = "The owned unit worker was cancelled; its complete logs were retained."
 
     stdout_content = stdout_path.read_bytes()
-    stdout_hash = hashlib.sha256(stdout_content).hexdigest()
-    stderr_hash = _file_sha256(stderr_path)
     summary = _worker_summary(stdout_content)
     if status is not None:
         return ProcessResult(
@@ -233,8 +131,6 @@ def run_process(
             summary,
             stdout_path,
             stderr_path,
-            stdout_hash,
-            stderr_hash,
             error,
         )
     if summary is None:
@@ -256,8 +152,6 @@ def run_process(
         summary,
         stdout_path,
         stderr_path,
-        stdout_hash,
-        stderr_hash,
         error,
     )
 
@@ -313,45 +207,33 @@ def _mode_record(mode: str, result: ProcessResult, run_root: Path) -> dict[str, 
         "logs": {
             "stdout": {
                 "path": result.stdout_path.relative_to(run_root).as_posix(),
-                "sha256": result.stdout_sha256,
             },
             "stderr": {
                 "path": result.stderr_path.relative_to(run_root).as_posix(),
-                "sha256": result.stderr_sha256,
             },
         },
         "error": result.error,
     }
-    for key in ("collection_sha256", "inventory_sha256", "slow_sha256", "profile", "selection"):
-        if isinstance(summary.get(key), str):
-            record[key] = summary[key]
     for key in (
-        "witness_schema",
-        "requirement_inventory",
-        "requirement_inventory_sha256",
-        "requirement_outcomes",
-        "requirement_observations",
+        "profile",
+        "selection",
+        "inventory_node_ids",
+        "slow_node_ids",
+        "collection_node_ids",
         "assigned_node_ids",
         "completed_node_ids",
     ):
         if key in summary:
             record[key] = summary[key]
+    record["subtests"] = {
+        key: summary.get("subtests", {}).get(key, 0) for key in ("passed", "failed", "skipped")
+    }
+    record["item_diagnostics"] = [
+        {"node_id": node, "outcome": outcome, "log": record["logs"]["stdout"]["path"]}
+        for outcome, key in (("failed", "failure_cases"), ("error", "error_cases"))
+        for node in record[key]
+    ]
     return record
-
-
-def _git_head() -> str | None:
-    try:
-        completed = subprocess.run(
-            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
-            capture_output=True,
-            check=False,
-            timeout=5,
-            text=True,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    value = completed.stdout.strip()
-    return value if completed.returncode == 0 and re.fullmatch(r"[0-9a-f]{40,64}", value) else None
 
 
 def _state(records: list[dict[str, Any]]) -> str:
@@ -371,14 +253,9 @@ def _collections_match(records: list[dict[str, Any]]) -> bool:
     if [record.get("mode") for record in records] != ["normal", "optimized"]:
         return False
     return all(
-        isinstance(records[0].get(key), str)
-        and re.fullmatch(r"[0-9a-f]{64}", records[0][key]) is not None
-        and records[0][key] == records[1].get(key)
-        for key in ("collection_sha256", "inventory_sha256", "slow_sha256")
-    ) and all(
-        records[0].get(key) == records[1].get(key)
-        for key in ("profile", "selection", "witness_schema", "requirement_inventory_sha256")
-    )
+        isinstance(records[0].get(key), list) and records[0][key] == records[1].get(key)
+        for key in ("inventory_node_ids", "slow_node_ids", "collection_node_ids")
+    ) and all(records[0].get(key) == records[1].get(key) for key in ("profile", "selection"))
 
 
 def _selection(profile: str) -> str:
@@ -390,52 +267,75 @@ def _selection(profile: str) -> str:
 def _aggregate_mode(
     mode: str, results: list[ProcessResult], output: Path, profile: str = "full"
 ) -> dict[str, Any]:
-    validation_error = None
-    try:
-        _validate_shards(mode, results, profile)
-    except (ValueError, TypeError, KeyError) as exc:
-        validation_error = str(exc)
     shards: list[dict[str, Any]] = []
-    for result in results:
+    collection = None
+    for index, result in enumerate(results):
+        validation_error = None
         try:
-            shards.append(_mode_record(mode, result, output))
-        except (ValueError, TypeError):
-            shards.append(_mode_record(mode, replace(result, summary=None), output))
-    record = dict(shards[0])
-    record["logs"] = dict(record["logs"])
-    record["shards"] = shards
-    record["seconds"] = round(max(result.seconds for result in results), 3)
-    record["runner_status"] = _state(shards)
-    record["returncode"] = next(
-        (result.returncode for result in results if result.returncode != 0), 0
-    )
-    record["counts"] = {
-        key: sum(shard["counts"][key] for shard in shards)
-        for key in ("tests", "passed", "failures", "errors", "skipped")
+            identity = _validate_shard(mode, result, index, len(results), profile)
+            if collection is not None and identity != collection:
+                raise ValueError("Shard collections differ.")
+            collection = identity
+        except (ValueError, TypeError, KeyError) as exc:
+            validation_error = str(exc)
+        observed = result if validation_error is None else replace(result, summary=None)
+        shard = _mode_record(mode, observed, output)
+        shard["shard_index"] = index
+        shard["complete"] = validation_error is None and result.status in {"PASSED", "FAILED"}
+        if validation_error is not None:
+            if shard["runner_status"] not in {"TIMED_OUT", "CANCELLED"}:
+                shard["runner_status"] = "ERRORED"
+            shard["error"] = "; ".join(
+                message for message in (result.error, validation_error) if message
+            )
+        shards.append(shard)
+    if not shards:
+        raise ValueError("No unit shards completed.")
+    record: dict[str, Any] = {
+        "mode": mode,
+        "profile": profile,
+        "selection": _selection(profile),
+        "shards": shards,
+        "complete": all(shard["complete"] for shard in shards),
+        "seconds": round(max(result.seconds for result in results), 3),
+        "runner_status": _state(shards),
+        "returncode": next((r.returncode for r in results if r.returncode != 0), 0),
+        "counts": {
+            key: sum(shard["counts"][key] for shard in shards)
+            for key in ("tests", "passed", "failures", "errors", "skipped")
+        },
+        "subtests": {
+            key: sum(shard["subtests"][key] for shard in shards)
+            for key in ("passed", "failed", "skipped")
+        },
+        "process_failures": [
+            {
+                "mode": mode,
+                "shard_index": shard["shard_index"],
+                "runner_status": shard["runner_status"],
+                "returncode": shard["returncode"],
+                "error": shard["error"],
+                "logs": shard["logs"],
+            }
+            for shard in shards
+            if not shard["complete"]
+        ],
     }
-    for key in ("failure_cases", "error_cases", "skipped_cases"):
-        record[key] = sorted(case for shard in shards for case in shard[key])
-    record["subtests"] = {
-        key: sum((result.summary or {}).get("subtests", {}).get(key, 0) for result in results)
-        if validation_error is None
-        else 0
-        for key in ("passed", "failed", "skipped")
-    }
-    record["requirement_observations"] = (
-        sorted(
-            (row for shard in shards for row in shard.get("requirement_observations", [])),
-            key=lambda row: (row["requirement"], row["case"]),
-        )
-        if validation_error is None
-        else []
-    )
-    for key in ("assigned_node_ids", "completed_node_ids"):
+    if collection is not None:
+        for key, nodes in zip(
+            ("collection_node_ids", "inventory_node_ids", "slow_node_ids"), collection, strict=True
+        ):
+            record[key] = nodes
+    for key in (
+        "failure_cases",
+        "error_cases",
+        "skipped_cases",
+        "assigned_node_ids",
+        "completed_node_ids",
+    ):
         record[key] = sorted(node for shard in shards for node in shard.get(key, []))
-    record["requirement_outcomes"] = (
-        [row for shard in shards for row in shard.get("requirement_outcomes", [])]
-        if validation_error is None
-        else []
-    )
+    record["item_diagnostics"] = [row for shard in shards for row in shard["item_diagnostics"]]
+    record["logs"] = {}
     for name in ("stdout", "stderr"):
         path = output / f"{mode}.{name}.log"
         with path.open("wb") as stream:
@@ -443,11 +343,8 @@ def _aggregate_mode(
                 with getattr(result, f"{name}_path").open("rb") as source:
                     while block := source.read(1024 * 1024):
                         stream.write(block)
-        record["logs"][name] = {"path": path.name, "sha256": _file_sha256(path)}
-    if validation_error is not None:
-        if record["runner_status"] not in {"TIMED_OUT", "CANCELLED"}:
-            record["runner_status"] = "ERRORED"
-        record["error"] = validation_error
+        record["logs"][name] = {"path": path.name}
+    if not record["complete"] and record["returncode"] == 0:
         record["returncode"] = 1
     return record
 
@@ -467,104 +364,79 @@ def _node_ids(value: Any) -> list[str]:
 def _validate_shards(mode: str, results: list[ProcessResult], profile: str = "full") -> None:
     if not results:
         raise ValueError("No unit shards completed.")
-    binding_inventory = None
-    collection: tuple[list[str], list[str], list[str]] | None = None
+    collection = None
     for index, result in enumerate(results):
-        summary = result.summary
-        if summary is None:
-            raise ValueError("A shard has no summary.")
-        nodes = _node_ids(summary.get("collection_node_ids"))
-        if not nodes:
-            raise ValueError("A shard lacks a complete unique collection.")
-        inventory = _node_ids(summary.get("inventory_node_ids"))
-        slow = _node_ids(summary.get("slow_node_ids"))
-        expected = inventory if profile == "full" else [n for n in inventory if n not in set(slow)]
-        if (
-            summary.get("profile") != profile
-            or summary.get("selection") != _selection(profile)
-            or not set(slow) <= set(inventory)
-            or nodes != expected
-            or any(
-                summary.get(key)
-                != hashlib.sha256("".join(n + "\n" for n in values).encode()).hexdigest()
-                for key, values in (("inventory_sha256", inventory), ("slow_sha256", slow))
-            )
-        ):
-            raise ValueError("Shard profile, inventory or selected collection is inconsistent.")
-        identity = (nodes, inventory, slow)
+        identity = _validate_shard(mode, result, index, len(results), profile)
         if collection is not None and identity != collection:
             raise ValueError("Shard collections differ.")
         collection = identity
-        digest = hashlib.sha256("".join(node + "\n" for node in nodes).encode()).hexdigest()
-        assigned = nodes[index :: len(results)]
+
+
+def _validate_shard(
+    mode: str, result: ProcessResult, index: int, shard_count: int, profile: str
+) -> tuple[list[str], list[str], list[str]]:
+    summary = result.summary
+    if summary is None:
+        raise ValueError("A shard has no summary.")
+    nodes = _node_ids(summary.get("collection_node_ids"))
+    if not nodes:
+        raise ValueError("A shard lacks a complete unique collection.")
+    inventory = _node_ids(summary.get("inventory_node_ids"))
+    slow = _node_ids(summary.get("slow_node_ids"))
+    expected = inventory if profile == "full" else [n for n in inventory if n not in set(slow)]
+    if (
+        summary.get("profile") != profile
+        or summary.get("selection") != _selection(profile)
+        or not set(slow) <= set(inventory)
+        or nodes != expected
+    ):
+        raise ValueError("Shard profile, inventory or selected collection is inconsistent.")
+    assigned = nodes[index::shard_count]
+    if (
+        summary.get("collection_complete") is not True
+        or summary.get("shard_index") != index
+        or summary.get("shard_count") != shard_count
+        or summary.get("optimized") is not (mode == "optimized")
+        or summary.get("assigned_node_ids") != assigned
+        or summary.get("completed_node_ids") != assigned
+        or type(summary.get("tests")) is not int
+        or summary.get("tests") != len(assigned)
+    ):
+        raise ValueError("Shard identity, collection or completion is inconsistent.")
+    subtests = cast(dict[str, Any], summary.get("subtests"))
+    if (
+        not isinstance(summary.get("subtests"), dict)
+        or not set(subtests) <= {"passed", "failed", "skipped"}
+        or any(type(value) is not int or value < 0 for value in subtests.values())
+    ):
+        raise ValueError("Shard subtest counts are invalid.")
+    adverse: list[str] = []
+    for count, cases in (
+        ("failures", "failure_cases"),
+        ("errors", "error_cases"),
+        ("skipped", "skipped_cases"),
+    ):
+        values = _node_ids(summary.get(cases))
         if (
-            summary.get("collection_sha256") != digest
-            or summary.get("collection_complete") is not True
-            or summary.get("shard_index") != index
-            or summary.get("shard_count") != len(results)
-            or summary.get("optimized") is not (mode == "optimized")
-            or summary.get("assigned_node_ids") != assigned
-            or summary.get("completed_node_ids") != assigned
-            or type(summary.get("tests")) is not int
-            or summary.get("tests") != len(assigned)
+            not set(values) <= set(assigned)
+            or type(summary.get(count)) is not int
+            or summary.get(count) != len(values)
         ):
-            raise ValueError("Shard identity, collection or completion is inconsistent.")
-        if summary.get("witness_schema") != SCHEMA:
-            raise ValueError("Missing current requirement witness scheme.")
-        bindings = validate_inventory(
-            summary.get("requirement_inventory"), definitions(ROOT), inventory
-        )
-        if summary.get("requirement_inventory_sha256") != witness_digest(bindings):
-            raise ValueError("Requirement inventory digest differs.")
-        if binding_inventory is not None and bindings != binding_inventory:
-            raise ValueError("Shard requirement binding inventories differ.")
-        binding_inventory = bindings
-        observed = observations(bindings, assigned, summary.get("requirement_outcomes"))
-        if summary.get("requirement_observations") != observed:
-            raise ValueError("Requirement observations disagree with assigned phase evidence.")
-        for row in observed:
-            if row["observation"] == "passed" and (
-                row["node_id"] not in summary["completed_node_ids"]
-                or any(
-                    row["node_id"] in summary.get(key, [])
-                    for key in ("failure_cases", "error_cases", "skipped_cases")
-                )
-                or summary.get("infrastructure_error") is not False
-            ):
-                raise ValueError("Requirement passed observation conflicts with item outcome.")
-        subtests = cast(dict[str, Any], summary.get("subtests"))
-        if (
-            not isinstance(summary.get("subtests"), dict)
-            or not set(subtests) <= {"passed", "failed", "skipped"}
-            or any(type(value) is not int or value < 0 for value in subtests.values())
-        ):
-            raise ValueError("Shard subtest counts are invalid.")
-        adverse: list[str] = []
-        for count, cases in (
-            ("failures", "failure_cases"),
-            ("errors", "error_cases"),
-            ("skipped", "skipped_cases"),
-        ):
-            values = _node_ids(summary.get(cases))
-            if (
-                not set(values) <= set(assigned)
-                or type(summary.get(count)) is not int
-                or summary.get(count) != len(values)
-            ):
-                raise ValueError("Shard outcome counts are inconsistent.")
-            adverse.extend(values)
-        if subtests.get("failed", 0) and not (summary["failures"] or summary["errors"]):
-            raise ValueError("Failed subtests lack a failed parent outcome.")
-        if len(adverse) != len(set(adverse)):
-            raise ValueError("Shard outcomes overlap.")
-        if result.status == "PASSED" and (
-            summary.get("successful") is not True
-            or summary.get("infrastructure_error") is not False
-            or summary["failures"]
-            or summary["errors"]
-            or result.returncode != 0
-        ):
-            raise ValueError("A shard reports an inconsistent success.")
+            raise ValueError("Shard outcome counts are inconsistent.")
+        adverse.extend(values)
+    if subtests.get("failed", 0) and not (summary["failures"] or summary["errors"]):
+        raise ValueError("Failed subtests lack a failed parent outcome.")
+    if len(adverse) != len(set(adverse)):
+        raise ValueError("Shard outcomes overlap.")
+    if result.status == "PASSED" and (
+        summary.get("successful") is not True
+        or summary.get("infrastructure_error") is not False
+        or summary["failures"]
+        or summary["errors"]
+        or result.returncode != 0
+    ):
+        raise ValueError("A shard reports an inconsistent success.")
+    return nodes, inventory, slow
 
 
 def main() -> int:
@@ -576,12 +448,7 @@ def main() -> int:
         help="Full unit inventory (default) or fast feedback excluding slow stress tests",
     )
     parser.add_argument("--mode", choices=("normal", "optimized", "both"), default="both")
-    parser.add_argument("--timeout", type=int, default=300, help="Process exit deadline per mode")
-    parser.add_argument(
-        "--spec-fingerprint",
-        default=os.environ.get("PLAINEDA_SPEC_FINGERPRINT"),
-        help="SHA-256 of the audited product/operations specification package",
-    )
+    parser.add_argument("--timeout", type=int, default=300, help="Process exit deadline per worker")
     parser.add_argument(
         "--jobs",
         type=int,
@@ -600,11 +467,6 @@ def main() -> int:
         parser.error("--mode both requires at least two jobs for concurrent Python modes")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
-    if args.spec_fingerprint is not None and not re.fullmatch(
-        r"[0-9a-f]{64}", args.spec_fingerprint
-    ):
-        parser.error("--spec-fingerprint must be 64 lowercase hexadecimal characters")
-
     started_at = datetime.now(UTC).isoformat()
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:8]
     output = _run_directory(run_id)
@@ -613,10 +475,8 @@ def main() -> int:
     environment.pop("PYTEST_ADDOPTS", None)
     environment.pop("PYTEST_PLUGINS", None)
     environment["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
-    before = revision_fingerprints(args.spec_fingerprint, args.profile)
     manifest: dict[str, Any] = {
         "schema": "plaineda/unit-test-run/1",
-        "witness_schema": SCHEMA,
         "run_id": run_id,
         "suite": "tests/unit",
         "profile": "python-unit" if args.profile == "full" else "python-unit-fast",
@@ -624,26 +484,10 @@ def main() -> int:
         "full_inventory": args.profile == "full",
         "runner_status": "RUNNING",
         "started_at": started_at,
-        "git_head": _git_head(),
-        "fingerprints": before,
-        "revision_id": before["revision"],
         "evidence_root": output.relative_to(ROOT).as_posix(),
-        "environment": {
-            "python_implementation": sys.implementation.name,
-            "python_version": platform.python_version(),
-            "platform": platform.platform(),
-            "machine": platform.machine(),
-        },
-        "timeout_seconds_per_mode": args.timeout,
+        "timeout_seconds_per_worker": args.timeout,
         "modes": [],
-        "acceptance_status": "UNCHANGED",
     }
-    environment_identity = json.dumps(
-        manifest["environment"], sort_keys=True, separators=(",", ":")
-    )
-    manifest["environment_fingerprint"] = hashlib.sha256(
-        environment_identity.encode("utf-8")
-    ).hexdigest()
     result_path = output / "result.json"
     _write_json(result_path, manifest)
     selected_modes = ("normal", "optimized") if args.mode == "both" else (args.mode,)
@@ -659,6 +503,7 @@ def main() -> int:
         for mode, index in tasks:
             command = [
                 sys.executable,
+                "-u",
                 *(["-O"] if mode == "optimized" else []),
                 str(Path(__file__).resolve()),
                 "--worker",
@@ -691,7 +536,6 @@ def main() -> int:
                 results = [futures[mode, index].result() for index in range(shard_count)]
                 manifest["modes"].append(_aggregate_mode(mode, results, output, args.profile))
 
-    after = revision_fingerprints(args.spec_fingerprint, args.profile)
     manifest["completed_at"] = datetime.now(UTC).isoformat()
     manifest["seconds"] = round(time.monotonic() - execution_started, 3)
     manifest["requested_modes"] = list(selected_modes)
@@ -701,22 +545,14 @@ def main() -> int:
         name: sum(int(record["counts"][name]) for record in manifest["modes"])
         for name in ("tests", "passed", "failures", "errors", "skipped")
     }
-    manifest["revision_stable"] = before == after
-    if before != after:
-        manifest["runner_status"] = "INVALIDATED"
-        manifest["revision_after_run"] = after
-    else:
-        manifest["runner_status"] = _state(manifest["modes"])
-        if (
-            selected_modes == ("normal", "optimized")
-            and len(manifest["modes"]) == 2
-            and manifest["runner_status"] == "PASSED"
-            and not _collections_match(manifest["modes"])
-        ):
-            manifest["runner_status"] = "ERRORED"
-            manifest["validation_error"] = (
-                "Normal and optimized pytest collections differ or lack a digest."
-            )
+    manifest["runner_status"] = _state(manifest["modes"])
+    if (
+        selected_modes == ("normal", "optimized")
+        and all("collection_node_ids" in record for record in manifest["modes"])
+        and not _collections_match(manifest["modes"])
+    ):
+        manifest["runner_status"] = "ERRORED"
+        manifest["validation_error"] = "Normal and optimized pytest collections differ."
     _write_json(result_path, manifest)
     print(json.dumps(manifest, separators=(",", ":"), sort_keys=True), flush=True)
     if manifest["runner_status"] == "PASSED":

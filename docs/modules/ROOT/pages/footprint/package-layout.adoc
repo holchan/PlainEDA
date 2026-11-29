@@ -70,3 +70,4 @@ Creating from a template copies its owned source and assets, preserving their te
 Deliberately shared Ref dependencies remain shared. An owned copy has no live derivation from its template.
 Use explicit scoped Compose only when a reusable definition needs ordered sources and edits.
 Canonical writers omit unneeded defaults and use compact exact decimals; resolved inspection still exposes effective state.
+Absent pin-presentation fields stay absent; explicitly authored zero and false values remain explicit.

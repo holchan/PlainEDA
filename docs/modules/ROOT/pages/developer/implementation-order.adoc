@@ -32,7 +32,6 @@ A fake adapter proves orchestration only.
 
 == Record support
 
-Update `tests/contracts/requirements.toml` with stable requirement IDs and protecting tests.
 Update `tools/catalog/implementation.toml` with actual execution scope and unresolved limits.
 Generate reference pages instead of editing their output.
 A corpus inventory, isolated canary or safe refusal cannot stand in for complete domain conformance.

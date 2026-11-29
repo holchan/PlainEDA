@@ -30,7 +30,6 @@
 ** Source formats
 *** xref:reference/fields.adoc[]
 *** xref:reference/full-footprint.adoc[]
-*** xref:reference/requirements.adoc[]
 *** xref:reference/source-format.adoc[]
 *** xref:reference/capture-sources.adoc[]
 *** xref:reference/board-sources.adoc[]
