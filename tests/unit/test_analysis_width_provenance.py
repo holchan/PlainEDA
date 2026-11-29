@@ -83,6 +83,22 @@ class WidthProvenanceTests(unittest.TestCase):
     def owners(self, reading):
         return {(Path(event.source).name, ".".join(event.field)) for event in reading.origins}
 
+    def test_same_physical_class_rules_with_different_csets_are_refused(self):
+        self.replace(
+            "constraints.toml",
+            '  { domain = "physical", class = "AUX", cset = "NECK_WIDTH" },\n',
+            "",
+        )
+        self.replace(
+            "constraints.toml",
+            '  { domain = "physical", class = "CHANNEL", cset = "JOIN_WIDTH" },',
+            '  { domain = "physical", class = "CHANNEL", cset = "JOIN_WIDTH" },\n'
+            '  { domain = "physical", class = "CHANNEL", cset = "NECK_WIDTH" },',
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            self.load()
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_DUPLICATE_REGION_CLASS_RULE")
+
     def test_reordered_duplicate_family_names_and_inactive_class(self):
         for spacing_last in (False, True):
             for active_first in (False, True):
