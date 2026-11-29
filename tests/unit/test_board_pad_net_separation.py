@@ -11,7 +11,8 @@ import pytest
 
 from plaineda.board import model as m
 from plaineda.board import source
-from plaineda.board.unit_conversion import _component_contact_items, convert_board_units
+from plaineda.board.conversion_topology import component_contact_items
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.values import EntityId, Units
@@ -224,7 +225,7 @@ def test_relation_controls(tmp_path: Path, shape: str, kind: str, control: str) 
         assert not any(row.quantized for row in converted.report)
     else:
         assert any(row.quantized for row in converted.report)
-        contact = _component_contact_items(reloaded, 0)[0][2]
+        contact = component_contact_items(reloaded, 0)[0][2]
         if shape == "CIRCLE":
             assert contact == Circle(point(0), D(".05"))
         else:
@@ -308,7 +309,7 @@ def test_uncertified_pin_does_not_shift_contact_correspondence(tmp_path: Path) -
         ),
         tmp_path / "extra-authored",
     )
-    contacts = _component_contact_items(value, 0)
+    contacts = component_contact_items(value, 0)
     assert [(item[1], item[4]) for item in contacts] == [("A", 1)]
     with localcontext() as ctx:
         ctx.prec = 2
@@ -317,7 +318,7 @@ def test_uncertified_pin_does_not_shift_contact_correspondence(tmp_path: Path) -
         assert not any(ctx.flags.values())
     # The rounded-away offset can certify an additional target pin; it must not
     # acquire the original pin's source correspondence or broaden the source proof.
-    assert [(item[1], item[4]) for item in _component_contact_items(converted.board, 0)] == [
+    assert [(item[1], item[4]) for item in component_contact_items(converted.board, 0)] == [
         ("C", 0),
         ("A", 1),
     ]

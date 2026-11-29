@@ -353,17 +353,17 @@ expressions = ["isinstance(value, Decimal)"]
 reason = "Override rule values are validated against the RuleCatalog spec before narrowing Decimal values for native SKILL literal emission."
 
 [[scopes]]
-file = "src/plaineda/board/unit_conversion.py"
-scope = "_component_contact_items"
+file = "src/plaineda/board/conversion_topology.py"
+scope = "component_contact_items"
 kind = "D"
-sha256 = "02a4c6bc7354dc17d06e083fec5b7b8e3ef00c5b1b8d4db6f76ef3c16ecf7e14"
+sha256 = "eac5112899726b0237db522308888b392825befe68fac2eaa4d076224e7a0408"
 expressions = ["anchor is not None"]
 reason = "Only quarter-turn components reach the shared physical pin-position transform. Its quarter-turn branch returns an exact Point or raises a numeric diagnostic; the assertion narrows the optional return type without checking or repairing input."
 
 [[scopes]]
-file = "src/plaineda/board/unit_conversion.py"
-scope = "_verify_preserved_partitions.partition.contact"
+file = "src/plaineda/board/conversion_topology.py"
+scope = "verify_preserved_partitions.partition.contact"
 kind = "D"
-sha256 = "8a4d7b60aad705788023853ce7434797041bd04b6c2adbc493451eb0bb40310a"
+sha256 = "f5dd7c81bb50e081229114984611a89ed5d6ae5f2d6ed70c517d0757ccf9bfcc"
 expressions = ["edges is not None"]
 reason = "The enclosing branch requires at least one recognized rectangle edge tuple. The conditional expression chooses that non-None tuple; this assertion only narrows the resulting optional annotation before exact geometric witnesses are evaluated."

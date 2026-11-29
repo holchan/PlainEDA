@@ -13,8 +13,9 @@ import pytest
 
 from plaineda.board import model as m
 from plaineda.board import source
+from plaineda.board.conversion_topology import component_contact_items
 from plaineda.board.placement import component_pin_position
-from plaineda.board.unit_conversion import _component_contact_items, convert_board_units
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import Circle, Line, Point
@@ -196,7 +197,7 @@ def test_literal_pose_contact_open(
     assert component_pin_position(
         value, value.placement.components[0], footprint, pin
     ) == transform(p(".098", ".048"), pose)
-    contact = _component_contact_items(value, 0)[0][2]
+    contact = component_contact_items(value, 0)[0][2]
     if shape == "CIRCLE":
         assert contact == Circle(transform(p(".138", ".048"), pose), D(".03"))
         assert F(".198") - F(".138") == F(".03") + F(".03")
@@ -245,7 +246,7 @@ def test_exact_and_safe_quantization_reload(shape: str, owner: str, tmp_path: Pa
 @pytest.mark.parametrize("rotation,mirrored", [("37.5", False), ("90", True)])
 def test_unsupported_controls(shape: str, rotation: str, mirrored: bool, tmp_path: Path) -> None:
     value = board(tmp_path, shape, rotation, mirrored=mirrored)
-    assert _component_contact_items(value, 0) == []
+    assert component_contact_items(value, 0) == []
     getcontext().clear_flags()
     convert_board_units(value, Units("um", 2), source_only=True)
     assert not any(getcontext().flags.values())
@@ -253,13 +254,13 @@ def test_unsupported_controls(shape: str, rotation: str, mirrored: bool, tmp_pat
 
 def test_decimal_context_independence(tmp_path: Path) -> None:
     value = board(tmp_path, "CIRCLE", "270")
-    expected = _component_contact_items(value, 0)
+    expected = component_contact_items(value, 0)
     for precision in (3, 9, 28):
         with localcontext() as ctx:
             ctx.prec = precision
             ctx.traps[Inexact] = ctx.traps[Rounded] = True
             ctx.clear_flags()
-            assert _component_contact_items(value, 0) == expected
+            assert component_contact_items(value, 0) == expected
             with pytest.raises(PlainEDAError, match="physical same-net partition"):
                 convert_board_units(value, Units("mm", 1), source_only=True)
             assert not any(ctx.flags.values())
