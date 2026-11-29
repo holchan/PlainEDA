@@ -289,6 +289,15 @@ def provenance(
 ) -> tuple[Provenance, ...]:
     if path and field_part(path[0]) == ("return_projection", ""):
         projection = table(display.require("return_projection"))
+        if len(path) == 3:
+            group, selector = field_part(path[1])
+            if (
+                group in {"width_scopes", "intervals"}
+                and selector
+                and field_part(path[2]) in {("from", ""), ("to", "")}
+            ):
+                point = sequence(lookup(display, path))
+                return return_projection.endpoint(study, graph, projection, point, group)
         if (
             len(path) == 2
             and field_part(path[1]) == ("width", "")
@@ -310,17 +319,6 @@ def provenance(
             ):
                 rule = table(lookup(projection, path[1:3]))
                 return return_projection.width_origins(study, graph, projection, rule, leaf)
-    if (
-        len(path) == 3
-        and field_part(path[0]) == ("return_projection", "")
-        and field_part(path[1])[0] == "intervals"
-        and field_part(path[1])[1]
-        and field_part(path[2]) in {("from", ""), ("to", "")}
-    ):
-        point = sequence(lookup(display, path))
-        return return_projection.endpoint(
-            study, graph, table(display.require("return_projection")), point
-        )
     if len(path) >= 3 and field_part(path[0]) == ("materials", ""):
         name = field_part(path[1])[0]
         binding = next(

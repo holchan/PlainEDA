@@ -434,7 +434,12 @@ def _boundaries(
 
 
 def _edge_points(raw: Table, x: Value) -> Iterator[tuple[str, ...]]:
-    """Include every authored occurrence of the two vertices on this rectangle edge."""
+    """Identify the authored fields defining this vertical rectangle edge."""
+    if raw.require("type") == "rectangle":
+        yield ("origin",)
+        if sequence(raw.require("origin"))[0] != x:
+            yield ("size",)
+        return
     compact = raw.get("start") is not None
     if compact and sequence(raw.require("start"))[0] == x:
         yield ("start",)
@@ -452,8 +457,30 @@ def _raw_field(graph: SourceGraph, board: Path, path: tuple[str, ...]) -> Table:
     return table(lookup(section, path[1:]))
 
 
+def _scope_boundaries(
+    study: BoardNetworkStudy, graph: SourceGraph, adjacent: tuple[Table, ...]
+) -> Iterator[tuple[tuple[str, ...], Geometry]]:
+    changed: set[str] = set()
+    for row in adjacent:
+        changed.symmetric_difference_update(
+            {text(table(rule).require("region")) for rule in sequence(row.require("rules"))}
+        )
+    for region in study.board.constraints.regions:
+        if region.name in changed:
+            path = ("constraints", f"regions[name={canonical_json(region.name)}]")
+            raw = _raw_field(graph, study.board_path, path)
+            suffix = (
+                ("shapes[index=0]", "geometry") if raw.get("shapes") is not None else ("boundary",)
+            )
+            yield (*path, *suffix), region.shapes[0].geometry
+
+
 def endpoint(
-    study: BoardNetworkStudy, graph: SourceGraph, projection: Table, point: tuple[Value, ...]
+    study: BoardNetworkStudy,
+    graph: SourceGraph,
+    projection: Table,
+    point: tuple[Value, ...],
+    collection: str,
 ) -> tuple[Provenance, ...]:
     board, owner = study.board_path, study.path
 
@@ -474,19 +501,24 @@ def endpoint(
             )
             origins.extend(board_field((*route_path, anchor)))
             origins.extend(board_field((*route_path, *coordinate)))
-            return tuple(dict.fromkeys(origins))
-
-    # The ordinate belongs to the horizontal signal segment. Its abscissa comes
-    # from the visible boundary crossing that survives merging the open intervals.
-    for coordinate in (start, end):
-        origins.extend(board_field((*route_path, *coordinate)))
+            if collection == "intervals":
+                return tuple(dict.fromkeys(origins))
+            break
+    else:
+        for coordinate in (start, end):
+            origins.extend(board_field((*route_path, *coordinate)))
     adjacent = tuple(
         row
-        for row in map(table, sequence(projection.require("intervals")))
+        for row in map(table, sequence(projection.require(collection)))
         if point in (row.require("from"), row.require("to"))
     )
     x, y = map(number, point)
-    for path, geometry in _boundaries(study, adjacent):
+    boundaries = (
+        _scope_boundaries(study, graph, adjacent)
+        if collection == "width_scopes"
+        else _boundaries(study, adjacent)
+    )
+    for path, geometry in boundaries:
         if isinstance(geometry, GeometryPath) and any(
             segment.start.x == x == segment.end.x
             and min(segment.start.y, segment.end.y) < y < max(segment.start.y, segment.end.y)
