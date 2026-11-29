@@ -214,6 +214,82 @@ class ACPrintResultTests(unittest.TestCase):
         self.assertEqual(wide.count("1.023E+01"), 2)
         self.refused(short.encode(), fragment="DEC grid")
 
+    def test_solver_words_in_identifiers_and_comments_are_not_failures(self) -> None:
+        renamed = self.sweep.replace(b"OUT", b"ERROR")
+        self.path.write_bytes(renamed)
+        status, inventory = self.invoke()
+        self.assertEqual(status, 0, inventory)
+        self.assertEqual(inventory["quantities"]["VP(ERROR)"], "deg")
+        status, sample = self.invoke("VP(ERROR)", "--at", "1 kHz")
+        self.assertEqual(status, 0, sample)
+        self.assertEqual(
+            (sample["value"], sample["unit"], sample["origin"]["data_line"]),
+            ("-7.234E+01", "deg", 711),
+        )
+        status, unavailable = self.invoke("VP(OUT)", "--at", "1 kHz")
+        self.assertEqual(status, 1, unavailable)
+        self.assertEqual(unavailable["error"], "RESULT_QUANTITY_UNAVAILABLE")
+        self.assertEqual(self.path.read_bytes(), renamed)
+
+        for comment in (b"* ERROR amplifier measurements", b"* ERROR(ORPSIM): stopped"):
+            with self.subTest(comment=comment):
+                raw = self.sweep.replace(b"*Libraries:", comment, 1)
+                self.path.write_bytes(raw)
+                status, sample = self.invoke("VP(OUT)", "--at", "1 kHz")
+                self.assertEqual(status, 0, sample)
+                self.assertEqual(
+                    (sample["value"], sample["unit"], sample["origin"]["data_line"]),
+                    ("-7.234E+01", "deg", 711),
+                )
+                self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_standalone_solver_diagnostics_refuse_each_page_and_restore(self) -> None:
+        def assert_failure(base: bytes, corrupted: bytes, record: bytes) -> None:
+            expected_line = corrupted[: corrupted.find(record)].count(b"\n") + 1
+            for args in ((), ("VP(OUT)", "--at", "1 kHz")):
+                with self.subTest(record=record, args=args):
+                    self.path.write_bytes(corrupted)
+                    status, data = self.invoke(*args)
+                    self.assertEqual(status, 1, data)
+                    self.assertEqual(data["error"], "RESULT_PRINT_INVALID", data)
+                    self.assertEqual(data["location"], f"{self.path}:line {expected_line}")
+                    self.assertIn(record.decode("ascii"), data["message"])
+                    self.assertEqual(self.path.read_bytes(), corrupted)
+
+            restored = corrupted.replace(record + b"\n", b"", 1)
+            self.assertEqual(restored, base)
+            self.path.write_bytes(restored)
+            status, sample = self.invoke("VP(OUT)", "--at", "1 kHz")
+            self.assertEqual(status, 0, sample)
+            self.assertEqual(sample["value"], "-7.234E+01")
+            self.assertEqual(self.path.read_bytes(), restored)
+
+        for record in (
+            b"ERROR(ORPSIM): stopped",
+            b"FATAL(ORPSIM): failed",
+            b"ABORTED(ORPSIM): aborted",
+            b"CONVERGENCE PROBLEM: no solution",
+        ):
+            with self.subTest(record=record):
+                corrupted = self.sweep.replace(
+                    b"JOB CONCLUDED", record + b"\nJOB CONCLUDED", 1
+                )
+                assert_failure(self.sweep, corrupted, record)
+
+        for record in (
+            b"ERROR(ORPSIM): stopped",
+            b"FATAL(ORPSIM): failed",
+            b"ABORTED(ORPSIM): aborted",
+            b"CONVERGENCE PROBLEM: no solution",
+        ):
+            with self.subTest(page="bias", record=record):
+                corrupted = self.sweep.replace(b"(   IN)", record + b"\n(   IN)", 1)
+                assert_failure(self.sweep, corrupted, record)
+
+        record = b"ERROR(ORPSIM): stopped"
+        circuit = self.sweep.replace(b".END\n", record + b"\n.END\n", 1)
+        assert_failure(self.sweep, circuit, record)
+
     def test_foreign_missing_repeated_pages_and_temperature_fail(self) -> None:
         pages = [p for p in self.single.decode("ascii").split("\f") if p.strip()]
         current, voltage = pages[2:4]

@@ -85,6 +85,11 @@ SECTION = re.compile(
     r"\*{4}\s+(AC ANALYSIS|SMALL SIGNAL BIAS SOLUTION|NOISE ANALYSIS)\s+"
     r"TEMPERATURE =\s+(-?\d+\.\d+) DEG C"
 )
+SOLVER_DIAGNOSTIC = re.compile(
+    r"^(?:(?:ERROR|FATAL|ABORTED)(?:\s*\([^()]*\))?\s*:|"
+    r"CONVERGENCE\s+PROBLEM(?:\s*\([^()]*\))?(?:\s*:)?)(?:\s*.*)?$",
+    re.IGNORECASE,
+)
 
 
 def one[T](items: list[T], line: int, description: str) -> T:
@@ -425,8 +430,8 @@ def read(raw: bytes) -> Report:
             raise ReportError(line, "missing section separator")
         body = page[4:]
         for i, (row_line, s) in enumerate(body):
-            if re.search(r"\b(?:ERROR\b|FATAL\b|ABORTED\b|CONVERGENCE PROBLEM)", s, re.IGNORECASE):
-                raise ReportError(row_line, "report contains a solver failure")
+            if SOLVER_DIAGNOSTIC.fullmatch(s):
+                raise ReportError(row_line, f"solver failure: {s}")
             if s == "JOB CONCLUDED":
                 if concluded or kind != "AC ANALYSIS" or i != len(body) - 1:
                     raise ReportError(row_line, "misplaced completion marker")
