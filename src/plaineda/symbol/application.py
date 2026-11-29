@@ -14,11 +14,11 @@ from plaineda.application import (
     create_source,
 )
 from plaineda.capture.report import CaptureExtractionReport, record_runtime_failure
-from plaineda.core.composition import field_part, lookup, selector_parts
+from plaineda.core.composition import Origin, Source, field_part, lookup, selector_parts
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, sequence, table
 from plaineda.core.provenance import Provenance, explain
-from plaineda.core.source_graph import Inline, SourceGraph, source
+from plaineda.core.source_graph import Compose, File, Inline, Ref, SourceGraph, source
 from plaineda.core.values import integer
 from plaineda.symbol.authoring import blank
 from plaineda.symbol.comparison import collection, unit_state
@@ -59,7 +59,42 @@ def load_unit(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     return Loaded("unit", document, unit_state(document), value.snapshot, value.origins)
 
 
-def _view_query(representation: Table, view: Table, tail: tuple[str, ...]) -> tuple[str, ...]:
+def _view_origins(
+    graph: SourceGraph, declaration: Table, owner: Path, tail: tuple[str, ...]
+) -> tuple[Origin, ...]:
+    if not tail or field_part(tail[0])[0] not in {"groups", "labels"}:
+        return ()
+    selected = source(declaration)
+    context = graph.owner(declaration, owner)
+    if isinstance(selected, File | Ref):
+        target = graph.locator(selected.locator, context)
+        document = graph.document(target)
+        if selected.section:
+            document = table(lookup(document, selected.section))
+        return _view_origins(graph, document, target, tail)
+    if isinstance(selected, Compose):
+        origins: list[Origin] = []
+        for origin in graph.composition_resolution(selected, context)[1]:
+            operation = selected.operations.operations[origin.operation]
+            if isinstance(operation, Source) and operation.reference:
+                target = graph.locator(operation.reference, context)
+                document = graph.document(target)
+                if operation.section:
+                    document = table(lookup(document, operation.section))
+                origins.extend(_view_origins(graph, document, target, tail))
+            origins.append(origin)
+        return tuple(origins)
+    if selected.document is not declaration:
+        return _view_origins(graph, selected.document, context, tail)
+    return ()
+
+
+def _view_query(
+    representation: Table,
+    view: Table,
+    tail: tuple[str, ...],
+    origins: tuple[Origin, ...] = (),
+) -> tuple[str, ...]:
     prefix = (
         (f"views[name={view.require('name')}]",) if representation.get("views") is not None else ()
     )
@@ -84,6 +119,55 @@ def _view_query(representation: Table, view: Table, tail: tuple[str, ...]) -> tu
                 and authored.get("id")
             ):
                 tail = (f"{field}[id={canonical_json(authored.require('id'))}]", *tail[1:])
+    if tail and field_part(tail[0])[0] in {"groups", "labels"}:
+        authored_view = table(lookup(representation, prefix)) if prefix else representation
+        translated: list[str] = []
+        for part in tail:
+            field, selector = field_part(part)
+            if field not in {"groups", "labels"} or not selector:
+                translated.extend(tail[len(translated) :])
+                break
+            authored = lookup(authored_view, (part,))
+            if not isinstance(authored, Table):
+                translated.extend(tail[len(translated) :])
+                break
+            key, explicit, _ = selector_parts(selector)
+            if explicit and key == "index":
+                identity = "id" if authored.get("id") is not None else "name"
+                selected = authored.get(identity)
+                if (
+                    isinstance(selected, str)
+                    and selected
+                    and sum(
+                        table(row).get(identity) == selected
+                        for row in sequence(authored_view.get(field))
+                    )
+                    == 1
+                ):
+                    part = f"{field}[{identity}={canonical_json(selected)}]"
+            translated.append(part)
+            authored_view = authored
+        tail = tuple(translated)
+        query = (*prefix, *tail)
+        for origin in reversed(origins):
+            if not origin.path:
+                continue
+            for index, (left, right) in enumerate(zip(query, origin.path, strict=False)):
+                left_field, left_selector = field_part(left)
+                right_field, right_selector = field_part(right)
+                if left_field != right_field or bool(left_selector) != bool(right_selector):
+                    break
+                if left_selector:
+                    try:
+                        candidate = lookup(representation, origin.path[: index + 1])
+                    except PlainEDAError as error:
+                        if error.diagnostic.code != "DUPLICATE_ID":
+                            raise
+                        break
+                    if candidate is not lookup(representation, query[: index + 1]):
+                        break
+            else:
+                return (*origin.path[: len(query)], *query[len(origin.path) :])
     return (*prefix, *tail)
 
 
@@ -102,7 +186,14 @@ def symbol_provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance,
     ):
         representation = graph.resolve_table(owner)
         view = table(lookup(value.document, path[:1]))
-        return explain(graph, root, _view_query(representation, view, path[1:]), owner)
+        return explain(
+            graph,
+            root,
+            _view_query(
+                representation, view, path[1:], _view_origins(graph, root, owner, path[1:])
+            ),
+            owner,
+        )
     collection_member = value.source_type == "symbol-collection"
     parts = path[1:] if collection_member else path
     if len(parts) < 2 or (collection_member and field_part(path[0])[0] != "symbols"):
@@ -142,12 +233,14 @@ def symbol_provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance,
         view = table(lookup(unit, parts[1:2]))
         alternate = len(documents) == 2 and view.require("name") == "convert"
         authored = documents[1] if alternate else documents[0]
-        query = _view_query(authored, view, parts[2:])
         if alternate:
             relationship = Table((("file", declaration.require("convert_file")),))
             context = graph.field_owner(declaration, "convert_file", context)
         else:
             relationship = declaration.without("convert_file")
+        query = _view_query(
+            authored, view, parts[2:], _view_origins(graph, relationship, context, parts[2:])
+        )
         if isinstance(source(relationship), Inline):
             return explain(graph, root, (*prefix, f"units[index={unit_index}]", *query), owner)
         return explain(graph, relationship, query, context)
