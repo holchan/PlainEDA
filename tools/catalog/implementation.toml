@@ -225,11 +225,6 @@ id = "footprint-electrical-relation-identity-audit"
 status = "partial"
 path = "docs/modules/ROOT/pages/developer/semantic-keys.adoc"
 
-[[areas]]
-id = "relocatable-evidence"
-status = "available"
-path = "tools/evidence.py"
-
 [execution.allegro]
 build_artwork_kinds = ["LINE", "CLINE", "ARC", "CIRCLE", "SHAPE", "RECTANGLE", "VOID"]
 build_domains = ["design", "technology", "custom-drawing-layers", "registered-pad-masks", "artwork", "primitive-padstacks", "internal-pad-defaults", "special-pad-selectors", "padstack-flags", "drilling", "manufacturing", "pins", "placed-through-vias", "pin-number-presentation", "text", "text-block-dimensions", "properties", "editing-controls", "persistent-layer-appearance", "rgb-palettes", "bounded-planar-step-recovery", "custom-smoothing", "static-shape-controls", "dynamic-shape-controls", "shared-hatch-fill", "fillet-and-taper-controls", "editing-grids", "dynamic-shape-layer-controls", "dynamic-shape-group-controls", "test-preparation-controls", "internal-null-pads", "named-pad-masters", "null-pad-offsets", "indexed-pin-properties", "mechanical-empty-text", "drill-symbol-palette", "path-segment-widths", "text-block-names", "bounded-native-workers", "unassigned-etch-paths", "attachment-observation", "pad-derived-keepouts", "legacy-oblong-aliases", "legacy-zero-drills", "empty-text-objects", "unassigned-pin-connections", "empty-padstacks", "native-byte-text", "no-hole-bbvia", "symbol-family-kinds", "material-tables", "sparse-electrical-constraints", "sparse-physical-constraints", "sparse-spacing-constraints", "sparse-samenet-constraints", "logical-net-groups", "logical-buses", "logical-pin-pairs", "logical-match-groups", "logical-schedules"]

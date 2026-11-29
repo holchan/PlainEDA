@@ -269,19 +269,3 @@ The B-LG02 fact inventory for the retained one-function fixture and its exact li
 
 The maintained native transform tests use asymmetric pins and hand-calculated expectations for all eight TOP/BOTTOM quarter-turn poses. A separate Decimal probe measures 15Â°, 37.5Â°, 123Â° and 225.5Â° on both sides, the native 0.001Â° angle increment, and the 0.0001 mm pin grid for the tested mm/4 Board.
 Integrated TOP 90, BOTTOM 270, TOP 37.5 and BOTTOM 123 routing tests additionally require the actual pin/path/via/copper branch, full native residual comparison and source-only generation two. A causal non-quarter rotation edit is independently extracted and rebuilt after retiring the original BRD and working sources. Source angles finer than 0.001Â° and pin projections that land on a half-grid tie refuse.
-
-[[relocatable-evidence]]
-== Verify a retained evidence bundle
-
-An evidence bundle contains `manifest.json`, `hashes.json`, `report.adoc` and a
-self-contained `verify.py`. Extract it anywhere and run `python verify.py` from
-that directory, or run `python tools/evidence.py /path/to/extracted-evidence`
-from the source checkout. Licensed CAD is not required for this retained-data check.
-
-The verifier checks every retained member, strict bundle-relative paths, source
-fixed-point trees and machine-classified outcomes. A failed JUnit suite cannot
-be classified as a passing gate. When declared, Board judges rerun the bound
-residual comparator over retained observations using the included source;
-the original repository and native working directories are unnecessary.
-This verifies evidence integrity and replayable comparisons, not a fresh native run.
-The bundle's externally reported SHA-256 binds its manifest and complete content.
