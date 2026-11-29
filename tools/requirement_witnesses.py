@@ -20,9 +20,21 @@ def definitions(root: Path) -> list[list[str]]:
     if not path.exists():
         return []
     rows = tomllib.loads(path.read_text(encoding="utf-8"))["requirements"]
+    if not isinstance(rows, list):
+        raise ValueError("Requirement registry must contain a list of requirements.")
     keys: list[list[str]] = []
+    identities: set[str] = set()
     for row in rows:
-        for case in row.get("witnesses", []):
+        identity = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(identity, str) or not identity.strip():
+            raise ValueError("Invalid requirement identifier.")
+        if identity in identities:
+            raise ValueError("Duplicate requirement identifier.")
+        identities.add(identity)
+        cases = row.get("witnesses", [])
+        if not isinstance(cases, list):
+            raise ValueError("Requirement witnesses must be a list of case keys.")
+        for case in cases:
             if not isinstance(case, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", case):
                 raise ValueError("Invalid requirement witness key.")
             keys.append([row["id"], case])
