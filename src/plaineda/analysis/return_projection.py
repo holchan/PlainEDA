@@ -9,6 +9,7 @@ from plaineda.analysis import continuity
 from plaineda.analysis.model import BoardNetworkStudy
 from plaineda.board import model as board_model
 from plaineda.board.source_selectors import route_positions, void_positions
+from plaineda.board.validation import cset_scopes
 from plaineda.core.composition import lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table, text
@@ -140,6 +141,111 @@ def _projection_partition(
             )
         previous = facts
     return rows
+
+
+def _width_scopes(
+    board: board_model.Board,
+    route: board_model.Route,
+    start_value: Decimal,
+    end_value: Decimal,
+    fixed: Decimal,
+    axis: int,
+    width: Decimal,
+    varying: bool,
+) -> dict[str, object]:
+    try:
+        board_net = next(net for net in board.logical.nets if net.name == route.net)
+        physical_class = board_net.classes.physical
+        csets = {
+            item.source.name: item
+            for item in cset_scopes(board)
+            if item.source.family == "physical"
+        }
+        region_spans: list[
+            tuple[
+                tuple[Decimal, Decimal] | None,
+                board_model.Region,
+                board_model.RegionClassRule,
+                Decimal,
+            ]
+        ] = []
+        for region in board.constraints.regions:
+            matching_rules = [
+                rule
+                for rule in region.class_rules
+                if rule.domain is board_model.NetClassDomain.PHYSICAL
+                and rule.class_name == physical_class
+            ]
+            applicable: list[tuple[board_model.RegionClassRule, Decimal]] = []
+            for rule in matching_rules:
+                cset = csets[rule.cset]
+                minimum = next(
+                    (
+                        item.value
+                        for item in cset.values_for(route.layer)
+                        if item.name == "width_min"
+                    ),
+                    None,
+                )
+                if minimum is not None:
+                    applicable.append((rule, number(minimum)))
+            if not applicable:
+                continue
+            if len(region.shapes) != 1:
+                raise _ReturnProjectionUnavailable(
+                    "unsupported-geometry", f"constraints.regions[{region.name}].shapes"
+                )
+            shape = region.shapes[0]
+            region_field = f"constraints.regions[{region.name}]"
+            if shape.layer != "CONSTRAINT REGION/OUTER_LAYERS":
+                raise _ReturnProjectionUnavailable(
+                    "unsupported-geometry", f"{region_field}.shapes[index=0].layer"
+                )
+            span = _projection_cross_section(
+                _projection_bounds(shape.geometry, f"{region_field}.shapes[index=0]"),
+                fixed,
+                start_value,
+                end_value,
+                f"{region_field}.shapes[index=0]",
+                axis,
+            )
+            for rule, minimum in applicable:
+                region_spans.append((span, region, rule, minimum))
+
+        def width_facts(coordinate: Decimal) -> dict[str, object] | None:
+            active = sorted(
+                (
+                    (region, rule, minimum)
+                    for span, region, rule, minimum in region_spans
+                    if span is not None and span[0] < coordinate < span[1]
+                ),
+                key=lambda item: (item[0].name.casefold(), item[0].name),
+            )
+            if not active:
+                return None
+            rules = [
+                {
+                    "region": region.name,
+                    "class": rule.class_name,
+                    "cset": rule.cset,
+                    "width_min": minimum,
+                    **({} if varying else {"below_minimum": width < minimum}),
+                }
+                for region, rule, minimum in active
+            ]
+            return {"rules": rules, "precedence": "unresolved" if len(rules) > 1 else "single"}
+
+        width_scopes = _projection_partition(
+            start_value,
+            end_value,
+            fixed,
+            tuple(span for span, _, _, _ in region_spans),
+            width_facts,
+            axis,
+        )
+        return {"width_scopes": width_scopes}
+    except _ReturnProjectionUnavailable as refusal:
+        return {"width_scope_limitation": {"reason": refusal.reason, "field": refusal.field}}
 
 
 def inspect(study: BoardNetworkStudy) -> Table:
@@ -343,96 +449,10 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 interval_end = cast(list[Decimal], interval["to"])
                 lengths[str(interval["state"])] += abs(interval_end[axis] - interval_start[axis])
 
-            board_net = next(net for net in board.logical.nets if net.name == signal_net)
-            physical_class = board_net.classes.physical
-            csets = {
-                item.name: item for item in board.constraints.csets if item.family == "physical"
-            }
-            region_spans: list[
-                tuple[
-                    tuple[Decimal, Decimal] | None,
-                    board_model.Region,
-                    board_model.RegionClassRule,
-                    Decimal,
-                ]
-            ] = []
-            for region in board.constraints.regions:
-                matching_rules = [
-                    rule
-                    for rule in region.class_rules
-                    if rule.domain is board_model.NetClassDomain.PHYSICAL
-                    and rule.class_name == physical_class
-                ]
-                if not matching_rules:
-                    continue
-                if len(region.shapes) != 1:
-                    raise _ReturnProjectionUnavailable(
-                        "unsupported-geometry", f"constraints.regions[{region.name}].shapes"
-                    )
-                shape = region.shapes[0]
-                region_field = f"constraints.regions[{region.name}]"
-                if shape.layer != "CONSTRAINT REGION/OUTER_LAYERS":
-                    raise _ReturnProjectionUnavailable(
-                        "unsupported-geometry", f"{region_field}.shapes[index=0].layer"
-                    )
-                span = _projection_cross_section(
-                    _projection_bounds(shape.geometry, f"{region_field}.shapes[index=0]"),
-                    fixed,
-                    start_value,
-                    end_value,
-                    f"{region_field}.shapes[index=0]",
-                    axis,
-                )
-                for rule in matching_rules:
-                    cset = csets.get(rule.cset)
-                    if cset is None or cset.layers:
-                        raise _ReturnProjectionUnavailable(
-                            "unsupported-width-rule", f"{region_field}.class_rules"
-                        )
-                    minimum_value = next(
-                        (item.value for item in cset.rules if item.name == "width_min"), None
-                    )
-                    if isinstance(minimum_value, bool) or not isinstance(
-                        minimum_value, Decimal | int
-                    ):
-                        raise _ReturnProjectionUnavailable(
-                            "unsupported-width-rule", f"{region_field}.class_rules"
-                        )
-                    region_spans.append((span, region, rule, Decimal(minimum_value)))
-
             width = segment.width if segment.width is not None else route.width
             varying = segment.taper is not None and segment.taper.end_width != width
-
-            def width_facts(coordinate: Decimal) -> dict[str, object] | None:
-                active = sorted(
-                    (
-                        (region, rule, minimum)
-                        for span, region, rule, minimum in region_spans
-                        if span is not None and span[0] < coordinate < span[1]
-                    ),
-                    key=lambda item: (item[0].name.casefold(), item[0].name),
-                )
-                if not active:
-                    return None
-                rules = [
-                    {
-                        "region": region.name,
-                        "class": rule.class_name,
-                        "cset": rule.cset,
-                        "width_min": minimum,
-                        **({} if varying else {"below_minimum": width < minimum}),
-                    }
-                    for region, rule, minimum in active
-                ]
-                return {"rules": rules, "precedence": "unresolved" if len(rules) > 1 else "single"}
-
-            width_scopes = _projection_partition(
-                start_value,
-                end_value,
-                fixed,
-                tuple(span for span, _, _, _ in region_spans),
-                width_facts,
-                axis,
+            width_scopes = _width_scopes(
+                board, route, start_value, end_value, fixed, axis, width, varying
             )
             return table(
                 freeze(
@@ -456,7 +476,7 @@ def inspect(study: BoardNetworkStudy) -> Table:
                         ),
                         "intervals": intervals,
                         "lengths": lengths,
-                        "width_scopes": width_scopes,
+                        **width_scopes,
                     }
                 )
             )
@@ -633,6 +653,17 @@ def width_origins(
             else f"csets[index={index}]"
         )
         cset = ("constraints", cset_key)
+        declaration = next(r for i, r in matches if i == index)
+        minimum_path = (*cset, "rules", "width_min")
+        for group_index, raw_group in enumerate(sequence(declaration.get("layers", ()))):
+            group = table(raw_group)
+            if projection.require("signal_layer") in sequence(group.require("names")) and (
+                group.get("width_min") is not None
+            ):
+                group_path = (*cset, f"layers[index={group_index}]")
+                paths.append((*group_path, "names"))
+                minimum_path = (*group_path, "width_min")
+                break
         net = f"nets[name={canonical_json(projection.require('signal_net'))}]"
         paths.extend(
             [
@@ -643,7 +674,8 @@ def width_origins(
                 (*relation, "cset"),
                 (*cset, "family"),
                 (*cset, "name"),
-                (*cset, "rules", "width_min"),
+                minimum_path,
+                (*_source_route_path(study), "layer"),
             ]
         )
     if field in {"width", "below_minimum"}:

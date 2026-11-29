@@ -1064,3 +1064,85 @@ def test_axis_projection_keeps_refusals_and_width_limits(vertical, case):
                 "uncovered": 0,
             }
         assert table(value.display.require("output")).require("status") == "unavailable"
+
+
+@pytest.mark.parametrize("off_route", (False, True))
+def test_maximum_only_region_preserves_coverage_and_opening_origin(off_route):
+    with temporary_directory() as root:
+        package = copy_projection(root / "coupon")
+        constraints = package / "constraints.toml"
+        source = constraints.read_text().replace("width_min = 0.18", "width_max = 0.28")
+        if off_route:
+            source = source.replace("origin = [4, 3]", "origin = [4, 8]")
+        constraints.write_text(source)
+        study = package / "study.toml"
+        for json_output in (False, True):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                assert main(["inspect", str(study), *(["--json"] if json_output else [])]) == 0
+            if json_output:
+                projection = json.loads(output.getvalue())["return_projection"]
+                assert projection["lengths"] == {
+                    "covered": 14,
+                    "opening": 2,
+                    "layer-absent": 4,
+                    "uncovered": 0,
+                }
+                assert len(projection["width_scopes"]) == 1
+                scope = projection["width_scopes"][0]
+                assert scope["from"] == [8, 5]
+                assert scope["to"] == [16, 5]
+                assert scope["rules"][0]["region"] == "JOIN"
+            else:
+                assert "14 mm covered" in output.getvalue()
+                assert "2 mm opening" in output.getvalue()
+                assert "4 mm layer absent" in output.getvalue()
+                assert "0 mm uncovered" in output.getvalue()
+        loaded = load(study)
+        reading = registry().read(loaded, ("return_projection", "intervals[index=1]", "from"))
+        assert reading.value == (6, 5)
+        assert any(
+            Path(event.source).name == "copper.toml" and "voids" in ".".join(event.field)
+            for event in reading.origins
+        )
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+def test_vertical_human_and_json_endpoints_follow_port_order(reverse):
+    with temporary_directory() as root:
+        package = copy_projection(root / "coupon", vertical=True)
+        study = package / "study.toml"
+        if reverse:
+            header, first, second = study.read_text().split("[[ports]]")
+            second, sweep = second.split("[sweep]")
+            study.write_text(
+                header + "[[ports]]" + second + "[[ports]]" + first + "[sweep]" + sweep
+            )
+        output = io.StringIO()
+        with redirect_stdout(output):
+            assert main(["inspect", str(study), "--json"]) == 0
+        projection = json.loads(output.getvalue())["return_projection"]
+        gap = next(
+            row
+            for row in projection["intervals"]
+            if row["state"] == "opening" and [5, 6] in (row["from"], row["to"])
+        )
+        neck = next(
+            row
+            for row in projection["width_scopes"]
+            if [r["region"] for r in row["rules"]] == ["NECK"]
+        )
+        assert (gap["from"], gap["to"]) == (([5, 7], [5, 6]) if reverse else ([5, 6], [5, 7]))
+        assert (neck["from"], neck["to"]) == (([5, 8], [5, 4]) if reverse else ([5, 4], [5, 8]))
+        assert projection["lengths"] == {
+            "covered": 14,
+            "opening": 2,
+            "layer-absent": 4,
+            "uncovered": 0,
+        }
+        output = io.StringIO()
+        with redirect_stdout(output):
+            assert main(["inspect", str(study)]) == 0
+        human = output.getvalue()
+        assert ("from [5,7] to [5,6] mm" if reverse else "from [5,6] to [5,7] mm") in human
+        assert ("[5,8] to [5,4] mm" if reverse else "[5,4] to [5,8] mm") in human

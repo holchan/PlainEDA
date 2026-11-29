@@ -346,7 +346,16 @@ For a supported horizontal or vertical single-segment TOP route with both signal
 Rectangular outline, stackup zones, return copper, voids and active Regions are intersected along the routing axis; endpoints follow the declared port order and lengths use Board units.
 Diagonal routes remain unavailable; a route running along a copper, void, zone or active Region rectangle edge reports `boundary-coincidence`.
 Route, `copper` and `openings` selectors use the Board inspection row order. Follow an `openings` selector directly in `plaineda inspect BOARD`; use `plaineda why STUDY 'return_projection.intervals[index=N].from'` to locate the authored void edge, including after source rows are reordered or through a shared Ref. `why` on a copper interval or width-scope endpoint identifies its contributing authored edge; a port-clipped endpoint retains its port and route anchor.
-`why` on a rule's `width_min` identifies its physical CSet and Region-Class relation; `below_minimum` also identifies the effective route or segment width.
+`width_scopes` includes only Region-Class physical CSets with a minimum applicable to the signal layer.
+Layer groups override the common minimum; a maximum-only CSet contributes no width scope, and a known empty selection is `width_scopes = []`.
+Overlapping applicable rules report unresolved precedence.
+`why` on a rule's `width_min` identifies its physical CSet, Region-Class relation and signal route's `layer`.
+A layer override cites the authored group's `names` and `width_min`, even when equal to the common minimum; an inherited minimum cites `rules.width_min`.
+`below_minimum` also identifies the effective route or segment width.
+If a relevant Region cannot be intersected, `width_scopes` is absent and `width_scope_limitation` gives the `reason` and Board `field` selector.
+Coverage `intervals`, `lengths`, endpoint provenance and drawn width remain available; querying an absent scope returns `FIELD_NOT_FOUND`.
+This scope limitation is independent of a varying taper's `width_limitation`.
+Human inspection displays each gap and width scope using the same ordered `from` and `to` coordinate pairs as JSON.
 A segment width override owns the comparison even when it equals the route default.
 Physical and spacing CSets with the same name remain separate.
 If a taper has different end widths, the projection retains coverage, rule minima and unresolved precedence, but reports `width_limitation` with reason `variable-width` and the taper field.
