@@ -14,26 +14,37 @@ from plaineda.application import (
     Result,
     SourceType,
     create_source,
+    creation_units,
+    require_template_creation_units,
 )
 from plaineda.board import engine, source
 from plaineda.board._codec import route as decode_route
+from plaineda.board.model import Board
 from plaineda.core.composition import field_part, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
 from plaineda.core.provenance import Provenance, explain
-from plaineda.core.source_graph import SourceGraph
+from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.source_graph import source as relationship
 from plaineda.footprint.sources import clone_document
 
 
 def create(request: CreateRequest, context: Context) -> Result:
+    units = creation_units(request)
+
+    def load_created(path: Path, graph: SourceGraph) -> Resolved[Board]:
+        resolved = source.load(path, graph)
+        if request.template is not None:
+            require_template_creation_units(request, resolved.value.units, "board")
+        return resolved
+
     return create_source(
         request,
         context,
         domain="board",
         schema="plaineda/board/1",
-        blank=lambda identity, name: source.blank(name, identity, request.unit, request.accuracy),
-        loader=source.load,
+        blank=lambda identity, name: source.blank(name, identity, units.name, units.accuracy),
+        loader=load_created,
         rewrite_document=clone_document,
         layout=source.layout,
         library=False,

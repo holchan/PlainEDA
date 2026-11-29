@@ -29,7 +29,7 @@ from plaineda.core.resolution import Resolver
 from plaineda.core.source_clone import DocumentRewriter
 from plaineda.core.source_graph import Snapshot, SourceGraph
 from plaineda.core.source_reference import ReferenceProvider, ReferenceRequest
-from plaineda.core.values import CanonicalPath, EntityId
+from plaineda.core.values import CanonicalPath, EntityId, Units
 from plaineda.core.workspace import Workspace
 
 
@@ -166,12 +166,42 @@ class CreateRequest:
     output: Path | None = None
     identity: str | None = None
     template: Path | None = None
-    unit: str = "mm"
-    accuracy: int = 4
+    unit: str | None = None
+    accuracy: int | None = None
 
     def __post_init__(self) -> None:
         if not self.name.strip() or any(ord(char) < 32 or ord(char) == 127 for char in self.name):
             raise PlainEDAError("INVALID_NAME", "Choose a nonempty readable source name.", "name")
+
+
+DEFAULT_CREATION_UNITS = Units("mm", 4)
+
+
+def creation_units(request: CreateRequest, inherited: Units | None = None) -> Units:
+    """Resolve independently selected creation dimensions without losing omission."""
+    base = inherited or DEFAULT_CREATION_UNITS
+    return Units(
+        request.unit if request.unit is not None else base.name,
+        request.accuracy if request.accuracy is not None else base.accuracy,
+    )
+
+
+def creation_dimensions_selected(request: CreateRequest) -> bool:
+    return request.unit is not None or request.accuracy is not None
+
+
+def require_template_creation_units(request: CreateRequest, inherited: Units, domain: str) -> Units:
+    """Validate a template override before any destination publication begins."""
+    target = creation_units(request, inherited)
+    if creation_dimensions_selected(request) and target != inherited:
+        raise PlainEDAError(
+            "CREATION_TEMPLATE_DIMENSIONS_UNSUPPORTED",
+            f"{domain.title()} template dimensional overrides are unsupported; omit "
+            "--unit and --accuracy to inherit the template dimensions.",
+            f"{domain}.template.units",
+            "Use an existing source conversion operation before creating from this template.",
+        )
+    return target
 
 
 def creation_destination(
@@ -676,6 +706,13 @@ def create_source(
     from plaineda.core.source_clone import Clone, clone
     from plaineda.core.source_publication import publish
 
+    if domain in {"symbol", "schematic"} and creation_dimensions_selected(request):
+        raise PlainEDAError(
+            "CREATION_DIMENSIONS_UNSUPPORTED",
+            f"{domain.title()} uses a fixed grid; --unit and --accuracy are unsupported.",
+            f"{domain}.units",
+            "Omit --unit and --accuracy when creating this source type.",
+        )
     destination = creation_destination(request, context, domain, library=library)
     slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", request.name).strip(".-").lower()
     identity = request.identity or domain + ":" + (

@@ -143,8 +143,8 @@ def command_interface() -> CommandInterface:
     new_cmd.add_argument("--id", dest="identity", help="Choose a stable source key")
     new_cmd.add_argument("--template", help="Copy an existing source or template")
     new_cmd.add_argument("--output", type=Path, help="Destination path")
-    new_cmd.add_argument("--unit", choices=("mm", "mil", "in", "um"), default="mm")
-    new_cmd.add_argument("--accuracy", type=int, choices=range(7), default=4)
+    new_cmd.add_argument("--unit", choices=("mm", "mil", "in", "um"))
+    new_cmd.add_argument("--accuracy", type=int, choices=range(7))
     refactor = refactor_commands.parsers(sub)
     reference = sub.add_parser(
         "reference", help="Consult canonical schemas and deterministic defaults"

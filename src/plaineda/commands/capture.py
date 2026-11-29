@@ -30,6 +30,8 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
         created.add_argument(
             "--output", type=Path, help="Destination (default: workspace source location)"
         )
+        created.add_argument("--unit", choices=("mm", "mil", "in", "um"))
+        created.add_argument("--accuracy", type=int, choices=range(7))
         parsers.append(created)
         for action in ("validate", "inspect", "build", "extract"):
             parser = commands.add_parser(
@@ -80,7 +82,14 @@ def run(
 
         result = registry().create(
             args.capture_domain,
-            CreateRequest(args.name, args.output, args.identity, args.template),
+            CreateRequest(
+                args.name,
+                args.output,
+                args.identity,
+                args.template,
+                getattr(args, "unit", None),
+                getattr(args, "accuracy", None),
+            ),
             Context(resolver, workspace),
         )
         print(

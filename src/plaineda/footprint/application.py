@@ -15,6 +15,8 @@ from plaineda.application import (
     Result,
     SourceType,
     creation_destination,
+    creation_units,
+    require_template_creation_units,
 )
 from plaineda.core.composition import field_part, lookup, selector_parts
 from plaineda.core.diagnostics import PlainEDAError
@@ -25,7 +27,7 @@ from plaineda.core.provenance import Provenance, explain
 from plaineda.core.publication_group import PublicationGroup
 from plaineda.core.source_graph import SourceGraph, source
 from plaineda.core.transactions import Publication
-from plaineda.core.values import Units, integer
+from plaineda.core.values import integer
 from plaineda.footprint.artwork import artwork_data, artwork_from_data
 from plaineda.footprint.operations import create as create_package
 from plaineda.footprint.operations import creation_identity, write_creation
@@ -55,7 +57,7 @@ def _create_registered(
             source.staged,
             destination,
             request.name,
-            units=Units(request.unit, request.accuracy),
+            units=creation_units(request),
             template=template,
             identity=identity,
             resolver=context.resolver,
@@ -81,6 +83,8 @@ def create(request: CreateRequest, context: Context) -> Result:
         template = read(
             context.resolver.select(request.template, graph), context.resolver, graph=graph
         )
+    if template is not None:
+        require_template_creation_units(request, template.units, "footprint")
     if request.output is None:
         value = _create_registered(destination, request, context, template)
     else:
@@ -88,7 +92,7 @@ def create(request: CreateRequest, context: Context) -> Result:
             destination,
             request.name,
             context.state(destination),
-            units=Units(request.unit, request.accuracy),
+            units=creation_units(request),
             template=template,
             resolver=context.resolver,
             identity=request.identity,

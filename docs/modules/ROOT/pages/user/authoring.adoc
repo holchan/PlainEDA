@@ -5,6 +5,10 @@
 Start with a blank, a template or an extracted design. Edit the declared sources, validate, then build the native result.
 Text owns names, properties, relationships and geometry. Use Max when drawing is easier than editing coordinates.
 
+For blank Board and Footprint sources, `--unit` and `--accuracy` select dimensions independently; omitted flags use `mm` and `4`.
+Templates inherit their dimensions. Explicit flags matching the template are accepted; changing either dimension is refused before publication. Convert the source separately before using it as a template.
+Symbol and Schematic use fixed grids and refuse explicit dimensional flags, including `--unit mm` and `--accuracy 4`.
+
 == A Footprint with reusable pads
 
 `docs/examples/footprint/contacts-basics/` contains pad recipes and pin placements in separate sources.
