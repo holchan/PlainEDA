@@ -20,8 +20,8 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     created.add_argument("--id", dest="identity", help="Choose a source key")
     created.add_argument("--template", type=Path, help="Copy an independent source package")
     created.add_argument("--output", type=Path, help="Destination Board TOML file")
-    created.add_argument("--unit", choices=("mm", "mil", "in", "um"), default="mm")
-    created.add_argument("--accuracy", type=int, choices=range(7), default=4)
+    created.add_argument("--unit", choices=("mm", "mil", "in", "um"))
+    created.add_argument("--accuracy", type=int, choices=range(7))
     return root, created, *artifacts.parsers(commands, compatibility=True)
 
 

@@ -36,8 +36,8 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     new.add_argument("--id", dest="identity", help="Choose a stable artifact identity")
     new.add_argument("--output", type=Path, help="Destination (default: workspace library)")
     new.add_argument("--template", help="Canonical package path or logical Footprint reference")
-    new.add_argument("--unit", choices=("mm", "mil", "in", "um"), default="mm")
-    new.add_argument("--accuracy", type=int, choices=range(7), default=4)
+    new.add_argument("--unit", choices=("mm", "mil", "in", "um"))
+    new.add_argument("--accuracy", type=int, choices=range(7))
     validate = commands.add_parser(
         "validate", description="Compatibility alias for plaineda validate."
     )
