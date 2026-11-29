@@ -506,11 +506,15 @@ def rendered_outputs() -> dict[str, str]:
         "|Operation |Supported scope |Profile |Limitation",
     ]
     for row in implementation.get("support", []):
+        if "execution" in row:
+            limitation = "; ".join(implementation["execution"][row["execution"]]["limitations"])
+        else:
+            limitation = row["limitation"]
         lines += [
             f"|`{row['operation']}`",
             f"|{cell(row['scope'])}",
             f"|{cell(row['profile'])}",
-            f"|{cell(row['limitation'])}",
+            f"|{cell(limitation)}",
         ]
     lines += ["|===", ""]
     output["../developer/implementation-status.adoc"] = "\n".join(lines) + "\n"
