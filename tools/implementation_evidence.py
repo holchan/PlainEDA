@@ -8,47 +8,25 @@ import json
 import re
 import subprocess
 import zipfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, cast
 
-DIMENSIONS = (
-    "model",
-    "source_read",
-    "source_write",
-    "validate",
-    "native_read",
-    "native_build",
-    "fresh_reopen",
-    "causal_edit",
-    "gen2",
-    "source_isolation",
-    "corpus",
+from implementation_catalog import (
+    CONTROL_EVIDENCE_FIELD,
+    PROOF_ROLES,
+    AuditResult,
+    audit_local,
+    file_sha256,
+    is_link,
 )
-STATES = frozenset({"verified", "characterized", "refused", "absent", "not-run", "not-applicable"})
-PROOF_ROLES = ("positive", "negative", "reopen", "regression")
-EVIDENCE_FIELDS = {
-    "capability",
-    "area",
-    "profile",
-    "test_id",
-    "test_file",
-    "sha256",
-}
-CONTROL_EVIDENCE_FIELD = "control_evidence_id"
+from implementation_catalog import (
+    DIMENSIONS as DIMENSIONS,
+)
+
 ROLE_REVIEW_SCHEMA = "plaineda/capability-role-review/1"
 ROOT = Path(__file__).resolve().parents[1]
-
-
-@dataclass(frozen=True)
-class AuditResult:
-    """Structural errors and explicit evidence gaps for the existing registry."""
-
-    errors: tuple[str, ...]
-    gaps: tuple[str, ...]
-    promoted: tuple[str, ...]
-    complete: tuple[str, ...]
-    failed: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -58,89 +36,6 @@ class ControlContext:
     state_path: Path
     root: Path
     state: dict[str, Any]
-
-
-def _is_link(path: Path) -> bool:
-    is_junction = getattr(Path, "is_junction", lambda item: False)
-    return path.is_symlink() or is_junction(path)
-
-
-def _safe_test_path(value: object, root: Path) -> tuple[Path | None, str | None]:
-    if not isinstance(value, str) or not value or "\\" in value:
-        return None, "test_file must be a normalized repository-relative path"
-    relative = PurePosixPath(value)
-    if relative.is_absolute() or any(part in {".", ".."} for part in relative.parts):
-        return None, "test_file is not a safe repository-relative path"
-    if not relative.parts or relative.parts[0] != "tests":
-        return None, "test_file must refer to a file under tests/"
-    root = root.resolve()
-    candidate = root.joinpath(*relative.parts)
-    try:
-        resolved = candidate.resolve(strict=True)
-        resolved.relative_to(root)
-    except (OSError, ValueError):
-        return None, "test_file is missing or escapes the repository"
-    current = candidate
-    while current != root:
-        if _is_link(current):
-            return None, "test_file traverses a symlink or junction"
-        current = current.parent
-    if not resolved.is_file():
-        return None, "test_file is not an ordinary file"
-    return resolved, None
-
-
-def _test_symbols(test_id: str, test_file: str) -> tuple[str, ...] | None:
-    """Return the class/function path only when the ID names this exact module."""
-    expected_module = test_file.removesuffix(".py").replace("/", ".")
-    if "::" in test_id:
-        module, *symbols = test_id.split("::")
-        if module != test_file or not symbols:
-            return None
-    else:
-        prefix = expected_module + "."
-        if not test_id.startswith(prefix):
-            return None
-        symbols = test_id[len(prefix) :].split(".")
-    if not symbols or any(not symbol for symbol in symbols):
-        return None
-    return tuple(symbols)
-
-
-def _defines_test(path: Path, symbols: tuple[str, ...]) -> bool:
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (OSError, UnicodeError, SyntaxError):
-        return False
-    nodes: list[ast.stmt] = tree.body
-    for symbol in symbols[:-1]:
-        definition = next(
-            (
-                node
-                for node in nodes
-                if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-                and node.name == symbol
-            ),
-            None,
-        )
-        if not isinstance(definition, ast.ClassDef):
-            return False
-        nodes = definition.body
-    final = symbols[-1]
-    return any(
-        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name == final
-        and node.name.startswith("test_")
-        for node in nodes
-    )
-
-
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _control_file(value: object, context: ControlContext) -> tuple[Path | None, str | None]:
@@ -157,7 +52,7 @@ def _control_file(value: object, context: ControlContext) -> tuple[Path | None, 
         return None, "Control evidence path is missing or escapes the Control repository"
     current = candidate
     while current != context.root:
-        if _is_link(current):
+        if is_link(current):
             return None, "Control evidence path traverses a symlink or junction"
         current = current.parent
     if not resolved.is_file():
@@ -172,19 +67,19 @@ def _load_control_context(state_path: Path) -> tuple[ControlContext | None, str 
         if resolved.name != "ops-execution-state.json" or resolved.parent.name != "control":
             return None, "Control evidence requires control/ops-execution-state.json"
         root = resolved.parent.parent
-        if _is_link(resolved) or _is_link(resolved.parent) or _is_link(root):
+        if is_link(resolved) or is_link(resolved.parent) or is_link(root):
             return None, "Control state path traverses a symlink or junction"
         state = json.loads(resolved.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
         return None, "Explicit Control state is missing or invalid JSON"
     if (
         not isinstance(state, dict)
-        or state.get("schema") != "plaineda/ops-execution-state/1"
-        or not isinstance(state.get("evidence"), dict)
-        or not isinstance(state.get("tasks"), list)
+        or cast(dict[str, Any], state).get("schema") != "plaineda/ops-execution-state/1"
+        or not isinstance(cast(dict[str, Any], state).get("evidence"), dict)
+        or not isinstance(cast(dict[str, Any], state).get("tasks"), list)
     ):
         return None, "Explicit Control state does not match the existing OPS ledger schema"
-    return ControlContext(resolved, root, state), None
+    return ControlContext(resolved, root, cast(dict[str, Any], state)), None
 
 
 def _control_evidence(
@@ -197,6 +92,7 @@ def _control_evidence(
     if not isinstance(record, dict):
         errors.append(f"{location}: dangling Control evidence ID {evidence_id}")
         return None, None
+    record = cast(dict[str, Any], record)
     path, path_error = _control_file(record.get("path"), context)
     if path_error is not None or path is None:
         errors.append(f"{location}: {path_error}")
@@ -205,17 +101,21 @@ def _control_evidence(
     if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
         errors.append(f"{location}: Control evidence has an invalid SHA-256")
         return record, path
-    if _file_sha256(path) != expected:
+    if file_sha256(path) != expected:
         errors.append(f"{location}: Control evidence hash mismatch for {evidence_id}")
         return record, path
     if not isinstance(record.get("kind"), str) or not record.get("kind"):
         errors.append(f"{location}: Control evidence kind is missing")
     supported = record.get("supports_work_ids")
-    tasks = {task.get("work_id") for task in context.state["tasks"] if isinstance(task, dict)}
+    tasks = {
+        cast(dict[str, Any], task).get("work_id")
+        for task in context.state["tasks"]
+        if isinstance(task, dict)
+    }
     if (
         not isinstance(supported, list)
         or not supported
-        or any(work_id not in tasks for work_id in supported)
+        or any(work_id not in tasks for work_id in cast(list[Any], supported))
     ):
         errors.append(f"{location}: Control evidence has no valid OPS task binding")
     return record, path
@@ -265,9 +165,10 @@ def _verify_native_artifacts(
         "test_member",
         "profile_member",
     }
-    if not isinstance(artifacts, dict) or not required <= set(artifacts):
+    if not isinstance(artifacts, dict) or not required <= set(cast(dict[str, Any], artifacts)):
         errors.append(f"{location}: native proof lacks its bundle, manifest, profile or run links")
         return
+    artifacts = cast(dict[str, Any], artifacts)
     records: dict[str, tuple[dict[str, Any] | None, Path | None]] = {}
     for key in (
         "bundle_evidence_id",
@@ -299,6 +200,16 @@ def _verify_native_artifacts(
         )
     ):
         return
+    bundle_record = cast(dict[str, Any], bundle_record)
+    bundle_path = cast(Path, bundle_path)
+    manifest_record = cast(dict[str, Any], manifest_record)
+    manifest_path = cast(Path, manifest_path)
+    product_revision_record = cast(dict[str, Any], product_revision_record)
+    product_revision_path = cast(Path, product_revision_path)
+    report_record = cast(dict[str, Any], report_record)
+    report_path = cast(Path, report_path)
+    test_record = cast(dict[str, Any], test_record)
+    test_path = cast(Path, test_path)
     if bundle_record.get("kind") != "NATIVE_VERIFICATION_BUNDLE":
         errors.append(f"{location}: bundle reference has the wrong evidence kind")
     if manifest_record.get("kind") != "VERIFICATION_ARTIFACT_MANIFEST":
@@ -319,6 +230,9 @@ def _verify_native_artifacts(
     if not all(isinstance(value, dict) for value in (manifest, product_revision, native_report)):
         errors.append(f"{location}: native report and manifest roots must be objects")
         return
+    manifest = cast(dict[str, Any], manifest)
+    product_revision = cast(dict[str, Any], product_revision)
+    native_report = cast(dict[str, Any], native_report)
     bundle_digest = bundle_record.get("sha256")
     bundle_work_ids = bundle_record.get("supports_work_ids")
     if (
@@ -365,7 +279,11 @@ def _verify_native_artifacts(
     if not isinstance(manifest_files, list):
         errors.append(f"{location}: artifact manifest file list is invalid")
         return
-    names = {item.get("path"): item for item in manifest_files if isinstance(item, dict)}
+    names = {
+        cast(dict[str, Any], item).get("path"): cast(dict[str, Any], item)
+        for item in cast(list[Any], manifest_files)
+        if isinstance(item, dict)
+    }
     product_member = "product/" + str(reference.get("test_file", ""))
     if test_member != product_member:
         errors.append(f"{location}: bundle test member does not match the Product test path")
@@ -433,7 +351,9 @@ def _verify_native_artifacts(
                 f"{location}: linked native test run does not list the referenced Product test ID"
             )
     limits = native_report.get("limits")
-    if not isinstance(limits, list) or not any("S010" in str(limit) for limit in limits):
+    if not isinstance(limits, list) or not any(
+        "S010" in str(limit) for limit in cast(list[Any], limits)
+    ):
         errors.append(
             f"{location}: native characterization report does not preserve the S010 limit"
         )
@@ -473,6 +393,8 @@ def _symbol_sha256(source_bytes: bytes, symbol: str) -> str | None:
             if not isinstance(selected, ast.ClassDef):
                 return None
             nodes = selected.body
+    if selected is None:
+        return None
     segment = ast.get_source_segment(source, selected)
     return _bytes_sha256(segment.encode("utf-8")) if segment else None
 
@@ -488,6 +410,7 @@ def _verify_control_role_review(
     product_head: str,
     errors: list[str],
     missing: list[str],
+    selected_review: str | None = None,
 ) -> None:
     review_ids = {
         reference.get(CONTROL_EVIDENCE_FIELD)
@@ -495,6 +418,8 @@ def _verify_control_role_review(
         for reference in references
         if reference.get(CONTROL_EVIDENCE_FIELD)
     }
+    if selected_review is not None:
+        review_ids = {selected_review}
     if not review_ids:
         missing.append("Control-reviewed role binding")
         return
@@ -515,9 +440,13 @@ def _verify_control_role_review(
     except (OSError, UnicodeError, json.JSONDecodeError):
         errors.append(f"{identity}: Control role review is invalid JSON")
         return
-    if not isinstance(review, dict) or review.get("schema") != ROLE_REVIEW_SCHEMA:
+    if (
+        not isinstance(review, dict)
+        or cast(dict[str, Any], review).get("schema") != ROLE_REVIEW_SCHEMA
+    ):
         errors.append(f"{identity}: Control role review schema is invalid")
         return
+    review = cast(dict[str, Any], review)
     for field, expected in (
         ("capability", identity),
         ("area", row.get("area")),
@@ -530,7 +459,11 @@ def _verify_control_role_review(
                 f"does not match {expected!r}"
             )
     work_id = review.get("work_id")
-    task_ids = {task.get("work_id") for task in context.state["tasks"] if isinstance(task, dict)}
+    task_ids = {
+        cast(dict[str, Any], task).get("work_id")
+        for task in context.state["tasks"]
+        if isinstance(task, dict)
+    }
     if not isinstance(work_id, str) or work_id not in task_ids:
         errors.append(f"{identity}: Control role review is not attached to a known OPS task")
     elif work_id not in review_record.get("supports_work_ids", []):
@@ -539,6 +472,7 @@ def _verify_control_role_review(
     if not isinstance(proofs, dict):
         errors.append(f"{identity}: Control role review has no role records")
         return
+    proofs = cast(dict[str, Any], proofs)
     if set(proofs) != set(PROOF_ROLES):
         errors.append(
             f"{identity}: Control role review must contain exactly the four required roles"
@@ -554,13 +488,14 @@ def _verify_control_role_review(
         errors.append(f"{identity}: current-HEAD applicability review is incomplete")
         applicability_revision = ""
         applicability_paths = []
-    for item in applicability_paths:
-        if not isinstance(item, dict) or set(item) not in (
+    for item in cast(list[Any], applicability_paths):
+        if not isinstance(item, dict) or set(cast(dict[str, Any], item)) not in (
             {"path", "sha256"},
             {"path", "symbol", "sha256"},
         ):
             errors.append(f"{identity}: applicability path record is invalid")
             continue
+        item = cast(dict[str, Any], item)
         relative = item.get("path")
         digest = item.get("sha256")
         if (
@@ -579,14 +514,14 @@ def _verify_control_role_review(
         except (OSError, ValueError):
             errors.append(f"{identity}: applicability path is missing or escapes Product")
             continue
-        if not resolved.is_file() or _is_link(candidate):
+        if not resolved.is_file() or is_link(candidate):
             errors.append(f"{identity}: applicability path is not an ordinary Product file")
             continue
         symbol = item.get("symbol")
         current_digest = (
             _symbol_sha256(resolved.read_bytes(), symbol)
             if isinstance(symbol, str)
-            else _file_sha256(resolved)
+            else file_sha256(resolved)
         )
         if current_digest is None:
             errors.append(f"{identity}: applicability symbol is missing in {relative}")
@@ -621,6 +556,7 @@ def _verify_control_role_review(
         if not isinstance(review_proof, dict):
             errors.append(f"{identity}: Control review {role} record is invalid")
             continue
+        review_proof = cast(dict[str, Any], review_proof)
         expected_fields = {
             "test_id",
             "test_file",
@@ -658,7 +594,7 @@ def _verify_control_role_review(
             continue
         linked_records: dict[str, dict[str, Any]] = {}
         linked_paths: dict[str, Path] = {}
-        for evidence_id in linked_ids:
+        for evidence_id in cast(list[Any], linked_ids):
             evidence_record, evidence_path = _control_evidence(
                 context, evidence_id, errors, f"{identity}: {role}"
             )
@@ -671,6 +607,7 @@ def _verify_control_role_review(
             if not isinstance(artifacts, dict):
                 errors.append(f"{identity}: {role} native artifact links are missing")
                 continue
+            artifacts = cast(dict[str, Any], artifacts)
             for key in (
                 "bundle_evidence_id",
                 "manifest_evidence_id",
@@ -711,69 +648,61 @@ def _verify_control_role_review(
                 )
 
 
-def _audit(
+def audit(
     rows: object,
     areas: set[str],
     root: Path | None = None,
     *,
     control_state: Path | None = None,
     product_revision: str | None = None,
-    local_only: bool = False,
+    review_bindings: Mapping[str, str] | None = None,
 ) -> AuditResult:
-    """Check Product refs and, only when explicitly supplied, external Control proofs."""
-    if not isinstance(rows, list):
-        return AuditResult(("Capability evidence must be an array of records",), (), (), ())
+    """Review local declarations using explicit selections or historical inline bindings."""
     root = root or ROOT
-    errors: list[str] = []
+    local = audit_local(rows, areas, root)
+    if not isinstance(rows, list):
+        return local
+    errors = list(local.errors)
     gaps: list[str] = []
-    promoted: list[str] = []
     complete: list[str] = []
-    failed: list[str] = []
-    seen: set[str] = set()
+    failed = list(local.failed)
+    selections: dict[str, str] = {}
+    if review_bindings is not None:
+        if not isinstance(cast(object, review_bindings), Mapping):
+            errors.append("Review bindings must be a capability-to-review mapping")
+        else:
+            for identity, selected in cast(Mapping[object, object], review_bindings).items():
+                if (
+                    not isinstance(identity, str)
+                    or identity not in local.promoted
+                    or not isinstance(selected, str)
+                    or not selected.strip()
+                ):
+                    errors.append(f"Invalid review binding selection: {identity!r}")
+                    if isinstance(identity, str) and identity in local.promoted:
+                        failed.append(identity)
+                else:
+                    selections[identity] = selected
     control_context: ControlContext | None = None
     control_error: str | None = None
     current_head = product_revision
     if control_state is not None:
         control_context, control_error = _load_control_context(control_state)
         if control_context is not None and current_head is None:
-            current_head, head_error = _current_product_head(root)
-            if head_error is not None:
-                control_error = head_error
-                errors.append(head_error)
-        if control_context is None and control_error is not None:
+            current_head, control_error = _current_product_head(root)
+        if control_error is not None:
             errors.append(control_error)
-    required = {"id", "area", "scope", "tests", *DIMENSIONS}
-    optional = {"profile", "proofs"}
-    for row in rows:
-        if not isinstance(row, dict) or not required <= set(row) or set(row) - required - optional:
-            errors.append("Capability evidence must declare every dimension and no unknown fields")
+    seen: set[str] = set()
+    for candidate in cast(list[Any], rows):
+        row: Any = candidate
+        if not isinstance(row, dict):
             continue
-        identity = row["id"]
-        if not isinstance(identity, str) or not identity or identity in seen:
-            errors.append("Capability evidence identity is invalid or duplicated")
+        row = cast(dict[str, Any], row)
+        identity = row.get("id")
+        if not isinstance(identity, str) or identity not in local.promoted or identity in seen:
             continue
         seen.add(identity)
         row_error_start = len(errors)
-        if not isinstance(row["area"], str) or row["area"] not in areas:
-            errors.append(f"Unknown capability evidence area: {identity}")
-        if not isinstance(row["scope"], str) or not row["scope"].strip():
-            errors.append(f"Missing capability evidence scope: {identity}")
-        if any(not isinstance(row[key], str) or row[key] not in STATES for key in DIMENSIONS):
-            errors.append(f"Unknown capability evidence state: {identity}")
-        tests = row["tests"]
-        if (
-            not isinstance(tests, list)
-            or not tests
-            or not all(isinstance(value, str) and value for value in tests)
-        ):
-            errors.append(f"Missing capability evidence test IDs: {identity}")
-            test_ids: list[str] = []
-        else:
-            test_ids = tests
-
-        if row.get("native_build") != "verified":
-            continue
-        promoted.append(identity)
         missing: list[str] = []
         if row.get("native_read") != "verified":
             missing.append("verified native_read")
@@ -782,113 +711,39 @@ def _audit(
         profile = row.get("profile")
         if profile is None:
             missing.append("runtime profile")
-        elif not isinstance(profile, str) or not profile.strip():
-            errors.append(f"{identity}: runtime profile must be a nonempty string")
-
+        selected = selections.get(identity)
         proofs = row.get("proofs")
         if proofs is None:
             missing.extend(PROOF_ROLES)
-        elif not isinstance(proofs, dict):
-            errors.append(f"{identity}: proofs must be a record")
-        else:
-            allowed_proof_fields = {"capability", "area", "profile", *PROOF_ROLES}
-            unknown = set(proofs) - allowed_proof_fields
-            if unknown:
-                errors.append(f"{identity}: unknown proof fields {sorted(unknown)}")
-            for binding, expected in (
-                ("capability", identity),
-                ("area", row["area"]),
-                ("profile", profile),
-            ):
-                actual = proofs.get(binding)
-                if actual is None:
+        elif isinstance(proofs, dict) and identity not in local.failed:
+            proofs = cast(dict[str, Any], proofs)
+            for binding in ("capability", "area", "profile"):
+                if proofs.get(binding) is None:
                     missing.append(f"{binding} binding")
-                elif actual != expected:
-                    errors.append(
-                        f"{identity}: proof {binding} {actual!r} does not match {expected!r}"
-                    )
-
-            used_test_ids: dict[str, str] = {}
             for role in PROOF_ROLES:
                 references = proofs.get(role)
-                if references is None:
-                    missing.append(role)
-                    continue
-                if not isinstance(references, list):
-                    errors.append(f"{identity}: {role} proof references must be an array")
-                    continue
                 if not references:
                     missing.append(role)
                     continue
-                for index, reference in enumerate(references):
-                    location = f"{identity}: {role}[{index}]"
-                    if (
-                        not isinstance(reference, dict)
-                        or not set(reference) >= EVIDENCE_FIELDS
-                        or set(reference) - EVIDENCE_FIELDS - {CONTROL_EVIDENCE_FIELD}
-                    ):
+                if not isinstance(references, list):
+                    continue
+                for reference in cast(list[Any], references):
+                    if not isinstance(reference, dict):
+                        continue
+                    reference = cast(dict[str, Any], reference)
+                    inline = reference.get(CONTROL_EVIDENCE_FIELD)
+                    if inline is not None and (not isinstance(inline, str) or not inline.strip()):
+                        errors.append(f"{identity}: invalid inline Control role review binding")
+                    elif selected is not None and inline is not None and inline != selected:
                         errors.append(
-                            f"{location}: evidence reference fields are incomplete or unknown"
+                            f"{identity}: conflicting detached and inline review selections"
                         )
-                        continue
-                    for binding, expected in (
-                        ("capability", identity),
-                        ("area", row["area"]),
-                        ("profile", profile),
-                    ):
-                        actual = reference[binding]
-                        if actual != expected:
-                            errors.append(
-                                f"{location}: {binding} {actual!r} does not match {expected!r}"
-                            )
-                    test_id = reference["test_id"]
-                    test_file = reference["test_file"]
-                    expected_digest = reference["sha256"]
-                    if not isinstance(test_id, str) or test_id not in test_ids:
-                        errors.append(
-                            f"{location}: test_id is absent from the capability test list"
-                        )
-                        continue
-                    previous_role = used_test_ids.get(test_id)
-                    if previous_role is not None:
-                        errors.append(
-                            f"{identity}: one test cannot stand in for both "
-                            f"{previous_role} and {role}"
-                        )
-                    else:
-                        used_test_ids[test_id] = role
-                    if not isinstance(test_file, str):
-                        errors.append(f"{location}: test_file must be a string")
-                        continue
-                    test_path, path_error = _safe_test_path(test_file, root)
-                    if path_error is not None or test_path is None:
-                        errors.append(f"{location}: {path_error}")
-                        continue
-                    symbols = _test_symbols(test_id, test_file)
-                    if symbols is None or not _defines_test(test_path, symbols):
-                        errors.append(
-                            f"{location}: test_id does not resolve to a test in test_file"
-                        )
-                        continue
-                    if not isinstance(expected_digest, str) or not re.fullmatch(
-                        r"[0-9a-f]{64}", expected_digest
-                    ):
-                        errors.append(
-                            f"{location}: sha256 must be 64 lowercase hexadecimal characters"
-                        )
-                        continue
-                    actual_digest = _file_sha256(test_path)
-                    if actual_digest != expected_digest:
-                        errors.append(f"{location}: test_file hash mismatch")
-                    if not local_only and not reference.get(CONTROL_EVIDENCE_FIELD):
+                    if not inline and selected is None:
                         missing.append(f"{role} Control role review binding")
-
-            if local_only:
-                continue
             if control_state is not None:
                 if control_context is None or current_head is None or control_error is not None:
                     errors.append(f"{identity}: explicit Control evidence review is unavailable")
-                elif len(errors) == row_error_start:
+                elif len(errors) == row_error_start and identity not in failed:
                     _verify_control_role_review(
                         identity=identity,
                         row=row,
@@ -903,40 +758,25 @@ def _audit(
                         product_head=current_head,
                         errors=errors,
                         missing=missing,
+                        selected_review=selected,
                     )
-            elif any(
-                isinstance(reference, dict) and reference.get(CONTROL_EVIDENCE_FIELD)
+            elif selected is not None or any(
+                isinstance(reference, dict)
+                and cast(dict[str, Any], reference).get(CONTROL_EVIDENCE_FIELD)
                 for role in PROOF_ROLES
-                for reference in (proofs.get(role, []) if isinstance(proofs, dict) else [])
+                for reference in cast(
+                    list[Any],
+                    proofs.get(role, []) if isinstance(proofs.get(role, []), list) else [],
+                )
             ):
                 missing.append("explicit Control state not supplied for external evidence")
-
-        if len(errors) > row_error_start:
+        if len(errors) > row_error_start and identity not in failed:
             failed.append(identity)
-        if local_only:
-            continue
         if missing:
             gaps.append(f"{identity}: missing " + ", ".join(dict.fromkeys(missing)))
         elif identity not in failed:
             complete.append(identity)
-    return AuditResult(tuple(errors), tuple(gaps), tuple(promoted), tuple(complete), tuple(failed))
-
-
-def audit_local(rows: object, areas: set[str], root: Path | None = None) -> AuditResult:
-    """Validate checkout structure, test symbols and bytes without reviewing external proof."""
-    return _audit(rows, areas, root, local_only=True)
-
-
-def audit(
-    rows: object,
-    areas: set[str],
-    root: Path | None = None,
-    *,
-    control_state: Path | None = None,
-    product_revision: str | None = None,
-) -> AuditResult:
-    """Retain the historical inline-bound review API for explicit engineering callers."""
-    return _audit(rows, areas, root, control_state=control_state, product_revision=product_revision)
+    return AuditResult(tuple(errors), tuple(gaps), local.promoted, tuple(complete), tuple(failed))
 
 
 def check(rows: object, areas: set[str]) -> list[str]:
