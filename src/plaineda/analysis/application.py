@@ -3,7 +3,16 @@
 from pathlib import Path
 from typing import cast
 
-from plaineda.analysis import contacts, dc, dielectric, em_ports, network, port_geometry, thermal
+from plaineda.analysis import (
+    contacts,
+    dc,
+    dielectric,
+    em_ports,
+    network,
+    port_geometry,
+    rc_response,
+    thermal,
+)
 from plaineda.analysis.circuit import (
     parse_circuit,
     parse_voltage_vector,
@@ -279,6 +288,7 @@ def _circuit_inspection(study: CircuitTransientStudy) -> Table:
             "authored_initial_voltage": circuit.capacitor.initial_voltage.authored,
         },
     }
+    response = rc_response.natural_response(study)
     return table(
         freeze(
             {
@@ -293,6 +303,7 @@ def _circuit_inspection(study: CircuitTransientStudy) -> Table:
                     "output_step": _quantity_document(study.output_step),
                 },
                 "circuit_semantics": circuit_view,
+                "natural_response": response,
                 "readiness": {"status": "blocked", "issues": (issue,)},
             }
         )
@@ -566,6 +577,65 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
             )
         graph.snapshot().verify()
         return origins
+    if isinstance(study, CircuitTransientStudy) and path[:1] == ("natural_response",):
+        circuit = study.circuit
+        origins = explain(graph, study.document, ("circuit",), study.path)
+        response_path = path[1:]
+        if response_path and response_path[0] == "time_constant":
+            components = (
+                (circuit.resistor.name, circuit.resistor_line, "value"),
+                (circuit.capacitor.name, circuit.capacitor_line, "value"),
+            )
+            origins += tuple(
+                Provenance("asset", str(study.circuit_path), (name, operand), line=line)
+                for name, line, operand in components
+            )
+        elif response_path and response_path[0].startswith("voltages["):
+            selector = response_path[0]
+            prefix, marker = "voltages[index=", "]"
+            if not selector.startswith(prefix) or not selector.endswith(marker):
+                raise PlainEDAError(
+                    "FIELD_NOT_FOUND", "Resolved field does not exist.", ".".join(path)
+                )
+            try:
+                index = int(selector[len(prefix) : -len(marker)])
+            except ValueError as error:
+                raise PlainEDAError(
+                    "FIELD_NOT_FOUND", "Resolved field does not exist.", ".".join(path)
+                ) from error
+            if not 0 <= index < len(study.save):
+                raise PlainEDAError(
+                    "FIELD_NOT_FOUND", "Resolved field does not exist.", ".".join(path)
+                )
+            origins += explain(graph, study.document, (f"save[index={index}]",), study.path)
+            origins += explain(graph, study.document, ("initial_state",), study.path)
+            vector = study.save[index]
+            if study.initial_state != "equilibrium" and vector.positive != vector.negative:
+                origins += (
+                    Provenance(
+                        "asset",
+                        str(study.circuit_path),
+                        (circuit.capacitor.name, "IC"),
+                        line=circuit.capacitor_line,
+                    ),
+                )
+        elif response_path and response_path[0] == "time_constant_limitation":
+            origins += (
+                Provenance(
+                    "asset",
+                    str(study.circuit_path),
+                    (circuit.resistor.name, "value"),
+                    line=circuit.resistor_line,
+                ),
+                Provenance(
+                    "asset",
+                    str(study.circuit_path),
+                    (circuit.capacitor.name, "value"),
+                    line=circuit.capacitor_line,
+                ),
+            )
+        graph.snapshot().verify()
+        return origins
     if isinstance(study, BoardNetworkStudy):
         return network.provenance(study, graph, value.display, path)
     if isinstance(study, BoardDcDropStudy):
@@ -632,8 +702,9 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
     circuit = table(document.require("circuit_semantics"))
     resistor = table(circuit.require("resistor"))
     capacitor = table(circuit.require("capacitor"))
+    natural = table(document.require("natural_response"))
     readiness = table(document.require("readiness"))
-    return (
+    rows = [
         ("Kind", "circuit-transient"),
         ("Circuit", str(document.require("circuit"))),
         (
@@ -644,8 +715,25 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
             "Capacitor",
             f"{capacitor.require('name')} = {describe_quantity(capacitor.require('capacitance'))}",
         ),
-        ("Native execution", str(readiness.require("status"))),
-    )
+    ]
+    time_constant = natural.get("time_constant")
+    if isinstance(time_constant, Table):
+        rows.append(("Time constant", describe_quantity(time_constant)))
+    else:
+        limitation = table(natural.require("time_constant_limitation"))
+        rows.append(("Time constant", f"unavailable ({limitation.require('reason')})"))
+    for item in sequence(natural.require("voltages")):
+        voltage = table(item)
+        initial = table(voltage.require("initial_voltage"))
+        rows.append(
+            (
+                "Initial voltage",
+                f"{voltage.require('expression')} = "
+                f"{rc_response.signed_voltage(initial.require('value'))} V",
+            )
+        )
+    rows.append(("Native execution", str(readiness.require("status"))))
+    return tuple(rows)
 
 
 def descriptors() -> tuple[Descriptor, ...]:
