@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.board import model as board_model
+from plaineda.board.source import load as load_board
 from plaineda.board.source import write_source
 from plaineda.cli import main
 from plaineda.commands import convert as convert_command
@@ -88,9 +89,7 @@ class ConvertCommandTests(unittest.TestCase):
                         "TOP_NET",
                         "TOP",
                         Circle(Point(Decimal(0), Decimal(0)), Decimal(5)),
-                        voids=(
-                            Circle(Point(Decimal(center), Decimal(0)), Decimal(2)),
-                        ),
+                        voids=(Circle(Point(Decimal(center), Decimal(0)), Decimal(2)),),
                     ),
                 )
             ),
@@ -103,6 +102,125 @@ class ConvertCommandTests(unittest.TestCase):
         with redirect_stdout(output):
             result = main(arguments, checkout=ROOT)
         return result, output.getvalue()
+
+    def shared_board(self, workspace) -> tuple[Path, Path]:
+        package = workspace.root / workspace.paths.design / "consumer"
+        package.mkdir()
+        shared = package.parent / "library@rev/design.toml"
+        shared.parent.mkdir()
+        shared.write_text(
+            'schema = "plaineda/board-design/1"\ndescription = "Original"\norigin = [1.25, 0]\n',
+            encoding="utf-8",
+        )
+        (package / "board.toml").write_text(
+            'schema = "plaineda/board/1"\nid = "board:consumer"\nname = "Consumer"\n'
+            'units = "mm"\naccuracy = 2\n[design]\nref = "../library@rev/design.toml"\n',
+            encoding="utf-8",
+        )
+        return package, shared
+
+    def test_board_shared_ref_follows_original_after_copy_and_in_place_conversion(self):
+        for in_place in (False, True):
+            with self.subTest(in_place=in_place), temporary_directory() as root:
+                workspace = self.workspace(root)
+                package, shared = self.shared_board(workspace)
+                destination = package if in_place else root / "copies/deeper/board"
+                before = content_digest(package)
+                shared_before = shared.read_bytes()
+                options = [] if in_place else ["--output", str(destination)]
+                if not in_place:
+                    decoy = destination.parent / "library@rev/design.toml"
+                    decoy.parent.mkdir(parents=True)
+                    decoy.write_bytes(shared_before.replace(b"Original", b"Wrong target"))
+                code, output = self.invoke(
+                    [
+                        "convert",
+                        str(package / "board.toml"),
+                        "--accuracy",
+                        "3",
+                        *options,
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                )
+                self.assertEqual(code, 0, output)
+                converted = load_board(destination / "board.toml", Resolver(()).source_graph())
+                self.assertEqual(converted.value.units, Units("mm", 3))
+                self.assertEqual(converted.value.design.description, "Original")
+                ref = table(load(destination / "board.toml").require("design")).require("ref")
+                self.assertFalse(Path(str(ref)).is_absolute())
+                self.assertEqual((destination / str(ref)).resolve(), shared.resolve())
+                self.assertEqual(shared.read_bytes(), shared_before)
+                if not in_place:
+                    self.assertEqual(content_digest(package), before)
+                shared.write_bytes(shared_before.replace(b"Original", b"Updated"))
+                self.assertEqual(
+                    load_board(destination / "board.toml").value.design.description, "Updated"
+                )
+
+    def test_shared_origin_rounding_refuses_without_package_or_report_changes(self):
+        for in_place in (False, True):
+            with self.subTest(in_place=in_place), temporary_directory() as root:
+                workspace = self.workspace(root)
+                package, shared = self.shared_board(workspace)
+                before, shared_before = content_digest(package), shared.read_bytes()
+                destination = root / "copies/deeper/board"
+                options = [] if in_place else ["--output", str(destination)]
+                code, output = self.invoke(
+                    [
+                        "convert",
+                        str(package / "board.toml"),
+                        "--accuracy",
+                        "1",
+                        *options,
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                )
+                self.assertEqual(code, 1, output)
+                self.assertIn("BOARD_SHARED_SOURCE_CHANGED", output)
+                self.assertIn("design", output)
+                self.assertEqual(content_digest(package), before)
+                self.assertEqual(shared.read_bytes(), shared_before)
+                self.assertFalse(destination.exists())
+                reports = workspace.root / workspace.paths.analysis / "unit-conversions"
+                self.assertFalse(list(reports.glob("*.toml")))
+
+    def test_concurrent_shared_input_change_aborts_output_and_report(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            package, shared = self.shared_board(workspace)
+            before = content_digest(package)
+            destination = root / "converted"
+            preserve = convert_command._preserve_unrelated_files
+
+            def concurrent_edit(*args):
+                preserve(*args)
+                shared.write_bytes(shared.read_bytes().replace(b"Original", b"Concurrent"))
+
+            with patch.object(convert_command, "_preserve_unrelated_files", concurrent_edit):
+                code, output = self.invoke(
+                    [
+                        "convert",
+                        str(package / "board.toml"),
+                        "--accuracy",
+                        "3",
+                        "--output",
+                        str(destination),
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(code, 1, output)
+            self.assertIn("INPUT_CHANGED", output)
+            self.assertEqual(content_digest(package), before)
+            self.assertIn(b"Concurrent", shared.read_bytes())
+            self.assertFalse(destination.exists())
+            reports = workspace.root / workspace.paths.analysis / "unit-conversions"
+            self.assertFalse(list(reports.glob("*.toml")))
 
     def test_footprint_output_uses_project_accuracy_and_keeps_package_relationships(self):
         with temporary_directory() as root:

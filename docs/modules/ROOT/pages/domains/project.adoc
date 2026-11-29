@@ -97,6 +97,23 @@ The command converts typed dimensional values in the package's TOML sources and 
 
 Shared `Ref` sources and composed sources are not rewritten as if they were owned. If conversion would need to change a shared source, the command fails and asks for an owned copy. Source conversion of Board-owned Footprints is supported when their dimensional sources are owned; native extraction keeps its separate native reconstruction gates.
 
+A relative shared Ref in an output copy continues to select the original shared file.
+For example, `designs/board/board.toml` can declare:
+
+[source,toml]
+----
+[design]
+ref = "../../library@rev/design.toml"
+----
+
+After `plaineda convert designs/board/board.toml --accuracy 3 --output copies/deeper/board`,
+the output's design Ref is `../../../library@rev/design.toml`.
+Both declarations select the same shared file. Editing only its `description` is visible
+when either Board is reloaded. If the requested grid would change the shared design's
+origin, conversion refuses before publishing the package or its success report.
+Logical library selectors retain their spelling, including optional provider qualification,
+so later library edits and provider ambiguities still follow the declared lookup rules.
+
 == Converting native designs
 
 The same command accepts a native Allegro Footprint or Board:

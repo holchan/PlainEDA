@@ -497,6 +497,176 @@ class SourceCloneTests(unittest.TestCase):
             asset.unlink()
             self.assertEqual(read(target.root).semantic_state, before)
 
+    def test_conversion_rebases_shared_properties_from_owned_footprint_manifest(self):
+        from decimal import Decimal
+
+        from plaineda.board import model as board_model
+        from plaineda.board.source import load as load_board
+        from plaineda.board.source import write_source
+        from plaineda.core.values import EntityId, Units
+
+        for nested in (False, True):
+            with self.subTest(nested=nested), temporary_directory() as root:
+                base = create(root / "template", "Template", root / "state")
+                shared = root / "project/properties.toml"
+                write(
+                    shared,
+                    blank("properties")
+                    .without("source")
+                    .with_field(
+                        "assignments",
+                        (
+                            table(
+                                freeze(
+                                    {
+                                        "target": "design",
+                                        "property": "NOTE",
+                                        "value": "Original",
+                                    }
+                                )
+                            ),
+                        ),
+                    ),
+                )
+                design = table(base.manifest.require("domains")).require("design")
+                self.assertIsInstance(design, str)
+                design_path = base.root / str(design)
+                write(
+                    design_path,
+                    load(design_path).with_field(
+                        "extents",
+                        table(
+                            freeze(
+                                {
+                                    "min_x": -10,
+                                    "min_y": -10,
+                                    "max_x": Decimal("10.1234"),
+                                    "max_y": 10,
+                                }
+                            )
+                        ),
+                    ),
+                )
+                domains = table(base.manifest.require("domains")).with_field(
+                    "properties",
+                    Table((("ref", "../project/properties.toml"),)),
+                )
+                write(base.manifest_path, base.manifest.with_field("domains", domains))
+                base = read(base.root)
+                manifest = base.manifest_path
+                if nested:
+                    manifest = root / "board/board.toml"
+                    write_source(
+                        board_model.Board(
+                            EntityId("board:consumer"),
+                            "Consumer",
+                            Units("mm", 4),
+                            footprints=(
+                                board_model.FootprintDefinition(
+                                    base.id,
+                                    base,
+                                    File("../template/footprint.toml"),
+                                ),
+                            ),
+                        ),
+                        manifest,
+                    )
+                before = shared.read_bytes()
+                destination = root / "copy/deeper/package"
+                self.invoke(
+                    [
+                        "convert",
+                        str(manifest),
+                        "--accuracy",
+                        "4" if nested else "2",
+                        "--output",
+                        str(destination),
+                        "--json",
+                    ]
+                )
+
+                def published():
+                    if nested:
+                        return load_board(destination / "board.toml").value.footprints[0].footprint
+                    return read(destination)
+
+                converted = published()
+                self.assertEqual(
+                    table(converted.section("design").require("extents")).require("max_x"),
+                    Decimal("10.1234") if nested else Decimal("10.12"),
+                )
+                ref = table(
+                    table(converted.manifest.require("domains")).require("properties")
+                ).require("ref")
+                self.assertFalse(Path(str(ref)).is_absolute())
+                self.assertEqual((converted.root / str(ref)).resolve(), shared.resolve())
+                self.assertEqual(shared.read_bytes(), before)
+                shared.write_bytes(before.replace(b"Original", b"Updated"))
+                self.assertIn("Updated", str(published().semantic_state))
+
+    def test_board_writer_rebases_shared_footprint_and_attachment_and_keeps_absolute_refs(self):
+        from plaineda.board.source import load as load_board
+        from plaineda.board.source import write_source
+
+        for absolute in (False, True):
+            with self.subTest(absolute=absolute), temporary_directory() as root:
+                shared = create(root / "library@rev/part", "Part", root / "state")
+                asset = root / "library@rev/note.txt"
+                asset.write_bytes(b"shared attachment")
+                footprint_ref = (
+                    shared.manifest_path.as_posix()
+                    if absolute
+                    else "../library@rev/part/footprint.toml"
+                )
+                asset_ref = asset.as_posix() if absolute else "../library@rev/note.txt"
+                manifest = root / "consumer/board.toml"
+                relationship = table(
+                    freeze(
+                        {
+                            "ref": footprint_ref,
+                            "id": shared.id.value,
+                            "schema": "plaineda/footprint/1",
+                        }
+                    )
+                )
+                write(
+                    manifest,
+                    table(
+                        freeze(
+                            {
+                                "schema": "plaineda/board/1",
+                                "id": "board:consumer",
+                                "name": "Consumer",
+                                "units": "mm",
+                                "accuracy": 4,
+                                "footprints": [relationship],
+                                "attachments": [
+                                    {"name": "note", "media_type": "text/plain", "ref": asset_ref}
+                                ],
+                            }
+                        )
+                    ),
+                )
+                original = load_board(manifest)
+                destination = root / "copy/deeper/board.toml"
+                write_source(original.value, destination)
+                result = load_board(destination)
+                self.assertEqual(result.document, original.document)
+                emitted = load(destination)
+                footprint = table(sequence(emitted.require("footprints"))[0])
+                attachment = table(sequence(emitted.require("attachments"))[0])
+                self.assertEqual(footprint.require("id"), relationship.require("id"))
+                self.assertEqual(footprint.require("schema"), relationship.require("schema"))
+                for row, target, spelling in (
+                    (footprint, shared.manifest_path, footprint_ref),
+                    (attachment, asset, asset_ref),
+                ):
+                    ref = str(row.require("ref"))
+                    self.assertEqual(Path(ref).is_absolute(), absolute)
+                    self.assertEqual((destination.parent / ref).resolve(), target.resolve())
+                    if absolute:
+                        self.assertEqual(ref, spelling)
+
     def test_explicit_composition_retargets_owned_source_and_preserves_external_base(self):
         with temporary_directory() as root:
             original = root / "original"
