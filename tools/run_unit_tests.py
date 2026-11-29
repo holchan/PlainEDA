@@ -115,6 +115,7 @@ def revision_fingerprints(
                 ROOT / "tools/run_unit_tests.py",
                 ROOT / "tools/unit_test_worker.py",
                 ROOT / "tools/requirement_witnesses.py",
+                ROOT / "tests/contracts/requirements.toml",
                 ROOT / "conftest.py",
                 ROOT / "pyproject.toml",
                 ROOT / "pytest.ini",

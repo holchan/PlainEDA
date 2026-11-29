@@ -14,7 +14,7 @@ from tests.tooling import test_parallel_unit_test_runner as runner_tests
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from requirement_witnesses import SCHEMA, digest, observations, static_errors
+from requirement_witnesses import SCHEMA, definitions, digest, observations, static_errors
 from run_unit_tests import ProcessResult, _validate_shards, revision_fingerprints
 from unit_test_worker import UnitTestReportPlugin
 
@@ -205,3 +205,37 @@ def test_binding_changes_selection_and_helper_changes_harness(tmp_path):
         helper = tmp_path / "tools/requirement_witnesses.py"
         helper.write_text(helper.read_text() + "\n")
         assert revision_fingerprints(None)["harness"] != after["harness"]
+
+
+@pytest.mark.parametrize("value", ['"a"', "{ a = true }", "true", "1"])
+def test_witness_keys_require_an_array_in_the_registry(tmp_path, value):
+    prepare(tmp_path)
+    registry = tmp_path / "tests/contracts/requirements.toml"
+    registry.write_text(f'[[requirements]]\nid="TEST"\nwitnesses={value}\n')
+    with pytest.raises(ValueError, match="must be a list"):
+        definitions(tmp_path)
+
+
+def test_distinct_case_keys_do_not_disambiguate_duplicate_requirement_ids(tmp_path):
+    prepare(tmp_path)
+    registry = tmp_path / "tests/contracts/requirements.toml"
+    registry.write_text(
+        '[[requirements]]\nid="TEST"\nwitnesses=["owned-unit"]\n'
+        '[[requirements]]\nid="TEST"\nwitnesses=["shared-unit"]\n'
+    )
+    with pytest.raises(ValueError, match="Duplicate requirement"):
+        definitions(tmp_path)
+
+
+def test_requirement_declaration_changes_invalidate_receipts_with_unchanged_keys(tmp_path):
+    prepare(tmp_path)
+    registry = tmp_path / "tests/contracts/requirements.toml"
+    registry.write_text(registry.read_text() + 'implementation_test="partial"\n')
+    with patch("run_unit_tests.ROOT", tmp_path):
+        before = revision_fingerprints(None)
+        registry.write_text(registry.read_text().replace('"partial"', '"planned"'))
+        after = revision_fingerprints(None)
+    assert before["selection"] == after["selection"]
+    assert before["source"] == after["source"] and before["tests"] == after["tests"]
+    assert before["harness"] != after["harness"]
+    assert before["revision"] != after["revision"]
