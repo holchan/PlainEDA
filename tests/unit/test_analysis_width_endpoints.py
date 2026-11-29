@@ -9,6 +9,7 @@ from plaineda.application import Context, registry
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json, sequence, table
 from plaineda.core.resolution import Resolver
+from tests.analysis_projection_support import transpose_package
 from tests.support import temporary_directory
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/board-return-projection"
@@ -60,12 +61,12 @@ class WidthEndpointTests(unittest.TestCase):
             ("board.toml", f"{ROUTE}.segments[index=0].to"),
         }
 
-    def endpoint_at(self, loaded, x):
+    def endpoint_at(self, loaded, x, vertical=False):
         readings = [
             self.read(loaded, i, end)
             for i, row in enumerate(self.scopes(loaded))
             for end in ("from", "to")
-            if row.require(end) == (x, 5)
+            if row.require(end) == ((5, x) if vertical else (x, 5))
         ]
         self.assertTrue(readings)
         for reading in readings[1:]:
@@ -237,8 +238,18 @@ class WidthEndpointTests(unittest.TestCase):
         )
 
     def test_clipped_and_coincident_port_edges(self):
+        for vertical in (False, True):
+            self.vertical_clipped_port_edges(vertical)
+
+    def vertical_clipped_port_edges(self, vertical):
         for origin, size, edge_fields in ((1, 22, ()), (2, 20, ("origin",)), (1, 21, ())):
-            with self.subTest(origin=origin, size=size):
+            with (
+                self.subTest(vertical=vertical, origin=origin, size=size),
+                temporary_directory() as root,
+            ):
+                self.root = root / "coupon"
+                shutil.copytree(FIXTURE, self.root)
+                self.study = self.root / "study.toml"
                 path = self.root / "constraints.toml"
                 content = (FIXTURE / "constraints.toml").read_text(encoding="utf-8")
                 path.write_text(
@@ -248,6 +259,8 @@ class WidthEndpointTests(unittest.TestCase):
                     ),
                     encoding="utf-8",
                 )
+                if vertical:
+                    transpose_package(self.root)
                 loaded = self.load()
                 for x, port, anchor, coordinate in (
                     (2, 0, "start_pin", "start"),
@@ -259,7 +272,7 @@ class WidthEndpointTests(unittest.TestCase):
                         else (("origin", "size") if origin + size == 22 else ())
                     )
                     self.assertEqual(
-                        self.owners(self.endpoint_at(loaded, x)),
+                        self.owners(self.endpoint_at(loaded, x, vertical=vertical)),
                         {
                             ("study.toml", "board"),
                             ("study.toml", f"ports[index={port}].positive"),
@@ -268,6 +281,69 @@ class WidthEndpointTests(unittest.TestCase):
                         }
                         | self.region("NECK", *suffixes),
                     )
+
+    def test_vertical_region_grid_edit_shared_edges_and_port_order(self):
+        for compact in (None, False, True):
+            with self.subTest(compact=compact), temporary_directory() as root:
+                shutil.copytree(FIXTURE, root / "coupon")
+                self.root = root / "coupon"
+                self.study = self.root / "study.toml"
+                if compact is not None:
+                    self.meeting(compact=compact)
+                (self.root / "shared.toml").write_bytes(
+                    (self.root / "constraints.toml").read_bytes()
+                )
+                self.replace("board.toml", 'file = "constraints.toml"', 'ref = "shared.toml"')
+                horizontal = self.load()
+                expected = [
+                    self.read(horizontal, i, end)
+                    for i, _ in enumerate(self.scopes(horizontal))
+                    for end in ("from", "to")
+                ]
+                transpose_package(self.root)
+                vertical = self.load()
+                actual = [
+                    self.read(vertical, i, end)
+                    for i, _ in enumerate(self.scopes(vertical))
+                    for end in ("from", "to")
+                ]
+                for reading, baseline in zip(actual, expected, strict=True):
+                    self.assertEqual(reading.value, tuple(reversed(baseline.value)))
+                    self.assertEqual(self.owners(reading), self.owners(baseline))
+                self.replace("shared.toml", "size = [4, 8]", "size = [4, 8.0001]")
+                moved = self.load()
+                self.assert_copper_unchanged(vertical, moved)
+                readings = [
+                    self.read(moved, i, end)
+                    for i, row in enumerate(self.scopes(moved))
+                    for end in ("from", "to")
+                    if row.require(end) == (5, Decimal("12.0001"))
+                ]
+                self.assertTrue(readings)
+                for reading in readings:
+                    self.assertTrue(
+                        self.region("NECK", "origin", "size", filename="shared.toml")
+                        <= self.owners(reading)
+                    )
+                    self.assertTrue(
+                        all(
+                            e.category == "shared-ref"
+                            for e in reading.origins
+                            if Path(e.source).name == "shared.toml"
+                        )
+                    )
+                header, first, second = self.study.read_text().split("[[ports]]")
+                second, sweep = second.split("[sweep]")
+                self.study.write_text(
+                    header + "[[ports]]" + second + "[[ports]]" + first + "[sweep]" + sweep
+                )
+                reversed_study = self.load()
+                forward = self.scopes(moved)
+                backward = self.scopes(reversed_study)
+                for a, b in zip(forward, reversed(backward), strict=True):
+                    self.assertEqual(a.require("from"), b.require("to"))
+                    self.assertEqual(a.require("to"), b.require("from"))
+                    self.assertEqual(a.require("rules"), b.require("rules"))
 
     def test_snapshot_guards_and_missing_scope(self):
         loaded = self.load()
