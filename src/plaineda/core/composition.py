@@ -288,7 +288,7 @@ def _source_path_mappings(
             key, explicit, _ = selector_parts(identity)
             output_identity = identity
             if explicit and key == "index":
-                output_identity = _identity_selector(child, "index=0")
+                output_identity = identity_selector(child, "index=0")
             output_part = f"{name}[{output_identity}]"
             output.append(output_part)
             mappings.append((tuple(output), tuple(authored)))
@@ -302,16 +302,18 @@ def _source_path_mappings(
     return tuple(mappings)
 
 
-def _identity_selector(row: Table, fallback: str) -> str:
-    for key in ("id", "name"):
-        value = row.get(key)
+def identity_selector(row: Table, fallback: str, key: str | None = None) -> str:
+    """Format a bare-or-quoted selector from an entity's semantic key."""
+    keys = (key,) if key is not None else ("id", "name")
+    for selector_key in keys:
+        value = row.get(selector_key)
         if isinstance(value, str):
             selected = (
                 value
                 if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]*", value)
                 else canonical_json(value)
             )
-            return f"{key}={selected}"
+            return f"{selector_key}={selected}"
     return fallback
 
 
