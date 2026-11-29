@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import csv
+import re
 import unittest
+from decimal import Decimal as D
 from pathlib import Path
 
-from plaineda.board import model
+from plaineda.board import model, source
+from plaineda.core.document import Table, loads, sequence, table
+from plaineda.native.allegro.board.port import preflight
+from tests.support import temporary_directory
 
 ROOT = Path(__file__).resolve().parents[2]
 MATRIX = ROOT / "docs/modules/ROOT/attachments/developer/board-constraints-transport.tsv"
+PAGE = ROOT / "docs/modules/ROOT/pages/developer/board-constraints-matrix.adoc"
+EXAMPLE = ROOT / "docs/examples/board/generic-csets"
 FAMILIES = {"physical", "spacing", "same-net", "electrical"}
 VALUE_FIELDS = {
     "minimum_width",
@@ -57,6 +64,87 @@ COLUMNS = (
 
 
 class BoardConstraintsMatrixTests(unittest.TestCase):
+    def test_documented_physical_sources_match_example_and_pass_preflight(self):
+        page = PAGE.read_text(encoding="utf-8")
+        blocks = re.findall(r"\[source,toml\]\n----\n(.*?)\n----", page, re.DOTALL)
+        self.assertEqual(len(blocks), 2)
+        with temporary_directory() as root:
+            (root / "board.toml").write_text(
+                (EXAMPLE / "board.toml").read_text(encoding="utf-8"), encoding="utf-8"
+            )
+            sections = root / "board.sources"
+            sections.mkdir()
+            for section, block in zip(("constraints", "logical"), blocks, strict=True):
+                example = loads(
+                    (EXAMPLE / "board.sources" / f"{section}.toml").read_text(encoding="utf-8")
+                )
+                excerpt = loads(block)
+                for key, values in excerpt.entries:
+                    originals = sequence(example.require(key))
+                    for value in sequence(values):
+                        original = next(
+                            item
+                            for item in originals
+                            if table(item).require("name") == table(value).require("name")
+                        )
+                        for field, authored in table(value).entries:
+                            observed = table(original).require(field)
+                            if isinstance(authored, Table):
+                                for name, selection in authored.entries:
+                                    self.assertEqual(table(observed).require(name), selection)
+                            else:
+                                self.assertEqual(observed, authored)
+                (sections / f"{section}.toml").write_text(
+                    f'schema = "plaineda/board-{section}/1"\n\n{block}\n', encoding="utf-8"
+                )
+            value = source.load(root / "board.toml").value
+            preflight(value)
+            self.assertEqual(value.logical.nets[0].csets.physical, "POWER")
+            self.assertEqual(value.logical.nets[0].classes.physical, "POWER_RAILS")
+            self.assertEqual(value.constraints.net_classes[0].cset, "CLASS_POWER")
+            self.assertEqual(
+                {cset.name: cset.rules[0].value for cset in value.constraints.csets},
+                {"POWER": D("0.20"), "CLASS_POWER": D("0.30")},
+            )
+
+    def test_reference_links_resolve_to_guide_example_and_attachment(self):
+        page = PAGE.read_text(encoding="utf-8")
+        for target in re.findall(r"xref:([^\[]+)\[", page):
+            path, _, anchor = target.partition("#")
+            linked_page = ROOT / "docs/modules/ROOT/pages" / path
+            self.assertTrue(linked_page.is_file(), target)
+            if anchor == "_class_class_relations":
+                guide = linked_page.read_text(encoding="utf-8")
+                self.assertIn("=== Class-Class relations", guide)
+                self.assertIn("docs/examples/board/generic-csets/", guide)
+        self.assertIn("xref:domains/board.adoc[", page)
+        self.assertIn("xref:domains/board.adoc#_class_class_relations[", page)
+        self.assertIn("docs/examples/board/generic-csets/board.toml", page)
+        self.assertIn("link:{attachmentsdir}/developer/" + MATRIX.name + "[", page)
+
+    def test_typed_assignment_rows_distinguish_source_support_from_native_transport(self):
+        with MATRIX.open(encoding="utf-8", newline="") as stream:
+            rows = {row["source field"]: row for row in csv.DictReader(stream, delimiter="\t")}
+        for field in (
+            "BoardConstraints.assignments",
+            "ConstraintAssignment.set",
+            "ConstraintAssignment.target",
+            "ConstraintAssignment.family",
+        ):
+            with self.subTest(field=field):
+                row = rows[field]
+                self.assertIn("constraints.assignments", row["native object/owner"])
+                self.assertIn("constraints.sets", row["native object/owner"])
+                self.assertIn("source", row["read route"])
+                self.assertIn("source", row["write route"])
+                self.assertIn("no supported native", row["read route"])
+                self.assertIn("no supported native", row["write route"])
+                self.assertIn("logical.nets[].csets", row["limitation"])
+                self.assertIn("BOARD_CSET_NET_OWNER_REQUIRED", row["limitation"])
+                self.assertEqual(
+                    row["transport TCFX|DCFX|PRM|direct API|unsupported"], "unsupported"
+                )
+
     def test_every_value_field_has_one_explicit_gate_per_family(self):
         with MATRIX.open(encoding="utf-8", newline="") as stream:
             reader = csv.DictReader(stream, delimiter="\t")

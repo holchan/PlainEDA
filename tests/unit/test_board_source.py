@@ -417,6 +417,34 @@ class BoardSourceTests(unittest.TestCase):
         reopened = source.from_data(source.data(value))
         self.assertEqual(reopened.constraints.assignments, value.constraints.assignments)
         self.assertEqual(reopened.constraints.sets, value.constraints.sets)
+        raw_constraints = table(source.data(value).require("constraints"))
+        self.assertIsNone(raw_constraints.get("csets"))
+        self.assertEqual(
+            table(sequence(raw_constraints.require("sets"))[0]).require("minimum_width"),
+            D("0.20"),
+        )
+        with temporary_directory() as root:
+            path = source.write_source(value, root / "board.toml")
+            loaded = source.load(path).value
+            self.assertEqual(loaded.constraints, value.constraints)
+            self.assertEqual(source.data(loaded), source.data(value))
+
+    def test_generic_cset_example_keeps_direct_and_class_owned_physical_values(self):
+        value = source.load(ROOT / "docs/examples/board/generic-csets/board.toml").value
+        board_preflight(value)
+        net = next(net for net in value.logical.nets if net.name == "VCORE")
+        self.assertEqual(net.csets.physical, "POWER")
+        self.assertEqual(net.classes.physical, "POWER_RAILS")
+        net_class = next(
+            owner for owner in value.constraints.net_classes if owner.name == net.classes.physical
+        )
+        self.assertEqual(net_class.domain, m.NetClassDomain.PHYSICAL)
+        self.assertEqual(net_class.cset, "CLASS_POWER")
+        csets = {cset.name: cset for cset in value.constraints.csets if cset.family == "physical"}
+        for name, minimum in ((net.csets.physical, "0.20"), (net_class.cset, "0.30")):
+            with self.subTest(cset=name):
+                self.assertEqual(csets[name].rules, (ConstraintRule("width_min", D(minimum)),))
+        self.assertEqual(value.constraints.assignments, ())
 
     def test_net_cset_assignment_is_family_scoped_when_name_is_shared(self):
         authored = CSet(
@@ -561,15 +589,29 @@ class BoardSourceTests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_DANGLING_CONSTRAINT_REFERENCE")
 
     def test_generic_cset_assignment_cannot_use_the_generic_constraint_target_record(self):
-        with self.assertRaises(PlainEDAError) as caught:
-            board(
-                logical=m.BoardLogical(nets=(m.Net("VCORE"),)),
-                constraints=m.BoardConstraints(
-                    assignments=(m.ConstraintAssignment("POWER", m.Target(net="VCORE")),),
-                    csets=(CSet("POWER", "physical"),),
-                ),
+        value = source.load(ROOT / "docs/examples/board/generic-csets/board.toml").value
+        document = source.data(value)
+        logical = table(document.require("logical"))
+        nets = sequence(logical.require("nets"))
+        changed_nets = tuple(
+            table(net).with_field("csets", table(table(net).require("csets")).without("physical"))
+            if table(net).require("name") == "VCORE"
+            else net
+            for net in nets
+        )
+        document = document.with_field("logical", logical.with_field("nets", changed_nets))
+        constraints = table(document.require("constraints"))
+        for family in (None, "physical"):
+            assignment = {"set": "POWER", "target": {"net": "VCORE"}}
+            if family is not None:
+                assignment["family"] = family
+            candidate = document.with_field(
+                "constraints", constraints.with_field("assignments", (freeze(assignment),))
             )
-        self.assertEqual(caught.exception.diagnostic.code, "BOARD_CSET_NET_OWNER_REQUIRED")
+            with self.subTest(family=family), self.assertRaises(PlainEDAError) as caught:
+                source.from_data(candidate)
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_CSET_NET_OWNER_REQUIRED")
+            self.assertEqual(caught.exception.diagnostic.location, "logical.nets[VCORE].csets")
 
     def test_cset_rename_without_updating_net_owner_is_rejected(self):
         authored = board(
