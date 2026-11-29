@@ -337,6 +337,37 @@ class BoardUnitConversionTests(unittest.TestCase):
         self.assertEqual(converted.board.units, Units("mm", 4))
         self.assertEqual(authored.copper.shapes[0].boundary, boundary)
 
+    def test_mm2_to_mm1_rejects_new_copper_void_tangency_and_preserves_source(self) -> None:
+        def authored(center: str) -> Board:
+            shape = m.CopperShape(
+                "TOP_NET",
+                "TOP",
+                Circle(Point(Decimal(0), Decimal(0)), Decimal(5)),
+                voids=(Circle(Point(Decimal(center), Decimal(0)), Decimal(2)),),
+            )
+            return replace(
+                self.board(accuracy=2),
+                units=Units("mm", 2),
+                logical=m.BoardLogical(nets=(m.Net("TOP_NET"),)),
+                copper=m.BoardCopper(shapes=(shape,)),
+            )
+
+        source_board = authored("2.96")
+        source_shape = source_board.copper.shapes[0]
+        for source_only in (False, True):
+            with self.subTest(source_only=source_only):
+                with self.assertRaises(PlainEDAError) as caught:
+                    convert_board_units(source_board, Units("mm", 1), source_only=source_only)
+                self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID")
+                self.assertEqual(source_board.copper.shapes[0], source_shape)
+
+        converted = convert_board_units(authored("2.94"), Units("mm", 1))
+        self.assertEqual(
+            converted.board.copper.shapes[0].voids[0].center,
+            Point(Decimal("2.9"), Decimal(0)),
+        )
+        self.assertTrue(any(row.quantized for row in converted.report))
+
     def test_mil3_to_mil2_quantizes_negative_route_coordinates_and_reports_loss(self) -> None:
         first = Point(Decimal("-1.115"), Decimal("-1.125"))
         second = Point(Decimal("-3.375"), Decimal("-4.25"))
