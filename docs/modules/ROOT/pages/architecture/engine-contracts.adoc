@@ -49,8 +49,9 @@ Strings that happen to contain SKILL or native paths do not become generic exten
 
 === Capture
 
-`plaineda.native.capture.port.CapturePort` is the public boundary for Symbol and Schematic engines.
-The application selects a runtime through `connect`; engines receive the selected port and do not discover runtimes or import adapter internals.
+`plaineda.capture.ports.CapturePort` and its immutable observation records are the portable contract for Symbol and Schematic engines. `plaineda.native.capture.port` re-exports the established `CapturePort` and `SchematicObservation` imports.
+When a native operation is selected, the application lazily binds `connect(root, timeout)` and the adapter's Symbol and Schematic semantic projections. Source codecs and source operations can load the engines and resolve provenance without importing the Capture adapter.
+The adapter owns native acquisition, device mapping, FlatNet checks and host discovery. Engines receive the selected port and projections, compare planned and independently reopened values, and decide whether publication can proceed.
 The shared `symbol.model.Library` value owns collection semantics.
 
 Planning writes and decodes a constructed native plan before execution.

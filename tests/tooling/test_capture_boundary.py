@@ -1,6 +1,9 @@
 """Keep domain engines and application routes independent of Capture adapter internals."""
 
 import ast
+import subprocess
+import sys
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -22,20 +25,67 @@ def imports(path):
 
 
 class CaptureBoundaryTests(unittest.TestCase):
-    def test_domain_engines_and_applications_use_only_the_public_capture_port(self):
-        for domain in ("symbol", "schematic"):
-            for module in ("engine.py", "application.py"):
-                path = ROOT / "src/plaineda" / domain / module
-                native = [
-                    name for name in imports(path) if name.startswith("plaineda.native.capture")
-                ]
-                with self.subTest(path=path):
-                    self.assertEqual(
-                        native,
-                        ["plaineda.native.capture.port"]
-                        if module == "engine.py"
-                        else ["plaineda.native.capture.port"] * 2,
-                    )
+    def test_source_operations_work_in_a_fresh_process_without_the_capture_adapter(self):
+        script = textwrap.dedent(
+            """
+            import importlib.abc
+            import sys
+            from pathlib import Path
+
+            root = Path(sys.argv[1])
+            sys.path.insert(0, str(root / "src"))
+
+            class DenyCaptureAdapter(importlib.abc.MetaPathFinder):
+                attempts = []
+
+                def find_spec(self, fullname, path=None, target=None):
+                    if fullname == "plaineda.native.capture" or fullname.startswith(
+                        "plaineda.native.capture."
+                    ):
+                        self.attempts.append(fullname)
+                        raise ModuleNotFoundError(fullname)
+                    return None
+
+            blocker = DenyCaptureAdapter()
+            sys.meta_path.insert(0, blocker)
+
+            from plaineda.capture.ports import CapturePort, SchematicObservation
+            from plaineda.application import Context, registry
+            from plaineda.core.resolution import Resolver
+            from plaineda.schematic import engine as schematic_engine
+            from plaineda.symbol import engine as symbol_engine
+
+            assert CapturePort is not None and SchematicObservation is not None
+            assert schematic_engine is not None and symbol_engine is not None
+            api = registry()
+            context = Context(Resolver(()))
+            symbol_source = root / "docs/examples/symbol/dual-amplifier/symbol.toml"
+            schematic_source = root / "docs/examples/schematic/two-channels/schematic.toml"
+            symbol = api.validate(symbol_source, context, portable=True)
+            schematic = api.validate(schematic_source, context, portable=True)
+            assert symbol.domain == "symbol"
+            assert schematic.domain == "schematic"
+
+            provenance = api.explain(schematic, ('symbols[id="resistor"]', "name"))
+            shared_symbol = schematic_source.parent / "schematic.sources/symbols/Resistor.toml"
+            assert any(
+                Path(item.source).resolve() == shared_symbol.resolve() for item in provenance
+            )
+            assert blocker.attempts == []
+            assert not any(
+                name == "plaineda.native.capture" or name.startswith("plaineda.native.capture.")
+                for name in sys.modules
+            )
+            """
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(ROOT)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_shared_symbol_model_does_not_import_its_native_adapter(self):
         path = ROOT / "src/plaineda/symbol/model.py"

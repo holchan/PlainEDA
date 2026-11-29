@@ -10,21 +10,36 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.application import capture_bindings
+from plaineda.capture.ports import CapturePort as PortableCapturePort
+from plaineda.capture.ports import SchematicObservation as PortableSchematicObservation
 from plaineda.capture.report import record_runtime_failure
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.native.capture.flat import Observation as FlatObservation
-from plaineda.native.capture.port import NativeCapture, SchematicObservation, connect
+from plaineda.native.capture.port import (
+    CapturePort as NativeCapturePort,
+)
+from plaineda.native.capture.port import (
+    NativeCapture,
+    SchematicObservation,
+    connect,
+)
 from plaineda.schematic import engine as schematic
 from plaineda.symbol import engine as symbol
 from tests.support import temporary_directory
 
+BINDINGS = capture_bindings()
+
 
 class FakeCapture:
-    def __init__(self, value, *, failure="", changed=False, after_observe=None):
+    def __init__(
+        self, value, *, failure="", changed=False, changed_number=False, after_observe=None
+    ):
         self.value = value
         self.events = []
         self.failure = failure
         self.changed = changed
+        self.changed_number = changed_number
         self.after_observe = after_observe
 
     def record(self, operation):
@@ -48,6 +63,17 @@ class FakeCapture:
             raise AssertionError("Observation must receive an actual materialized file")
         if self.after_observe:
             self.after_observe()
+        if self.changed_number:
+            first, *others = self.value.symbols
+            mapping, *remaining = first.mappings
+            position, _ = mapping.numbers[0]
+            changed_mapping = replace(
+                mapping, numbers=((position, "999"), *mapping.numbers[1:])
+            )
+            return replace(
+                self.value,
+                symbols=(replace(first, mappings=(changed_mapping, *remaining)), *others),
+            )
         if self.changed:
             first, *others = self.value.symbols
             return replace(self.value, symbols=(replace(first, name="Changed"), *others))
@@ -88,11 +114,22 @@ class CapturePortTests(unittest.TestCase):
         port = FakeCapture(expected)
         with temporary_directory() as root:
             native = root / "library.olb"
-            symbol.build(source, native, root / "build-state", port)
-            rebuilt = symbol.extract(native, root / "sources", root / "extract-state", port)
+            symbol.build(
+                source, native, root / "build-state", port, BINDINGS.symbol_projection
+            )
+            rebuilt = symbol.extract(
+                native,
+                root / "sources",
+                root / "extract-state",
+                port,
+                BINDINGS.symbol_projection,
+            )
             self.assertEqual(
-                symbol.semantic_state(symbol.load_collection(rebuilt).value),
-                symbol.semantic_state(expected),
+                symbol.semantic_state(
+                    symbol.load_collection(rebuilt).value,
+                    projection=BINDINGS.symbol_projection,
+                ),
+                symbol.semantic_state(expected, projection=BINDINGS.symbol_projection),
             )
         self.assertEqual(
             port.events, ["plan-symbols", "write-symbols", "observe-symbols", "observe-symbols"]
@@ -103,7 +140,9 @@ class CapturePortTests(unittest.TestCase):
         port = FakeCapture(schematic.load(source).value)
         with temporary_directory() as root:
             native = root / "design.dsn"
-            schematic.build(source, native, root / "state", port)
+            schematic.build(
+                source, native, root / "state", port, BINDINGS.schematic_projection
+            )
             self.assertEqual(native.read_bytes(), b"materialized DSN")
         self.assertEqual(
             port.events,
@@ -122,7 +161,13 @@ class CapturePortTests(unittest.TestCase):
         with temporary_directory() as root:
             native = root / "source.dsn"
             native.write_bytes(b"original native work")
-            extracted = schematic.extract(native, root / "sources", root / "state", port)
+            extracted = schematic.extract(
+                native,
+                root / "sources",
+                root / "state",
+                port,
+                BINDINGS.schematic_projection,
+            )
             self.assertTrue(extracted.is_file())
             self.assertEqual(native.read_bytes(), b"original native work")
         self.assertEqual(port.events, ["observe-schematic", "verify-topology", "verify-flat"])
@@ -135,7 +180,14 @@ class CapturePortTests(unittest.TestCase):
             native = root / "source.olb"
             native.write_bytes(b"original OLB")
             original = native.read_bytes()
-            result = symbol.extract(native, root / "sources", root / "state", port, mode="debug")
+            result = symbol.extract(
+                native,
+                root / "sources",
+                root / "state",
+                port,
+                BINDINGS.symbol_projection,
+                mode="debug",
+            )
             self.assertTrue(result.is_file())
             self.assertEqual(native.read_bytes(), original)
             reports = tuple((root / "state" / "extraction-reports").glob("*.toml"))
@@ -164,7 +216,14 @@ class CapturePortTests(unittest.TestCase):
             native = root / "source.dsn"
             native.write_bytes(b"original DSN")
             original = native.read_bytes()
-            result = schematic.extract(native, root / "sources", root / "state", port, mode="debug")
+            result = schematic.extract(
+                native,
+                root / "sources",
+                root / "state",
+                port,
+                BINDINGS.schematic_projection,
+                mode="debug",
+            )
             self.assertTrue(result.is_file())
             self.assertEqual(native.read_bytes(), original)
             report = tomllib.loads(
@@ -190,7 +249,14 @@ class CapturePortTests(unittest.TestCase):
             native = root / "source.olb"
             native.write_bytes(b"original OLB")
             with self.assertRaises(PlainEDAError) as caught:
-                symbol.extract(native, root / "sources", root / "state", port, mode="debug")
+                symbol.extract(
+                    native,
+                    root / "sources",
+                    root / "state",
+                    port,
+                    BINDINGS.symbol_projection,
+                    mode="debug",
+                )
             self.assertFalse((root / "sources").exists())
             self.assertEqual(native.read_bytes(), b"original OLB")
             report_path = Path(caught.exception.diagnostic.report_path)
@@ -239,9 +305,68 @@ class CapturePortTests(unittest.TestCase):
             native = root / "library.olb"
             native.write_bytes(b"previous library")
             with self.assertRaises(PlainEDAError) as caught:
-                symbol.build(source, native, root / "state", port, replace=True)
+                symbol.build(
+                    source,
+                    native,
+                    root / "state",
+                    port,
+                    BINDINGS.symbol_projection,
+                    replace=True,
+                )
             self.assertEqual(caught.exception.diagnostic.code, "NATIVE_SEMANTIC_MISMATCH")
             self.assertEqual(native.read_bytes(), b"previous library")
+
+    def test_a_changed_physical_pin_number_preserves_the_previous_symbol_output(self):
+        source = ROOT / "docs/examples/symbol/dual-amplifier/symbol.toml"
+        expected = symbol.load_collection(source).value
+        port = FakeCapture(expected, changed_number=True)
+        with temporary_directory() as root:
+            native = root / "library.olb"
+            native.write_bytes(b"previous library")
+            with self.assertRaises(PlainEDAError) as caught:
+                symbol.build(
+                    source,
+                    native,
+                    root / "state",
+                    port,
+                    BINDINGS.symbol_projection,
+                    replace=True,
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "NATIVE_SEMANTIC_MISMATCH")
+            self.assertEqual(native.read_bytes(), b"previous library")
+
+    def test_topology_and_flat_refusals_report_the_stage_and_preserve_previous_sources(self):
+        source = ROOT / "docs/examples/schematic/blank/schematic.toml"
+        for failure, stage in (
+            ("verify-topology", "native_topology_verification"),
+            ("verify-flat", "native_flat_verification"),
+        ):
+            port = FakeCapture(schematic.load(source).value, failure=failure)
+            with self.subTest(failure=failure), temporary_directory() as root:
+                native = root / "source.dsn"
+                native.write_bytes(b"native work")
+                destination = root / "sources"
+                destination.mkdir()
+                previous = destination / "schematic.toml"
+                previous.write_text("previous source", encoding="utf-8")
+                with self.assertRaises(PlainEDAError) as caught:
+                    schematic.extract(
+                        native,
+                        destination,
+                        root / "state",
+                        port,
+                        BINDINGS.schematic_projection,
+                        replace=True,
+                    )
+                self.assertEqual(caught.exception.diagnostic.code, "FAKE_CAPTURE_REFUSAL")
+                report = tomllib.loads(
+                    Path(caught.exception.diagnostic.report_path).read_text(encoding="utf-8")
+                )
+                stages = {row["name"]: row["status"] for row in report["stages"]}
+                self.assertEqual(stages[stage], "FAIL")
+                self.assertEqual(report["publication_status"], "PREVIOUS_GENERATION_PRESERVED")
+                self.assertEqual(previous.read_text(encoding="utf-8"), "previous source")
+                self.assertEqual(native.read_bytes(), b"native work")
 
     def test_each_schematic_gate_can_refuse_publication_without_losing_previous_work(self):
         source = ROOT / "docs/examples/schematic/blank/schematic.toml"
@@ -253,7 +378,14 @@ class CapturePortTests(unittest.TestCase):
                 native = root / "design.dsn"
                 native.write_bytes(b"previous design")
                 with self.assertRaises(PlainEDAError):
-                    schematic.build(source, native, root / "state", port, replace=True)
+                    schematic.build(
+                        source,
+                        native,
+                        root / "state",
+                        port,
+                        BINDINGS.schematic_projection,
+                        replace=True,
+                    )
                 self.assertEqual(native.read_bytes(), b"previous design")
                 if failure == "verify-topology":
                     self.assertNotIn("verify-flat", port.events)
@@ -269,7 +401,14 @@ class CapturePortTests(unittest.TestCase):
                 after_observe=lambda: source.write_bytes(b"# concurrent edit\n"),
             )
             with self.assertRaises(PlainEDAError) as caught:
-                symbol.build(source, native, root / "state", port, replace=True)
+                symbol.build(
+                    source,
+                    native,
+                    root / "state",
+                    port,
+                    BINDINGS.symbol_projection,
+                    replace=True,
+                )
             self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
             self.assertEqual(native.read_bytes(), b"previous library")
             self.assertEqual(source.read_bytes(), b"# concurrent edit\n")
@@ -283,6 +422,10 @@ class CapturePortTests(unittest.TestCase):
         discover.assert_called_once_with(Path("selected-runtime"), 45)
         self.assertIsInstance(capture, NativeCapture)
         self.assertIs(capture.runtime, runtime)
+
+    def test_native_import_path_reexports_the_portable_contract_and_observation(self):
+        self.assertIs(PortableCapturePort, NativeCapturePort)
+        self.assertIs(PortableSchematicObservation, SchematicObservation)
 
     def test_real_port_keeps_topology_and_flat_observation_failures_visible(self):
         value = schematic.load(ROOT / "docs/examples/schematic/blank/schematic.toml").value
