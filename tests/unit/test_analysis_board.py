@@ -8,12 +8,15 @@ from contextlib import redirect_stdout
 from decimal import Decimal, getcontext
 from pathlib import Path
 
+import pytest
+
 from plaineda.application import Context, registry
 from plaineda.cli import main
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json, digest, freeze, sequence, table
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_reference import ReferenceRequest
+from tests.analysis_projection_support import copy_projection, transpose_package
 from tests.support import temporary_directory
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/board"
@@ -962,3 +965,93 @@ power = 1e-100
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("reverse", (False, True), ids=("forward", "reverse"))
+def test_return_projection_matches_on_both_axes(reverse):
+    with temporary_directory() as root:
+        package = copy_projection(root / "coupon")
+        study = package / "study.toml"
+        if reverse:
+            header, first, second = study.read_text().split("[[ports]]")
+            second, sweep = second.split("[sweep]")
+            study.write_text(
+                header + "[[ports]]" + second + "[[ports]]" + first + "[sweep]" + sweep
+            )
+        horizontal = load(study)
+        expected = table(horizontal.display.require("return_projection"))
+        transpose_package(package)
+        vertical = load(study)
+        actual = table(vertical.display.require("return_projection"))
+        assert actual.require("status") == "described"
+        for key, value in expected.entries:
+            if key in {"intervals", "width_scopes"}:
+                rows = tuple(map(table, sequence(actual.require(key))))
+                expected_rows = tuple(map(table, sequence(value)))
+                assert len(rows) == len(expected_rows)
+                for row, baseline in zip(rows, expected_rows, strict=True):
+                    for field, fact in baseline.entries:
+                        assert row.require(field) == (
+                            tuple(reversed(fact)) if field in {"from", "to"} else fact
+                        )
+            else:
+                assert actual.require(key) == value
+        assert dict(table(actual.require("lengths")).entries) == {
+            "covered": 14,
+            "opening": 2,
+            "layer-absent": 4,
+            "uncovered": 0,
+        }
+        for key in ("readiness", "output"):
+            assert vertical.display.require(key) == horizontal.display.require(key)
+        assert table(vertical.display.require("output")).require("status") == "unavailable"
+        ports = tuple(map(table, sequence(vertical.display.require("ports"))))
+        assert [p.require("name") for p in ports] == (
+            ["output", "input"] if reverse else ["input", "output"]
+        )
+
+
+@pytest.mark.parametrize("vertical", (False, True), ids=("horizontal", "vertical"))
+@pytest.mark.parametrize("case", ("diagonal", "coincident", "taper"))
+def test_axis_projection_keeps_refusals_and_width_limits(vertical, case):
+    with temporary_directory() as root:
+        package = copy_projection(root / "coupon")
+        path = package / ("copper.toml" if case == "coincident" else "board.toml")
+        source = path.read_text()
+        if case == "diagonal":
+            source = source.replace("at = [22, 5.95]", "at = [22, 6.95]").replace(
+                "to = [22, 5]", "to = [22, 6]"
+            )
+        elif case == "coincident":
+            source = source.replace("[1, 2]", "[1, 5]").replace("[24, 2]", "[24, 5]")
+        else:
+            source = source.replace("to = [22, 5]", "to = [22, 5], taper = { end_width = 0.30 }")
+        path.write_text(source)
+        if vertical:
+            transpose_package(package)
+        value = load(package / "study.toml")
+        projection = table(value.display.require("return_projection"))
+        if case != "taper":
+            assert dict(projection.entries) == {
+                "status": "unavailable",
+                "reason": "unsupported-route" if case == "diagonal" else "boundary-coincidence",
+                "field": "routing.routes[index=0]"
+                if case == "diagonal"
+                else f"copper.shapes[index={1 if vertical else 0}]",
+            }
+        else:
+            assert projection.require("status") == "described"
+            assert (
+                table(projection.require("width_limitation")).require("reason") == "variable-width"
+            )
+            assert projection.get("width") is None
+            for scope in map(table, sequence(projection.require("width_scopes"))):
+                for rule in map(table, sequence(scope.require("rules"))):
+                    assert rule.get("below_minimum") is None
+            assert dict(table(projection.require("lengths")).entries) == {
+                "covered": 14,
+                "opening": 2,
+                "layer-absent": 4,
+                "uncovered": 0,
+            }
+        assert table(value.display.require("output")).require("status") == "unavailable"

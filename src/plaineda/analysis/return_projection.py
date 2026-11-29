@@ -59,28 +59,43 @@ def _projection_bounds(geometry: Geometry, field: str) -> tuple[Decimal, Decimal
     return left, bottom, right, top
 
 
+def _projection_axis(start: tuple[Value, ...], end: tuple[Value, ...], field: str) -> int:
+    if start[1] == end[1] and start[0] != end[0]:
+        return 0
+    if start[0] == end[0] and start[1] != end[1]:
+        return 1
+    raise _ReturnProjectionUnavailable("unsupported-route", field)
+
+
+def _projection_point(value: Decimal, fixed: Decimal, axis: int) -> list[Decimal]:
+    return [value, fixed] if axis == 0 else [fixed, value]
+
+
 def _projection_cross_section(
     bounds: tuple[Decimal, Decimal, Decimal, Decimal],
-    y: Decimal,
+    fixed: Decimal,
     route_start: Decimal,
     route_end: Decimal,
     field: str,
+    axis: int,
 ) -> tuple[Decimal, Decimal] | None:
-    left, bottom, right, top = bounds
+    low, high = bounds[axis], bounds[axis + 2]
+    cross_low, cross_high = bounds[1 - axis], bounds[3 - axis]
     route_low, route_high = sorted((route_start, route_end))
-    if y in (bottom, top):
-        if max(left, route_low) < min(right, route_high):
+    if fixed in (cross_low, cross_high):
+        if max(low, route_low) < min(high, route_high):
             raise _ReturnProjectionUnavailable("boundary-coincidence", field)
         return None
-    return (left, right) if bottom < y < top else None
+    return (low, high) if cross_low < fixed < cross_high else None
 
 
 def _projection_partition(
     start: Decimal,
     end: Decimal,
-    y: Decimal,
+    fixed: Decimal,
     bounds: tuple[tuple[Decimal, Decimal] | None, ...],
     describe: Callable[[Decimal], dict[str, object] | None],
+    axis: int,
 ) -> list[dict[str, object]]:
     cuts = {start, end}
     route_low, route_high = sorted((start, end))
@@ -96,16 +111,22 @@ def _projection_partition(
         if facts is None:
             previous = None
             continue
-        if rows and facts == previous and rows[-1]["to"] == [left, y]:
-            rows[-1]["to"] = [right, y]
+        if rows and facts == previous and rows[-1]["to"] == _projection_point(left, fixed, axis):
+            rows[-1]["to"] = _projection_point(right, fixed, axis)
         else:
-            rows.append({"from": [left, y], "to": [right, y], **facts})
+            rows.append(
+                {
+                    "from": _projection_point(left, fixed, axis),
+                    "to": _projection_point(right, fixed, axis),
+                    **facts,
+                }
+            )
         previous = facts
     return rows
 
 
 def inspect(study: BoardNetworkStudy) -> Table:
-    """Project only an explicitly anchored horizontal route across rectangular sources."""
+    """Project only an explicitly anchored axis-aligned route across rectangular sources."""
 
     def unavailable(reason: str, field: str) -> Table:
         return table(freeze({"status": "unavailable", "reason": reason, "field": field}))
@@ -146,14 +167,17 @@ def inspect(study: BoardNetworkStudy) -> Table:
             segment = route.segments[0]
             route_start = segment.geometry.start
             route_end = segment.geometry.end
-            if route_start.y != route_end.y or route_start.x == route_end.x:
-                raise _ReturnProjectionUnavailable("unsupported-route", route_field)
+            axis = _projection_axis(
+                (route_start.x, route_start.y), (route_end.x, route_end.y), route_field
+            )
             start, end = (
                 (route_start, route_end)
                 if route.start_pin == positive_pins[0]
                 else (route_end, route_start)
             )
-            y = start.y
+            start_value = (start.x, start.y)[axis]
+            end_value = (end.x, end.y)[axis]
+            fixed = (start.x, start.y)[1 - axis]
             outline_rows = [
                 (index, item)
                 for index, item in enumerate(board.drawing.geometry)
@@ -164,9 +188,10 @@ def inspect(study: BoardNetworkStudy) -> Table:
             outline_index, outline = outline_rows[0]
             outline_field = f"drawing.geometry[index={outline_index}]"
             outline_bounds = _projection_bounds(outline.geometry, outline_field)
-            left, bottom, right, top = outline_bounds
-            route_low, route_high = sorted((start.x, end.x))
-            if y in (bottom, top) or route_low < left or route_high > right or not bottom < y < top:
+            low, high = outline_bounds[axis], outline_bounds[axis + 2]
+            cross_low, cross_high = outline_bounds[1 - axis], outline_bounds[3 - axis]
+            route_low, route_high = sorted((start_value, end_value))
+            if route_low < low or route_high > high or not cross_low < fixed < cross_high:
                 raise _ReturnProjectionUnavailable("route-outside-outline", outline_field)
 
             stacks = {item.name: item.layers for item in board.technology.effective_stackups}
@@ -177,7 +202,9 @@ def inspect(study: BoardNetworkStudy) -> Table:
             for index, zone in enumerate(board.technology.zones):
                 field = f"technology.zones[index={index}]"
                 zone_bounds = _projection_bounds(zone.boundary, field)
-                span = _projection_cross_section(zone_bounds, y, start.x, end.x, field)
+                span = _projection_cross_section(
+                    zone_bounds, fixed, start_value, end_value, field, axis
+                )
                 zones.append((span, zone, index))
             active_zones = [
                 (span, zone, index)
@@ -221,22 +248,26 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 ):
                     raise _ReturnProjectionUnavailable("unsupported-geometry", shape_field)
                 outer_bounds = _projection_bounds(shape.boundary, shape_field)
-                outer = _projection_cross_section(outer_bounds, y, start.x, end.x, shape_field)
+                outer = _projection_cross_section(
+                    outer_bounds, fixed, start_value, end_value, shape_field, axis
+                )
                 voids: list[tuple[tuple[Decimal, Decimal] | None, str]] = []
                 for void_index, void in enumerate(shape.voids):
                     void_field = f"{shape_field}.voids[index={void_index}]"
                     void_bounds = _projection_bounds(void, void_field)
-                    span = _projection_cross_section(void_bounds, y, start.x, end.x, void_field)
+                    span = _projection_cross_section(
+                        void_bounds, fixed, start_value, end_value, void_field, axis
+                    )
                     voids.append((span, void_field))
                     bounds.append(span)
                 copper.append((shape_field, outer, tuple(voids)))
                 bounds.append(outer)
 
-            def interval_facts(x: Decimal) -> dict[str, object]:
+            def interval_facts(coordinate: Decimal) -> dict[str, object]:
                 local_zones = [
                     (zone, index)
                     for span, zone, index in zones
-                    if span is not None and span[0] < x < span[1]
+                    if span is not None and span[0] < coordinate < span[1]
                 ]
                 zone, _ = local_zones[0] if local_zones else (None, None)
                 stackup_name = zone.stackup if zone is not None else "PRIMARY"
@@ -259,12 +290,12 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 contributors: list[str] = []
                 openings: list[str] = []
                 for selector, outer, voids in copper:
-                    if outer is None or not outer[0] < x < outer[1]:
+                    if outer is None or not outer[0] < coordinate < outer[1]:
                         continue
                     active_voids = [
                         void_field
                         for span, void_field in voids
-                        if span is not None and span[0] < x < span[1]
+                        if span is not None and span[0] < coordinate < span[1]
                     ]
                     if active_voids:
                         openings.extend(active_voids)
@@ -277,14 +308,16 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 )
                 return facts
 
-            intervals = _projection_partition(start.x, end.x, y, tuple(bounds), interval_facts)
+            intervals = _projection_partition(
+                start_value, end_value, fixed, tuple(bounds), interval_facts, axis
+            )
             lengths = {
                 name: Decimal(0) for name in ("covered", "opening", "layer-absent", "uncovered")
             }
             for interval in intervals:
                 interval_start = cast(list[Decimal], interval["from"])
                 interval_end = cast(list[Decimal], interval["to"])
-                lengths[str(interval["state"])] += abs(interval_end[0] - interval_start[0])
+                lengths[str(interval["state"])] += abs(interval_end[axis] - interval_start[axis])
 
             board_net = next(net for net in board.logical.nets if net.name == signal_net)
             physical_class = board_net.classes.physical
@@ -320,10 +353,11 @@ def inspect(study: BoardNetworkStudy) -> Table:
                     )
                 span = _projection_cross_section(
                     _projection_bounds(shape.geometry, f"{region_field}.shapes[index=0]"),
-                    y,
-                    start.x,
-                    end.x,
+                    fixed,
+                    start_value,
+                    end_value,
                     f"{region_field}.shapes[index=0]",
+                    axis,
                 )
                 for rule in matching_rules:
                     cset = csets.get(rule.cset)
@@ -345,12 +379,12 @@ def inspect(study: BoardNetworkStudy) -> Table:
             width = segment.width if segment.width is not None else route.width
             varying = segment.taper is not None and segment.taper.end_width != width
 
-            def width_facts(x: Decimal) -> dict[str, object] | None:
+            def width_facts(coordinate: Decimal) -> dict[str, object] | None:
                 active = sorted(
                     (
                         (region, rule, minimum)
                         for span, region, rule, minimum in region_spans
-                        if span is not None and span[0] < x < span[1]
+                        if span is not None and span[0] < coordinate < span[1]
                     ),
                     key=lambda item: (item[0].name.casefold(), item[0].name),
                 )
@@ -369,11 +403,12 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 return {"rules": rules, "precedence": "unresolved" if len(rules) > 1 else "single"}
 
             width_scopes = _projection_partition(
-                start.x,
-                end.x,
-                y,
+                start_value,
+                end_value,
+                fixed,
                 tuple(span for span, _, _, _ in region_spans),
                 width_facts,
+                axis,
             )
             return table(
                 freeze(
@@ -433,20 +468,20 @@ def _boundaries(
                 yield (*path, key), void
 
 
-def _edge_points(raw: Table, x: Value) -> Iterator[tuple[str, ...]]:
-    """Identify the authored fields defining this vertical rectangle edge."""
+def _edge_points(raw: Table, coordinate: Value, axis: int) -> Iterator[tuple[str, ...]]:
+    """Identify the authored fields defining this rectangle edge."""
     if raw.require("type") == "rectangle":
         yield ("origin",)
-        if sequence(raw.require("origin"))[0] != x:
+        if sequence(raw.require("origin"))[axis] != coordinate:
             yield ("size",)
         return
     compact = raw.get("start") is not None
-    if compact and sequence(raw.require("start"))[0] == x:
+    if compact and sequence(raw.require("start"))[axis] == coordinate:
         yield ("start",)
     for index, entry in enumerate(sequence(raw.require("segments"))):
         segment = table(entry)
         for key in ("to",) if compact else ("start", "end"):
-            if sequence(segment.require(key))[0] == x:
+            if sequence(segment.require(key))[axis] == coordinate:
                 yield f"segments[index={index}]", key
 
 
@@ -492,27 +527,32 @@ def endpoint(
     route = _raw_field(graph, board, route_path)
     start = ("start",)
     end = ("segments[index=0]", "to")
-    for coordinate, anchor in ((start, "start_pin"), (end, "end_pin")):
-        if point == lookup(route, coordinate):
+    for coordinate_path, anchor in ((start, "start_pin"), (end, "end_pin")):
+        if point == lookup(route, coordinate_path):
             pin = route.require(anchor)
             port = next(i for i, p in enumerate(study.ports) if p.positive.authored == pin)
             origins.extend(
                 explain(graph, graph.document(owner), (f"ports[index={port}]", "positive"), owner)
             )
             origins.extend(board_field((*route_path, anchor)))
-            origins.extend(board_field((*route_path, *coordinate)))
+            origins.extend(board_field((*route_path, *coordinate_path)))
             if collection == "intervals":
                 return tuple(dict.fromkeys(origins))
             break
     else:
-        for coordinate in (start, end):
-            origins.extend(board_field((*route_path, *coordinate)))
+        for coordinate_path in (start, end):
+            origins.extend(board_field((*route_path, *coordinate_path)))
     adjacent = tuple(
         row
         for row in map(table, sequence(projection.require(collection)))
         if point in (row.require("from"), row.require("to"))
     )
-    x, y = map(number, point)
+    axis = _projection_axis(
+        sequence(lookup(route, start)),
+        sequence(lookup(route, end)),
+        text(projection.require("route")),
+    )
+    coordinate, fixed = number(point[axis]), number(point[1 - axis])
     boundaries = (
         _scope_boundaries(study, graph, adjacent)
         if collection == "width_scopes"
@@ -520,11 +560,21 @@ def endpoint(
     )
     for path, geometry in boundaries:
         if isinstance(geometry, GeometryPath) and any(
-            segment.start.x == x == segment.end.x
-            and min(segment.start.y, segment.end.y) < y < max(segment.start.y, segment.end.y)
+            (segment.start.x, segment.start.y)[axis]
+            == coordinate
+            == (segment.end.x, segment.end.y)[axis]
+            and min(
+                (segment.start.x, segment.start.y)[1 - axis],
+                (segment.end.x, segment.end.y)[1 - axis],
+            )
+            < fixed
+            < max(
+                (segment.start.x, segment.start.y)[1 - axis],
+                (segment.end.x, segment.end.y)[1 - axis],
+            )
             for segment in geometry.segments
         ):
-            for suffix in _edge_points(_raw_field(graph, board, path), x):
+            for suffix in _edge_points(_raw_field(graph, board, path), coordinate, axis):
                 origins.extend(board_field((*path, *suffix)))
     return tuple(dict.fromkeys(origins))
 

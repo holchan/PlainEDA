@@ -8,6 +8,7 @@ from plaineda.application import Context, registry
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json, sequence, table
 from plaineda.core.resolution import Resolver
+from tests.analysis_projection_support import transpose_package
 from tests.support import temporary_directory
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/board-return-projection"
@@ -185,8 +186,7 @@ class ProjectionProvenanceTests(unittest.TestCase):
                     item.path.write_bytes(original)
                 self.assertEqual(self.read(loaded, 1).value, (6, 5))
 
-    def test_shared_reversed_explicit_ring_and_canonical_shape_order(self):
-        before = self.load()
+    def shared_reversed_explicit_ring(self):
         source = (self.root / "copper.toml").read_text(encoding="utf-8")
         first, island = source.split("[[shapes]]", 2)[1:]
         explicit = """type = "path"
@@ -205,6 +205,10 @@ segments = [
         )
         (self.root / "copper.toml").write_text('ref = "shared.toml"\n', encoding="utf-8")
         self.replace("board.toml", 'file = "copper.toml"', 'ref = "copper.toml"')
+
+    def test_shared_reversed_explicit_ring_and_canonical_shape_order(self):
+        before = self.load()
+        self.shared_reversed_explicit_ring()
         loaded = self.load()
         self.assertEqual(self.rows(before), self.rows(loaded))
         owners = self.owners(self.read(loaded, 1))
@@ -223,6 +227,31 @@ segments = [
             owners,
         )
         self.assertFalse(any(name == "copper.toml" and ".voids" in field for name, field in owners))
+
+    def test_vertical_intervals_keep_each_authored_boundary_and_port_owner(self):
+        for expanded in (False, True):
+            with self.subTest(expanded=expanded), temporary_directory() as root:
+                shutil.copytree(FIXTURE, root / "coupon")
+                self.root = root / "coupon"
+                self.study = self.root / "study.toml"
+                if expanded:
+                    self.shared_reversed_explicit_ring()
+                horizontal = self.load()
+                expected = [
+                    self.read(horizontal, i, end)
+                    for i, _ in enumerate(self.rows(horizontal))
+                    for end in ("from", "to")
+                ]
+                transpose_package(self.root)
+                vertical = self.load()
+                actual = [
+                    self.read(vertical, i, end)
+                    for i, _ in enumerate(self.rows(vertical))
+                    for end in ("from", "to")
+                ]
+                for reading, baseline in zip(actual, expected, strict=True):
+                    self.assertEqual(reading.value, tuple(reversed(baseline.value)))
+                    self.assertEqual(self.owners(reading), self.owners(baseline))
 
     def test_displaced_anchor_and_out_of_range_row_refuse(self):
         with self.assertRaises(PlainEDAError) as caught:
