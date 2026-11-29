@@ -62,7 +62,7 @@ def load_unit(path: Path, context: Context, graph: SourceGraph) -> Loaded:
 def _view_origins(
     graph: SourceGraph, declaration: Table, owner: Path, tail: tuple[str, ...]
 ) -> tuple[Origin, ...]:
-    if not tail or field_part(tail[0])[0] not in {"groups", "labels"}:
+    if not tail or field_part(tail[0])[0] not in {"graphics", "groups", "labels"}:
         return ()
     selected = source(declaration)
     context = graph.owner(declaration, owner)
@@ -119,12 +119,12 @@ def _view_query(
                 and authored.get("id")
             ):
                 tail = (f"{field}[id={canonical_json(authored.require('id'))}]", *tail[1:])
-    if tail and field_part(tail[0])[0] in {"groups", "labels"}:
+    if tail and field_part(tail[0])[0] in {"graphics", "groups", "labels"}:
         authored_view = table(lookup(representation, prefix)) if prefix else representation
         translated: list[str] = []
         for part in tail:
             field, selector = field_part(part)
-            if field not in {"groups", "labels"} or not selector:
+            if field not in {"graphics", "groups", "labels"} or not selector:
                 translated.extend(tail[len(translated) :])
                 break
             authored = lookup(authored_view, (part,))
