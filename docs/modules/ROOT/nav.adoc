@@ -22,6 +22,7 @@
 * Reference
 ** Commands and configuration
 *** xref:reference/cli.adoc[]
+*** xref:reference/saved-results.adoc[]
 *** xref:reference/configuration.adoc[]
 *** xref:reference/errors.adoc[]
 *** xref:reference/capabilities.adoc[]

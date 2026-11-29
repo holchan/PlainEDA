@@ -62,7 +62,7 @@ October 2012 ASCII AC Print layout, including exact printed-coordinate lookup,
 units and report/line/column provenance from one immutable byte snapshot.
 Malformed or incomplete evidence is refused; this does not qualify native
 execution, transient Print, stepped runs or a Board solver.
-See xref:domains/analysis.adoc[Analysis] for the stable result contract.
+See xref:reference/saved-results.adoc[Saved results] for the stable result contract.
 
 
 == Stored two-port readback
@@ -75,4 +75,4 @@ matrix order, malformed and conflicting basis refusals, exact coordinates,
 relocation, snapshot capture and Decimal-context independence.
 This qualifies stored-data readback only. Phasor convention, internal solver
 samples, physical port assignments and solver fidelity remain unknown.
-See xref:domains/analysis.adoc[Analysis] for the stable contract.
+See xref:reference/saved-results.adoc[Saved results] for the stable contract.
