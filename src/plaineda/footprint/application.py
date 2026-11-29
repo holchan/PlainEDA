@@ -16,7 +16,7 @@ from plaineda.application import (
     SourceType,
     creation_destination,
 )
-from plaineda.core.composition import field_part, lookup
+from plaineda.core.composition import field_part, lookup, selector_parts
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, sequence, table, text
 from plaineda.core.document import load as load_document
@@ -180,6 +180,22 @@ def _text_query(value: Loaded, document: Table, path: tuple[str, ...]) -> tuple[
     return query
 
 
+def _pin_query(value: Loaded, path: tuple[str, ...]) -> tuple[str, ...]:
+    if not path:
+        return path
+    collection, selector = field_part(path[0])
+    if collection != "pins" or not selector:
+        return path
+    key, explicit, _ = selector_parts(selector)
+    if not explicit or key != "index":
+        return path
+    selected = table(lookup(value.semantic, ("pins", path[0])))
+    number = selected.get("number")
+    if number is None:
+        return path
+    return (f"pins[number={canonical_json(number)}]", *path[1:])
+
+
 def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     if value.graph is None or value.path is None:
         raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Provenance requires a source closure.")
@@ -196,6 +212,8 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
             else table(relationship)
         )
         query = path[1:]
+        if domain == "pins":
+            query = _pin_query(value, query)
         if domain == "text" and query and field_part(query[0])[1]:
             # Re-resolve the selected presentation relationship with complete
             # source metadata before explaining its normalized inspection rows.
