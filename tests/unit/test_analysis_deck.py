@@ -155,6 +155,33 @@ class AnalysisDeckTests(unittest.TestCase):
                 self.assertFalse((self.root / "recovered").exists())
                 self.assertEqual(self.native.read_bytes(), raw)
 
+    def test_invalid_text_is_located_before_extraction_publication(self) -> None:
+        for ending in (b"\r\n", b"\r", b"\n"):
+            for invalid in ("\u2028".encode(), b"\x00", b"\xff"):
+                for line in (1, 2):
+                    rows = RAW.splitlines()
+                    rows[line - 1] = b"* Notes A" + invalid + b"* Notes B"
+                    raw = ending.join(rows)
+                    self.native.write_bytes(raw)
+                    destination = self.root / "never"
+                    output = io.StringIO()
+                    with self.subTest(ending=ending, invalid=invalid, line=line):
+                        with redirect_stdout(output):
+                            status = main(
+                                [
+                                    "--json", "extract", str(self.native),
+                                    "--output", str(destination),
+                                ]
+                            )
+                        result = json.loads(output.getvalue())
+                        self.assertEqual(status, 1, result)
+                        self.assertEqual(result["error"], "CIRCUIT_DECK_INVALID")
+                        self.assertEqual(result["location"], f"{self.native}:line {line}")
+                        self.assertTrue(result["message"])
+                        self.assertTrue(result["remedy"])
+                        self.assertFalse(destination.exists())
+                        self.assertEqual(self.native.read_bytes(), raw)
+
     def test_input_mutation_prevents_publication(self) -> None:
         study = self.extract()
         real_plan = application.plan_deck

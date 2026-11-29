@@ -9,6 +9,8 @@ from typing import NoReturn, cast
 from plaineda.analysis.circuit import (
     parse_circuit,
     parse_voltage_vector,
+    physical_lines,
+    validate_circuit_text,
     validate_vectors,
 )
 from plaineda.analysis.model import VoltageVector
@@ -59,18 +61,10 @@ def _transient(words: list[str], line: int, path: Path) -> tuple[str, dict[str, 
 
 
 def recover_deck(raw: bytes, path: Path) -> tuple[bytes, bytes]:
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError as error:
-        line = len(re.findall(rb"\r\n|\r|\n", raw[: error.start])) + 1
-        _fail(path, line, "UTF-8 deck required")
-    control = re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029]", text)
-    if control:
-        line = len(re.findall(r"\r\n|\r|\n", text[: control.start()])) + 1
-        _fail(path, line, "unsupported text control")
-    rows = raw.splitlines(keepends=True)
-    residual = rows[:1]
-    numbered = rows[:1]
+    rows = physical_lines(raw)
+    validate_circuit_text(rows, path, encoding_code="CIRCUIT_DECK_INVALID")
+    residual = list(rows[:1])
+    numbered = list(rows[:1])
     vectors: list[VoltageVector] = []
     print_lines: list[int] = []
     options = False

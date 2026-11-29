@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
 from decimal import Decimal, getcontext
 from pathlib import Path
@@ -13,6 +15,7 @@ from pathlib import Path
 from plaineda.analysis.application import descriptors, plan_deck, resolve_study
 from plaineda.application import Context, Registry
 from plaineda.board.application import descriptors as board_descriptors
+from plaineda.cli import main
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import table
 from plaineda.core.resolution import Resolver
@@ -52,6 +55,94 @@ def context() -> Context:
 class AnalysisRCTests(unittest.TestCase):
     def setUp(self) -> None:
         self.application = source_registry()
+
+    def cli(self, *args: object, status: int = 0) -> dict[str, object]:
+        output = io.StringIO()
+        with redirect_stdout(output):
+            actual = main(["--json", *map(str, args)])
+        result = json.loads(output.getvalue())
+        self.assertEqual(actual, status, result)
+        return result
+
+    def test_invalid_comment_text_is_refused_at_the_asset_physical_line(self) -> None:
+        for ending in (b"\r\n", b"\r", b"\n"):
+            for invalid, code in (
+                ("\u2028".encode(), "CIRCUIT_DECK_INVALID"),
+                (b"\x00", "CIRCUIT_DECK_INVALID"),
+                (b"\xff", "CIRCUIT_ENCODING_UNSUPPORTED"),
+            ):
+                deck = ending.join(
+                    (
+                        b"Capacitor discharge",
+                        b"* Notes A" + invalid + b"* Notes B",
+                        b"Rload out 0 1k",
+                        b"Cstore out 0 1n IC=1",
+                        b".END",
+                    )
+                )
+                temporary, root = self._case(deck=deck)
+                self.addCleanup(temporary.cleanup)
+                study = root / "transient.toml"
+                destination = root / "never.cir"
+                for args in (
+                    ("validate", "--portable", study),
+                    ("why", study, "circuit_semantics.resistor.resistance.value"),
+                    ("build", study, "--output", destination),
+                ):
+                    with self.subTest(ending=ending, invalid=invalid, command=args[0]):
+                        result = self.cli(*args, status=1)
+                        self.assertEqual(result["error"], code)
+                        self.assertEqual(result["location"], f"{root / 'discharge.cir'}:line 2")
+                        self.assertTrue(result["message"])
+                        self.assertTrue(result["remedy"])
+                        self.assertFalse(destination.exists())
+                        self.assertEqual((root / "discharge.cir").read_bytes(), deck)
+
+    def test_controls_are_refused_in_titles_and_comments(self) -> None:
+        controls = (*range(9), 11, 12, *range(14, 32), *range(127, 160), 0x2028, 0x2029)
+        for control in controls:
+            for prefix, line in ((b"Title", 1), (b"Title\r\n* comment", 2)):
+                with self.subTest(control=control, line=line):
+                    self._rejected(
+                        deck=(
+                            prefix + chr(control).encode()
+                            + b"\nR1 out 0 1k\nC1 out 0 1n IC=1\n.END"
+                        ),
+                        code="CIRCUIT_DECK_INVALID",
+                        location=f"discharge.cir:line {line}",
+                    )
+
+    def test_printable_utf8_mixed_lines_keep_origins_and_roundtrip_bytes(self) -> None:
+        deck = (
+            b"Capacitor discharge\r\n"
+            + "* bench note: 1 \u00b5F\r".encode()
+            + b"Rload out 0 1k\nCstore out 0 1n IC=1\r\n.END"
+        )
+        temporary, root = self._case(deck=deck)
+        self.addCleanup(temporary.cleanup)
+        study = root / "transient.toml"
+        self.cli("validate", "--portable", study)
+        for field, line in (("resistor.resistance", 3), ("capacitor.capacitance", 4)):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                status = main(["why", str(study), f"circuit_semantics.{field}.value"])
+            self.assertEqual(status, 0, output.getvalue())
+            self.assertIn(f"{root / 'discharge.cir'}:line {line}", output.getvalue())
+        first = root / "first.cir"
+        self.cli("build", study, "--output", first)
+        expected = deck.replace(
+            b".END",
+            b".OPTIONS NUMDGT=8\n.TRAN 50ns 5us 0 10ns SKIPBP\n"
+            b".PRINT TRAN V(out,0)\n.END",
+        )
+        self.assertEqual(first.read_bytes(), expected)
+        recovered = root / "recovered"
+        self.cli("extract", first, "--output", recovered)
+        self.assertEqual((recovered / "circuit.cir").read_bytes(), deck)
+        second = root / "second.cir"
+        self.cli("build", recovered / "study.toml", "--output", second)
+        self.assertEqual(second.read_bytes(), first.read_bytes())
+        self.assertEqual((root / "discharge.cir").read_bytes(), deck)
 
     def _case(
         self, *, manifest: str | None = None, deck: bytes | None = None

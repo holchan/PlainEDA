@@ -170,20 +170,41 @@ def parse_voltage_vector(value: str, path: Path, index: int) -> VoltageVector:
     return VoltageVector(value, positive, negative)
 
 
+def physical_lines(raw: bytes) -> tuple[bytes, ...]:
+    """Retain circuit bytes split only at CRLF, CR or LF terminators."""
+    return tuple(raw.splitlines(keepends=True))
+
+
+def validate_circuit_text(
+    lines: tuple[bytes, ...], path: Path, *, encoding_code: str = "CIRCUIT_ENCODING_UNSUPPORTED"
+) -> None:
+    """Refuse invalid UTF-8 and prohibited controls at their physical source line."""
+    for line, raw in enumerate(lines, 1):
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise PlainEDAError(
+                encoding_code,
+                "The bounded RC reader accepts UTF-8 circuit text.",
+                _location(path, line),
+                "Save the literal RC deck as UTF-8 text.",
+            ) from exc
+        if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029]", text):
+            _fail(
+                "CIRCUIT_DECK_INVALID",
+                "The circuit contains an unsupported text control.",
+                path,
+                line,
+                "Remove the text control; use printable UTF-8, tabs and CR/LF line endings.",
+            )
+
+
 def parse_circuit(raw: bytes, path: Path) -> ParsedCircuit:
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise PlainEDAError(
-            "CIRCUIT_ENCODING_UNSUPPORTED",
-            "The bounded RC reader accepts UTF-8 circuit text.",
-            str(path),
-            "Save the literal RC deck as UTF-8 text.",
-        ) from exc
-    physical = text.splitlines(keepends=True)
+    physical = physical_lines(raw)
+    validate_circuit_text(physical, path)
     if not physical:
         _fail("CIRCUIT_TITLE_REQUIRED", "A SPICE title line is required.", path, 1)
-    title = physical[0].rstrip("\r\n")
+    title = physical[0].decode("utf-8").rstrip("\r\n")
     if not title.strip():
         _fail("CIRCUIT_TITLE_REQUIRED", "A nonempty SPICE title line is required.", path, 1)
 
@@ -191,7 +212,7 @@ def parse_circuit(raw: bytes, path: Path) -> ParsedCircuit:
     end_indexes: list[int] = []
     ended = False
     for index, physical_line in enumerate(physical[1:], start=1):
-        source_line = physical_line.rstrip("\r\n")
+        source_line = physical_line.decode("utf-8").rstrip("\r\n")
         stripped = source_line.strip()
         line_number = index + 1
         if not stripped or stripped.startswith("*"):
@@ -335,7 +356,7 @@ def parse_circuit(raw: bytes, path: Path) -> ParsedCircuit:
             remedy="Connect both passive devices across the same non-ground node and node 0.",
         )
     observed_node = next(node for node in resistor_nodes if node != "0")
-    line_bytes = physical[end_indexes[0]].encode("utf-8")
+    line_bytes = physical[end_indexes[0]]
     line_ending = (
         b"\r\n"
         if line_bytes.endswith(b"\r\n")
@@ -381,7 +402,7 @@ def validate_vectors(vectors: tuple[VoltageVector, ...], nodes: frozenset[str], 
 
 def plan_circuit(circuit: ParsedCircuit, raw: bytes, *, directives: tuple[str, ...]) -> bytes:
     """Insert already selected directives into an immutable deck byte sequence."""
-    lines = raw.splitlines(keepends=True)
+    lines = physical_lines(raw)
     if circuit.end_line >= len(lines):
         raise PlainEDAError("CIRCUIT_PLAN_INVALID", "The parsed .END line is no longer present.")
     current_end = lines[circuit.end_line].rstrip(b"\r\n").decode("utf-8", errors="strict")
