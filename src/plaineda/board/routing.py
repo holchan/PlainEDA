@@ -12,12 +12,162 @@ from fractions import Fraction
 from plaineda.board import model as m
 from plaineda.board._codec import encode, mergeable
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import canonical_json
+from plaineda.core.document import Table, Value, canonical_json
 from plaineda.core.geometry import Arc, Line, Point
 
 
 def _point(at: Point) -> tuple[Decimal, Decimal]:
     return at.x, at.y
+
+
+def _angle_key(
+    start: Point, point: Point, center: Point, clockwise: bool
+) -> tuple[int, Fraction]:
+    """Order a point on the directed revolution beginning at ``start``."""
+    sx = Fraction(start.x) - Fraction(center.x)
+    sy = Fraction(start.y) - Fraction(center.y)
+    dx = Fraction(point.x) - Fraction(center.x)
+    dy = Fraction(point.y) - Fraction(center.y)
+    dot = sx * dx + sy * dy
+    cross = sx * dy - sy * dx
+    if clockwise:
+        cross = -cross
+    position = dot / (abs(dot) + abs(cross))
+    return (0, -position) if cross >= 0 else (1, position)
+
+
+def _fraction_decimal(value: Fraction) -> Decimal:
+    """Convert a finite decimal Fraction without using the active precision."""
+    denominator = value.denominator
+    twos = fives = 0
+    while denominator % 2 == 0:
+        denominator //= 2
+        twos += 1
+    while denominator % 5 == 0:
+        denominator //= 5
+        fives += 1
+    if denominator != 1:
+        raise ValueError("A Board decimal must have a finite decimal representation")
+    scale = max(twos, fives)
+    numerator = value.numerator * (2 ** (scale - twos)) * (5 ** (scale - fives))
+    return Decimal(numerator).scaleb(-scale)
+
+
+def _circular_route_projection(route: m.Route, barriers: frozenset[Point]) -> Table | None:
+    """Return the seam-independent semantic row for one eligible circular route."""
+    if (
+        route.start_pin
+        or route.end_pin
+        or route.start_via
+        or route.end_via
+        or route.fixed
+        or route.dynamic_fillet is not None
+        or not route.segments
+    ):
+        return None
+    if any(
+        segment.taper
+        or segment.static_fillet
+        or segment.route_tab
+        or segment.fixed
+        or not isinstance(segment.geometry, Arc)
+        for segment in route.segments
+    ):
+        return None
+    first = route.segments[0].geometry
+    assert isinstance(first, Arc)
+    if first.start in barriers or first.end in barriers:
+        return None
+    if route.segments[-1].geometry.end != first.start:
+        return None
+    degree: dict[Point, int] = {}
+    center = first.center
+    clockwise = first.clockwise
+    effective_width = route.width
+    radius_squared: Fraction | None = None
+    for segment in route.segments:
+        geometry = segment.geometry
+        assert isinstance(geometry, Arc)
+        if geometry.center != center or geometry.clockwise != clockwise:
+            return None
+        if geometry.start in barriers or geometry.end in barriers:
+            return None
+        width = segment.width if segment.width is not None else route.width
+        if width != effective_width:
+            return None
+        for point in (geometry.start, geometry.end):
+            degree[point] = degree.get(point, 0) + 1
+        start_x = Fraction(geometry.start.x) - Fraction(center.x)
+        start_y = Fraction(geometry.start.y) - Fraction(center.y)
+        end_x = Fraction(geometry.end.x) - Fraction(center.x)
+        end_y = Fraction(geometry.end.y) - Fraction(center.y)
+        current = start_x * start_x + start_y * start_y
+        if current != end_x * end_x + end_y * end_y:
+            return None
+        if radius_squared is None:
+            radius_squared = current
+        elif radius_squared != current:
+            return None
+    if any(value != 2 for value in degree.values()):
+        return None
+
+    # Pick an exact ray which does not contain an endpoint. Its signed crossing
+    # count is the winding number of the closed chain, so extra revolutions and
+    # a reversed out-and-back pair remain distinct without trigonometry.
+    ray: Point | None = None
+    for y in range(len(degree) + 1):
+        x = 1
+        if all(
+            (Fraction(point.x) - Fraction(center.x)) * y
+            != (Fraction(point.y) - Fraction(center.y)) * x
+            for point in degree
+        ):
+            ray = Point(center.x + Decimal(x), center.y + Decimal(y))
+            break
+    if ray is None:
+        return None
+    winding = 0
+    for segment in route.segments:
+        geometry = segment.geometry
+        assert isinstance(geometry, Arc)
+        ray_key = _angle_key(geometry.start, ray, center, geometry.clockwise)
+        end_key = _angle_key(geometry.start, geometry.end, center, geometry.clockwise)
+        if (0, Fraction(-1)) < ray_key < end_key:
+            winding += -1 if geometry.clockwise else 1
+    if abs(winding) != 1 or radius_squared is None:
+        return None
+    return Table(
+        (
+            ("center", (center.x, center.y)),
+            ("layer", route.layer),
+            ("net", route.net),
+            ("radius_squared", _fraction_decimal(radius_squared)),
+            ("width", effective_width),
+        )
+    )
+
+
+def semantic_route_projection(
+    routes: tuple[m.Route, ...], *, barriers: frozenset[Point] = frozenset()
+) -> tuple[m.Route | Table, ...]:
+    """Normalize routing and replace only isolated one-turn circular components."""
+    normalized = normalize(routes, barriers=barriers)
+    return tuple(
+        projected
+        if (projected := _circular_route_projection(route, barriers)) is not None
+        else route
+        for route in normalized
+    )
+
+
+def semantic_route_data(
+    routes: tuple[m.Route, ...], *, barriers: frozenset[Point] = frozenset()
+) -> tuple[Value, ...]:
+    """Encode normalized routes using the seam-independent circular projection."""
+    return tuple(
+        item if isinstance(item, Table) else encode(item)
+        for item in semantic_route_projection(routes, barriers=barriers)
+    )
 
 
 def validate_arcs(routes: tuple[m.Route, ...]) -> None:
