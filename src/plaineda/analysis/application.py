@@ -2870,7 +2870,7 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
             *contact.origins,
         )
     if isinstance(study, ThermalPowerMapStudy):
-        return thermal.provenance(study, owner, graph, path)
+        return thermal.provenance(study, owner, graph, value.display, path)
     if (
         path == ("sink", "current")
         and isinstance(study, BoardDcDropStudy)
