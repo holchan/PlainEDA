@@ -6,6 +6,8 @@ from dataclasses import replace
 from decimal import getcontext
 from pathlib import Path
 
+import pytest
+
 from plaineda.commands.refactor import open_sources, prepare
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import load
@@ -61,97 +63,100 @@ class PairedUnitAliasTests(unittest.TestCase):
     def setUp(self):
         getcontext().clear_flags()
 
+    @pytest.mark.slow
     def test_shared_normal_owner_and_selection_permutations_have_exact_inventory(self):
         for count, aliases in itertools.product((2, 3), (False, True)):
             names = ("one", "two", "three")[:count]
             for order, reverse_within in itertools.product(
                 itertools.permutations(names), (False, True)
             ):
-                with (
-                    self.subTest(order=order, aliases=aliases, reverse_within=reverse_within),
-                    temporary_directory() as root,
-                ):
-                    collection = paired_sources(root, order, aliases=aliases)
-                    # Equal values and basenames in a different declaration are independent.
-                    write(root / "independent/normal.toml", unit())
-                    write(root / "independent/convert.toml", unit(convert=True))
-                    write(
-                        root / "independent/symbol.toml",
-                        symbol(
-                            "independent",
-                            [{"file": "normal.toml", "id": "A", "convert_file": "convert.toml"}],
-                        ),
+                with self.subTest(order=order, aliases=aliases, reverse_within=reverse_within):
+                    self.check_shared_normal_inventory(order, aliases, reverse_within)
+
+    def test_shared_normal_inventory_representatives(self):
+        for order, aliases, reverse_within in (
+            (("one", "two"), False, False),
+            (("three", "two", "one"), True, True),
+        ):
+            with self.subTest(order=order, aliases=aliases, reverse_within=reverse_within):
+                self.check_shared_normal_inventory(order, aliases, reverse_within)
+
+    def check_shared_normal_inventory(self, order, aliases, reverse_within):
+        names = order
+        with temporary_directory() as root:
+            collection = paired_sources(root, order, aliases=aliases)
+            # Equal values and basenames in a different declaration are independent.
+            write(root / "independent/normal.toml", unit())
+            write(root / "independent/convert.toml", unit(convert=True))
+            write(
+                root / "independent/symbol.toml",
+                symbol(
+                    "independent",
+                    [{"file": "normal.toml", "id": "A", "convert_file": "convert.toml"}],
+                ),
+            )
+            original = load_collection(collection).value
+            before = tree(root)
+            primary = root / "two" / ("outer.toml" if aliases else "convert.toml")
+            within = (collection, root / "independent/symbol.toml")
+            if reverse_within:
+                within = tuple(reversed(within))
+            plan, validate = prepare(primary, "unit", "A", "C", EMPTY_RESOLVER, within=within)
+            self.assertEqual(plan.key.location.file, root / "two/convert.toml")
+            self.assertEqual(plan.key.scope, "unit")
+            fields = {("shared/normal.toml", "id")}
+            if aliases:
+                fields.update((f"shared/{alias}.toml", "id") for alias in ("inner", "outer"))
+            for name in names:
+                fields.update(
+                    {
+                        (f"{name}/convert.toml", "id"),
+                        (f"{name}/symbol.toml", "units.0.id"),
+                        (f"{name}/symbol.toml", "mappings.0.unit"),
+                    }
+                )
+                if aliases:
+                    fields.update((f"{name}/{alias}.toml", "id") for alias in ("inner", "outer"))
+            self.assertEqual(
+                {
+                    (c.location.file.relative_to(root).as_posix(), c.location.label)
+                    for c in plan.changes
+                },
+                fields,
+            )
+            self.assertEqual(len(plan.changes), len(fields))
+            self.assertTrue(all((c.before, c.after) == ("A", "C") for c in plan.changes))
+            self.assertEqual(tree(root), before)
+            plan.validate(validate, root / "state")
+            self.assertEqual(tree(root), before)
+            plan.apply(root / "state", validate)
+            expected = replace(
+                original,
+                symbols=tuple(
+                    replace(
+                        owner,
+                        units=(replace(owner.units[0], id="C"), owner.units[1]),
+                        mappings=(replace(owner.mappings[0], unit="C"), owner.mappings[1]),
                     )
-                    original = load_collection(collection).value
-                    before = tree(root)
-                    primary = root / "two" / ("outer.toml" if aliases else "convert.toml")
-                    within = (collection, root / "independent/symbol.toml")
-                    if reverse_within:
-                        within = tuple(reversed(within))
-                    plan, validate = prepare(
-                        primary, "unit", "A", "C", EMPTY_RESOLVER, within=within
-                    )
-                    self.assertEqual(plan.key.location.file, root / "two/convert.toml")
-                    self.assertEqual(plan.key.scope, "unit")
-                    fields = {("shared/normal.toml", "id")}
-                    if aliases:
-                        fields.update(
-                            (f"shared/{alias}.toml", "id") for alias in ("inner", "outer")
-                        )
-                    for name in names:
-                        fields.update(
-                            {
-                                (f"{name}/convert.toml", "id"),
-                                (f"{name}/symbol.toml", "units.0.id"),
-                                (f"{name}/symbol.toml", "mappings.0.unit"),
-                            }
-                        )
-                        if aliases:
-                            fields.update(
-                                (f"{name}/{alias}.toml", "id") for alias in ("inner", "outer")
-                            )
-                    self.assertEqual(
-                        {
-                            (c.location.file.relative_to(root).as_posix(), c.location.label)
-                            for c in plan.changes
-                        },
-                        fields,
-                    )
-                    self.assertEqual(len(plan.changes), len(fields))
-                    self.assertTrue(all((c.before, c.after) == ("A", "C") for c in plan.changes))
-                    self.assertEqual(tree(root), before)
-                    plan.validate(validate, root / "state")
-                    self.assertEqual(tree(root), before)
-                    plan.apply(root / "state", validate)
-                    expected = replace(
-                        original,
-                        symbols=tuple(
-                            replace(
-                                owner,
-                                units=(replace(owner.units[0], id="C"), owner.units[1]),
-                                mappings=(replace(owner.mappings[0], unit="C"), owner.mappings[1]),
-                            )
-                            for owner in original.symbols
-                        ),
-                    )
-                    self.assertEqual(load_collection(collection).value, expected)
-                    for path, content in before.items():
-                        updated = content.decode()
-                        for filename, field in fields:
-                            if path.as_posix() == filename:
-                                if field in {"id", "units.0.id"}:
-                                    updated = updated.replace('id = "A"', 'id = "C"')
-                                elif field == "mappings.0.unit":
-                                    updated = updated.replace('unit = "A"', 'unit = "C"')
-                        self.assertEqual((root / path).read_bytes(), updated.encode())
-                    with temporary_directory() as relocated:
-                        for path, content in tree(root).items():
-                            destination = relocated / path
-                            destination.parent.mkdir(parents=True, exist_ok=True)
-                            destination.write_bytes(content)
-                        self.assertEqual(
-                            load_collection(relocated / collection.name).value, expected
-                        )
+                    for owner in original.symbols
+                ),
+            )
+            self.assertEqual(load_collection(collection).value, expected)
+            for path, content in before.items():
+                updated = content.decode()
+                for filename, field in fields:
+                    if path.as_posix() == filename:
+                        if field in {"id", "units.0.id"}:
+                            updated = updated.replace('id = "A"', 'id = "C"')
+                        elif field == "mappings.0.unit":
+                            updated = updated.replace('unit = "A"', 'unit = "C"')
+                self.assertEqual((root / path).read_bytes(), updated.encode())
+            with temporary_directory() as relocated:
+                for path, content in tree(root).items():
+                    destination = relocated / path
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_bytes(content)
+                self.assertEqual(load_collection(relocated / collection.name).value, expected)
 
     def test_primary_normal_and_each_convert_select_the_same_unit_closure(self):
         for primary in (

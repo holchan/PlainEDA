@@ -38,13 +38,13 @@ class ProcessResult:
     error: str | None = None
 
 
-def worker(shard_index: int = 0, shard_count: int = 1) -> int:
-    """Execute the complete pytest unit collection in one Python mode."""
+def worker(shard_index: int = 0, shard_count: int = 1, profile: str = "full") -> int:
+    """Execute the selected pytest unit collection in one Python mode."""
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "src"))
     from unit_test_worker import run_unit_tests
 
-    summary, exit_code = run_unit_tests(ROOT, shard_index, shard_count)
+    summary, exit_code = run_unit_tests(ROOT, shard_index, shard_count, profile)
     print(
         json.dumps(summary, separators=(",", ":")),
         flush=True,
@@ -93,7 +93,9 @@ def fingerprint(paths: tuple[Path, ...]) -> str:
     return digest.hexdigest()
 
 
-def revision_fingerprints(spec_fingerprint: str | None) -> dict[str, str | None]:
+def revision_fingerprints(
+    spec_fingerprint: str | None, profile: str = "full"
+) -> dict[str, str | None]:
     fingerprints: dict[str, str | None] = {
         "source": fingerprint((ROOT / "src",)),
         "tests": fingerprint(
@@ -118,6 +120,11 @@ def revision_fingerprints(spec_fingerprint: str | None) -> dict[str, str | None]
             )
         ),
         "spec": spec_fingerprint,
+        "selection": hashlib.sha256(
+            json.dumps(
+                {"profile": profile, "selection": _selection(profile)}, sort_keys=True
+            ).encode()
+        ).hexdigest(),
     }
     identity = json.dumps(fingerprints, sort_keys=True, separators=(",", ":"))
     fingerprints["revision"] = hashlib.sha256(identity.encode("utf-8")).hexdigest()
@@ -303,8 +310,9 @@ def _mode_record(mode: str, result: ProcessResult, run_root: Path) -> dict[str, 
         },
         "error": result.error,
     }
-    if isinstance(summary.get("collection_sha256"), str):
-        record["collection_sha256"] = summary["collection_sha256"]
+    for key in ("collection_sha256", "inventory_sha256", "slow_sha256", "profile", "selection"):
+        if isinstance(summary.get(key), str):
+            record[key] = summary[key]
     return record
 
 
@@ -339,17 +347,26 @@ def _state(records: list[dict[str, Any]]) -> str:
 def _collections_match(records: list[dict[str, Any]]) -> bool:
     if [record.get("mode") for record in records] != ["normal", "optimized"]:
         return False
-    digests = [record.get("collection_sha256") for record in records]
-    return (
-        all(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) for digest in digests)
-        and digests[0] == digests[1]
-    )
+    return all(
+        isinstance(records[0].get(key), str)
+        and re.fullmatch(r"[0-9a-f]{64}", records[0][key]) is not None
+        and records[0][key] == records[1].get(key)
+        for key in ("collection_sha256", "inventory_sha256", "slow_sha256")
+    ) and all(records[0].get(key) == records[1].get(key) for key in ("profile", "selection"))
 
 
-def _aggregate_mode(mode: str, results: list[ProcessResult], output: Path) -> dict[str, Any]:
+def _selection(profile: str) -> str:
+    if profile not in {"full", "fast"}:
+        raise ValueError("Unknown unit selection profile.")
+    return "all" if profile == "full" else "not slow"
+
+
+def _aggregate_mode(
+    mode: str, results: list[ProcessResult], output: Path, profile: str = "full"
+) -> dict[str, Any]:
     validation_error = None
     try:
-        _validate_shards(mode, results)
+        _validate_shards(mode, results, profile)
     except (ValueError, TypeError, KeyError) as exc:
         validation_error = str(exc)
     shards: list[dict[str, Any]] = []
@@ -406,10 +423,10 @@ def _node_ids(value: Any) -> list[str]:
     return nodes
 
 
-def _validate_shards(mode: str, results: list[ProcessResult]) -> None:
+def _validate_shards(mode: str, results: list[ProcessResult], profile: str = "full") -> None:
     if not results:
         raise ValueError("No unit shards completed.")
-    collection: list[str] | None = None
+    collection: tuple[list[str], list[str], list[str]] | None = None
     for index, result in enumerate(results):
         summary = result.summary
         if summary is None:
@@ -417,9 +434,25 @@ def _validate_shards(mode: str, results: list[ProcessResult]) -> None:
         nodes = _node_ids(summary.get("collection_node_ids"))
         if not nodes:
             raise ValueError("A shard lacks a complete unique collection.")
-        if collection is not None and nodes != collection:
+        inventory = _node_ids(summary.get("inventory_node_ids"))
+        slow = _node_ids(summary.get("slow_node_ids"))
+        expected = inventory if profile == "full" else [n for n in inventory if n not in set(slow)]
+        if (
+            summary.get("profile") != profile
+            or summary.get("selection") != _selection(profile)
+            or not set(slow) <= set(inventory)
+            or nodes != expected
+            or any(
+                summary.get(key)
+                != hashlib.sha256("".join(n + "\n" for n in values).encode()).hexdigest()
+                for key, values in (("inventory_sha256", inventory), ("slow_sha256", slow))
+            )
+        ):
+            raise ValueError("Shard profile, inventory or selected collection is inconsistent.")
+        identity = (nodes, inventory, slow)
+        if collection is not None and identity != collection:
             raise ValueError("Shard collections differ.")
-        collection = nodes
+        collection = identity
         digest = hashlib.sha256("".join(node + "\n" for node in nodes).encode()).hexdigest()
         assigned = nodes[index :: len(results)]
         if (
@@ -471,6 +504,12 @@ def _validate_shards(mode: str, results: list[ProcessResult]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--profile",
+        choices=("full", "fast"),
+        default="full",
+        help="Full unit inventory (default) or fast feedback excluding slow stress tests",
+    )
     parser.add_argument("--mode", choices=("normal", "optimized", "both"), default="both")
     parser.add_argument("--timeout", type=int, default=300, help="Process exit deadline per mode")
     parser.add_argument(
@@ -489,7 +528,7 @@ def main() -> int:
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
-        return worker(args.shard_index, args.shard_count)
+        return worker(args.shard_index, args.shard_count, args.profile)
     if not 1 <= args.jobs <= 16:
         parser.error("--jobs must be between 1 and 16")
     if args.mode == "both" and args.jobs < 2:
@@ -509,12 +548,14 @@ def main() -> int:
     environment.pop("PYTEST_ADDOPTS", None)
     environment.pop("PYTEST_PLUGINS", None)
     environment["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
-    before = revision_fingerprints(args.spec_fingerprint)
+    before = revision_fingerprints(args.spec_fingerprint, args.profile)
     manifest: dict[str, Any] = {
         "schema": "plaineda/unit-test-run/1",
         "run_id": run_id,
         "suite": "tests/unit",
-        "profile": "python-unit",
+        "profile": "python-unit" if args.profile == "full" else "python-unit-fast",
+        "selection": _selection(args.profile),
+        "full_inventory": args.profile == "full",
         "runner_status": "RUNNING",
         "started_at": started_at,
         "git_head": _git_head(),
@@ -555,6 +596,8 @@ def main() -> int:
                 *(["-O"] if mode == "optimized" else []),
                 str(Path(__file__).resolve()),
                 "--worker",
+                "--profile",
+                args.profile,
                 "--shard-index",
                 str(index),
                 "--shard-count",
@@ -572,7 +615,7 @@ def main() -> int:
         try:
             for mode in selected_modes:
                 results = [futures[mode, index].result() for index in range(shard_count)]
-                manifest["modes"].append(_aggregate_mode(mode, results, output))
+                manifest["modes"].append(_aggregate_mode(mode, results, output, args.profile))
                 _write_json(result_path, manifest)
         except KeyboardInterrupt:
             cancellation.set()
@@ -580,9 +623,9 @@ def main() -> int:
                 if any(record["mode"] == mode for record in manifest["modes"]):
                     continue
                 results = [futures[mode, index].result() for index in range(shard_count)]
-                manifest["modes"].append(_aggregate_mode(mode, results, output))
+                manifest["modes"].append(_aggregate_mode(mode, results, output, args.profile))
 
-    after = revision_fingerprints(args.spec_fingerprint)
+    after = revision_fingerprints(args.spec_fingerprint, args.profile)
     manifest["completed_at"] = datetime.now(UTC).isoformat()
     manifest["seconds"] = round(time.monotonic() - execution_started, 3)
     manifest["requested_modes"] = list(selected_modes)

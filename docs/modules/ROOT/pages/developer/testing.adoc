@@ -27,7 +27,7 @@ worker processes across both modes (1-16, default: available CPUs capped at four
 With both modes selected, each receives half that budget, rounded down with a minimum
 of one shard. Both modes require at least two jobs so they run concurrently.
 Each shard collects the complete suite and executes its deterministic slice of sorted
-node IDs. No slow tests are excluded. The parent requires matching full collections,
+node IDs. The default `--profile full` excludes no slow tests. The parent requires matching full collections,
 exact shard assignments and complete item reports before accepting the aggregate.
 Module/session fixtures run independently in each shard; tests must not depend on
 another item's execution or share mutable external state. Select one mode with `--jobs 1` to diagnose
@@ -36,6 +36,24 @@ disabled for this gate; repository configuration and conftest plugins remain act
 Each process must report its results and exit within the deadline; printing a passing summary alone does not complete the gate.
 The same gate runs on Windows and Linux in CI.
 For a focused diagnostic run, use `python tools/run_unit_tests.py --mode normal` or `--mode optimized`.
+
+For routine feedback, explicitly select `python tools/run_unit_tests.py --profile fast`.
+This excludes only items carrying the registered `slow` marker, including markers inherited
+from a class or module. Long combinatorial sweeps belong in that tier; representative
+semantic cases and refusal controls remain in the fast selection. The paired-Unit owner
+and selection permutation sweep is marked slow; two exact-inventory representatives,
+including alias chains and reversed selection, still run in the fast profile.
+This selection has no guaranteed runtime budget.
+
+Both profiles collect the complete inventory before selection and sharding. Every shard
+reports the inventory, slow subset and exact selected node IDs. The parent validates these
+sets, profile, selection and assignments; both Python modes must agree on inventory,
+slow membership and selection digests. Empty selections fail. Receipts identify full runs
+as `python-unit` with selection `all`, and fast runs as `python-unit-fast` with selection
+`not slow` and `full_inventory: false`. The selection is part of the revision fingerprint.
+Fast feedback cannot satisfy a full milestone unit gate. Milestone callers must retain
+the default full profile and require `profile: python-unit`, `selection: all` and
+`full_inventory: true`; a passing fast receipt is only evidence for its selected items.
 
 `tools/run_unit_tests.py` retains complete stdout and stderr for each mode in a unique
 `.plaineda/unit-tests/<run-id>/` directory, with separate shard logs and combined mode logs,
