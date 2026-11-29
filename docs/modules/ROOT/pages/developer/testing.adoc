@@ -46,29 +46,37 @@ including alias chains and reversed selection, still run in the fast profile.
 This selection has no guaranteed runtime budget.
 
 Both profiles collect the complete inventory before selection and sharding. Every shard
-reports the inventory, slow subset and exact selected node IDs. The parent validates these
-sets, profile, selection and assignments; both Python modes must agree on inventory,
-slow membership and selection digests. Empty selections fail. Receipts identify full runs
-as `python-unit` with selection `all`, and fast runs as `python-unit-fast` with selection
-`not slow` and `full_inventory: false`. The selection is part of the revision fingerprint.
-Fast feedback cannot satisfy a full milestone unit gate. Milestone callers must retain
-the default full profile and require `profile: python-unit`, `selection: all` and
-`full_inventory: true`; a passing fast receipt is only evidence for its selected items.
+reports the inventory, slow subset and exact selected node IDs. The parent compares these
+lists directly and checks each shard's assignment and completion. Both Python modes must
+agree on the collected inventory, slow membership and selected IDs. An empty overall
+selection fails; an empty shard within a nonempty selection succeeds.
+Results identify full runs as `python-unit` with selection `all` and `full_inventory: true`,
+and fast runs as `python-unit-fast` with selection `not slow` and `full_inventory: false`.
+A passing fast run covers only its selected items.
 
-`tools/run_unit_tests.py` retains complete stdout and stderr for each mode in a unique
-`.plaineda/unit-tests/<run-id>/` directory, with separate shard logs and combined mode logs,
-and writes `result.json` with per-mode counts, shard outcomes and subtest counts,
-exit status, the sorted repository-relative pytest collection digest, source/test/harness
-fingerprints, the supplied spec fingerprint, an environment fingerprint, and log hashes. A mode
-with a collection/import failure or no selected tests is an infrastructure error; setup and
-teardown failures remain item errors. Bind a run with `--spec-fingerprint <sha256>` (or
-`PLAINEDA_SPEC_FINGERPRINT`).
-The `--timeout` value remains a process-exit deadline for every concurrent worker; each
-mode completes only after all of its workers exit. A timeout, cancellation or failed shard
-prevents success, while the other requested mode still retains its outcome. Elapsed run
-seconds measure wall time rather than the sum of overlapping workers. A missing spec fingerprint leaves
-the run unbound to a product specification. A passing runner result does not promote any
-product acceptance criterion; the acceptance status remains unchanged.
+`tools/run_unit_tests.py` retains stdout and stderr in a unique
+`.plaineda/unit-tests/<run-id>/` directory, with separate shard logs and combined mode logs.
+Its `result.json` reports each mode's item counts, subtest counts, shard outcomes and completion.
+Failure and error entries identify the pytest node ID and its shard log, where pytest records
+the setup, call or teardown phase, original exception and subtest parameters.
+A collection/import failure or empty overall selection is an infrastructure error;
+setup and teardown failures count once per item as errors.
+
+The `--timeout` value is a process-exit deadline for every concurrent worker.
+A missing or invalid shard summary, timeout or cancellation leaves its mode incomplete
+and the command unsuccessful. Process failures identify the mode, shard, exit code or
+deadline and retained log paths. Completed valid siblings retain their observed item and
+subtest counts, and each requested Python mode retains its own result. Partial logs remain
+available after timeout or cancellation. Elapsed run seconds measure wall time rather than
+the sum of overlapping workers.
+
+Use pytest directly to select an individual case, including a parameter:
+
+[source,shell]
+----
+python -m pytest tests/unit/test_provenance.py::test_symbol_unit_owner[file]
+python -m pytest tests/unit/test_provenance.py::test_symbol_unit_owner[ref]
+----
 
 == Test the judge
 
@@ -277,20 +285,3 @@ residual comparator over retained observations using the included source;
 the original repository and native working directories are unnecessary.
 This verifies evidence integrity and replayable comparisons, not a fresh native run.
 The bundle's externally reported SHA-256 binds its manifest and complete content.
-
-== Scoped requirement witnesses
-
-The owned and shared Symbol unit CLI cases carry individual
-`requirement(id, case)` markers. The registry keeps stable behavior keys; pytest
-node IDs identify the items actually collected. Host-independent registry checks
-verify literal marker bindings without importing tests. Historical dotted test
-references remain existence checks.
-
-New unit receipts retain the full binding inventory before fast selection and
-sharding, then record assigned setup, call and teardown reports. Only three
-passing phases without skips, expected failures or adverse subtests provide a
-passing observation. Fast-excluded cases provide no observation. Parents reconcile
-all shard bindings and assignments; receipts bind source, tests, fixtures, harness,
-profile and mode to executed IDs. Legacy receipts remain historical evidence and
-do not establish these observations. This source-only pilot leaves the parent
-requirement partial and does not qualify native support.

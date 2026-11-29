@@ -405,7 +405,6 @@ def rendered_outputs() -> dict[str, str]:
     """Return every generated page without modifying the filesystem."""
     fields = read("src/plaineda/footprint/catalog/fields.toml")["fields"]
     rules = read("src/plaineda/native/allegro/profiles/footprint-25.1.toml")["rules"]
-    requirements = read("tests/contracts/requirements.toml")["requirements"]
     implementation = read("tools/catalog/implementation.toml")
     areas = implementation["areas"]
     output: dict[str, str] = {}
@@ -495,29 +494,6 @@ def rendered_outputs() -> dict[str, str]:
         ]
     lines += ["|===", ""]
     output["backend-rules.adoc"] = "\n".join(lines) + "\n"
-    lines = heading("Required conformance contracts")
-    lines += [
-        "Gate names identify the intended regression responsibility.",
-        "`planned` means the production regression is not yet implemented; "
-        "it is not a passing test result.",
-        "`partial` links existing tests for implemented surfaces; the complete production "
-        "gate remains open. A valid reference does not establish execution or native conformance.",
-        "",
-        '[cols="2,4,4",options="header"]',
-        "|===",
-        "|ID |Requirement |Gate / implementation",
-    ]
-    for req in requirements:
-        lines += [
-            f"|`{req['id']}`",
-            f"|{cell(req['text'])} xref:{req['doc']}[Specification]"
-            + (" +\n" + cell(req["applicability"]) if "applicability" in req else ""),
-            f"|`{req['gate']}` +\n{req['implementation_test']}"
-            + "".join(f" +\n`{reference}`" for reference in req.get("tests", []))
-            + "".join(f" +\nWitness `{case}`" for case in req.get("witnesses", [])),
-        ]
-    lines += ["|===", ""]
-    output["requirements.adoc"] = "\n".join(lines) + "\n"
     lines = heading("Implementation support", "Development")
     lines += [
         "Use the domain pages for product behavior. This page lists the supported operation scope, "

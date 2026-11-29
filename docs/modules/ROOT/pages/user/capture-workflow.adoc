@@ -55,6 +55,7 @@ Editing or removing private template files does not affect the copy. Editing an 
 Owned children and assets use the adjacent `<name>.sources/` bundle, including conventional `symbol.toml`, `schematic.toml` and `collection.toml` manifests.
 A one-Unit Symbol stays inline. A Schematic with at most one Page and no reusable Symbol definitions stays inline; larger designs split Pages and private definitions.
 The same layout policy serves creation, native extraction, canonical writing and template destinations.
+Adjacent manifests keep separate owned bundles so their child sources do not collide.
 
 A template preserves its authored internal organization, comments, spacing, numeric spelling and line endings; only the new identity, name and required locators change.
 Source and children are validated and published together with conflict guards.

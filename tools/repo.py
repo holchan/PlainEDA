@@ -135,9 +135,6 @@ def check() -> None:
 
     errors: list[str] = []
     errors.extend(check_catalog())
-    from check_requirements import check as check_requirement_tests
-
-    errors.extend(check_requirement_tests())
     pages = {p.relative_to(PAGES).as_posix(): p for p in PAGES.rglob("*.adoc")}
     nav = (ROOT / "docs/modules/ROOT/nav.adoc").read_text(encoding="utf-8")
     linked = set(re.findall(r"xref:([^\[]+)\[", nav))

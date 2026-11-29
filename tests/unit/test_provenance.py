@@ -228,13 +228,11 @@ class ProvenanceTests(unittest.TestCase):
             "owned.toml",
             "owned-file",
             id="file",
-            marks=pytest.mark.requirement("PLN-UX-PROVENANCE-001", "owned-unit"),
         ),
         pytest.param(
             "shared.toml",
             "shared-ref",
             id="ref",
-            marks=pytest.mark.requirement("PLN-UX-PROVENANCE-001", "shared-unit"),
         ),
     ],
 )

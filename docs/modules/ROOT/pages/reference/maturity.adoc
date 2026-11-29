@@ -22,4 +22,3 @@ Neither is required for a source-file build.
 
 Complete native conformance requires independent observation of original authored state, source-isolated rebuild and comparison after save/reopen.
 Later generations must reach a stable canonical result.
-The xref:reference/requirements.adoc[requirement registry] records protecting tests and uncompleted gates without changing the product contract.
