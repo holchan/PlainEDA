@@ -7,9 +7,11 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
+import pytest
+
 from plaineda.cli import main
 from plaineda.core.composition import field_path
-from plaineda.core.document import Table, dumps
+from plaineda.core.document import dumps
 from plaineda.core.provenance import explain
 from plaineda.core.source_graph import SourceGraph
 from plaineda.schematic.authoring import blank_page
@@ -41,22 +43,18 @@ class ProvenanceTests(unittest.TestCase):
             (nested / "leaf.toml").write_text(leaf, encoding="utf-8")
             (root / "leaf.toml").write_text(leaf.replace("[7,8]", "[1,2]"), encoding="utf-8")
             (nested / "compose.toml").write_text(
-                'schema="plaineda/composition/1"\n'
-                '[[compose]]\nsource="leaf.toml"\n',
+                'schema="plaineda/composition/1"\n[[compose]]\nsource="leaf.toml"\n',
                 encoding="utf-8",
             )
             owner = root / "outer.toml"
             owner.write_text(
-                'schema="plaineda/composition/1"\n'
-                '[[compose]]\nsource="nested/compose.toml"\n',
+                'schema="plaineda/composition/1"\n[[compose]]\nsource="nested/compose.toml"\n',
                 encoding="utf-8",
             )
             graph = SourceGraph()
             raw = load(owner)
             graph.resolve_table(source(raw), owner=owner)
-            result = explain(
-                graph, raw, field_path('pins[id="return"].start'), owner
-            )
+            result = explain(graph, raw, field_path('pins[id="return"].start'), owner)
             self.assertEqual(
                 result[0].source,
                 str((nested / "leaf.toml").resolve()),
@@ -142,27 +140,6 @@ class ProvenanceTests(unittest.TestCase):
                     if category == "default/derived":
                         self.assertNotIn("source", result["origins"][0])
 
-    def test_owned_and_shared_units_report_the_actual_declaring_source(self):
-        with temporary_directory() as root:
-            unit = root / "elsewhere/renamed.toml"
-            unit.parent.mkdir()
-            unit.write_text(dumps(blank_unit()), encoding="utf-8")
-            source = root / "symbol.toml"
-            for relationship, category in (("file", "owned-file"), ("ref", "shared-ref")):
-                source.write_text(
-                    dumps(
-                        blank().with_field(
-                            "units", (Table(((relationship, "elsewhere/renamed.toml"),)),)
-                        )
-                    ),
-                    encoding="utf-8",
-                )
-                with self.subTest(relationship=relationship):
-                    status, result = invoke("why", str(source), "units[main].id")
-                    self.assertEqual(status, 0, result)
-                    self.assertEqual(result["origins"][0]["category"], category)
-                    self.assertEqual(result["origins"][0]["source"], str(unit.resolve()))
-
     def test_standalone_page_unit_and_field_not_found(self):
         with temporary_directory() as root:
             for section, document, field in (
@@ -242,3 +219,31 @@ class ProvenanceTests(unittest.TestCase):
             result = explain(graph, graph.document(source), ("value",), source)
             self.assertEqual(result[-1].category, "default/derived")
             self.assertEqual(result[-1].source, "")
+
+
+@pytest.mark.parametrize(
+    ("manifest", "category"),
+    [
+        pytest.param(
+            "owned.toml",
+            "owned-file",
+            id="file",
+            marks=pytest.mark.requirement("PLN-UX-PROVENANCE-001", "owned-unit"),
+        ),
+        pytest.param(
+            "shared.toml",
+            "shared-ref",
+            id="ref",
+            marks=pytest.mark.requirement("PLN-UX-PROVENANCE-001", "shared-unit"),
+        ),
+    ],
+)
+def test_symbol_unit_owner(manifest, category):
+    root = ROOT / "tests/fixtures/provenance"
+    status, result = invoke("why", str(root / manifest), "units[main].id")
+    assert status == 0, result
+    assert result["value"] == "main"
+    (origin,) = result["origins"]
+    assert origin["category"] == category, origin
+    assert Path(origin["source"]) == (root / "units/unit.toml").resolve(), origin
+    assert origin["field"] == "id", origin

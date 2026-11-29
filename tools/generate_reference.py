@@ -522,7 +522,8 @@ def rendered_outputs() -> dict[str, str]:
             f"|{cell(req['text'])} xref:{req['doc']}[Specification]"
             + (" +\n" + cell(req["applicability"]) if "applicability" in req else ""),
             f"|`{req['gate']}` +\n{req['implementation_test']}"
-            + "".join(f" +\n`{reference}`" for reference in req.get("tests", [])),
+            + "".join(f" +\n`{reference}`" for reference in req.get("tests", []))
+            + "".join(f" +\nWitness `{case}`" for case in req.get("witnesses", [])),
         ]
     lines += ["|===", ""]
     output["requirements.adoc"] = "\n".join(lines) + "\n"
