@@ -9,7 +9,7 @@ from plaineda.analysis.source import SCHEMA, fail, fields, load_board, location,
 from plaineda.board import model as board_model
 from plaineda.board import source as board_source
 from plaineda.board.placement import component_point_position_mm
-from plaineda.core.composition import field_part, field_path, selector_parts
+from plaineda.core.composition import field_part, field_path, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
 from plaineda.core.geometry import Point
@@ -464,19 +464,20 @@ def inspection(study: ThermalPowerMapStudy) -> Table:
 
 
 def provenance(
-    study: ThermalPowerMapStudy, owner: Path, graph: SourceGraph, path: tuple[str, ...]
+    study: ThermalPowerMapStudy,
+    owner: Path,
+    graph: SourceGraph,
+    display: Table,
+    path: tuple[str, ...],
 ) -> tuple[Provenance, ...]:
-    if len(path) < 2 or path[0] != "power_map":
+    if len(path) < 2 or field_part(path[0]) != ("power_map", ""):
         return explain(graph, graph.document(owner), path, owner)
     map_path = study.power_map.path
 
-    def authored(field: str, location: Path) -> Provenance:
-        return Provenance(
-            "shared-ref" if location == map_path else "inline", str(location), (field,)
-        )
-
     def map_field(field: str) -> tuple[Provenance, ...]:
-        return explain(graph, graph.document(map_path), field_path(field), map_path)
+        return explain(
+            graph, graph.document(map_path), field_path(field), map_path, category="shared-ref"
+        )
 
     def study_field(field: str) -> tuple[Provenance, ...]:
         return explain(graph, graph.document(owner), field_path(field), owner)
@@ -489,13 +490,13 @@ def provenance(
             study.board_path,
         )
 
-    def block_fields(block: PowerBlock, *fields: str) -> list[Provenance]:
-        selector = f"blocks[name={canonical_json(block.name)}]"
-        return [authored(f"{selector}.{field}", map_path) for field in fields]
+    def block_fields(name: str, *fields: str) -> list[Provenance]:
+        selector = f"blocks[name={canonical_json(name)}]"
+        return [event for field in fields for event in map_field(f"{selector}.{field}")]
 
     def all_block_fields(*fields: str) -> list[Provenance]:
         return [
-            origin for block in study.power_map.blocks for origin in block_fields(block, *fields)
+            event for block in study.power_map.blocks for event in block_fields(block.name, *fields)
         ]
 
     def selected_placement(field: str) -> tuple[Provenance, ...]:
@@ -506,45 +507,39 @@ def provenance(
     def unique(origins: list[Provenance]) -> tuple[Provenance, ...]:
         return tuple(dict.fromkeys(origins))
 
-    if path[1].startswith("blocks[") and len(path) >= 3:
-        _, identity = field_part(path[1])
-        key, explicit, selected = selector_parts(identity)
-        target = next(
-            (
-                block
-                for block in study.power_map.blocks
-                if (not explicit or key == "name") and block.name == selected
-            ),
-            None,
-        )
-        if target is None:
-            raise PlainEDAError("FIELD_NOT_FOUND", "Resolved field does not exist.", ".".join(path))
-        field = path[-1]
-        if field == "power":
-            origins = [*block_fields(target, "power"), authored("power_unit", map_path)]
-        elif field in {"center", "corners"}:
-            origins = [
-                *block_fields(target, "origin", "size"),
-                authored("length_unit", map_path),
-                *study_field("power_map.component"),
-                *board_field("units"),
-                *selected_placement("at"),
-                *selected_placement("side"),
-                *selected_placement("rotation"),
-            ]
-        elif field == "area":
-            origins = [*block_fields(target, "size"), authored("length_unit", map_path)]
-        elif field == "density":
-            origins = [
-                *block_fields(target, "power", "size"),
-                authored("power_unit", map_path),
-                authored("length_unit", map_path),
-            ]
+    field, selector = field_part(path[1])
+    if field == "blocks":
+        if selector:
+            row = lookup(display, path[:2])
+            if not isinstance(row, Table):
+                raise PlainEDAError(
+                    "FIELD_NOT_FOUND", "Resolved field does not exist.", ".".join(path)
+                )
+            names = (str(row.require("name")),)
         else:
-            origins = block_fields(target, field)
+            names = tuple(block.name for block in study.power_map.blocks)
+        leaf = field_part(path[2])[0] if len(path) > 2 else None
+        origins: list[Provenance] = []
+        for name in names:
+            if leaf in (None, "name"):
+                origins.extend(block_fields(name, "name"))
+            if leaf in (None, "power", "density"):
+                origins.extend(block_fields(name, "power"))
+            if leaf in (None, "center", "corners"):
+                origins.extend(block_fields(name, "origin"))
+            if leaf in (None, "area", "density", "center", "corners"):
+                origins.extend(block_fields(name, "size"))
+        if leaf in (None, "power", "density"):
+            origins.extend(map_field("power_unit"))
+        if leaf in (None, "area", "density", "center", "corners"):
+            origins.extend(map_field("length_unit"))
+        if leaf in (None, "center", "corners"):
+            origins.extend(study_field("power_map.component"))
+            origins.extend(board_field("units"))
+            for placement_field in ("at", "side", "rotation"):
+                origins.extend(selected_placement(placement_field))
         return unique(origins)
 
-    field = path[1]
     if field == "component":
         return study_field("power_map.component")
     if field == "footprint":
@@ -552,21 +547,22 @@ def provenance(
     if field == "side":
         return selected_placement("side")
     if field in {"length_unit", "area_unit"}:
-        return (authored("length_unit", map_path),)
+        return map_field("length_unit")
     if field in {"power_unit", "density_unit"}:
-        return (authored("power_unit", map_path),)
+        return map_field("power_unit")
     if field == "frame":
-        return (authored("frame", map_path),)
+        return map_field("frame")
     if field == "source":
         return study_field("power_map.ref")
     if field == "total_power":
-        return unique([*all_block_fields("power"), authored("power_unit", map_path)])
+        return unique([*all_block_fields("power"), *map_field("power_unit")])
     if field in {"peak_density", "peak_blocks"}:
         return unique(
             [
                 *all_block_fields("power", "size"),
-                authored("power_unit", map_path),
-                authored("length_unit", map_path),
+                *(all_block_fields("name") if field == "peak_blocks" else ()),
+                *map_field("power_unit"),
+                *map_field("length_unit"),
             ]
         )
     return explain(graph, graph.document(owner), path, owner)
