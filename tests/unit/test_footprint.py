@@ -195,9 +195,24 @@ class FootprintTests(unittest.TestCase):
         state = Constraints.read(source_document)
         self.assertEqual(state.csets[0].name, "POWER")
         native_plan = plan(state)
-        self.assertTrue(any("axlCNSSetPhysical" in line for line in native_plan))
+        for layer, minimum in (("TOP", "0.25"), ("BOTTOM", "0.2")):
+            with self.subTest(layer=layer):
+                self.assertIn(
+                    f'(unless (axlCNSSetPhysical "POWER" "{layer}" \'width_min '
+                    f'{minimum}) (error "CONSTRAINT_VALUE_FAILED"))',
+                    native_plan,
+                )
         canonical = dict(Sources.resolved(package).documents())["constraints"]
         self.assertEqual(canonical.get("schema"), "plaineda/constraints/1")
+
+        self.write_constraints_source(
+            '[[csets]]\nname = "TIMING"\nfamily = "electrical"\nlocked = true\n'
+        )
+        locked = Constraints.read(read(self.package).section("constraints"))
+        with self.assertRaises(PlainEDAError) as caught:
+            plan(locked)
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+        self.assertEqual(caught.exception.diagnostic.location, "csets[0].locked")
 
     def test_canonical_cset_writer_omits_legacy_sets_in_package_output(self):
         self.example()

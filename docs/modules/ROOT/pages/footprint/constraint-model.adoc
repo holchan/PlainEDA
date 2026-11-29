@@ -29,7 +29,7 @@ Do not fill source with every readable native default.
 
 == Shared CSet source
 
-The `plaineda/constraints/1` source uses one CSet grammar for the Physical, Spacing, SameNet and Electrical families. Its `[[csets]]` entries are identified by `(family, name)`; no synthetic object ID is required. The optional `locked = true` field requests persistent native lock state and is omitted when false. Allegro 25.1 S010 currently supports that field for Physical, Spacing and SameNet CSet/1 owners in Footprint DRA and Board files; Electrical locks remain refused before native execution. A persisted lock does not imply a broader guarantee about which editing APIs enforce it.
+The `plaineda/constraints/1` source uses one CSet grammar for the Physical, Spacing, SameNet and Electrical families. Its `[[csets]]` entries are identified by `(family, name)`; no synthetic object ID is required. The optional `locked = true` field requests persistent native lock state and is omitted when false. Allegro 25.1 S010 currently supports that field for bounded Physical, Spacing and SameNet CSet/1 definitions in Footprint DRA and Board files. In Footprint DRA planning, an Electrical lock is refused before native execution with `NATIVE_CAPABILITY_UNAVAILABLE` at `csets[index].locked`; the separately characterized Board Electrical route has its own scope. A persisted lock does not imply a broader guarantee about which editing APIs enforce it.
 
 `[csets.rules]` holds global rules and open common rules. A per-layer common rule applies to every currently eligible layer in the resolved stackup, including eligible layers added later when the source is compiled again. `[[csets.layers]]` groups are closed: their values apply only to the listed layers. An explicit layer value overrides its common value. Repeating one `(family, CSet, layer, rule)` across two explicit groups is an error even when the values match; groups may overlap when they set different rules.
 
@@ -54,9 +54,12 @@ vias = ["V18R8-BGA", "V20R10-BGA"]
 width_min = 0.20
 
 [[csets.layers]]
-names = ["TOP", "BOTTOM"]
+names = ["TOP"]
 width_min = 0.25
 ----
+
+In a Footprint with TOP and BOTTOM eligible conductor layers and millimetre units, this definition plans a TOP minimum width of 0.25 mm and a BOTTOM minimum width of 0.20 mm.
+The explicit TOP value overrides the common minimum; BOTTOM retains the common value.
 
 == Ordered values
 
@@ -84,6 +87,10 @@ Footprint preservation and Board projection are separate contracts.
 Board-specific class tables or unsupported Symbol Editor operations are not forced into the Footprint API.
 
 Constraint ownership is domain specific. Footprint constraints do not invent a Board schema or authorize inferring design constraints from library state.
+Net CSet assignments belong to Board under `logical.nets[*].csets`; see xref:domains/board.adoc[Board constraints and Net assignments].
+Footprint DRA planning supports the bounded generic definitions and locks described above; it does not assign those definitions to Board Nets.
+PACKAGE via placement independently requires a `THROUGH`, `THROUGH_VIA` or `THROUGH_PIN` recipe, and Allegro rejects layer-only mirrors in library drawings.
+These limits are independent of CSet support; xref:developer/implementation-status.adoc[Implementation support] reports the same limits as native DRA inspection.
 Do not implement this boundary by copying an entire native constraint attachment unchanged.
 
 == Attachment acquisition

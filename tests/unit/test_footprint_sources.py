@@ -838,6 +838,42 @@ class SourceSetTests(unittest.TestCase):
         self.assertIn("VOID", build["artwork_kinds"])
         self.assertEqual(build["implementation"], "partial")
         self.assertFalse(report.require("canonical_extraction"))
+        catalog = load(ROOT / "tools/catalog/implementation.toml")
+        execution = table(table(catalog.require("execution")).require("allegro"))
+        self.assertEqual(build["limitations"], execution.require("limitations"))
+        self.assertEqual(build["domains"], execution.require("build_domains"))
+        self.assertEqual(build["artwork_kinds"], execution.require("build_artwork_kinds"))
+        (support,) = (
+            table(row)
+            for row in sequence(catalog.require("support"))
+            if table(row).require("operation") == "footprint-dra-build"
+        )
+        self.assertEqual(support.require("execution"), "allegro")
+        self.assertEqual(build["profile"], "25.1-2025 S010")
+        self.assertEqual(support.require("profile"), "Allegro " + build["profile"])
+        self.assertIn(
+            "plaineda/constraints/1 supports bounded Physical, Spacing and SameNet CSet "
+            "definitions and persistent locks; Electrical CSet locks and nonempty Electrical "
+            "definitions are refused before native execution; Net assignments belong to Board",
+            build["limitations"],
+        )
+        self.assertIn(
+            "PACKAGE vias require THROUGH, THROUGH_VIA or THROUGH_PIN recipes",
+            build["limitations"],
+        )
+        self.assertIn(
+            "Allegro rejects layer-only mirrors in library drawings", build["limitations"]
+        )
+        manual = (ROOT / "docs/modules/ROOT/pages/developer/implementation-status.adoc").read_text(
+            encoding="utf-8"
+        )
+        entry = (
+            f"|`{support.require('operation')}`\n"
+            f"|{support.require('scope')}\n"
+            f"|{support.require('profile')}\n"
+            f"|{'; '.join(build['limitations'])}\n"
+        )
+        self.assertIn(entry, manual)
 
     def test_native_source_comparison_checks_all_other_state_and_membership(self):
         self.assertEqual(verify_sources(self.sources, self.sources), ())
