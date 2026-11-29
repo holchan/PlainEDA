@@ -18,7 +18,16 @@ from plaineda.core.composition import (
 from plaineda.core.composition import relationship as is_relationship
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, freeze, table
-from plaineda.core.source_graph import Compose, File, Inline, Ref, SourceGraph, source
+from plaineda.core.source_graph import (
+    Compose,
+    File,
+    ImportedOrigin,
+    Inline,
+    Ref,
+    SourceGraph,
+    source,
+)
+from plaineda.core.source_graph import Source as SourceRelationship
 
 
 @dataclass(frozen=True)
@@ -117,18 +126,26 @@ def explain(
     graph.snapshot().verify()
 
     def walk(
-        current: Value,
+        current: Value | SourceRelationship,
         remaining: tuple[str, ...],
         context: Path,
         relationship: str,
         local: tuple[str, ...] = (),
         active: tuple[tuple[Path, tuple[str, ...]], ...] = (),
     ) -> tuple[Provenance, ...]:
-        if not isinstance(current, Table):
+        if isinstance(current, Inline):
+            current = current.document
+        if isinstance(current, File | Ref | Compose):
+            selected = current
+        elif isinstance(current, Table):
+            selected = source(current) if is_relationship(current) else Inline(current)
+        else:
             return (Provenance(relationship, str(context), local),)
-        selected = source(current) if is_relationship(current) else Inline(current)
         if isinstance(selected, File | Ref):
-            target = graph.locator(selected.locator, graph.owner(current, context))
+            target = graph.locator(
+                selected.locator,
+                graph.owner(current, context) if isinstance(current, Table) else context,
+            )
             selection = (target, selected.section)
             if selection in active:
                 raise PlainEDAError(
@@ -145,21 +162,22 @@ def explain(
             )
         if isinstance(selected, Compose):
             resolved, origins = graph.composition_resolution(selected, context)
+
             def imported(origin: Origin, operation: Source) -> tuple[Provenance, ...]:
                 source_path = mapped_source_path(remaining, origin.source_paths)
-                fields = [("ref", operation.reference)]
-                if operation.identity:
-                    fields.append(("id", operation.identity))
-                if operation.schema:
-                    fields.append(("schema", operation.schema))
-                if operation.section:
-                    fields.append(("section", ".".join(operation.section)))
-                declared = explain(
-                    graph,
-                    Table(tuple(fields)),
+                target = (
+                    origin.target
+                    if isinstance(origin, ImportedOrigin)
+                    else Ref(
+                        operation.reference, operation.identity, operation.schema, operation.section
+                    )
+                )
+                declared = walk(
+                    target,
                     source_path,
                     origin.source_owner or context,
-                    category="compose-source",
+                    "compose-source",
+                    active=active,
                 )
                 final = declared[-1]
                 imported = Provenance(
@@ -183,11 +201,16 @@ def explain(
             # Resolve nested boundaries even when composition history is available;
             # a later File/Ref target must still belong to the guarded closure.
             nested = walk(resolved, remaining, context, relationship, local, active)
-            return result or nested
+            if result:
+                return result
+            if selected.blank.entries:
+                return walk(selected.blank, remaining, context, relationship, local, active)
+            return nested
         if selected.document is not current:
             return walk(
                 selected.document, remaining, context, relationship, (*local, "inline"), active
             )
+        current = selected.document
         if not remaining:
             return (Provenance(relationship, str(context), local),)
         part, *rest = remaining

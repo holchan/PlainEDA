@@ -18,7 +18,16 @@ from plaineda.core.composition import (
 from plaineda.core.composition import Source as Overlay
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, sequence, table, text
-from plaineda.core.source_graph import Compose, File, Inline, Ref, Source, SourceGraph, source
+from plaineda.core.source_graph import (
+    Compose,
+    File,
+    ImportedOrigin,
+    Inline,
+    Ref,
+    Source,
+    SourceGraph,
+    source,
+)
 
 
 @dataclass(frozen=True)
@@ -156,7 +165,7 @@ def resolve_document(
         resources.update(seed.resources)
         origins.extend(seed.origins)
     blank_resources = tuple(resources.items())
-    provided: list[SourceDocument] = []
+    provided: list[tuple[SourceDocument, Source, Path]] = []
 
     def resource_path(item: Table) -> Path:
         fields = {key for key in ("file", "ref") if item.get(key) is not None}
@@ -199,9 +208,10 @@ def resolve_document(
             active=active,
             relationship="compose",
         )
-        provided.append(document)
+        provided.append((document, target, context))
         return document.document
 
+    local_origins: list[Origin] = []
     for ordinal, operation in enumerate(stream.operations):
         provided.clear()
         resolved = graph.compose(
@@ -213,7 +223,7 @@ def resolve_document(
             owner=owner,
         )
         result = resolved.document
-        for document in provided:
+        for document, _, _ in provided:
             origins.extend(document.origins)
         origins.extend(
             Origin(
@@ -224,6 +234,22 @@ def resolve_document(
             )
             for item in resolved.origins
         )
+        for item in resolved.origins:
+            if provided:
+                _, target, context = provided[-1]
+                local_origins.append(
+                    ImportedOrigin(
+                        item.path,
+                        item.source,
+                        ordinal,
+                        document=item.document,
+                        source_paths=item.source_paths,
+                        source_owner=context,
+                        target=target,
+                    )
+                )
+            else:
+                local_origins.append(replace(item, operation=ordinal))
         if not resource_field:
             continue
         if isinstance(operation, Overlay):
@@ -231,12 +257,18 @@ def resolve_document(
                 resources.clear()
                 resources.update(blank_resources)
             elif provided:
-                document = provided[-1]
+                document = provided[-1][0]
+
+                def imported_document(
+                    _: str | Overlay, selected: SourceDocument = document
+                ) -> Table:
+                    return selected.document
+
                 projected = resolve(
                     Composition((operation,)),
                     Table(),
-                    lambda _, document=document: document.document,
-                    source_provider=lambda _, document=document: document.document,
+                    imported_document,
+                    source_provider=imported_document,
                 ).document
                 known = dict(document.resources)
                 for row in sequence(projected.get(resource_field, ())):
@@ -268,5 +300,5 @@ def resolve_document(
         else ()
     )
     if isinstance(selected, Compose):
-        graph.record_composition(selected, owner, result, tuple(origins))
+        graph.record_composition(selected, owner, result, tuple(local_origins))
     return SourceDocument(result, path, bindings, tuple(origins))
