@@ -11,6 +11,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
+from unittest.mock import patch
 
 from tests.support import temporary_directory
 
@@ -23,7 +24,7 @@ class ParallelUnitRunnerTests(unittest.TestCase):
     def prepare(self, root, source):
         (root / "tools").mkdir()
         (root / "tests/unit").mkdir(parents=True)
-        for name in ("run_unit_tests.py", "unit_test_worker.py"):
+        for name in ("run_unit_tests.py", "unit_test_worker.py", "requirement_witnesses.py"):
             shutil.copyfile(ROOT / "tools" / name, root / "tools" / name)
         (root / "pyproject.toml").write_text(
             '[tool.pytest.ini_options]\naddopts = ["--import-mode=importlib"]\n'
@@ -187,7 +188,8 @@ def test_pass(): pass
             )
             self.assertEqual(result["fingerprints"]["tests"], result["revision_after_run"]["tests"])
 
-    def test_parent_rejects_incomplete_mismatched_or_forged_shards(self):
+    @patch("run_unit_tests.definitions", return_value=[])
+    def test_parent_rejects_incomplete_mismatched_or_forged_shards(self, _definitions):
         nodes = ["tests/unit/test_control.py::test_a", "tests/unit/test_control.py::test_b"]
         digest = hashlib.sha256("".join(node + "\n" for node in nodes).encode()).hexdigest()
         with temporary_directory() as root:
@@ -223,6 +225,14 @@ def test_pass(): pass
                     successful=True,
                 )
                 results.append(ProcessResult("PASSED", 0, 0.1, summary, stdout, stderr, "", ""))
+            for result in results:
+                result.summary.update(
+                    witness_schema="plaineda/requirement-witnesses/1",
+                    requirement_inventory=[],
+                    requirement_inventory_sha256=hashlib.sha256(b"[]").hexdigest(),
+                    requirement_outcomes=[],
+                    requirement_observations=[],
+                )
             _validate_shards("normal", results)
             for key, value in (
                 ("completed_node_ids", []),
@@ -381,7 +391,8 @@ class TestUnit(unittest.TestCase):
             self.assertEqual(fast["runner_status"], "FAILED")
             self.assertEqual(fast["counts"]["failures"], 2)
 
-    def test_parent_rejects_self_consistent_inexact_fast_selections(self):
+    @patch("run_unit_tests.definitions", return_value=[])
+    def test_parent_rejects_self_consistent_inexact_fast_selections(self, _definitions):
         nodes = [f"tests/unit/test_control.py::test_{name}" for name in ("a", "b", "slow")]
 
         def digest(values):
@@ -416,6 +427,13 @@ class TestUnit(unittest.TestCase):
                 subtests={},
                 infrastructure_error=False,
                 successful=True,
+            )
+            summary.update(
+                witness_schema="plaineda/requirement-witnesses/1",
+                requirement_inventory=[],
+                requirement_inventory_sha256=hashlib.sha256(b"[]").hexdigest(),
+                requirement_outcomes=[],
+                requirement_observations=[],
             )
             result = ProcessResult("PASSED", 0, 0.1, summary, stdout, stderr, "", "")
             _validate_shards("normal", [result], "fast")

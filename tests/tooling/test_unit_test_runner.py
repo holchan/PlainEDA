@@ -133,6 +133,7 @@ class UnitTestRunnerTests(unittest.TestCase):
             fixed_files = (
                 "tools/run_unit_tests.py",
                 "tools/unit_test_worker.py",
+                "tools/requirement_witnesses.py",
                 "conftest.py",
                 "pyproject.toml",
                 "tools/requirements-dev.txt",
