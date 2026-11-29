@@ -186,10 +186,13 @@ def _publish_source_conversion(
     resolver: Resolver,
     *,
     in_place: bool,
+    preferences: Snapshot | None = None,
 ) -> None:
     """Stage, validate, and transactionally commit a converted source package and report."""
     state = context.state(destination)
-    inputs = _publication_inputs(conversion.snapshot, source_root)
+    inputs = (
+        preferences.publication_inputs if preferences is not None else ()
+    ) + _publication_inputs(conversion.snapshot, source_root)
     report_document = table(
         freeze(
             {
@@ -201,7 +204,13 @@ def _publish_source_conversion(
             }
         )
     )
-    package_publication = Publication(destination, state, replace=in_place, inputs=inputs)
+    package_publication = Publication(
+        destination,
+        state,
+        replace=in_place,
+        inputs=inputs,
+        input_guard=preferences.verify_bindings if preferences is not None else None,
+    )
     report_publication = Publication(report_path, state)
     with PublicationGroup((package_publication, report_publication)) as group:
         if conversion.domain == "footprint":
@@ -300,6 +309,7 @@ def run(
         context,
         resolver,
         in_place=args.output is None,
+        preferences=_project_snapshot(args, selected_project),
     )
 
     output = table(
@@ -417,11 +427,14 @@ def _run_native(
     report_path = _report_path(workspace, destination)
     context.writable(report_path)
 
+    preferences = _project_snapshot(args, project)
     native_publication = Publication(
         destination,
         state,
         replace=args.output is None,
-        inputs=((source, source_digest),),
+        inputs=(preferences.publication_inputs if preferences is not None else ())
+        + ((source, source_digest),),
+        input_guard=preferences.verify_bindings if preferences is not None else None,
     )
     report_publication = Publication(report_path, state)
     with PublicationGroup((native_publication, report_publication)) as group:
@@ -794,6 +807,12 @@ def _target_units(args: argparse.Namespace, project: Project | None, source: Uni
             "Specify --unit or --accuracy, or select a Project with at least one preference.",
         )
     return Units(unit or source.name, accuracy if accuracy is not None else source.accuracy)
+
+
+def _project_snapshot(args: argparse.Namespace, project: Project | None) -> Snapshot | None:
+    if project is not None and (args.unit is None or args.accuracy is None):
+        return project.snapshot
+    return None
 
 
 def _publication_inputs(snapshot: Snapshot, root: Path) -> tuple[tuple[Path, str], ...]:
