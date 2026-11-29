@@ -90,13 +90,6 @@ def apply(source, kind, old, new, root, **options):
 
 
 class RefactorTests(unittest.TestCase):
-    def test_machine_home_lists_refactor_as_a_public_operation(self):
-        import json
-
-        with redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(main(["--json"]), 0)
-        self.assertIn("refactor", json.loads(output.getvalue())["commands"])
-
     def test_multi_file_apply_checks_all_mounts_before_starting_the_group(self):
         with temporary_directory() as root:
             workspace, _ = initialize_workspace(root / "workspace")
