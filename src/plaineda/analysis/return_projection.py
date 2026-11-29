@@ -1,15 +1,19 @@
 """Project an ordered two-port route over declared Board geometry."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from decimal import Decimal, localcontext
 from typing import cast
 
 from plaineda.analysis import continuity
 from plaineda.analysis.model import BoardNetworkStudy
 from plaineda.board import model as board_model
-from plaineda.core.document import Table, freeze, table
+from plaineda.core.composition import field_path, lookup
+from plaineda.core.document import Table, Value, freeze, sequence, table, text
 from plaineda.core.geometry import Geometry, Line
 from plaineda.core.geometry import Path as GeometryPath
+from plaineda.core.provenance import Provenance, explain
+from plaineda.core.source_graph import SourceGraph, source
+from plaineda.core.values import number
 
 
 class _ReturnProjectionUnavailable(Exception):
@@ -385,3 +389,94 @@ def inspect(study: BoardNetworkStudy) -> Table:
             )
     except _ReturnProjectionUnavailable as refusal:
         return unavailable(refusal.reason, refusal.field)
+
+
+def _boundaries(
+    study: BoardNetworkStudy, adjacent: tuple[Table, ...]
+) -> Iterator[tuple[tuple[str, ...], Geometry]]:
+    stacks = {(row.get("stackup"), row.get("zone")) for row in adjacent}
+    if len(stacks) > 1:
+        for index, zone in enumerate(study.board.technology.zones):
+            assignment = (zone.stackup, zone.name)
+            if assignment != ("PRIMARY", None) and assignment in stacks:
+                yield ("technology", f"zones[index={index}]", "boundary"), zone.boundary
+
+    visible = {
+        text(item)
+        for row in adjacent
+        for key in ("copper", "openings")
+        for item in sequence(row.require(key))
+    }
+    for index, canonical in continuity.copper_indexes(study.board).items():
+        shape = study.board.copper.shapes[index]
+        selector = f"copper.shapes[index={canonical}]"
+        path = ("copper", f"shapes[index={index}]")
+        if selector in visible or any(item.startswith(selector + ".") for item in visible):
+            yield (*path, "boundary"), shape.boundary
+        for void_index, void in enumerate(shape.voids):
+            key = f"voids[index={void_index}]"
+            if f"{selector}.{key}" in visible:
+                yield (*path, key), void
+
+
+def _edge_points(raw: Table, x: Value) -> Iterator[tuple[str, ...]]:
+    """Include every authored occurrence of the two vertices on this rectangle edge."""
+    compact = raw.get("start") is not None
+    if compact and sequence(raw.require("start"))[0] == x:
+        yield ("start",)
+    for index, entry in enumerate(sequence(raw.require("segments"))):
+        segment = table(entry)
+        for key in ("to",) if compact else ("start", "end"):
+            if sequence(segment.require(key))[0] == x:
+                yield f"segments[index={index}]", key
+
+
+def endpoint(
+    study: BoardNetworkStudy, graph: SourceGraph, projection: Table, point: tuple[Value, ...]
+) -> tuple[Provenance, ...]:
+    board, owner = study.board_path, study.path
+    root = graph.resolve_table(board, allow_compose=False)
+
+    def raw_field(path: tuple[str, ...]) -> Table:
+        declaration = table(root.require(path[0]))
+        section = graph.resolve_table(source(declaration), owner=graph.owner(declaration, board))
+        return table(lookup(section, path[1:]))
+
+    def board_field(path: tuple[str, ...]) -> tuple[Provenance, ...]:
+        return explain(graph, graph.document(board), path, board)
+
+    origins = list(explain(graph, graph.document(owner), ("board",), owner))
+    route_path = field_path(text(projection.require("route")))
+    route = raw_field(route_path)
+    start = ("start",)
+    end = ("segments[index=0]", "to")
+    for coordinate, anchor in ((start, "start_pin"), (end, "end_pin")):
+        if point == lookup(route, coordinate):
+            pin = route.require(anchor)
+            port = next(i for i, p in enumerate(study.ports) if p.positive.authored == pin)
+            origins.extend(
+                explain(graph, graph.document(owner), (f"ports[index={port}]", "positive"), owner)
+            )
+            origins.extend(board_field((*route_path, anchor)))
+            origins.extend(board_field((*route_path, *coordinate)))
+            return tuple(dict.fromkeys(origins))
+
+    # The ordinate belongs to the horizontal signal segment. Its abscissa comes
+    # from the visible boundary crossing that survives merging the open intervals.
+    for coordinate in (start, end):
+        origins.extend(board_field((*route_path, *coordinate)))
+    adjacent = tuple(
+        row
+        for row in map(table, sequence(projection.require("intervals")))
+        if point in (row.require("from"), row.require("to"))
+    )
+    x, y = map(number, point)
+    for path, geometry in _boundaries(study, adjacent):
+        if isinstance(geometry, GeometryPath) and any(
+            segment.start.x == x == segment.end.x
+            and min(segment.start.y, segment.end.y) < y < max(segment.start.y, segment.end.y)
+            for segment in geometry.segments
+        ):
+            for suffix in _edge_points(raw_field(path), x):
+                origins.extend(board_field((*path, *suffix)))
+    return tuple(dict.fromkeys(origins))
