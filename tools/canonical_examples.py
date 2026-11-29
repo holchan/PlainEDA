@@ -14,13 +14,14 @@ from plaineda.core.document import dumps, equal, load
 from plaineda.footprint import artwork_io
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.sources import Sources
-from plaineda.native.capture.semantics import schematic_state
-from plaineda.schematic.engine import load as load_schematic
-from plaineda.schematic.engine import load_page
-from plaineda.schematic.engine import write_source as write_schematic
+from plaineda.schematic.comparison import state as schematic_state
+from plaineda.schematic.source import load as load_schematic
+from plaineda.schematic.source import load_page
+from plaineda.schematic.source import write_source as write_schematic
 from plaineda.schematic.source import page_source_data
-from plaineda.symbol.engine import load as load_symbol
-from plaineda.symbol.engine import load_collection, semantic_state, write_collection, write_source
+from plaineda.symbol.comparison import collection as symbol_collection
+from plaineda.symbol.source import load as load_symbol
+from plaineda.symbol.source import load_collection, write_collection, write_source as write_symbol
 from plaineda.symbol.source import representation_source_data, representation_views
 
 
@@ -91,11 +92,13 @@ def render(source: Path, destination: Path) -> tuple[dict[str, bytes], frozenset
     else:
         before = load_collection(source)
         if schema == "plaineda/symbol/1":
-            write_source(load_symbol(source).value, path)
+            write_symbol(load_symbol(source).value, path)
         else:
             write_collection(before.value, path)
         after = load_collection(path)
-        same = semantic_state(before.value) == semantic_state(after.value)
+        same = symbol_collection(before.value.symbols, before.value.defaults) == symbol_collection(
+            after.value.symbols, after.value.defaults
+        )
         inputs = frozenset(item.path for item in before.snapshot.inputs)
     if not same:
         raise ValueError(f"Canonical writer changed source semantics: {source}")

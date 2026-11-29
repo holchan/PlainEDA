@@ -18,9 +18,9 @@ from plaineda.core.source_graph import SourceGraph
 from plaineda.footprint.artwork import artwork_from_data
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.properties import Assignment, Definition, validate_assignments
-from plaineda.schematic.engine import load as load_schematic
-from plaineda.schematic.engine import load_page
-from plaineda.symbol.engine import load_collection
+from plaineda.schematic.source import load as load_schematic
+from plaineda.schematic.source import load_page
+from plaineda.symbol.source import load_collection
 from plaineda.symbol.source import unit_source_state
 
 ROOT = Path(__file__).resolve().parents[1]
