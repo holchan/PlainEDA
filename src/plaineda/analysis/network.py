@@ -287,6 +287,29 @@ def inspection(study: BoardNetworkStudy) -> tuple[Table, list[Table]]:
 def provenance(
     study: BoardNetworkStudy, graph: SourceGraph, display: Table, path: tuple[str, ...]
 ) -> tuple[Provenance, ...]:
+    if path and field_part(path[0]) == ("return_projection", ""):
+        projection = table(display.require("return_projection"))
+        if (
+            len(path) == 2
+            and field_part(path[1]) == ("width", "")
+            and projection.get("width") is not None
+        ):
+            return return_projection.width_origins(study, graph, projection, None, "width")
+        if len(path) == 4:
+            group, scope = field_part(path[1])
+            rows, selector = field_part(path[2])
+            leaf, suffix = field_part(path[3])
+            if (
+                group == "width_scopes"
+                and scope
+                and rows == "rules"
+                and selector
+                and leaf in {"width_min", "below_minimum"}
+                and not suffix
+                and lookup(projection, path[1:]) is not None
+            ):
+                rule = table(lookup(projection, path[1:3]))
+                return return_projection.width_origins(study, graph, projection, rule, leaf)
     if (
         len(path) == 3
         and field_part(path[0]) == ("return_projection", "")
@@ -423,6 +446,15 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
             ports = tuple(table(raw) for raw in sequence(document.require("ports")))
             first_positive = table(ports[0].require("positive"))
             last_positive = table(ports[-1].require("positive"))
+            limit = projection.get("width_limitation")
+            width_description = (
+                "width comparison unavailable at " + str(limit.require("field"))
+                if isinstance(limit, Table)
+                else "drawn width "
+                + str(projection.require("width"))
+                + " "
+                + str(projection.require("unit"))
+            )
             rows.append(
                 (
                     "Return projection",
@@ -437,10 +469,8 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
                     + str(projection.require("return_net"))
                     + "/"
                     + str(projection.require("return_layer"))
-                    + "; drawn width "
-                    + str(projection.require("width"))
-                    + " "
-                    + str(projection.require("unit")),
+                    + "; "
+                    + width_description,
                 )
             )
             lengths = table(projection.require("lengths"))
@@ -511,7 +541,7 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
                         + str(rule.require("width_min"))
                         + " "
                         + str(projection.require("unit"))
-                        + (" (below)" if rule.require("below_minimum") else "")
+                        + (" (below)" if rule.get("below_minimum") else "")
                     )
                 rows.append(
                     (

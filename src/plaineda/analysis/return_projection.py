@@ -2,13 +2,15 @@
 
 from collections.abc import Callable, Iterator
 from decimal import Decimal, localcontext
+from pathlib import Path
 from typing import cast
 
 from plaineda.analysis import continuity
 from plaineda.analysis.model import BoardNetworkStudy
 from plaineda.board import model as board_model
 from plaineda.core.composition import field_path, lookup
-from plaineda.core.document import Table, Value, freeze, sequence, table, text
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table, text
 from plaineda.core.geometry import Geometry, Line
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.provenance import Provenance, explain
@@ -286,7 +288,9 @@ def inspect(study: BoardNetworkStudy) -> Table:
 
             board_net = next(net for net in board.logical.nets if net.name == signal_net)
             physical_class = board_net.classes.physical
-            csets = {item.name: item for item in board.constraints.csets}
+            csets = {
+                item.name: item for item in board.constraints.csets if item.family == "physical"
+            }
             region_spans: list[
                 tuple[
                     tuple[Decimal, Decimal] | None,
@@ -323,7 +327,7 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 )
                 for rule in matching_rules:
                     cset = csets.get(rule.cset)
-                    if cset is None or cset.family != "physical" or cset.layers:
+                    if cset is None or cset.layers:
                         raise _ReturnProjectionUnavailable(
                             "unsupported-width-rule", f"{region_field}.class_rules"
                         )
@@ -339,6 +343,7 @@ def inspect(study: BoardNetworkStudy) -> Table:
                     region_spans.append((span, region, rule, Decimal(minimum_value)))
 
             width = segment.width if segment.width is not None else route.width
+            varying = segment.taper is not None and segment.taper.end_width != width
 
             def width_facts(x: Decimal) -> dict[str, object] | None:
                 active = sorted(
@@ -357,7 +362,7 @@ def inspect(study: BoardNetworkStudy) -> Table:
                         "class": rule.class_name,
                         "cset": rule.cset,
                         "width_min": minimum,
-                        "below_minimum": width < minimum,
+                        **({} if varying else {"below_minimum": width < minimum}),
                     }
                     for region, rule, minimum in active
                 ]
@@ -380,7 +385,16 @@ def inspect(study: BoardNetworkStudy) -> Table:
                         "signal_layer": route.layer,
                         "return_net": return_net,
                         "return_layer": return_layer,
-                        "width": width,
+                        **(
+                            {
+                                "width_limitation": {
+                                    "reason": "variable-width",
+                                    "field": f"{route_field}.segments[index=0].taper",
+                                }
+                            }
+                            if varying
+                            else {"width": width}
+                        ),
                         "intervals": intervals,
                         "lengths": lengths,
                         "width_scopes": width_scopes,
@@ -431,23 +445,24 @@ def _edge_points(raw: Table, x: Value) -> Iterator[tuple[str, ...]]:
                 yield f"segments[index={index}]", key
 
 
+def _raw_field(graph: SourceGraph, board: Path, path: tuple[str, ...]) -> Table:
+    root = graph.resolve_table(board, allow_compose=False)
+    declaration = table(root.require(path[0]))
+    section = graph.resolve_table(source(declaration), owner=graph.owner(declaration, board))
+    return table(lookup(section, path[1:]))
+
+
 def endpoint(
     study: BoardNetworkStudy, graph: SourceGraph, projection: Table, point: tuple[Value, ...]
 ) -> tuple[Provenance, ...]:
     board, owner = study.board_path, study.path
-    root = graph.resolve_table(board, allow_compose=False)
-
-    def raw_field(path: tuple[str, ...]) -> Table:
-        declaration = table(root.require(path[0]))
-        section = graph.resolve_table(source(declaration), owner=graph.owner(declaration, board))
-        return table(lookup(section, path[1:]))
 
     def board_field(path: tuple[str, ...]) -> tuple[Provenance, ...]:
         return explain(graph, graph.document(board), path, board)
 
     origins = list(explain(graph, graph.document(owner), ("board",), owner))
     route_path = field_path(text(projection.require("route")))
-    route = raw_field(route_path)
+    route = _raw_field(graph, board, route_path)
     start = ("start",)
     end = ("segments[index=0]", "to")
     for coordinate, anchor in ((start, "start_pin"), (end, "end_pin")):
@@ -477,6 +492,59 @@ def endpoint(
             and min(segment.start.y, segment.end.y) < y < max(segment.start.y, segment.end.y)
             for segment in geometry.segments
         ):
-            for suffix in _edge_points(raw_field(path), x):
+            for suffix in _edge_points(_raw_field(graph, board, path), x):
                 origins.extend(board_field((*path, *suffix)))
+    return tuple(dict.fromkeys(origins))
+
+
+def width_origins(
+    study: BoardNetworkStudy, graph: SourceGraph, projection: Table, rule: Table | None, field: str
+) -> tuple[Provenance, ...]:
+    board = study.board_path
+    paths: list[tuple[str, ...]] = []
+    if rule is not None:
+        region_key = f"regions[name={canonical_json(rule.require('region'))}]"
+        region_path = ("constraints", region_key)
+        region = _raw_field(graph, board, region_path)
+        class_name, cset_name = rule.require("class"), rule.require("cset")
+        for index, row in enumerate(map(table, sequence(region.require("class_rules")))):
+            spelling = "class" if row.get("class") is not None else "class_name"
+            if row.require("domain") == "physical" and row.require(spelling) == class_name:
+                relation = (*region_path, f"class_rules[index={index}]")
+                break
+        else:
+            raise PlainEDAError(
+                "FIELD_NOT_FOUND", "The selected Region-Class rule is absent.", region_key
+            )
+        constraints = _raw_field(graph, board, ("constraints",))
+        csets = [table(r) for r in sequence(constraints.require("csets"))]
+        matches = [(i, r) for i, r in enumerate(csets) if r.require("name") == cset_name]
+        index = next(i for i, r in matches if r.require("family") == "physical")
+        cset_key = (
+            f"csets[name={canonical_json(cset_name)}]"
+            if len(matches) == 1
+            else f"csets[index={index}]"
+        )
+        cset = ("constraints", cset_key)
+        net = f"nets[name={canonical_json(projection.require('signal_net'))}]"
+        paths.extend(
+            [
+                ("logical", net, "classes", "physical"),
+                (*region_path, "name"),
+                (*relation, "domain"),
+                (*relation, spelling),
+                (*relation, "cset"),
+                (*cset, "family"),
+                (*cset, "name"),
+                (*cset, "rules", "width_min"),
+            ]
+        )
+    if field in {"width", "below_minimum"}:
+        route = field_path(text(projection.require("route")))
+        segment = (*route, "segments[index=0]")
+        explicit = _raw_field(graph, board, segment).get("width") is not None
+        paths.append((*(segment if explicit else route), "width"))
+    origins = list(explain(graph, graph.document(study.path), ("board",), study.path))
+    for path in paths:
+        origins.extend(explain(graph, graph.document(board), path, board))
     return tuple(dict.fromkeys(origins))
