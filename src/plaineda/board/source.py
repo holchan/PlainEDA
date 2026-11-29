@@ -54,7 +54,9 @@ def section_data(name: str, value: object) -> Table:
     return _section_encoded(value).with_field("schema", section_schema(name))
 
 
-def _section_encoded(value: object, *, authored_routing: bool = False) -> Table:
+def _section_encoded(
+    value: object, *, authored_routing: bool = False, semantic_routing: bool = False
+) -> Table:
     if isinstance(value, m.BoardTechnology):
         value = replace(
             value,
@@ -77,6 +79,21 @@ def _section_encoded(value: object, *, authored_routing: bool = False) -> Table:
             value, routes=normalize(routes, barriers=frozenset(via.at for via in value.vias))
         )
     document = table(encode(value))
+    if (
+        isinstance(value, m.BoardRouting)
+        and not authored_routing
+        and semantic_routing
+        and value.routes
+    ):
+        from plaineda.board.routing import semantic_route_data
+
+        document = document.with_field(
+            "routes",
+            semantic_route_data(
+                value.routes,
+                barriers=frozenset(via.at for via in value.vias),
+            ),
+        )
     if isinstance(value, m.BoardConstraints) and value.csets:
         document = document.with_field("csets", tuple(cset.document() for cset in value.csets))
     if isinstance(value, m.BoardConstraints) and value.regions:
@@ -582,7 +599,7 @@ def _canonical_csets(board: m.Board) -> m.Board:
     return board
 
 
-def data(board: m.Board) -> Table:
+def data(board: m.Board, *, semantic_routing: bool = True) -> Table:
     board = _canonical_csets(_padstack_names(board))
     fields_: list[tuple[str, Value]] = [
         ("schema", m.SCHEMA),
@@ -592,7 +609,9 @@ def data(board: m.Board) -> Table:
         ("accuracy", board.units.accuracy),
     ]
     for name in m.SECTIONS:
-        encoded = _section_encoded(getattr(board, name))
+        encoded = _section_encoded(
+            getattr(board, name), semantic_routing=semantic_routing
+        )
         if encoded.entries:
             fields_.append((name, encoded.with_field("schema", section_schema(name))))
     if board.footprints:

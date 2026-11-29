@@ -54,7 +54,8 @@ def create(request: CreateRequest, context: Context) -> Result:
 
 def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     resolved = source.load(path, graph)
-    document = source.data(resolved.value)
+    document = source.data(resolved.value, semantic_routing=False)
+    semantic = source.data(resolved.value)
     from plaineda.native.allegro.board.port import PROFILE, preflight
 
     planning = {"status": "supported"}
@@ -94,7 +95,7 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
         ),
     )
     return Loaded(
-        "board", document, document, resolved.snapshot, resolved.origins, inspection=inspection
+        "board", document, semantic, resolved.snapshot, resolved.origins, inspection=inspection
     )
 
 
