@@ -36,6 +36,7 @@ class Provenance:
     source: str = ""
     field: tuple[str, ...] = ()
     operation: int | None = None
+    line: int | None = None
 
     def document(self) -> Table:
         value = table(freeze({"category": self.category, "field": ".".join(self.field)}))
@@ -43,6 +44,8 @@ class Provenance:
             value = value.with_field("source", self.source)
         if self.operation is not None:
             value = value.with_field("operation", self.operation)
+        if self.line is not None:
+            value = value.with_field("line", self.line)
         return value
 
 

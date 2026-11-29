@@ -361,6 +361,7 @@ def human(value: Loaded, action: str, output: Table, path: Path) -> str:
         labels = {
             "inline": "Authored inline",
             "owned-file": "Authored in owned file",
+            "asset": "Authored in owned asset",
             "shared-ref": "Shared reference",
             "compose-source": "Base composition source",
             "compose-edit": "Composition edit",
@@ -371,6 +372,8 @@ def human(value: Loaded, action: str, output: Table, path: Path) -> str:
             source = origin.get("source", "")
             owner_field = origin.get("field")
             location = f": {source}" if source else ""
+            if origin.get("line") is not None:
+                location += f":line {origin.require('line')}"
             details: list[str] = []
             if owner_field and owner_field != output.get("field"):
                 details.append(str(owner_field))

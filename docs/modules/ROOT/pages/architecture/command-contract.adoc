@@ -24,6 +24,27 @@ Absolute references remain valid unless portability is requested.
 Inspection exposes resolved state; graph/ref operations expose concrete dependencies and digests.
 Semantic comparison keeps domain, identity, value-state and ordered collection distinctions.
 
+For a passive RC study, trace a normalized component value to its circuit statement:
+
+[source,shell]
+----
+plaineda --json why docs/examples/analysis/rc/transient.toml circuit_semantics.capacitor.initial_voltage.value
+plaineda why docs/examples/analysis/rc/transient.toml circuit_semantics.resistor.resistance.value
+plaineda inspect docs/examples/analysis/rc/transient.toml
+----
+
+The initial voltage is `1 V`, owned by `Cstore`'s `IC` operand on line 3 of
+`discharge.cir`; the resistance is `1000 ohm`, owned by `Rload`'s value operand
+on line 2. Both explanations include the study's `circuit` declaration and an
+`asset` origin. JSON keeps the asset path in `source` and its one-based physical
+`line` as a separate integer; the origin's `field` identifies the element and
+operand (`Cstore.IC` or `Rload.value`). Human output identifies the file and line.
+Component names, ordered terminals, authored literals and normalized quantities
+follow the same statement owners. Inspection formats resistance in ohms and
+capacitance in farads. Moving statements or changing line endings changes source
+locations without changing electrical meaning. Editing the asset invalidates a
+previously captured snapshot; a fresh read captures the new statement locations.
+
 == Build and extract
 
 [source,shell]

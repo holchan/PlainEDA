@@ -1,6 +1,6 @@
 """Immutable source values for the offline analysis study slices."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -192,6 +192,8 @@ class ParsedCircuit:
     capacitor: Capacitor
     end_line: int
     line_ending: bytes
+    resistor_line: int = field(compare=False)
+    capacitor_line: int = field(compare=False)
 
 
 @dataclass(frozen=True)

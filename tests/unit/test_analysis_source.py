@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import io
+import json
 import os
 import shutil
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from decimal import Decimal
 from pathlib import Path
 
@@ -13,8 +16,10 @@ from plaineda.analysis.application import SCHEMA
 from plaineda.analysis.application import descriptors as analysis_descriptors
 from plaineda.application import Context, Registry
 from plaineda.board.application import descriptors as board_descriptors
+from plaineda.cli import main
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import digest, sequence, table
+from plaineda.core.document import digest, freeze, sequence, table
+from plaineda.core.provenance import Provenance
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_graph import Edge
 from plaineda.core.source_reference import ReferenceRequest
@@ -46,6 +51,199 @@ def context() -> Context:
 class AnalysisSourceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.application = source_registry()
+
+    def test_component_field_origins_identify_each_statement_operand(self) -> None:
+        value = self.application.load(FIXTURE / "transient.toml", context(), portable=True)
+        cases = (
+            ("resistor.name", "Rload", "Rload", "name", 2),
+            ("resistor.terminals", ("out", "0"), "Rload", "positive", 2),
+            ("resistor.authored_value", "1k", "Rload", "value", 2),
+            (
+                "resistor.resistance",
+                table(freeze({"value": Decimal(1000), "unit": "ohm"})),
+                "Rload",
+                "value",
+                2,
+            ),
+            ("resistor.resistance.value", Decimal(1000), "Rload", "value", 2),
+            ("resistor.resistance.unit", "ohm", "Rload", "value", 2),
+            ("capacitor.name", "Cstore", "Cstore", "name", 3),
+            ("capacitor.positive", "out", "Cstore", "positive", 3),
+            ("capacitor.negative", "0", "Cstore", "negative", 3),
+            ("capacitor.authored_capacitance", "1n", "Cstore", "value", 3),
+            ("capacitor.capacitance.value", Decimal("1e-9"), "Cstore", "value", 3),
+            ("capacitor.capacitance.unit", "F", "Cstore", "value", 3),
+            ("capacitor.authored_initial_voltage", "1", "Cstore", "IC", 3),
+            ("capacitor.initial_voltage.value", Decimal(1), "Cstore", "IC", 3),
+            ("capacitor.initial_voltage.unit", "V", "Cstore", "IC", 3),
+        )
+        for field, expected, name, operand, line in cases:
+            with self.subTest(field=field):
+                reading = self.application.read(
+                    value, tuple(f"circuit_semantics.{field}".split("."))
+                )
+                self.assertEqual(reading.value, expected)
+                self.assertEqual(reading.origins[0].source, str(value.path))
+                self.assertEqual(reading.origins[0].field, ("circuit",))
+                self.assertIsNone(reading.origins[0].line)
+                self.assertIn(
+                    Provenance(
+                        "asset",
+                        str((FIXTURE / "discharge.cir").resolve()),
+                        (name, operand),
+                        line=line,
+                    ),
+                    reading.origins,
+                )
+                self.assertEqual(len(reading.origins), 3 if field == "resistor.terminals" else 2)
+                self.assertNotIn("default/derived", tuple(o.category for o in reading.origins))
+        terminals = self.application.read(value, ("circuit_semantics", "resistor", "terminals"))
+        self.assertEqual(
+            tuple(o.field for o in terminals.origins if o.category == "asset"),
+            (("Rload", "positive"), ("Rload", "negative")),
+        )
+        for component in ("resistor", "capacitor"):
+            reading = self.application.read(value, ("circuit_semantics", component))
+            self.assertTrue(any(o.line is not None for o in reading.origins))
+        for field in ("capacitor.IC.value", "resistor.initial_voltage.value"):
+            with self.subTest(field=field), self.assertRaises(PlainEDAError) as missing:
+                self.application.read(value, tuple(f"circuit_semantics.{field}".split(".")))
+            self.assertEqual(missing.exception.diagnostic.code, "FIELD_NOT_FOUND")
+
+    def test_reordered_relocated_assets_preserve_values_and_update_physical_lines(self) -> None:
+        original = self.application.load(FIXTURE / "transient.toml", context(), portable=True)
+        with tempfile.TemporaryDirectory(prefix="analysis statement origins ") as temporary:
+            for index, ending in enumerate((b"\n", b"\r\n")):
+                root = Path(temporary) / str(index)
+                shutil.copytree(FIXTURE, root)
+                (root / "discharge.cir").write_bytes(
+                    ending.join(
+                        (
+                            b"Capacitor discharge",
+                            b"Cstore out 0 1n IC=1",
+                            b"* moved resistor",
+                            b"Rload out 0 1k",
+                            b".END",
+                            b"",
+                        )
+                    )
+                )
+                moved = self.application.load(root / "transient.toml", context(), portable=True)
+                self.assertEqual(digest(original.semantic), digest(moved.semantic))
+                self.assertNotEqual(original.snapshot.digest, moved.snapshot.digest)
+                for field, expected, name, operand, line in (
+                    ("capacitor.initial_voltage.value", Decimal(1), "Cstore", "IC", 2),
+                    ("resistor.resistance.value", Decimal(1000), "Rload", "value", 4),
+                ):
+                    with self.subTest(ending=ending, field=field):
+                        reading = self.application.read(
+                            moved, tuple(f"circuit_semantics.{field}".split("."))
+                        )
+                        self.assertEqual(reading.value, expected)
+                        self.assertEqual(
+                            reading.origins[-1],
+                            Provenance(
+                                "asset",
+                                str((root / "discharge.cir").resolve()),
+                                (name, operand),
+                                line=line,
+                            ),
+                        )
+                        self.assertEqual(reading.origins[0].source, str(moved.path))
+
+    def test_asset_edit_invalidates_old_read_and_preserves_new_polarity_and_owners(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="analysis edited origins ") as temporary:
+            root = Path(temporary) / "study"
+            shutil.copytree(FIXTURE, root)
+            manifest, asset = root / "transient.toml", root / "discharge.cir"
+            before = self.application.load(manifest, context(), portable=True)
+            asset.write_bytes(
+                asset.read_bytes().replace(b"Cstore out 0 1n IC=1", b"Cstore 0 out 1n IC=-2m")
+            )
+            for field in (
+                ("circuit_semantics", "capacitor", "initial_voltage", "value"),
+                ("circuit",),
+            ):
+                with self.subTest(field=field), self.assertRaises(PlainEDAError) as changed:
+                    self.application.read(before, field)
+                self.assertEqual(changed.exception.diagnostic.code, "INPUT_CHANGED")
+                self.assertEqual(Path(changed.exception.diagnostic.location), asset.resolve())
+            with self.assertRaises(PlainEDAError) as changed:
+                self.application.explain(before, ("circuit_semantics", "capacitor", "positive"))
+            self.assertEqual(changed.exception.diagnostic.code, "INPUT_CHANGED")
+
+            fresh = self.application.load(manifest, context(), portable=True)
+            for field, expected, operand in (
+                ("positive", "0", "positive"),
+                ("negative", "out", "negative"),
+                ("initial_voltage.value", Decimal("-0.002"), "IC"),
+                ("authored_initial_voltage", "-2m", "IC"),
+                ("authored_capacitance", "1n", "value"),
+            ):
+                reading = self.application.read(
+                    fresh, ("circuit_semantics", "capacitor", *field.split("."))
+                )
+                self.assertEqual(reading.value, expected)
+                self.assertEqual(
+                    reading.origins[-1],
+                    Provenance(
+                        "asset",
+                        str(asset.resolve()),
+                        ("Cstore", operand),
+                        line=3,
+                    ),
+                )
+            declaration = self.application.read(fresh, ("circuit",))
+            self.assertEqual(declaration.value, "discharge.cir")
+            self.assertEqual(
+                declaration.origins, (Provenance("inline", str(manifest.resolve()), ("circuit",)),)
+            )
+            self.assertIsNone(declaration.origins[0].document().get("line"))
+
+    def test_documented_rc_commands_report_locations_and_formatted_quantities(self) -> None:
+        guide = (ROOT / "docs/modules/ROOT/pages/architecture/command-contract.adoc").read_text(
+            encoding="utf-8"
+        )
+        commands = tuple(
+            line
+            for line in guide.splitlines()
+            if line.startswith("plaineda ") and "docs/examples/analysis/rc/" in line
+        )
+        self.assertEqual(len(commands), 3)
+        for command in commands:
+            output = io.StringIO()
+            with self.subTest(command=command), redirect_stdout(output):
+                status = main(command.split()[1:])
+            self.assertEqual(status, 0, output.getvalue())
+            if "--json" in command:
+                result = json.loads(output.getvalue(), parse_float=Decimal)
+                self.assertEqual(result["value"], 1)
+                self.assertEqual(result["origins"][0]["field"], "circuit")
+                self.assertNotIn("line", result["origins"][0])
+                self.assertEqual(result["origins"][-1]["category"], "asset")
+                self.assertEqual(result["origins"][-1]["field"], "Cstore.IC")
+                self.assertEqual(result["origins"][-1]["line"], 3)
+                self.assertTrue(result["origins"][-1]["source"].endswith("discharge.cir"))
+            elif " why " in command:
+                self.assertIn("resistance.value = 1E+3", output.getvalue())
+                self.assertIn("discharge.cir:line 2", output.getvalue())
+                self.assertIn("Rload.value", output.getvalue())
+            else:
+                self.assertIn("Rload = 1E+3 ohm", output.getvalue())
+                self.assertIn("Cstore = 1E-9 F", output.getvalue())
+                self.assertNotIn("Table(", output.getvalue())
+        output = io.StringIO()
+        with redirect_stdout(output):
+            status = main(
+                [
+                    "why",
+                    "docs/examples/analysis/rc/transient.toml",
+                    "circuit_semantics.capacitor.initial_voltage.value",
+                ]
+            )
+        self.assertEqual(status, 0, output.getvalue())
+        self.assertIn("discharge.cir:line 3", output.getvalue())
+        self.assertIn("Cstore.IC", output.getvalue())
 
     def test_descriptor_reference_and_blank_are_registered_in_an_isolated_registry(self) -> None:
         descriptor = self.application.descriptor("analysis")
@@ -251,6 +449,15 @@ class AnalysisSourceTests(unittest.TestCase):
             entry.write_text('ref = "source/transient.toml"\n', encoding="utf-8")
             shared = self.application.load(entry, context(), portable=True)
             self.assertEqual(shared.semantic, direct.semantic)
+            reading = self.application.read(
+                shared, ("circuit_semantics", "capacitor", "initial_voltage", "value")
+            )
+            self.assertEqual(reading.origins[0].source, str(manifest.resolve()))
+            self.assertEqual(reading.origins[0].field, ("circuit",))
+            self.assertEqual(
+                reading.origins[-1],
+                Provenance("asset", str(circuit.resolve()), ("Cstore", "IC"), line=3),
+            )
             self.assertEqual(
                 {item.path for item in shared.snapshot.inputs},
                 {entry.resolve(), manifest.resolve(), circuit.resolve()},
