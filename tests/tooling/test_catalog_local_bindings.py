@@ -1,5 +1,6 @@
 """Local catalog validation stays independent of external review selections."""
 
+import subprocess
 import sys
 import tomllib
 import unittest
@@ -120,3 +121,42 @@ class CatalogLocalBindingsTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, message),
             ):
                 repo.check(verify_control_evidence=True)
+
+    def test_local_checker_imports_without_external_modules(self):
+        script = """
+import importlib.abc
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd() / 'tools'))
+class BlockExternal(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, *args):
+        if fullname in {'implementation_evidence', 'execution_state'}:
+            raise ImportError('external reviewer unavailable')
+sys.meta_path.insert(0, BlockExternal())
+import repo
+if repo.check_catalog():
+    raise RuntimeError('local catalog failed')
+if {'implementation_evidence', 'execution_state'} & set(sys.modules):
+    raise RuntimeError('external module imported')
+"""
+        result = subprocess.run(
+            [sys.executable, "-B", *(["-O"] if sys.flags.optimize else []), "-c", script],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_shared_checker_classifies_errors_without_proofs(self):
+        fixture = fixtures.ImplementationEvidenceTests()
+        with temporary_directory() as root:
+            row = fixture._promoted_row(root)
+            del row["proofs"]
+            row["profile"] = ""
+            local = implementation_evidence.audit_local([row], {"board"}, root)
+            reviewed = implementation_evidence.audit([row], {"board"}, root)
+            self.assertEqual(local.errors, reviewed.errors)
+            self.assertEqual(local.failed, (row["id"],))
+            self.assertEqual(reviewed.failed, local.failed)
