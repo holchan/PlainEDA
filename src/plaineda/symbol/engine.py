@@ -9,12 +9,12 @@ from typing import Literal
 
 from plaineda.capture.defaults import effective as effective_defaults
 from plaineda.capture.defaults import sparse as sparse_defaults
+from plaineda.capture.ports import CapturePort, SymbolProjection
 from plaineda.capture.report import CaptureExtractionReport
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
-from plaineda.native.capture.port import CapturePort, symbol_state
 from plaineda.symbol.model import (
     Library,
 )
@@ -56,7 +56,12 @@ from plaineda.symbol.source import (
 )
 
 
-def semantic_state(value: Library, *, expected: Library | None = None) -> Table:
+def semantic_state(
+    value: Library,
+    *,
+    projection: SymbolProjection,
+    expected: Library | None = None,
+) -> Table:
     # Native collection ordering is not semantic; Unit and pin mappings preserve their order.
     defaults = sparse_defaults(effective_defaults(value.defaults, "symbol"), "symbol")
     expected_symbols = (
@@ -70,7 +75,7 @@ def semantic_state(value: Library, *, expected: Library | None = None) -> Table:
             (
                 "symbols",
                 tuple(
-                    symbol_state(
+                    projection(
                         symbol,
                         expected=expected_symbols.get((str(symbol.role), symbol.name)),
                     )
@@ -88,6 +93,7 @@ def extract(
     destination: Path,
     state: Path,
     capture: CapturePort,
+    projection: SymbolProjection,
     *,
     replace: bool = False,
     keep_previous: bool = False,
@@ -165,7 +171,9 @@ def extract(
             report.complete("canonical_source_serialization")
             report.begin("canonical_source_validation")
             reconstructed = load_collection(publication.staged / "collection.toml")
-            if semantic_state(reconstructed.value, expected=library) != semantic_state(library):
+            if semantic_state(
+                reconstructed.value, projection=projection, expected=library
+            ) != semantic_state(library, projection=projection):
                 raise PlainEDAError(
                     "CANONICAL_ROUNDTRIP_MISMATCH",
                     "Symbol source serialization changed semantic state.",
@@ -183,6 +191,7 @@ def extract(
                     generation_1,
                     proof / "generation-1-build",
                     capture,
+                    projection,
                 )
                 report.complete("generation_1_source_only_build_reopen")
 
@@ -192,10 +201,13 @@ def extract(
                     proof / "generation-1-source",
                     proof / "generation-1-extract",
                     capture,
+                    projection,
                 )
                 report.complete("generation_1_independent_extract")
                 report.begin("generation_1_source_comparison")
-                if semantic_state(library_1, expected=library) != semantic_state(library):
+                if semantic_state(
+                    library_1, projection=projection, expected=library
+                ) != semantic_state(library, projection=projection):
                     raise PlainEDAError(
                         "CAPTURE_GENERATION_1_MISMATCH",
                         "Generation one extracted source differs from the original observation.",
@@ -209,6 +221,7 @@ def extract(
                     generation_2,
                     proof / "generation-2-build",
                     capture,
+                    projection,
                 )
                 report.complete("generation_2_source_only_build_reopen")
                 report.begin("generation_2_independent_extract")
@@ -217,10 +230,13 @@ def extract(
                     proof / "generation-2-source",
                     proof / "generation-2-extract",
                     capture,
+                    projection,
                 )
                 report.complete("generation_2_independent_extract")
                 report.begin("generation_2_source_comparison")
-                if semantic_state(library_2, expected=library_1) != semantic_state(library_1):
+                if semantic_state(
+                    library_2, projection=projection, expected=library_1
+                ) != semantic_state(library_1, projection=projection):
                     raise PlainEDAError(
                         "CAPTURE_GENERATION_2_MISMATCH",
                         "Generation two extracted source differs from generation one.",
@@ -282,6 +298,7 @@ def build(
     destination: Path,
     state: Path,
     capture: CapturePort,
+    projection: SymbolProjection,
     *,
     replace: bool = False,
     graph: SourceGraph | None = None,
@@ -298,7 +315,7 @@ def build(
     ) as publication:
         staging = publication.directory / "materialize"
         native = publication.directory / "library.olb"
-        _build_native(resolved, native, staging, capture)
+        _build_native(resolved, native, staging, capture, projection)
         shutil.copyfile(native, publication.staged)
         publication.commit(lambda candidate: content_digest(candidate))
     return destination
@@ -309,6 +326,7 @@ def _build_native(
     destination: Path,
     staging: Path,
     capture: CapturePort,
+    projection: SymbolProjection,
 ) -> None:
     """Run the production plan, materialize, independent reopen and semantic compare."""
     if destination.suffix.lower() != ".olb":
@@ -317,12 +335,12 @@ def _build_native(
     planned_xml = staging / "input.xml"
     native = staging / "library.olb"
     planned = capture.plan_symbols(resolved.value, planned_xml)
-    planned_state = semantic_state(planned, expected=resolved.value)
-    if planned_state != semantic_state(resolved.value):
+    planned_state = semantic_state(planned, projection=projection, expected=resolved.value)
+    if planned_state != semantic_state(resolved.value, projection=projection):
         raise PlainEDAError("BUILD_PLAN_MISMATCH", "The native plan changed Symbol state.")
     capture.materialize_symbols(resolved.value, planned_xml, native, staging)
     observed = capture.observe_symbols(native, staging / "observer")
-    if planned_state != semantic_state(observed, expected=resolved.value):
+    if planned_state != semantic_state(observed, projection=projection, expected=resolved.value):
         raise PlainEDAError(
             "NATIVE_SEMANTIC_MISMATCH",
             "Reopened OLB differs from resolved Symbol semantics.",
@@ -338,6 +356,7 @@ def _extract_candidate(
     destination: Path,
     staging: Path,
     capture: CapturePort,
+    projection: SymbolProjection,
 ) -> tuple[Library, Path]:
     """Observe a native generation and write/validate its canonical source package."""
     staging.mkdir(parents=True, exist_ok=True)
@@ -349,7 +368,9 @@ def _extract_candidate(
     destination.mkdir(parents=True, exist_ok=True)
     source_path = write_collection(library, destination / "collection.toml")
     reconstructed = load_collection(source_path).value
-    if semantic_state(reconstructed, expected=library) != semantic_state(library):
+    if semantic_state(
+        reconstructed, projection=projection, expected=library
+    ) != semantic_state(library, projection=projection):
         raise PlainEDAError(
             "CANONICAL_ROUNDTRIP_MISMATCH", "Symbol source serialization changed semantic state."
         )

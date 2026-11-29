@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 
+from plaineda.capture.ports import (
+    NativeMember,
+    NativePin,
+    NativeReference,
+    NativeWire,
+    TopologyObservation,
+)
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
 from plaineda.core.values import number
@@ -16,66 +23,7 @@ from plaineda.schematic.model import Schematic, primitive_for, symbol_for, wire_
 from plaineda.schematic.spans import merged, overlap
 from plaineda.symbol.model import Unit
 
-
-@dataclass(frozen=True)
-class NativePin:
-    scene: str
-    page: str
-    reference: str
-    position: int
-    name: str
-    number: str
-    at: Point
-    group: int
-    no_connect: bool
-    primitive: bool
-    device: str = ""
-    excluded: bool = False
-
-
-@dataclass(frozen=True)
-class NativeWire:
-    scene: str
-    page: str
-    start: Point
-    end: Point
-    group: int
-    effective_name: str
-    authored_name: str
-    computed_name: str
-    non_group_override: bool
-    bus: bool = False
-
-
-@dataclass(frozen=True)
-class NativeMember:
-    scene: str
-    page: str
-    start: Point
-    end: Point
-    index: int
-    group: int
-    effective_name: str
-    authored_name: str
-    computed_name: str
-    non_group_override: bool
-
-
-@dataclass(frozen=True)
-class NativeReference:
-    scene: str
-    page: str
-    reference: str
-    device: str
-    fixed: bool
-
-
-@dataclass(frozen=True)
-class Observation:
-    pins: tuple[NativePin, ...]
-    wires: tuple[NativeWire, ...]
-    members: tuple[NativeMember, ...] = ()
-    references: tuple[NativeReference, ...] = ()
+Observation = TopologyObservation
 
 
 def decode(output: str) -> Observation:

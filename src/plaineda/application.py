@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 from typing import Literal
 
+from plaineda.capture.ports import CaptureBindings
 from plaineda.core.comparison import Change, compare
 from plaineda.core.composition import Origin, lookup
 from plaineda.core.diagnostics import PlainEDAError
@@ -687,6 +688,13 @@ def registry() -> Registry:
     from plaineda.symbol.application import descriptors as symbols
 
     return Registry((*footprints(), *symbols(), *schematics(), *boards(), *analyses()))
+
+
+def capture_bindings() -> CaptureBindings:
+    """Select Capture's runtime connector and semantic projections for a native operation."""
+    from plaineda.native.capture.port import connect, schematic_state, symbol_state
+
+    return CaptureBindings(connect, symbol_state, schematic_state)
 
 
 def create_source(

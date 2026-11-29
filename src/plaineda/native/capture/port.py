@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Protocol
 
+from plaineda.capture.ports import CapturePort, SchematicObservation
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.native.capture import (
     flat,
@@ -21,12 +21,6 @@ from plaineda.native.capture.semantics import schematic_state as schematic_state
 from plaineda.native.capture.semantics import symbol_state as symbol_state
 from plaineda.schematic.model import Instance, Schematic, symbol_for
 from plaineda.symbol.model import Library, Symbol
-
-
-@dataclass(frozen=True)
-class SchematicObservation:
-    value: Schematic
-    topology: topology.Observation
 
 
 def _semantic_device(
@@ -86,28 +80,6 @@ def _semantic_device_facts(
             for reference in observed.references
         ),
     )
-
-
-class CapturePort(Protocol):
-    def plan_symbols(self, value: Library, path: Path) -> Library: ...
-
-    def materialize_symbols(
-        self, value: Library, plan: Path, native: Path, directory: Path
-    ) -> None: ...
-
-    def observe_symbols(self, native: Path, directory: Path) -> Library: ...
-
-    def plan_schematic(self, value: Schematic, path: Path) -> Schematic: ...
-
-    def materialize_schematic(
-        self, value: Schematic, plan: Path, native: Path, directory: Path
-    ) -> None: ...
-
-    def observe_schematic(self, native: Path, directory: Path) -> SchematicObservation: ...
-
-    def verify_topology(self, expected: Schematic, observed: SchematicObservation) -> None: ...
-
-    def verify_flat(self, expected: Schematic, native: Path, directory: Path) -> None: ...
 
 
 @dataclass(frozen=True)

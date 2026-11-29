@@ -7,11 +7,11 @@ import shutil
 from pathlib import Path
 from typing import Literal
 
+from plaineda.capture.ports import CapturePort, SchematicProjection
 from plaineda.capture.report import CaptureExtractionReport
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
-from plaineda.native.capture.port import CapturePort, schematic_state
 from plaineda.schematic.model import (
     Schematic,
 )
@@ -51,6 +51,7 @@ def extract(
     destination: Path,
     state: Path,
     capture: CapturePort,
+    projection: SchematicProjection,
     *,
     replace: bool = False,
     keep_previous: bool = False,
@@ -117,7 +118,7 @@ def extract(
             report.complete("canonical_source_serialization")
             report.begin("canonical_source_validation")
             loaded = load(source)
-            if schematic_state(loaded.value) != schematic_state(value):
+            if projection(loaded.value) != projection(value):
                 raise PlainEDAError(
                     "CANONICAL_ROUNDTRIP_MISMATCH", "Schematic source serialization changed state."
                 )
@@ -134,6 +135,7 @@ def extract(
                     generation_1,
                     proof / "generation-1-build",
                     capture,
+                    projection,
                 )
                 report.complete("generation_1_source_only_build_reopen")
 
@@ -143,10 +145,11 @@ def extract(
                     proof / "generation-1-source",
                     proof / "generation-1-extract",
                     capture,
+                    projection,
                 )
                 report.complete("generation_1_independent_extract")
                 report.begin("generation_1_source_comparison")
-                if schematic_state(schematic_1) != schematic_state(value):
+                if projection(schematic_1) != projection(value):
                     raise PlainEDAError(
                         "CAPTURE_GENERATION_1_MISMATCH",
                         "Generation one extracted source differs from the original observation.",
@@ -160,6 +163,7 @@ def extract(
                     generation_2,
                     proof / "generation-2-build",
                     capture,
+                    projection,
                 )
                 report.complete("generation_2_source_only_build_reopen")
                 report.begin("generation_2_independent_extract")
@@ -168,10 +172,11 @@ def extract(
                     proof / "generation-2-source",
                     proof / "generation-2-extract",
                     capture,
+                    projection,
                 )
                 report.complete("generation_2_independent_extract")
                 report.begin("generation_2_source_comparison")
-                if schematic_state(schematic_2) != schematic_state(schematic_1):
+                if projection(schematic_2) != projection(schematic_1):
                     raise PlainEDAError(
                         "CAPTURE_GENERATION_2_MISMATCH",
                         "Generation two extracted source differs from generation one.",
@@ -233,6 +238,7 @@ def build(
     destination: Path,
     state: Path,
     capture: CapturePort,
+    projection: SchematicProjection,
     *,
     replace: bool = False,
     graph: SourceGraph | None = None,
@@ -249,7 +255,7 @@ def build(
     ) as publication:
         staging = publication.directory / "materialize"
         native = publication.directory / "design.dsn"
-        _build_native(resolved, native, staging, capture)
+        _build_native(resolved, native, staging, capture, projection)
         shutil.copyfile(native, publication.staged)
         publication.commit(lambda candidate: content_digest(candidate))
     return destination
@@ -260,6 +266,7 @@ def _build_native(
     destination: Path,
     staging: Path,
     capture: CapturePort,
+    projection: SchematicProjection,
 ) -> None:
     """Run the production plan, materialize, independent reopen and topology checks."""
     if destination.suffix.lower() != ".dsn":
@@ -267,7 +274,7 @@ def _build_native(
     staging.mkdir(parents=True, exist_ok=True)
     planned_xml, native = staging / "plan.xml", staging / "design.dsn"
     planned = capture.plan_schematic(resolved.value, planned_xml)
-    if schematic_state(planned, expected=resolved.value) != schematic_state(resolved.value):
+    if projection(planned, expected=resolved.value) != projection(resolved.value):
         raise PlainEDAError(
             "BUILD_PLAN_MISMATCH", "The native plan changed authored Schematic state."
         )
@@ -275,7 +282,7 @@ def _build_native(
     observed = capture.observe_schematic(native, staging / "observer")
     capture.verify_topology(resolved.value, observed)
     capture.verify_flat(resolved.value, native, staging / "flat")
-    if schematic_state(observed.value, expected=planned) != schematic_state(planned):
+    if projection(observed.value, expected=planned) != projection(planned):
         raise PlainEDAError(
             "NATIVE_SEMANTIC_MISMATCH",
             "Reopened DSN differs from authored Schematic state.",
@@ -291,6 +298,7 @@ def _extract_candidate(
     destination: Path,
     staging: Path,
     capture: CapturePort,
+    projection: SchematicProjection,
 ) -> tuple[Schematic, Path]:
     """Observe native topology, serialize sources and validate their semantic fixed point."""
     staging.mkdir(parents=True, exist_ok=True)
@@ -305,7 +313,7 @@ def _extract_candidate(
     destination.parent.mkdir(parents=True, exist_ok=True)
     source_path = write_sources(value, destination)
     loaded = load(source_path)
-    if schematic_state(loaded.value) != schematic_state(value):
+    if projection(loaded.value) != projection(value):
         raise PlainEDAError(
             "CANONICAL_ROUNDTRIP_MISMATCH", "Schematic source serialization changed state."
         )

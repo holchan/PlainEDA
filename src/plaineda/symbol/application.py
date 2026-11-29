@@ -11,6 +11,7 @@ from plaineda.application import (
     Loaded,
     Result,
     SourceType,
+    capture_bindings,
     create_source,
 )
 from plaineda.capture.report import CaptureExtractionReport, record_runtime_failure
@@ -271,7 +272,6 @@ def symbol_provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance,
 
 
 def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
-    from plaineda.native.capture.port import connect
     from plaineda.symbol.engine import build as native_build
 
     if request.output is None:
@@ -282,11 +282,13 @@ def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
         )
     if loaded.path is None or loaded.graph is None:
         raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Build requires a resolved source closure.")
+    bindings = capture_bindings()
     path = native_build(
         loaded.path,
         request.output,
         context.state(request.output),
-        connect(request.cadence_root, request.timeout),
+        bindings.connect(request.cadence_root, request.timeout),
+        bindings.symbol_projection,
         replace=request.replace,
         graph=loaded.graph,
     )
@@ -294,12 +296,12 @@ def build(request: BuildRequest, context: Context, loaded: Loaded) -> Result:
 
 
 def extract(request: ExtractRequest, context: Context) -> Result:
-    from plaineda.native.capture.port import connect
     from plaineda.symbol.engine import extract as native_extract
 
     report_output = CaptureExtractionReport.path_for(context.state(request.destination))
     try:
-        capture = connect(request.cadence_root, request.timeout)
+        bindings = capture_bindings()
+        capture = bindings.connect(request.cadence_root, request.timeout)
     except BaseException as error:
         record_runtime_failure(
             report_output,
@@ -332,6 +334,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         request.destination,
         context.state(request.destination),
         capture,
+        bindings.symbol_projection,
         replace=request.replace,
         keep_previous=request.keep,
         mode=request.mode,
